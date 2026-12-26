@@ -1,4 +1,4 @@
-# ThemeBridge · 主题桥
+# ThemeBridge　主题桥
 
 在 GNOME 上预览并统一 GTK 3、GTK 4、libadwaita、Qt 5/6 Widgets 和 Qt 6 Quick Controls 的外观。主题库提供三种 **Adwaita** 变体，切换时保留所选强调色和明暗偏好。
 
@@ -10,7 +10,7 @@
 | 标准增强（默认） | `enhanced` | 保留原生比例，用强调色突出工具栏、选区和导航 |
 | 柔和 | `soft` | 加大圆角和控件间距，方便阅读和触控 |
 
-[外观页](docs/manager.png) · [标准变体](docs/standard.png) · [架构和扩展方法](docs/architecture.md) · [深色主题库](docs/library-dark.png) · [深色预览](docs/manager-dark.png) · [项目看板和开发流程](AGENTS.md) · [构建依赖与运行时测试](tools/BUILD.md)
+[外观页](docs/manager.png)　[标准变体](docs/standard.png)　[架构和扩展方法](docs/architecture.md)　[深色主题库](docs/library-dark.png)　[深色预览](docs/manager-dark.png)　[项目看板和开发流程](AGENTS.md)　[构建依赖与运行时测试](tools/BUILD.md)
 
 ## 先预览
 
@@ -70,6 +70,8 @@ python3 tools/build.py --check
 显式指定其他样式的应用、自绘控件、部分沙箱程序和 Qt 5 Quick 可能保留各自的外观。当前版本未接管系统登录脚本或覆盖应用自定义启动参数。
 
 ## 开发与验证
+
+开始协作前运行 `python3 tools/check_workflow.py`，核对[项目看板](AGENTS.md)及在制数量。查阅[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)了解如何复现某次提交、验证发布条件和处理升级。
 
 [共享参数](tokens.json) 是九组配色、基础尺寸和强调色比例的来源。生成器输出 [GTK 3 色板](engines/adw-gtk3/src/sass/_accent.scss.in)、[GTK 4 变量](engines/adw-gtk3/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/QtAdwaita/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
 
