@@ -17,7 +17,13 @@ def xdg(env, default):
 
 
 def theme_folder():
-    return xdg("XDG_CONFIG_HOME", ".config") / "themebridge/themes"
+    config = xdg("XDG_CONFIG_HOME", ".config")
+    data = xdg("XDG_DATA_HOME", ".local/share")
+    # A portable installation can share an XDG root. Keep user files outside
+    # the managed tree which is replaced on upgrade and deleted on restore.
+    if config.resolve() == data.resolve():
+        return config / "themebridge-themes"
+    return config / "themebridge/themes"
 
 
 ROOT = Path(__file__).resolve().parents[1]

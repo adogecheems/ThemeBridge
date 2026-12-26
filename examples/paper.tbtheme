@@ -1,0 +1,24 @@
+{
+  "format": "ThemeBridge",
+  "version": 1,
+  "id": "paper",
+  "name": "纸墨",
+  "palette": {
+    "light": {
+      "window": "#f6efdf", "base": "#fff9ea", "view": "#fffdf5",
+      "text": "#3b3025", "muted": "#695c4a", "button": "#e9ddc6", "border": "#baa98d"
+    },
+    "dark": {
+      "window": "#282420", "base": "#37312b", "view": "#211e1b",
+      "text": "#f9f2df", "muted": "#ccbfaa", "button": "#484038", "border": "#786856"
+    }
+  },
+  "variants": {
+    "reading": {
+      "name": "阅读",
+      "description": "米色纸张与暖灰墨色，按钮沿用桌面强调色。",
+      "metrics": {"radius": 12, "cardRadius": 16, "controlHeight": 38},
+      "mix": {"surface": 2, "selected": 15, "selectedText": 15}
+    }
+  }
+}
