@@ -188,6 +188,14 @@ class ThemeBridgeStyle final : public ComplexStyle
         p->restore();
     }
 
+    // A transparent list viewport lets the frame paint the entire card.
+    // Opaque viewports still need room to clear the rounded corners.
+    static bool flushList(const QWidget *w)
+    {
+        return ThemeBridgeExtension::cardList(w)
+            && !static_cast<const QListView *>(w)->viewport()->autoFillBackground();
+    }
+
     void paintCard(const QStyleOption *o, QPainter *p, const QWidget *w) const
     {
         const auto &c = colors();
@@ -204,7 +212,8 @@ class ThemeBridgeStyle final : public ComplexStyle
         // The sidebar already contrasts with the window. Reserve the
         // outline for content cards, editors and high contrast navigation.
         const bool navigation = ThemeBridgeExtension::navigation(w);
-        surface(p, o->rect.adjusted(1, 1, -1, -1), c.cardRadius, fill, c.border,
+        const auto bounds = flushList(w) ? o->rect : o->rect.adjusted(1, 1, -1, -1);
+        surface(p, bounds, c.cardRadius, fill, c.border,
                 navigation && !c.highContrast ? 0 : 1);
     }
 
@@ -305,9 +314,18 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (!selected && !hover && (!alternate || item.backgroundBrush.style() != Qt::NoBrush))
             return ComplexStyle::drawPrimitive(PE_PanelItemViewItem, &item, p, w);
         const QColor idle = hover ? c.hover : item.palette.alternateBase().color();
-        if (qobject_cast<const QListView *>(w)) {
+        if (auto list = qobject_cast<const QListView *>(w)) {
             const QColor fill = hover && !c.highContrast ? c.pressed : c.selectionOverlay;
-            return surface(p, item.rect, c.radius, selected ? fill : idle);
+            if (!flushList(w))
+                return surface(p, item.rect, c.radius, selected ? fill : idle);
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing);
+            QPainterPath inner;
+            inner.addRoundedRect(list->viewport()->rect(), c.cardRadius - 1, c.cardRadius - 1);
+            p->setClipPath(inner, Qt::IntersectClip);
+            surface(p, item.rect, c.radius, selected ? fill : idle);
+            p->restore();
+            return;
         }
         const QColor fill = selected ? (hover ? c.selectedHover : c.selected) : idle;
         if (ThemeBridgeExtension::table(w)) {
@@ -371,6 +389,7 @@ public:
             if (w && w->isWindow()) return 16;
             break;
         case PM_DefaultFrameWidth:
+            if (flushList(w)) return 1;
             if (ThemeBridgeExtension::card(w)) {
                 // The square viewport must clear the inner edge of the arc at 45 degrees.
                 // Keep extreme imported radii from consuming the whole editing area.

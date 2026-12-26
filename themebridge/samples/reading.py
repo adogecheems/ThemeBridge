@@ -53,6 +53,15 @@ def show(app):
 
     titles = ["设计中的留白", "色彩与构图", "版式的节奏"]
     items = add(column, styled(Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE), "boxed-list"))
+    # Leave the native row spacing and focus ring intact. The rounded selection
+    # already separates entries in this preview.
+    styled(items, "reading-list")
+    rules = Gtk.CssProvider()
+    rules.load_from_data(b"list.reading-list > row { border-bottom-color: transparent; }")
+    if gtk4:
+        Gtk.StyleContext.add_provider_for_display(items.get_display(), rules, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    else:
+        Gtk.StyleContext.add_provider_for_screen(items.get_screen(), rules, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     labels = [add(items, Gtk.Label(xalign=0, margin_start=14)) for _ in titles]
 
     def renumber(*_):
@@ -94,6 +103,13 @@ def show(app):
     reset.connect("clicked", restore)
     restore()
     if not gtk4:
+        # Match GTK 4's fractional font metrics without imposing a line height.
+        import cairo
+        options = cairo.FontOptions()
+        options.set_hint_metrics(cairo.HINT_METRICS_OFF)
+        for widget in (heading, text, label, value, *labels, reset.get_child(), finish.get_child()):
+            widget.set_font_options(options)
+            widget.get_pango_context().set_round_glyph_positions(False)
         window.show_all()
     window.present()
 

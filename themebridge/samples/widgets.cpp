@@ -2,6 +2,14 @@
 // All changes to this reading list are in-memory.
 #include <QtWidgets>
 
+// Qt 5 can round the fallback font's ascent and descent up separately.
+// Absorb a single pixel of leading, but let larger labels grow naturally.
+static void alignLabel(QLabel *label, int height)
+{
+    if (label->sizeHint().height() <= height + 1)
+        label->setFixedHeight(height);
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -16,22 +24,26 @@ int main(int argc, char **argv)
     column->setSpacing(14);
 
     auto *header = new QHBoxLayout;
+    header->setSpacing(8);
     auto *heading = new QLabel("阅读清单");
     auto titleFont = heading->font();
     titleFont.setBold(true);
-    titleFont.setPixelSize(20);
+    titleFont.setPixelSize(qRound(QFontInfo(titleFont).pixelSize() * 1.2));
     heading->setFont(titleFont);
+    alignLabel(heading, 26);
     header->addWidget(heading, 1);
     header->addWidget(new QLabel("显示序号"));
     auto *numbers = new QCheckBox;
     numbers->setAccessibleName("显示序号");
     numbers->setProperty("themeBridgeSwitch", true);
+    numbers->setFixedHeight(numbers->style()->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, numbers));
     header->addWidget(numbers);
     column->addLayout(header);
 
     const QStringList titles = {"设计中的留白", "色彩与构图", "版式的节奏"};
     auto *list = new QListWidget;
     list->setProperty("themeBridgeCard", true);
+    list->viewport()->setAutoFillBackground(false);
     list->setAccessibleName("阅读清单");
     list->addItems(titles);
     column->addWidget(list);
@@ -43,11 +55,14 @@ int main(int argc, char **argv)
     numbers->setChecked(true);
 
     auto *line = new QHBoxLayout;
-    line->addWidget(new QLabel("阅读进度"), 1);
+    auto *caption = new QLabel("阅读进度");
+    alignLabel(caption, 22);
+    line->addWidget(caption, 1);
     auto *value = new QLabel;
     line->addWidget(value);
     column->addLayout(line);
     auto *slider = new QSlider(Qt::Horizontal);
+    slider->setMinimumHeight(34);
     slider->setAccessibleName("阅读进度");
     slider->setRange(0, 100);
     auto *track = new QHBoxLayout;

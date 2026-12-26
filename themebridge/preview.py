@@ -99,6 +99,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
             env["GTK_THEME"] = name
         else:
             env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
+                       THEMEBRIDGE_PREVIEW_FONT="1",
                        QT_QUICK_CONTROLS_STYLE=QT_STYLE,
                        QT_PLUGIN_PATH=str(bundle / "qt" / ("qt5" if framework == "qt5" else "qt6")),
                        QML_IMPORT_PATH=str(bundle / "qt/qml"))
