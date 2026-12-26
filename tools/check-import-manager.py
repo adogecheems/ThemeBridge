@@ -118,6 +118,16 @@ def run():
     assert not win.palette.get_visible() and win.fixed_row.get_visible()
     assert win.color_label.get_label() == "#006d70"
     assert all(label.get_label() == "就绪" for label in win.files.values())
+    assert not win.file_details.get_expanded()
+    with patch("themebridge.gui.supports_imports", return_value=False):
+        win.refresh()
+        assert win.file_details.get_expanded()
+        assert win.file_summary.get_label() == "需更新引擎"
+        assert all(label.get_label() == "需更新引擎" for label in win.files.values())
+    win.file_details.set_expanded(False)
+    win.refresh()
+    assert not win.file_details.get_expanded()
+    assert all(label.get_label() == "就绪" for label in win.files.values())
     light = snapshot()
     themes = card_positions(library.families, library)
     assert themes[0] == adwaita, (adwaita, themes)
