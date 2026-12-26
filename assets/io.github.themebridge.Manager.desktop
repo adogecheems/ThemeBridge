@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ThemeBridge
+Name[zh_CN]=ThemeBridge 主题桥
+Comment=Preview and apply GTK and Qt themes
+Comment[zh_CN]=预览并应用 GTK 和 Qt 主题
+Exec=themebridge gui
+Icon=io.github.themebridge.Manager
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupNotify=true

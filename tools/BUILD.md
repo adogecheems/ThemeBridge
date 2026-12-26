@@ -45,6 +45,27 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 
 `--check` 检查已有输出中的参数和风格定义副本、主题索引、强调色、必要的样式文件、插件和预览程序。它不会编译或运行程序。Qt 插件及预览程序与本机的架构和 Qt 版本相关，换平台后请重新构建。
 
+## 为发行包暂存文件
+
+完成构建后，在仓库根目录执行以下命令。开发时直接运行 `./bin/themebridge`，可以跳过暂存。
+
+```sh
+python3 tools/stage_package.py --destdir build/package
+build/package/usr/bin/themebridge styles
+```
+
+目标必须是项目 `build/` 下尚不存在或为空的子目录。脚本拒绝使用 `build/bundle/`、其子目录以及符号链接。重新打包请指定另一个空目录。脚本在临时目录核对产物，检查通过后才将文件放到目标目录，整个过程无需管理员权限。
+
+把 `build/package/` 作为发行包的文件系统根目录，保留相对链接和隐藏文件。由包管理器负责安装、升级和卸载。安装时无需运行 `apply`，用户在管理器中自行选择何时应用主题。卸载前请先恢复桌面集成，以免主题链接、Qt 搜索路径或登录同步项指向已移除的文件。
+
+| 包内路径 | 用途 |
+| --- | --- |
+| `/usr/lib/themebridge/` | 管理器、主题引擎、内置主题、预览程序和同步命令 |
+| `/usr/bin/themebridge` | 指向管理器命令行入口的相对链接 |
+| `/usr/share/applications/io.github.themebridge.Manager.desktop` | 系统应用菜单入口 |
+| `/usr/share/icons/hicolor/scalable/apps/io.github.themebridge.Manager.svg` | 应用菜单和管理器共用的图标 |
+| `/usr/share/licenses/themebridge/` | GTK 和 Qt 引擎的许可文件 |
+
 ## 运行时验证
 
 在可用的图形会话中运行 `tools/check-runtime.sh`。如需使用虚拟显示，可运行 `GDK_BACKEND=x11 xvfb-run -a tools/check-runtime.sh`。此项额外依赖 Python 的 PyGObject 及 GTK 3、GTK 4 类型库，Qt 测试还需 Qt 6 Quick 开发文件。
