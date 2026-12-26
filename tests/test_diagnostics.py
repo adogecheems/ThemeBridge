@@ -17,6 +17,24 @@ SAMPLE = ROOT / "examples/harbor.tbtheme"
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_optional_validation_field_is_safe_to_display(self):
+        name = "ThemeBridge-external"
+        report = {"requestedTheme": name, "styleId": "enhanced", "fallbackReason": "invalid"}
+
+        def read(**extra):
+            with patch.object(diagnostics, "_probe", return_value=json.dumps(report | extra)):
+                return diagnostics.diagnose({"gtk-theme": name}, False)
+
+        legacy = read()
+        self.assertIn("格式或字段无效", legacy)
+        self.assertEqual(read(validationField=""), legacy)
+        self.assertIn("未返回有效的诊断信息", read(validationField=[]))
+        unsafe = read(validationField="mix.extra\n\x1b[31m" + "x" * 256)
+        self.assertIn("mix.extra", unsafe)
+        self.assertEqual(unsafe.count("\n"), legacy.count("\n"))
+        self.assertNotIn("\x1b", unsafe)
+        self.assertNotIn("x" * 81, unsafe)
+
     def test_incomplete_reports_are_not_success(self):
         theme = "ThemeBridge-soft-blue"
         current = {"gtk-theme": theme, "accent-color": "blue", "color-scheme": "default"}
@@ -128,8 +146,11 @@ class DiagnosticTests(unittest.TestCase):
         profile = home / "data/themes" / name / "themebridge.json"
         profile.parent.mkdir(parents=True)
         original = settings.read_bytes()
+        valid = catalog.profiles[style]
+        invalid = valid | {"mix": valid["mix"] | {"hover": True}}
         for content, explanation in ((None, "缺少 themebridge.json"), ("{", "格式或字段无效"),
-                                     ('{"version":2}', "不支持此版本")):
+                                     (json.dumps(invalid), "请检查字段 mix.hover"),
+                                     ('{"version":2}', "不支持此版本的 themebridge.json，请检查字段 version")):
             with self.subTest(content=content):
                 if content is not None:
                     profile.write_text(content)
@@ -145,8 +166,10 @@ class DiagnosticTests(unittest.TestCase):
         report = run(cli, "status")
         self.assertIn("系统高对比度覆盖配色", report)
         self.assertNotIn("不支持此版本", report)
+        self.assertNotIn("请检查字段", report)
         run(*contrast, "false")
-        profile.write_text(json.dumps(catalog.profiles[style]))
+        profile.write_text(json.dumps(valid))
         report = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”", report)
         self.assertNotIn("回退到", report)
+        self.assertNotIn("请检查字段", report)

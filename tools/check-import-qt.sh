@@ -24,8 +24,8 @@ probe() (
     set +a
     for version in 5 6; do
         for scale in 1 2; do
-            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:5}" "$requested" "${6:-}" || {
-                echo "Qt $version 在 ${scale}× 下检查 $requested 失败（$?），预期 $1，${6:-正常加载}。" >&2
+            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:5}" "$requested" "${6:-}" "${7:-}" || {
+                echo "Qt $version 在 ${scale}× 下检查 $requested 失败（$?），预期 $1，${6:-正常加载}${7:+，字段 $7}。" >&2
                 exit 1
             }
         done
@@ -63,11 +63,15 @@ data = json.loads((root / "saved.json").read_text())
 for key, changes in (("unsupported-version", {"version": 2}), ("mismatch", {"style": "user-harbor-swell"}),
                      ("v1", {"version": 1})):
     (root / key).write_text(json.dumps(data | changes))
+data["palette"]["dark"]["ink"] = "red"
+(root / "invalid").write_text(json.dumps(data))
 PYTHON
-for reason in unsupported-version mismatch; do
-    cp "$tmp/$reason" "$profile"
-    probe "${fallback[@]}" "$reason"
-done
+cp "$tmp/unsupported-version" "$profile"
+probe "${fallback[@]}" unsupported-version version
+cp "$tmp/mismatch" "$profile"
+probe "${fallback[@]}" mismatch style
+cp "$tmp/invalid" "$profile"
+probe "${fallback[@]}" invalid palette.dark.ink
 cp "$tmp/v1" "$profile"
 probe "${harbor[@]}"
 mv "$tmp/saved.json" "$profile"
@@ -94,4 +98,4 @@ for prefix in '' user-copy-; do
     done
 done
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退诊断、高对比度和配置恢复。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退原因、错误字段、高对比度和配置恢复。'

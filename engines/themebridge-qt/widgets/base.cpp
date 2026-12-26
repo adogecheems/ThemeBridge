@@ -29,6 +29,7 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
         setProperty("themeBridgeRequestedTheme", colors().requestedTheme);
         setProperty("themeBridgeStyleId", colors().styleId);
         setProperty("themeBridgeFallbackReason", colors().fallbackReason);
+        setProperty("themeBridgeValidationField", colors().validationField);
     };
     publishTheme();
     connect(&desktop, &ThemeBridgeTheme::changed, this, publishTheme);

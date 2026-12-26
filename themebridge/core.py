@@ -10,6 +10,7 @@ from gi.repository import Gio
 from .catalog import IMPORT_MARKER, load_catalog
 from .engines import ENGINES, QT_PLUGINS, QT_QML
 from .packages import load_themes, save_theme
+from .rules import VERSION, validate_profile
 
 
 def xdg(env, default):
@@ -61,7 +62,10 @@ def is_imported(style):
 
 
 def check_engine(bundle, style):
-    if is_imported(style) and not supports_imports(bundle):
+    if not is_imported(style):
+        return
+    validate_profile(CATALOG.profiles[style], style)
+    if not supports_imports(bundle):
         raise RuntimeError("当前引擎不支持导入主题。请在项目根目录运行 python3 tools/build.py 并使用新版管理器。")
 
 
@@ -82,6 +86,7 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
     if not is_imported(style):
         return bundle / "themes" / name
     profile = CATALOG.profiles[style]
+    validate_profile(profile, style)
     from .custom_gtk import render_gtk, render_overlay
     target = root / ("overlays" if overlay_only else "themes") / name
     if not target.exists():
@@ -97,7 +102,7 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
                 render_overlay(source, folder, gtk_profile)
             else:
                 render_gtk(source, folder, dark, gtk_profile)
-                (folder / "themebridge.json").write_text(json.dumps(profile))
+                (folder / "themebridge.json").write_text(json.dumps({"version": VERSION, **profile}))
             folder.rename(target)
     return target
 

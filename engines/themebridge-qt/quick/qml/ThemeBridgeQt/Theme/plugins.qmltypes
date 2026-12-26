@@ -13,6 +13,7 @@ Module {
         Property { name: "styleId"; type: "QString"; isReadonly: true; notify: "changed" }
         Property { name: "requestedTheme"; type: "QString"; isReadonly: true; notify: "changed" }
         Property { name: "fallbackReason"; type: "QString"; isReadonly: true; notify: "changed" }
+        Property { name: "validationField"; type: "QString"; isReadonly: true; notify: "changed" }
         Property { name: "dark"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "highContrast"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "duration"; type: "int"; isReadonly: true; notify: "changed" }

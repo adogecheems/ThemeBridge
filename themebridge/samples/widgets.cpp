@@ -25,9 +25,12 @@ int main(int argc, char **argv)
             qCritical("当前 ThemeBridge Qt 样式未提供主题诊断信息。");
             return 1;
         }
+        // 旧版插件仍能报告回退原因，缺少字段路径时返回空字符串。
+        const auto field = app.style()->property("themeBridgeValidationField");
         const QJsonObject report{{"requestedTheme", requested.toString()},
                                  {"styleId", actual.toString()},
-                                 {"fallbackReason", reason.toString()}};
+                                 {"fallbackReason", reason.toString()},
+                                 {"validationField", field.toString()}};
         std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
         return 0;
     }
