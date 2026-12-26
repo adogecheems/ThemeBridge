@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""用小型画布和临时部署验证视觉检查本身，不连接任何桌面。"""
+from argparse import Namespace
+from contextlib import redirect_stderr
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import cairo
+
+from tools.visual.cases import HARBOR, Case, inject, scenarios
+from tools.visual.check import compare_frame
+from tools.visual.compare import FRAMES, difference, read_image
+
+
+class VisualTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def draw(self, path, color):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 256, 72)
+        image.get_data().cast("I")[5] = color
+        image.mark_dirty()
+        image.write_to_png(str(path))
+        return read_image(path, 1)
+
+    def test_rgb_threshold_and_heat_location(self):
+        original = self.draw(self.root / "base.png", 0x204080)
+        for rgb in (0x224080, 0x203e80, 0x204082):
+            with self.subTest(rgb=rgb):
+                sample = self.draw(self.root / "test.png", rgb)
+                path = self.root / "diff.png"
+                result = difference(sample, original, path, 1)
+                self.assertEqual(result, {"maxDelta": 2, "changed": 1, "pixels": 256 * 72})
+                pixels = read_image(path, 1).get_data().cast("I")
+                self.assertTrue(pixels[5] & 0xffffff)
+                self.assertEqual(pixels[6] & 0xffffff, 0)
+                self.assertEqual(difference(sample, original, path, 2)["changed"], 0)
+
+    def test_reject_missing_blank_transparent_or_wrong_scale(self):
+        path = self.root / "sample.png"
+        with self.assertRaises((OSError, cairo.Error)):
+            read_image(path, 1)
+        for fmt in (cairo.FORMAT_RGB24, cairo.FORMAT_ARGB32):
+            cairo.ImageSurface(fmt, 256, 72).write_to_png(str(path))
+            with self.assertRaises(ValueError):
+                read_image(path, 1)
+        self.draw(path, 1)
+        with self.assertRaises(ValueError):
+            read_image(path, 2)
+
+    def test_native_is_informational_but_history_fails_at_named_frame(self):
+        args = Namespace(output=self.root, baseline=self.root / "previous", tolerance=1, native_limit=None)
+        case = Path("teal/light/1x/enhanced")
+        path = case / "quick/slider-focus.png"
+        native = case / "adw/slider-focus.png"
+        self.draw(self.root / path, 0xff0000)
+        self.draw(self.root / native, 0x00ff00)
+        self.draw(args.baseline / path, 0x0000ff)
+        data = {"comparisons": []}
+        with redirect_stderr(io.StringIO()) as message:
+            compare_frame(args, data, path, case, "quick", "slider", "focus", 1, {"native": native})
+        self.assertIn(str(path), message.getvalue())
+        a, b = data["comparisons"]
+        self.assertFalse(a["failed"])
+        self.assertTrue(b["failed"])
+        self.assertEqual(b["actual"], str(path))
+        self.assertEqual((b["framework"], b["control"], b["state"]), ("quick", "slider", "focus"))
+        self.assertTrue((self.root / b["diff"]).is_file())
+        self.assertEqual((self.root / b["reference"]).read_bytes(), (args.baseline / path).read_bytes())
+
+    def test_matrix_has_references_before_use(self):
+        self.assertEqual(len(set(FRAMES)), 21)
+        cases = list(scenarios(["copies", "fallback", "profiles", "contrast"]))
+        names = set()
+        for case in cases:
+            self.assertNotIn(case.name, names)
+            for framework in ("gtk4", "qt6", "quick"):
+                if reference := case.reference(framework):
+                    self.assertIn(reference, names)
+            names.add(case.name)
+        self.assertEqual(cases[-1].name, "recovered")
+        covered = next(c for c in cases if c.name == "covered")
+        self.assertEqual(covered.expected("quick", "theme", False)["fallbackReason"], "high-contrast")
+        self.assertEqual(covered.expected("gtk3", "theme", False), {"highContrast": True, "dark": False})
+
+    def test_temporary_faults_restored_even_on_failure(self):
+        folder = self.root / "themes/harbor"
+        files = {folder / "themebridge.json": b'{"style":"user-harbor-daybreak","palette":{"dark":{"ink":"#123456"}}}',
+                 folder / "gtk-3.0/gtk.css": b"GTK 3", folder / "gtk-4.0/gtk.css": b"GTK 4"}
+        for path, content in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        for case in scenarios(["fallback", "profiles"]):
+            if not case.fault:
+                continue
+            with self.subTest(case=case.name), self.assertRaisesRegex(RuntimeError, "中断"):
+                with inject(case, folder, self.root):
+                    profile = folder / "themebridge.json"
+                    if case.fault == "missing":
+                        self.assertFalse(profile.exists())
+                        self.assertFalse((folder / "gtk-3.0/gtk.css").exists())
+                        self.assertEqual(case.expected("gtk4", "", False)["css"], "invalid")
+                    elif case.fault == "invalid":
+                        self.assertEqual(profile.read_text(), "{")
+                    elif case.fault == "invalid-field":
+                        self.assertEqual(json.loads(profile.read_text())["palette"]["dark"]["ink"], "red")
+                        expected = case.expected("qt5", "test", False, fields=True)
+                        self.assertEqual(expected["validationField"], "palette.dark.ink")
+                        self.assertEqual(expected["fallbackReason"], "invalid")
+                    elif case.fault == "unsupported-version":
+                        self.assertEqual(json.loads(profile.read_text())["version"], 2)
+                    else:
+                        self.assertNotEqual(json.loads(profile.read_text())["style"], HARBOR)
+                    raise RuntimeError("中断")
+            self.assertEqual({path: path.read_bytes() for path in files}, files)
+        with self.assertRaises(ValueError), inject(Case("bad", "enhanced", fault="missing"), folder, self.root):
+            self.fail("禁止修改内置主题")
