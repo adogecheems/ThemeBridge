@@ -258,10 +258,29 @@ def run():
     finally:
         for path, data in saved.items():
             path.write_bytes(data)
-    assert report.get_response_label("retry") == "重新检查"
-    report.set_close_response("retry")
-    report.close()
-    wait_for(lambda: win.get_visible_dialog() is None and not win._checking)
+    def retry(dialog):
+        assert dialog.get_response_label("retry") == "重新检查"
+        dialog.set_close_response("retry")
+        dialog.close()
+        wait_for(lambda: win.get_visible_dialog() is None and not win._checking)
+
+    # GTK 已恢复，Qt 仍有无效字段。复查须只显示当前错误并保留未应用的草稿。
+    damaged = json.loads(saved[profile])
+    damaged["mix"]["hover"] = True
+    try:
+        profile.write_text(json.dumps(damaged))
+        retry(report)
+        assert warning.get_revealed() and win.style_id == "soft" and win.dirty
+        warning.emit("button-clicked")
+        wait_for(lambda: win.get_visible_dialog() is not None)
+        report = win.get_visible_dialog()
+        body = report.get_extra_child().get_text()
+        assert "请检查字段 mix.hover" in body and "缺少 themebridge.json" not in body, body
+        assert "GTK 3" not in body and "GTK 4" not in body, body
+        shot("field-narrow")
+    finally:
+        profile.write_bytes(saved[profile])
+    retry(report)
     assert not warning.get_revealed() and win.style_id == "soft" and win.dirty
     assert win.active.get_subtitle().startswith("已应用")
     for engine in ("Qt 5/6 Widgets", "GTK 3", "GTK 4"):
