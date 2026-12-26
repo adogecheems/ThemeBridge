@@ -63,11 +63,34 @@ def run():
         assert library.buttons[win.style_id][1].shot.get_paintable() is images[win.style_id][1]
         return images[win.style_id][0].save_to_png_bytes().get_data()
 
+    def card_positions(entries, parent):
+        # 新建的按钮要等 GTK 完成分配后才有实际位置。
+        wait_for(lambda: all(button.get_mapped() and button.get_width() > 0
+                             for button, _ in entries.values()))
+        positions = []
+        for button, _ in entries.values():
+            ok, bounds = button.compute_bounds(parent)
+            assert ok
+            positions.append((round(bounds.get_x()), round(bounds.get_y()),
+                              round(bounds.get_width()), round(bounds.get_height())))
+        return positions
+
     sample = ROOT / "examples/harbor.tbtheme"
+    paper = ROOT / "examples/paper.tbtheme"
     first, second = "user-harbor-daybreak", "user-harbor-swell"
     library.select("soft")
     win.swatches["teal"].set_active(True)
     win.auto.set_active(False)
+    adwaita, = card_positions(library.families, library)
+    first_column, first_row, theme_width, theme_height = adwaita
+    variants = card_positions(library.buttons, library.cards)
+    assert len({x for x, *_ in variants}) == 3 and len({y for _, y, *_ in variants}) == 1
+    only_theme = library.families["Adwaita"][0]
+    assert win.import_button.grab_focus()
+    assert library.gallery.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    assert win.get_focus() == only_theme
+    only_theme.emit("clicked")
+    assert only_theme.get_active() and win.style_id == "soft"
     choose()
     assert win.get_visible_dialog() is None and not theme_folder().exists()
     invalid = Path.home() / "invalid.tbtheme"
@@ -88,16 +111,46 @@ def run():
     assert win.color_label.get_label() == "#006d70"
     assert all(label.get_label() == "就绪" for label in win.files.values())
     light = snapshot()
+    themes = card_positions(library.families, library)
+    assert themes[0] == adwaita, (adwaita, themes)
+    x, y, width, height = themes[1]
+    assert height == theme_height, themes
+    assert abs(x - first_column) >= width and y == first_row and abs(width - theme_width) <= 1, themes
+    assert card_positions(library.buttons, library.cards) == variants[:2]
+    # 导入后，方向键只移动焦点，激活卡片才会更改预览。
+    assert win.get_focus() == library.families["海港"][0]
+    library.gallery.emit("move-cursor", Gtk.MovementStep.VISUAL_POSITIONS, -1, False, False)
+    assert win.get_focus() == library.families["Adwaita"][0] and win.style_id == first
+    library.gallery.emit("move-cursor", Gtk.MovementStep.VISUAL_POSITIONS, 1, False, False)
+    assert win.get_focus() == library.families["海港"][0]
     library.next.emit("activated")
     assert win.style_label.get_label() == "海港 晨潮"
     win.modes.set_active_name("prefer-dark")
     assert win.color_label.get_label() == "#087f81" and snapshot() != light
     win.go_to(0)
     library.buttons[second][0].set_active(True)
+    assert win.import_button.grab_focus()
+    assert library.cards.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    choose(paper)
+    assert list(library.families) == ["Adwaita", "海港", "纸墨"]
+    assert win.style_id == "user-paper-reading" and win.dark
+    snapshot()
+    three = card_positions(library.families, library)
+    assert three[:2] == themes, (themes, three)
+    x, y, width, height = three[2]
+    assert x == first_column and y > first_row and (width, height) == (theme_width, theme_height), three
+    assert card_positions(library.buttons, library.cards) == variants[:1]
     library.families["Adwaita"][0].set_active(True)
     assert win.style_id == "soft" and win.palette.get_visible() and win.accent == "teal"
     library.families["海港"][0].set_active(True)
     assert win.style_id == second and win.dark
+    assert card_positions(library.buttons, library.cards) == variants[:2]
+    assert library.cards.child_focus(Gtk.DirectionType.TAB_BACKWARD)
+    assert win.get_focus() == library.buttons[second][0]
+    library.cards.emit("move-cursor", Gtk.MovementStep.VISUAL_POSITIONS, -1, False, False)
+    assert win.get_focus() == library.buttons[first][0] and win.style_id == second
+    # 让后面的跨进程导入仍能验证管理器发现新主题。
+    (theme_folder() / "paper.tbtheme").unlink()
     choose(sample)
     assert list(library.families) == ["Adwaita", "海港"]
     conflict = json.loads(sample.read_text())
@@ -135,7 +188,7 @@ def run():
     win.reset.emit("clicked")
     assert win.style_id == "enhanced" and not win.dirty and initial == desktop.explicit()
     # A second process can import and select a new family while the window is open.
-    subprocess.run([ROOT / "bin/themebridge", "import", ROOT / "examples/paper.tbtheme"], check=True)
+    subprocess.run([ROOT / "bin/themebridge", "import", paper], check=True)
     desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
     wait_for(lambda: win.style_id == "user-paper-reading")
     assert library.name == "纸墨" and win.palette.get_visible() and not win.dirty
@@ -144,7 +197,7 @@ def run():
     wait_for(lambda: win.style_id == "enhanced")
     win.close()
     assert not library.thumbnails.root.exists()
-    print("导入检查通过，已验证取消、错误、重复、变体记忆、明暗预览、两类强调色、应用与恢复。")
+    print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、应用与恢复。")
 
 
 if __name__ == "__main__":

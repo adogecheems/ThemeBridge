@@ -63,6 +63,7 @@ def run():
 
     header = win.import_button.get_ancestor(Adw.HeaderBar)
     assert header and header.get_title_widget() == win.title_bar
+    assert win.library.collection.get_title() == "主题"
     assert win.library.collection.get_header_suffix() is None
     assert win.import_button.get_mapped() and win.import_button.grab_focus()
     import_content = win.import_button.get_child()
@@ -85,11 +86,9 @@ def run():
         texture = example.shot.get_paintable()
         assert texture is win.library.hero.shot.get_paintable() is previews.images[style][0]
         assert win.library.buttons[style][1].shot.get_paintable() is previews.images[style][1]
-        if len(CATALOG.families) == 1:
-            assert button is None and example.get_width() == win.library.get_width()
-        else:
-            assert button.get_active()
-            assert abs(example.get_width() * .6 - example.get_height()) <= 1
+        assert button.get_active() and not example.large
+        assert sum(b.get_active() for b, _ in win.library.families.values()) == 1
+        assert sum(b.get_active() for b, _ in win.library.buttons.values()) == 1
         assert isinstance(texture, Gdk.Texture)
         png = texture.save_to_png_bytes().get_data()
         # The real switch and slider must use the requested GTK accent.
@@ -107,6 +106,12 @@ def run():
         assert len({previews.images[key][size].save_to_png_bytes().get_data()
                     for key in builtins}) == len(builtins)
     pink = snapshot("enhanced")
+    theme, example = win.library.families["Adwaita"]
+    assert theme.grab_focus() and win.get_focus() == theme
+    theme.emit("clicked")
+    assert theme.get_active() and win.style_id == "enhanced" and not win.dirty
+    if win.library.get_width() >= 460:
+        assert 0 < example.get_width() <= win.library.get_width() / 2
     # Cancel an active worker, then recover from a missing bundle using the cache.
     win.swatches["green"].set_active(True)
     wait_for(lambda: previews.process, timeout=3)
@@ -185,6 +190,9 @@ def run():
                     launch.assert_called_with(key)
     win.set_default_size(362, 690)
     flush("narrow")
+    assert example.get_width() == win.library.gallery.get_width()
+    assert all(0 < sample.shot.get_width() < sample.get_width()
+               for _, sample in [*win.library.families.values(), *win.library.buttons.values()])
     assert win.split.get_collapsed() and win.menu.get_visible()
     assert not import_content.get_label() and win.import_button.grab_focus()
     assert header.measure(Gtk.Orientation.HORIZONTAL, -1).minimum <= win.get_width()
@@ -204,7 +212,11 @@ def run():
     settings.a11y.set_boolean("high-contrast", True)
     if gtk_settings.find_property("gtk-interface-contrast"):
         gtk_settings.set_property("gtk-interface-contrast", Gtk.InterfaceContrast.MORE)
+    win.set_focus_visible(True)
+    assert theme.grab_focus() and theme.get_active() and win.get_focus() == theme
     flush("contrast")
+    if win.css.find_property("prefers-contrast"):
+        assert win.css.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
     assert not win.apply_button.get_sensitive()
     settings.a11y.set_boolean("high-contrast", False)
     if gtk_settings.find_property("gtk-interface-contrast"):

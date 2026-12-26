@@ -8,30 +8,48 @@ from .thumbnails import Thumbnails
 from .core import CATALOG, STYLES
 
 
-def grid(columns):
-    return Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                       column_spacing=8, row_spacing=8, min_children_per_line=1,
-                       max_children_per_line=columns)
-
-
 def card(title, compact, group):
-    button = Gtk.ToggleButton(css_classes=["card", "tb-variant"], hexpand=True)
+    button = Gtk.ToggleButton(css_classes=["flat", "tb-choice"], hexpand=True, valign=Gtk.Align.START)
     button.update_property([Gtk.AccessibleProperty.LABEL], [title])
     if group is not None:
         button.set_group(group)
     example = Sample(compact=compact)
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-    if not compact:
-        button.add_css_class("tb-theme")
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
     box.append(example)
-    line = Gtk.Box(spacing=6, margin_start=7, margin_end=7)
-    line.append(Gtk.Label(label=title, css_classes=["heading" if compact else "tb-heading"],
-                          xalign=0, hexpand=True, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
-                          lines=2, ellipsize=Pango.EllipsizeMode.END))
-    line.append(Gtk.Image(icon_name="object-select-symbolic", css_classes=["tb-check"]))
+    line = Gtk.Box(spacing=6, margin_start=2, margin_end=2, height_request=24, halign=Gtk.Align.START)
+    line.append(Gtk.Label(label=title, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                          max_width_chars=10, lines=2, ellipsize=Pango.EllipsizeMode.END))
+    line.append(Gtk.Image(icon_name="object-select-symbolic", pixel_size=13,
+                          valign=Gtk.Align.CENTER, css_classes=["tb-check"]))
     box.append(line)
     button.set_child(box)
     return button, example
+
+
+def grid(section, labels, *, compact, on_select):
+    def toggled(button, key):
+        if button.get_active():
+            on_select(key)
+        elif len(labels) == 1:
+            # A lone toggle has no GTK group to prevent deselection.
+            button.set_active(True)
+
+    # Replacing all children of a focused FlowBox can leave its keyboard
+    # cursor on a removed child. Give each new group its own cursor.
+    box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                      column_spacing=16, row_spacing=16, min_children_per_line=1,
+                      max_children_per_line=3 if compact else 2, css_classes=["tb-grid"])
+    cards = {}
+    first = None
+    for key, title in labels.items():
+        button, example = card(title, compact, first)
+        first = first or button
+        cards[key] = button, example
+        button.connect("toggled", toggled, key)
+        # The button itself handles focus, keyboard activation and selection.
+        box.append(Gtk.FlowBoxChild(child=button, focusable=False))
+    section.add(box)
+    return box, cards
 
 
 class ThemeLibrary(Gtk.Box):
@@ -40,12 +58,11 @@ class ThemeLibrary(Gtk.Box):
         self.on_change = on_change
         self.memory = {}
         self.hero = Sample(large=True)
-        self.collection = Adw.PreferencesGroup()
+        self.collection = Adw.PreferencesGroup(title="主题")
         self.append(self.collection)
         self.gallery = None
-        self.cards = grid(3)
+        self.cards = None
         self.variants = Adw.PreferencesGroup(title="变体")
-        self.variants.add(self.cards)
         self.append(self.variants)
         self.next = Adw.ActionRow(title="调整外观", activatable=True)
         self.next.add_prefix(Gtk.Image(icon_name="applications-graphics-symbolic"))
@@ -56,7 +73,6 @@ class ThemeLibrary(Gtk.Box):
         actions = Adw.PreferencesGroup()
         actions.add(self.next)
         self.append(actions)
-        self.buttons = {}
         self.rebuild(CATALOG.default)
 
     def rebuild(self, style):
@@ -68,57 +84,30 @@ class ThemeLibrary(Gtk.Box):
             self.memory = {name: key for name, key in self.memory.items()
                            if key in CATALOG.families.get(name, {})}
         self.thumbnails = Thumbnails(self.show_images)
-        self.families = {}
-        if len(CATALOG.families) == 1:
-            name = CATALOG.family_of(CATALOG.default)
-            self.collection.set_title(name)
-            self.gallery = Sample(large=True)
-            self.families[name] = (None, self.gallery)
-        else:
-            self.collection.set_title("主题")
-            self.gallery = grid(2)
-            first = None
-            for name in CATALOG.families:
-                button, example = card(name, False, first)
-                first = first or button
-                self.families[name] = (button, example)
-                button.connect("toggled", self._family_changed, name)
-                self.gallery.insert(button, -1)
-        self.collection.add(self.gallery)
+        names = {name: name for name in CATALOG.families}
+        self.gallery, self.families = grid(self.collection, names, compact=False, on_select=self._family_changed)
         self.name = None
         self.select(style)
 
-    def _family_changed(self, button, name):
-        if button.get_active() and name != self.name:
+    def _family_changed(self, name):
+        if name != self.name:
             self.select(self.memory.get(name, next(iter(CATALOG.families[name]))))
 
     def select(self, style):
         name = CATALOG.family_of(style)
         if name != self.name:
             self.name = name
-            family_button, _ = self.families[name]
-            if family_button is not None:
-                family_button.set_active(True)
-            self.cards.remove_all()
-            self.cards.set_max_children_per_line(min(3, len(CATALOG.families[name])))
-            self.buttons.clear()
-            first = None
-            for key, title in CATALOG.families[name].items():
-                button, example = card(title, True, first)
-                first = first or button
-                self.buttons[key] = (button, example)
-                button.connect("toggled", self._picked, key)
-                self.cards.insert(button, -1)
+            self.families[name][0].set_active(True)
+            if self.cards is not None:
+                self.variants.remove(self.cards)
+            self.cards, self.buttons = grid(self.variants, CATALOG.families[name],
+                                            compact=True, on_select=self._picked)
         self.buttons[style][0].set_active(True)
 
-    def _picked(self, button, key):
-        if button.get_active():
-            self.style_id = key
-            self.memory[self.name] = key
-            self.on_change()
-        elif len(self.buttons) == 1:
-            # A solitary toggle has no GTK radio group to keep it selected.
-            button.set_active(True)
+    def _picked(self, key):
+        self.style_id = key
+        self.memory[self.name] = key
+        self.on_change()
 
     def update_preview(self, accent, mode, dark, label):
         self.summary.set_label(f'{label}，{mode}')
