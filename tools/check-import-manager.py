@@ -75,6 +75,12 @@ def run():
                               round(bounds.get_width()), round(bounds.get_height())))
         return positions
 
+    def columns(grid, maximum):
+        # 小屏和高倍缩放下按可用宽度核对换行，单卡也要保留列宽。
+        gap = grid.get_column_spacing()
+        cell = grid.get_child_at_index(0).measure(Gtk.Orientation.HORIZONTAL, -1).natural
+        return max(1, min(maximum, (grid.get_width() + gap) // (cell + gap)))
+
     sample = ROOT / "examples/harbor.tbtheme"
     paper = ROOT / "examples/paper.tbtheme"
     first, second = "user-harbor-daybreak", "user-harbor-swell"
@@ -84,7 +90,9 @@ def run():
     adwaita, = card_positions(library.families, library)
     first_column, first_row, theme_width, theme_height = adwaita
     variants = card_positions(library.buttons, library.cards)
-    assert len({x for x, *_ in variants}) == 3 and len({y for _, y, *_ in variants}) == 1
+    count = columns(library.cards, 3)
+    assert len({x for x, *_ in variants}) == count, variants
+    assert len({y for _, y, *_ in variants}) == (len(variants) + count - 1) // count, variants
     only_theme = library.families["Adwaita"][0]
     assert win.import_button.grab_focus()
     assert library.gallery.child_focus(Gtk.DirectionType.TAB_FORWARD)
@@ -115,7 +123,11 @@ def run():
     assert themes[0] == adwaita, (adwaita, themes)
     x, y, width, height = themes[1]
     assert height == theme_height, themes
-    assert abs(x - first_column) >= width and y == first_row and abs(width - theme_width) <= 1, themes
+    assert abs(width - theme_width) <= 1, themes
+    if columns(library.gallery, 2) == 2:
+        assert abs(x - first_column) >= width and y == first_row, themes
+    else:
+        assert x == first_column and y >= first_row + theme_height, themes
     assert card_positions(library.buttons, library.cards) == variants[:2]
     # 导入后，方向键只移动焦点，激活卡片才会更改预览。
     assert win.get_focus() == library.families["海港"][0]

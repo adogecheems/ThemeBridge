@@ -378,6 +378,7 @@ class Window(Adw.ApplicationWindow):
             --accent-bg-color: {fill};
             --accent-fg-color: white;
           }}
+          window.tb-manager button.tb-choice .tb-check,
           window.tb-manager button.suggested-action:not(:disabled) {{
             background-color: oklab(from {fill} min(l, 0.565 + a * 0.11) a b);
           }}
