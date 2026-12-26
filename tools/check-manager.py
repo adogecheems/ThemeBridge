@@ -75,6 +75,23 @@ def run():
         gtk_settings.set_property("gtk-accent-color", tone)
     flush("library")
 
+    name = app.get_application_id()
+    assert win.logo.get_icon_name() == name and win.logo.get_pixel_size() == 28
+    assert (win.get_icon_name() or Gtk.Window.get_default_icon_name()) == name
+    win.about()
+    flush("about")
+    dialog = win.get_visible_dialog()
+    assert dialog.get_application_icon() == name
+    icons = Gtk.IconTheme.get_for_display(win.get_display())
+    assert icons.has_icon(name)
+    icon = icons.lookup_icon(name, None, 128, win.get_scale_factor(), win.get_direction(),
+                             Gtk.IconLookupFlags(0))
+    icon_file = icon.get_file()
+    assert icon_file and icon_file.get_basename() == f"{name}.svg"
+    assert Gdk.Texture.new_from_file(icon_file).get_width() == 128
+    dialog.close()
+    flush()
+
     header = win.import_button.get_ancestor(Adw.HeaderBar)
     assert header and header.get_title_widget() == win.title_bar
     assert win.library.collection.get_title() == "主题"
@@ -350,7 +367,7 @@ def run():
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
+    print("管理器检查通过，已验证应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
 
 
 if __name__ == "__main__":

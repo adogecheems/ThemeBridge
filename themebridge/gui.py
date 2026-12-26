@@ -7,7 +7,7 @@ from threading import Thread
 import gi
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Adw, Gtk, Gio, GLib, GObject, Pango
+from gi.repository import Adw, Gdk, Gtk, Gio, GLib, GObject, Pango
 
 from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
@@ -150,6 +150,16 @@ class Window(Adw.ApplicationWindow):
         Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
         return False
 
+    def do_realize(self):
+        Adw.ApplicationWindow.do_realize(self)
+        # 开发版的独立 SVG 没有图标主题尺寸，GTK 不会自动提供 X11 窗口图标。
+        if not Gtk.IconTheme.get_for_display(self.get_display()).get_icon_sizes(APP_ID):
+            try:
+                icon = Gdk.Texture.new_from_filename(str(ROOT / "assets" / f"{APP_ID}.svg"))
+            except GLib.Error:
+                return
+            self.get_surface().set_icon_list([icon])
+
     def _sidebar(self):
         self.tabs = (("view-grid-symbolic", "主题库"),
                      ("applications-graphics-symbolic", "外观"),
@@ -157,10 +167,9 @@ class Window(Adw.ApplicationWindow):
                      ("preferences-system-symbolic", "桌面集成"))
         panel = Adw.ToolbarView()
         self.split.set_sidebar(panel)
-        logo = Gtk.Image.new_from_file(str(ROOT / "assets" / f"{APP_ID}.svg"))
-        logo.set_pixel_size(28)
         brand = Gtk.Box(spacing=9)
-        brand.append(logo)
+        self.logo = picture(APP_ID, 28)
+        brand.append(self.logo)
         brand.append(Gtk.Label(label="ThemeBridge", css_classes=["tb-heading"]))
         panel.add_top_bar(Adw.HeaderBar(title_widget=brand))
         box = column()
@@ -589,13 +598,19 @@ class Window(Adw.ApplicationWindow):
     def about(self):
         dialog = Adw.AboutDialog(application_name="ThemeBridge", version=__version__,
             comments="在 GNOME 上统一 GTK 与 Qt 应用的外观。", developer_name="ThemeBridge",
-            application_icon="applications-graphics-symbolic")
+            application_icon=APP_ID)
         dialog.present(self)
 
 
 class Manager(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        icons = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        icons.add_search_path(str(ROOT / "assets"))
+        Gtk.Window.set_default_icon_name(APP_ID)
 
     def do_activate(self):
         win = self.get_active_window() or Window(self)
