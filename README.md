@@ -12,9 +12,16 @@
 
 [外观页](docs/manager.png)　[标准变体](docs/standard.png)　[架构和扩展方法](docs/architecture.md)　[深色主题库](docs/library-dark.png)　[深色预览](docs/manager-dark.png)　[项目看板和开发流程](AGENTS.md)　[构建依赖与运行时测试](tools/BUILD.md)
 
+## 安装和启动
+
+- **发行包**　由包管理器安装、更新和卸载程序、引擎、内置主题及一个应用菜单入口。安装后可搜索 ThemeBridge 或运行 `themebridge`。打包者请看[暂存发行包](tools/BUILD.md#为发行包暂存文件)。
+- **开发版**　从项目目录运行 `./bin/themebridge`。构建和应用主题都不会创建菜单入口。已有的开发版快捷方式可以继续使用。
+
+两种方式共用桌面集成。安装或启动程序不会切换主题，应用主题也不会安装程序。下文的命令以开发版为例，使用发行包时将 `./bin/themebridge` 换成 `themebridge`。
+
 ## 先预览
 
-在项目根目录执行以下命令。本机已构建时，直接运行最后一行即可。
+使用开发版时，在项目根目录执行以下命令。本机已构建时，直接运行最后一行即可。
 
 ```sh
 python3 tools/build.py
@@ -65,13 +72,15 @@ python3 tools/build.py --check
 
 ## 应用和恢复
 
-只有在管理器中点击“应用”并确认，或执行命令行 `apply`，才会部署主题及更改用户设置。首次应用会添加应用菜单入口，之后可搜索 ThemeBridge。**首次应用或恢复后需要重新登录**，使新启动的 Qt 应用继承正确的插件路径。已运行的应用可能需要重新打开。
+在管理器中点击“应用”并确认，或运行 `apply`，可启用当前用户的桌面集成。GTK 通过链接直接使用内置主题，Qt 加载当前程序提供的插件。个人主题仅生成所选变体的资源。应用和恢复都不会写入程序文件、图标或应用菜单。
 
-**Alpha 版本说明**　本次引擎改名不兼容旧版安装。已通过旧版 ThemeBridge 应用过主题时，请先用原管理器恢复桌面集成，再使用新构建。新版不会迁移或覆盖旧版安装记录。
+**首次应用、更换程序路径或恢复后请重新登录**，使新启动的 Qt 应用继承正确的插件路径。开发版使用当前项目的 `bin/themebridge` 和 `build/bundle/`，请保留这两个路径。要换到另一个目录或发行包，先关闭原管理器，再从新位置启动并应用一次。原来的恢复记录会保留。
 
 默认开启自动同步。GNOME 的强调色或明暗偏好改变后，监听进程在所选变体的 18 套 GTK 配色之间切换。Qt 插件自行读取 GNOME 设置。同步进程不会改写手动选择的其他 GTK 主题，高对比度开启时暂停切换。关闭自动同步只影响 GTK 联动，Qt 和原生 libadwaita 仍能响应系统设置。
 
-要退出集成，在“桌面集成”中选择“恢复并移除桌面集成”。恢复会撤销本工具写入且仍生效的设置，移除本工具部署的文件，保留项目源码。若管理器文件、主题链接或受管配置被修改，工具会指出冲突并停止覆盖。GTK 4 用户 CSS 只替换受管导入段，保留其他规则。
+要退出集成，在“桌面集成”中选择“恢复并移除桌面集成”。恢复会撤销仍由 ThemeBridge 管理的设置，移除主题链接、生成的个人主题资源和登录配置。管理器仍可使用，已导入的主题和手动更改会保留。若主题链接或受管文件已被修改，工具会指出冲突并停止覆盖。GTK 4 用户 CSS 只替换受管导入段，保留其他规则。
+
+**卸载软件或删除开发目录前，请先恢复桌面集成**，或从另一个保留的版本重新应用主题。若原程序已移除，也可从新位置运行 `restore`。
 
 以下命令可以单独使用。前三行只查看状态或预览。后三行分别执行应用、手动同步、恢复。
 
@@ -86,19 +95,30 @@ python3 tools/build.py --check
 
 用 `styles` 列出变体标识。只指定 `--style` 会保留系统配色和明暗模式，省略 `--style` 会保留当前可用的 ThemeBridge 变体。预览目标包括 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`apply` 省略颜色或模式时沿用 GNOME 当前值，传入 `--no-sync` 可关闭 GTK 自动同步。使用 `./bin/themebridge --help` 查看命令。
 
+### 迁移旧版自动安装的副本
+
+如果新版的 `status` 显示“待迁移”，请关闭原管理器，从要保留的新版运行一次以下命令。
+
+```sh
+./bin/themebridge migrate
+```
+
+迁移会先核对旧安装清单、菜单入口、主题链接和登录配置。通过后移除旧版自动复制的程序及其用户菜单入口，将 GTK、Qt 和同步路径改到新版，保留当前桌面选择、自动同步开关和最初的恢复记录。已有的开发版快捷方式不受影响。完成后请重新登录。没有旧副本时无需迁移。
+
+仅支持引擎更名后的第 2 版安装记录。更早版本请先用原管理器恢复桌面集成。检测到手动修改时会保留原文件并停止迁移。`apply` 和 `restore` 不会自动迁移。
+
 ### 默认写入范围
 
 所有路径均位于当前用户目录中，遵循 XDG 目录设置。已有的独立主题和插件安装保持原样。
 
 | 位置 | 用途 |
 | --- | --- |
-| `~/.local/share/themebridge/` | 管理器、主题包、预览程序和用于恢复的安装记录 |
-| `~/.local/share/themes/ThemeBridge-*` | 指向各颜色和明暗版本的链接 |
+| `~/.local/share/themebridge/` | 桌面集成记录 `.themebridge-integration.json` 和所选个人变体的生成资源 |
+| `~/.local/share/themes/ThemeBridge-*` | 指向当前程序的内置主题或已生成个人主题的链接 |
 | `~/.config/themebridge/themes/` | 导入的个人主题配置，恢复桌面设置后仍保留 |
 | `~/.config/gtk-4.0/gtk.css` | 为 libadwaita 应用导入强调色增强规则 |
 | `~/.config/environment.d/99-themebridge.conf` | Qt Widgets 与 Qt Quick 共用的样式键 `ThemeBridgeQt` 和插件搜索路径 |
 | `~/.config/autostart/themebridge-sync.desktop` | 启用同步时在 GNOME 登录后监听设置 |
-| `~/.local/share/applications/io.github.themebridge.Manager.desktop` | 应用菜单入口 |
 | `~/.cache/themebridge/` | 避免并发部署或重复启动的锁文件 |
 | `org.gnome.desktop.interface` | 按需设置 gtk-theme、accent-color、color-scheme |
 
@@ -128,7 +148,7 @@ python3 tools/build.py --check
 
 [共享参数](tokens.json) 定义九组系统强调色和默认尺寸、混色比例。[内置主题文件](builtins/) 定义明暗色板及各变体的差异。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。libadwaita 的常规控件跟随变体，连体按钮、窗口控制按钮等保留原生形状。
 
-[图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[部署与恢复](themebridge/install.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [ThemeBridge GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [ThemeBridge Qt](engines/themebridge-qt/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
+[图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[桌面集成与恢复](themebridge/integration.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [ThemeBridge GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [ThemeBridge Qt](engines/themebridge-qt/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
 
 ```sh
 python3 tools/tokens.py --check

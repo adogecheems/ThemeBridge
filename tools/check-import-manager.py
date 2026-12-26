@@ -188,15 +188,19 @@ def run():
     assert "已存在" in error.get_body() and win.style_id == first
     error.close()
     wait_for(lambda: win.get_visible_dialog() is None)
-    assert initial == desktop.explicit() and not win.store.installed
+    assert initial == desktop.explicit() and not win.store.integrated
     assert win.active.get_subtitle() == "未应用" and not win.theme_warning.get_revealed()
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
     dialog.set_close_response("ok")
-    dialog.close()
-    wait_for(lambda: win.get_visible_dialog() is None)
-    assert win.store.installed and win.style_id == first and desktop.current()["accent-color"] == "pink"
+    with patch("themebridge.gui.start_watcher") as start:
+        dialog.close()
+        wait_for(lambda: win.get_visible_dialog() is None)
+        start.assert_not_called()
+    assert win.store.integrated and win.style_id == first and desktop.current()["accent-color"] == "pink"
+    assert not win.store.autostart.exists()
+    assert not list((win.store.data / "applications").glob("*.desktop"))
     wait_for(lambda: not win._checking)
     assert win.active.get_subtitle().startswith("已应用") and not win.theme_warning.get_revealed()
     # 修改草稿不重新检查，进入桌面集成时仍按已应用的主题检查。
@@ -220,7 +224,7 @@ def run():
         xid = GdkX11.X11Surface.get_xid(win.get_surface())
         subprocess.run(["import", "-window", str(xid), str(dest / f"{label}.png")], check=True)
 
-    # 仅在隔离安装中制造三种故障，检查诊断能区分各个引擎并且不修复文件。
+    # 仅在临时主题目录中制造三种故障，检查诊断能区分各个引擎并且不修复文件。
     deployed = win.store.runtime / "themes" / desktop.current()["gtk-theme"]
     assert deployed.resolve().is_relative_to(Path.home())
     profile = deployed / "themebridge.json"
@@ -307,7 +311,9 @@ def run():
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)
     win.go_to(0)
     win.commit(True)
-    assert initial == desktop.explicit() and not win.store.installed
+    assert initial == desktop.explicit() and not win.store.integrated
+    assert not list((win.store.data / "applications").glob("*.desktop"))
+    assert app.get_active_window() == win and win.get_visible()
 
     # A second import also drops stale family choices and supports a single variant.
     (theme_folder() / "harbor.tbtheme").unlink()

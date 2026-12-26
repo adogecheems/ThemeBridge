@@ -47,7 +47,7 @@ class CapabilityTests(unittest.TestCase):
 
         out = io.StringIO()
         with (patch.object(cli, "Desktop", side_effect=AssertionError),
-              patch.object(cli, "Installation", side_effect=AssertionError),
+              patch.object(cli, "DesktopIntegration", side_effect=AssertionError),
               patch("sys.argv", ["themebridge", "capabilities", "--style", "soft", "--framework", "quick",
                                  "--drawing-style", "future", "--effect", "button.gradient", "--json"]),
               redirect_stdout(out)):

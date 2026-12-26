@@ -11,7 +11,7 @@ from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATA
                    STYLES, import_theme, selected_style)
 from .diagnostics import diagnose
 from .engines import ENGINES
-from .install import Installation
+from .integration import DesktopIntegration
 from .packages import identifier
 from .sync import start_watcher, watch
 
@@ -39,18 +39,28 @@ def parser():
     commands.add_parser("status", help="查看桌面设置、主题诊断和主题包状态")
     preview = commands.add_parser("preview", help="在隔离环境中预览原生控件")
     preview.add_argument("framework", choices=FRAMEWORKS)
-    apply = commands.add_parser("apply", help="为当前用户安装或更新主题并应用设置")
+    apply = commands.add_parser("apply", help="为当前用户应用主题并配置桌面集成")
     for command in (preview, apply):
         command.add_argument("--style", choices=STYLES, help="风格，省略时保留当前风格")
         command.add_argument("--accent", choices=ACCENTS, help="强调色，省略时保留 GNOME 设置")
         command.add_argument("--scheme", choices=SCHEMES, help="外观模式，省略时保留 GNOME 设置")
     apply.add_argument("--no-sync", action="store_true", help="关闭自动切换 GTK 主题")
-    commands.add_parser("restore", help="恢复之前的设置并移除本程序部署的文件")
+    commands.add_parser("restore", help="恢复之前的主题并移除桌面集成")
+    migration = "迁移旧版桌面集成，移除旧版受管程序副本和菜单入口，保留当前桌面设置"
+    commands.add_parser("migrate", help=migration, description=migration)
     commands.add_parser("sync", help="根据 GNOME 当前设置切换一次 GTK 主题")
     commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
     processes = commands.add_parser("processes", help="检查当前用户运行中的应用是否加载主题引擎")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
     return p
+
+
+def _start_sync(app):
+    if app.autostart.is_file():
+        try:
+            start_watcher(app)
+        except OSError as exc:
+            print(f"暂时无法启动自动同步，重新登录时将重试。{exc}", file=sys.stderr)
 
 
 def main():
@@ -77,7 +87,7 @@ def main():
                     metrics = CATALOG.resolve(key)["metrics"]
                     print(f"  {key:14} {name}，控件 {metrics['controlHeight']} px，圆角 {metrics['radius']} px")
             return 0
-        app = Installation(Desktop())
+        app = DesktopIntegration(Desktop())
         current = app.desktop.current()
         if args.command == "status":
             print("GNOME", current["accent-color"], current["color-scheme"])
@@ -87,7 +97,10 @@ def main():
             print("GTK", current["gtk-theme"])
             print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
             print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
-            print("ThemeBridge", "已安装" if app.installed else "未安装")
+            if app.legacy:
+                print("桌面集成 待迁移，请使用新版运行 themebridge migrate")
+            else:
+                print("桌面集成", "已配置" if app.integrated else "未配置")
             print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
             validate(BUNDLE, entry[0] if entry else None)
             print("本地引擎", "、".join(ENGINES))
@@ -99,12 +112,19 @@ def main():
                           (args.scheme or current["color-scheme"]) == "prefer-dark",
                           args.style or selected_style(current["gtk-theme"])).wait()
         elif args.command == "apply":
+            relogin = app.paths_changed
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
-            if not args.no_sync:
-                start_watcher(app)
-            print(f"已应用 {target}。首次安装后请重新登录，让 Qt 应用加载新插件。")
+            print(f"已应用 {target}。" + ("请重新登录，让 Qt 设置生效。" if relogin else ""))
+            _start_sync(app)
+        elif args.command == "migrate":
+            if app.migrate():
+                print("已迁移桌面集成，移除旧版受管程序副本和菜单入口，保留当前桌面设置。"
+                      "请重新登录，让 Qt 设置生效。")
+                _start_sync(app)
+            else:
+                print("没有需要迁移的旧版桌面集成。")
         elif args.command == "restore":
-            print("已恢复。重新登录后 Qt 将使用原有设置。" if app.restore() else "没有需要恢复的安装。")
+            print("已恢复。重新登录后 Qt 将使用原有设置。" if app.restore() else "没有需要恢复的桌面集成。")
         elif args.command == "sync":
             print("已切换 GTK 主题" if app.sync() else "未更改 GTK 主题")
         elif args.command == "watch":
