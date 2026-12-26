@@ -7,6 +7,8 @@ Rectangle {
     id: groove
     required property T.Control control
     required property bool horizontal
+    required property bool pressed
+    readonly property bool active: control.enabled && (control.hovered || pressed)
     required property real start
     required property real end
     required property real handleSize
@@ -19,8 +21,9 @@ Rectangle {
     x: control.leftPadding + (control.availableWidth - width) / 2
     y: control.topPadding + (control.availableHeight - height) / 2
     radius: 2
-    color: ThemeBridge.track
-    opacity: control.enabled ? 1 : 0.48
+    readonly property real strength: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
+    color: active && !ThemeBridge.highContrast ? ThemeBridge.troughHover
+           : ThemeBridge.trough.alpha(ThemeBridge.trough.a * strength)
 
     Rectangle {
         readonly property real low: Math.min(groove.start, groove.end)
@@ -30,7 +33,11 @@ Rectangle {
         width: groove.horizontal ? span * groove.width : groove.width
         height: groove.horizontal ? groove.height : span * groove.height
         radius: 2
-        color: ThemeBridge.highContrast && Qt.colorEqual(groove.control.palette.accent, ThemeBridge.accent)
-               ? ThemeBridge.primary : groove.control.palette.accent
+        color: {
+            let accent = groove.control.palette.accent
+            if (Qt.colorEqual(accent, ThemeBridge.accent))
+                accent = ThemeBridge.highContrast ? ThemeBridge.primary : groove.active ? ThemeBridge.accentHover : ThemeBridge.accent
+            return groove.control.enabled ? accent : Qt.tint(groove.control.palette.window, accent.alpha(accent.a * groove.strength))
+        }
     }
 }

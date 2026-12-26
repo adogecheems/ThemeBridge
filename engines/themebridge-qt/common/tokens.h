@@ -29,7 +29,7 @@ struct Style {
     Palette light, dark;
 };
 inline constexpr Style styles[] = {
-    {"enhanced", 9, 12, 34, 46, 13, 13, 28, 34, 54, {
+    {"enhanced", 9, 12, 34, 46, 10, 11, 25, 31, 54, {
         "ThemeBridge-blue", "ThemeBridge-blue-dark",
         "ThemeBridge-teal", "ThemeBridge-teal-dark",
         "ThemeBridge-green", "ThemeBridge-green-dark",
@@ -43,7 +43,7 @@ inline constexpr Style styles[] = {
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
     },
-    {"soft", 20, 22, 44, 56, 5, 9, 18, 24, 28, {
+    {"soft", 20, 22, 44, 56, 5, 8, 16, 21, 23, {
         "ThemeBridge-soft-blue", "ThemeBridge-soft-blue-dark",
         "ThemeBridge-soft-teal", "ThemeBridge-soft-teal-dark",
         "ThemeBridge-soft-green", "ThemeBridge-soft-green-dark",

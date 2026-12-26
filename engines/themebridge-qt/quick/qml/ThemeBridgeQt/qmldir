@@ -31,6 +31,7 @@ Frame 6.0 Frame.qml
 Frame 2.0 Frame.qml
 GroupBox 6.0 GroupBox.qml
 GroupBox 2.0 GroupBox.qml
+internal HandleShadow HandleShadow.qml
 HorizontalHeaderView 2.15 HorizontalHeaderView.qml
 HorizontalHeaderView 6.0 HorizontalHeaderView.qml
 HorizontalHeaderViewDelegate 6.10 HeaderDelegate.qml

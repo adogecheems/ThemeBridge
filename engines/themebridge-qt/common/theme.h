@@ -17,9 +17,10 @@ struct ThemeBridgeColors
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
-    QColor hover, buttonHover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected;
-    QColor selectedText, accent, accentText;
-    QColor primary, ink, focus, fieldFocus, thumb, track;
+    QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;
+    QColor buttonHover, buttonPressed, accent, accentText, accentHover, accentPressed;
+    QColor primary, primaryHover, primaryPressed, ink, focus, fieldFocus;
+    QColor thumb, track, trough, troughHover, troughPressed, knob;
 
     static ThemeBridgeColors from(const QString &name, bool dark, bool highContrast, bool animate,
                           const QString &gtkTheme);
@@ -72,19 +73,28 @@ public:
     THEMEBRIDGE_ROLE(QColor, sidebar)
     THEMEBRIDGE_ROLE(QColor, hover)
     THEMEBRIDGE_ROLE(QColor, buttonHover)
+    THEMEBRIDGE_ROLE(QColor, buttonPressed)
     THEMEBRIDGE_ROLE(QColor, pressed)
     THEMEBRIDGE_ROLE(QColor, selectionOverlay)
     THEMEBRIDGE_ROLE(QColor, selected)
     THEMEBRIDGE_ROLE(QColor, selectedHover)
     THEMEBRIDGE_ROLE(QColor, selectedText)
     THEMEBRIDGE_ROLE(QColor, accent)
+    THEMEBRIDGE_ROLE(QColor, accentHover)
+    THEMEBRIDGE_ROLE(QColor, accentPressed)
     THEMEBRIDGE_ROLE(QColor, accentText)
     THEMEBRIDGE_ROLE(QColor, primary)
+    THEMEBRIDGE_ROLE(QColor, primaryHover)
+    THEMEBRIDGE_ROLE(QColor, primaryPressed)
     THEMEBRIDGE_ROLE(QColor, ink)
     THEMEBRIDGE_ROLE(QColor, focus)
     THEMEBRIDGE_ROLE(QColor, fieldFocus)
     THEMEBRIDGE_ROLE(QColor, thumb)
     THEMEBRIDGE_ROLE(QColor, track)
+    THEMEBRIDGE_ROLE(QColor, trough)
+    THEMEBRIDGE_ROLE(QColor, troughHover)
+    THEMEBRIDGE_ROLE(QColor, troughPressed)
+    THEMEBRIDGE_ROLE(QColor, knob)
 #undef THEMEBRIDGE_ROLE
 signals:
     void changed();

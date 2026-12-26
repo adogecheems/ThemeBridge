@@ -12,7 +12,7 @@ QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
 from themebridge import rules
 from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, load_catalog, validate_tokens
-from themebridge.custom_gtk import render_tokens
+from themebridge.custom_gtk import render_tokens, suggested_color
 
 NOTICE = "Generated from tokens.json and built-in .tbtheme files by tools/tokens.py. Do not edit."
 
@@ -95,7 +95,12 @@ def render_sass(data):
     for name in ACCENTS:
         colors = [data["accents"][name][k] for k in COLORS]
         sass.append(f"  '{name}': ({', '.join(colors)}),")
-    sass.extend([");", "$colors: map.get($palette, '@ACCENT@');",
+    sass.extend([");", "$suggested: ("])
+    for name in ACCENTS:
+        fill = data["accents"][name]["fill"]
+        sass.append(f"  '{name}': {suggested_color(fill)},")
+    sass.extend([");", "$primary: map.get($suggested, '@ACCENT@');",
+                 "$colors: map.get($palette, '@ACCENT@');",
                  "$fill: list.nth($colors, 1);", "$light: list.nth($colors, 2);",
                  "$dark: list.nth($colors, 3);", ""])
     for name in METRICS + MIX:

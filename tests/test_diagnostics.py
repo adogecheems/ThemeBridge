@@ -50,7 +50,10 @@ class DiagnosticTests(unittest.TestCase):
 
         data = self.enterContext(tempfile.TemporaryDirectory())
         with patch.dict(os.environ, XDG_DATA_HOME=data), patch.object(diagnostics, "_probe", side_effect=probe):
-            result = diagnostics.diagnose(current, False)
+            report = diagnostics.check_theme(current, False)
+        self.assertIn("GTK 3", report.problems)
+        self.assertNotIn("Qt", report.problems)
+        result = report.details
         self.assertIn("Qt 5 Widgets　无法实测", result)
         self.assertIn("请求不一致", result)
         self.assertIn("GTK 3　回退到系统 Adwaita", result)
@@ -72,7 +75,9 @@ class DiagnosticTests(unittest.TestCase):
 
         data = self.enterContext(tempfile.TemporaryDirectory())
         with patch.dict(os.environ, XDG_DATA_HOME=data), patch("subprocess.run", side_effect=run):
-            result = diagnostics.diagnose({"gtk-theme": theme}, False)
+            report = diagnostics.check_theme({"gtk-theme": theme}, False)
+        self.assertFalse(report.problems)
+        result = report.details
         self.assertIn("GTK 3　检查超时", result)
         self.assertIn("GTK 4　已加载", result)
         self.assertIn("Qt 5/6 Widgets　已加载", result)
@@ -83,8 +88,40 @@ class DiagnosticTests(unittest.TestCase):
         name = "ThemeBridge-blue"
         (root / "themes" / name).symlink_to(root / "themebridge/themes/ThemeBridge-soft-blue")
         with patch.object(diagnostics, "_probe") as probe:
-            self.assertIn("主题链接指向其他目录", diagnostics._gtk("4", name, "标准增强", root, {}))
+            report = diagnostics._gtk("4", name, "标准增强", root, {})
+            self.assertTrue(report.has_problem)
+            self.assertIn("主题链接指向其他目录", report.details)
             probe.assert_not_called()
+
+    def test_only_confirmed_load_problems_trigger_feedback(self):
+        data = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, XDG_DATA_HOME=data))
+        theme = "ThemeBridge-blue"
+
+        def probe(cmd, env):
+            if cmd[-1] == "--diagnose":
+                if reason is None:
+                    return None
+                return json.dumps({"requestedTheme": name, "styleId": "enhanced",
+                                   "fallbackReason": reason if cmd[0].name == "qt5" else ""})
+            return gtk if cmd[2] == "4" else "ok"
+
+        for name, contrast, reason, gtk, problem in (
+                (theme, False, "", "ok", False),
+                (theme, False, None, "no-display", False),
+                (theme, True, "high-contrast", "invalid", False),
+                ("Adwaita", False, "unknown", "missing", False),
+                (theme, False, "missing", "ok", True),
+                (theme, False, "invalid", "no-display", True),
+                (theme, False, "", "missing", True),
+                (theme, False, "", "mismatch", True)):
+            with self.subTest(name=name, contrast=contrast, reason=reason, gtk=gtk):
+                with patch.object(diagnostics, "_probe", side_effect=probe):
+                    current = {"gtk-theme": name}
+                    report = diagnostics.check_theme(current, contrast)
+                    self.assertEqual(bool(report.problems), problem, report.details)
+                    self.assertNotIn("已加载", report.problems)
+                    self.assertEqual(report.details, diagnostics.diagnose(current, contrast))
 
     @unittest.skipUnless((ROOT / "build/bundle/samples/qt6").is_file(), "请先构建主题包")
     def test_status_probes_real_plugins_without_repairing_the_profile(self):

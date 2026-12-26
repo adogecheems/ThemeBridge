@@ -2,11 +2,13 @@
 #include "complex.h"
 #include <QAbstractItemView>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRadialGradient>
 #include <QMdiSubWindow>
 #include <QStyleOption>
 
 namespace {
-constexpr int knobSize = 20;
+constexpr int knobSize = ThemeBridgeColors::indicatorSize;
 constexpr int splitWidth = 22;
 
 bool inView(const QWidget *w)
@@ -49,6 +51,38 @@ void chevron(QPainter *p, const QRect &rect, QColor color, bool up = false)
 }
 } // namespace
 
+void ComplexStyle::drawKnob(QPainter *p, const QRectF &bounds, const QColor &color, bool shadow)
+{
+    p->setPen(Qt::NoPen);
+    if (shadow) {
+        // Radial falloff approximates the 4px blur of Adwaita's 20px disc.
+        // Keep all distances in logical pixels, including its 2px offset.
+        const auto center = bounds.center() + QPointF(0, 2);
+        const qreal radius = bounds.width() / 2 + 6;
+        QRadialGradient shade(center, radius);
+        shade.setColorAt(0.375, QColor(0, 0, 6, 51));
+        shade.setColorAt(0.5, QColor(0, 0, 6, 42));
+        shade.setColorAt(0.625, QColor(0, 0, 6, 24));
+        shade.setColorAt(0.75, QColor(0, 0, 6, 7));
+        shade.setColorAt(0.875, QColor(0, 0, 6, 1));
+        shade.setColorAt(1, QColor(0, 0, 6, 0));
+        p->setBrush(shade);
+        p->drawEllipse(center, radius, radius);
+    }
+    p->setBrush(color);
+    p->drawEllipse(bounds);
+}
+
+void ComplexStyle::clipTrack(QPainter *p, const QRectF &track, const QRectF &knob)
+{
+    // Disabled controls fade as a group. Do not let the track show through
+    // the translucent knob when the two shapes are painted separately.
+    QPainterPath mask;
+    mask.addRect(track);
+    mask.addEllipse(knob);
+    p->setClipPath(mask, Qt::IntersectClip);
+}
+
 int ComplexStyle::pixelMetric(PixelMetric metric, const QStyleOption *o, const QWidget *w) const
 {
     switch (metric) {
@@ -60,7 +94,7 @@ int ComplexStyle::pixelMetric(PixelMetric metric, const QStyleOption *o, const Q
     case PM_ScrollView_ScrollBarOverlap: return 0;
     case PM_SliderLength:
     case PM_SliderControlThickness: return knobSize;
-    case PM_SliderThickness: return knobSize + 4;
+    case PM_SliderThickness: return knobSize + 14;
     case PM_ComboBoxFrameWidth:
     case PM_SpinBoxFrameWidth: return 2;
     case PM_MenuButtonIndicator:
@@ -148,8 +182,17 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
         // Fusion pads the cross axis for its own handle. A circular knob
         // should keep its aspect ratio for both ticked and plain sliders.
         const int side = qMin(handle.width(), handle.height());
-        return QRect(handle.x() + (handle.width() - side) / 2,
-                     handle.y() + (handle.height() - side) / 2, side, side);
+        QRect knob(handle.x() + (handle.width() - side) / 2,
+                   handle.y() + (handle.height() - side) / 2, side, side);
+        // Center an unticked slider without moving it along the drag axis.
+        const auto *slider = qstyleoption_cast<const QStyleOptionSlider *>(o);
+        if (slider && slider->tickPosition == QSlider::NoTicks) {
+            if (slider->orientation == Qt::Horizontal)
+                knob.moveTop(r.y() + (r.height() - side) / 2);
+            else
+                knob.moveLeft(r.x() + (r.width() - side) / 2);
+        }
+        return knob;
     } else if (cc == CC_ScrollBar) {
         if (const auto *s = qstyleoption_cast<const QStyleOptionSlider *>(o)) {
             const bool horizontal = s->orientation == Qt::Horizontal;
@@ -311,7 +354,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
     } else if (const auto *combo = cc == CC_ComboBox ? qstyleoption_cast<const QStyleOptionComboBox *>(o) : nullptr) {
         if (combo->frame && show(SC_ComboBoxFrame)) {
             const QColor normal = combo->editable ? c.field : c.button;
-            surface(p, o->rect, c.radius, down ? c.pressed : hovered ? c.buttonHover : normal);
+            surface(p, o->rect, c.radius, down ? c.buttonPressed : hovered ? c.buttonHover : normal);
             ring(o->rect, c.radius, focus);
         }
         if (show(SC_ComboBoxArrow))
@@ -350,7 +393,8 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
         const QColor normal = flat ? QColor(Qt::transparent) : c.button;
         const QColor on = checked ? buttonFill(w, c.selectionOverlay, c.highContrast ? c.primary : c.pressed, hovered)
                                   : normal;
-        const QColor pressedFill = checked && c.highContrast ? c.primary.darker(110) : c.pressed;
+        const QColor pressedFill = checked ? (c.highContrast ? c.primary : c.pressed)
+                                           : flat ? c.pressed : c.buttonPressed;
         const QColor fill = down ? pressedFill : checked ? on : buttonFill(w, normal, flat ? c.hover : c.buttonHover, hovered);
         if (split && (down || hovered)) {
             surface(p, o->rect, c.radius, on);
@@ -440,8 +484,11 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                 tick.subControls = SC_SliderTickmarks;
                 ThemeBridgeBase::drawComplexControl(CC_Slider, &tick, p, w);
             }
-            const QRect handle = part(SC_SliderHandle);
-            const QPointF center = QRectF(handle).center();
+            const QRectF handle = part(SC_SliderHandle);
+            const QPointF center = handle.center();
+            const bool hot = hovered || down;
+            if (!enabled)
+                p->setOpacity(p->opacity() * (c.highContrast ? 0.4 : 0.5));
             if (show(SC_SliderGroove)) {
                 QRectF track(part(SC_SliderGroove));
                 if (horizontal) {
@@ -451,21 +498,31 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                     track.setWidth(4);
                     track.moveLeft(center.x() - 2);
                 }
-                surface(p, track, 2, c.track);
+                // Paint disjoint halves so disabled fills do not blend with the trough.
+                QRectF start = track, end = track;
                 if (horizontal) {
-                    if (s->upsideDown) track.setLeft(center.x());
-                    else track.setRight(center.x());
+                    start.setRight(center.x());
+                    end.setLeft(center.x());
                 } else {
-                    if (s->upsideDown) track.setTop(center.y());
-                    else track.setBottom(center.y());
+                    start.setBottom(center.y());
+                    end.setTop(center.y());
                 }
-                surface(p, track, 2, enabled ? (c.highContrast ? c.primary : c.accent) : c.disabled);
+                p->save();
+                if (!enabled && show(SC_SliderHandle))
+                    clipTrack(p, track, handle);
+                surface(p, s->upsideDown ? start : end, 2, hot ? c.troughHover : c.trough);
+                surface(p, s->upsideDown ? end : start, 2,
+                        c.highContrast ? c.primary : hot ? c.accentHover : c.accent);
+                p->restore();
             }
             if (show(SC_SliderHandle)) {
-                const bool hot = active(SC_SliderHandle) && (hovered || down);
-                surface(p, handle.translated(0, 1), knobSize / 2, QColor(0, 0, 6, 24));
-                surface(p, handle, knobSize / 2, enabled ? QColor(Qt::white) : c.button,
-                        hot || keyboard ? c.focus : c.border, hot || keyboard ? 2 : 1);
+                drawKnob(p, handle, hot ? c.accentText : c.knob, enabled && !c.highContrast);
+                const qreal stroke = keyboard ? 2 : 1;
+                const auto edge = keyboard ? c.focus : c.highContrast ? c.border : QColor(0, 0, 6, 26);
+                p->setPen(QPen(edge, stroke));
+                p->setBrush(Qt::NoBrush);
+                const qreal offset = stroke / 2;
+                p->drawEllipse(handle.adjusted(-offset, -offset, offset, offset));
             }
         }
     } else if (const auto *group = cc == CC_GroupBox ? qstyleoption_cast<const QStyleOptionGroupBox *>(o) : nullptr) {

@@ -5,6 +5,9 @@
 
 class ComplexStyle : public ThemeBridgeBase
 {
+protected:
+    static void drawKnob(QPainter *painter, const QRectF &bounds, const QColor &color, bool shadow);
+    static void clipTrack(QPainter *painter, const QRectF &track, const QRectF &knob);
 public:
     int pixelMetric(PixelMetric metric, const QStyleOption *option = nullptr,
                     const QWidget *widget = nullptr) const override;

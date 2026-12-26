@@ -63,21 +63,23 @@ class ThemeBridgeStyle final : public ComplexStyle
         const bool flat = b.features & QStyleOptionButton::Flat;
         QColor bg = b.palette.button().color(), fg = b.palette.buttonText().color();
         if (primary) {
-            bg = down ? c.primary.darker(122) : buttonFill(w, c.primary, c.primary.darker(110), hover);
+            bg = !enabled && !c.highContrast ? c.accent
+                : down ? c.primaryPressed : buttonFill(w, c.primary, c.primaryHover, hover);
             fg = c.accentText;
         } else if (checked) {
             const auto active = c.highContrast ? c.primary : c.pressed;
             bg = down ? active : buttonFill(w, c.selectionOverlay, active, hover);
             fg = c.selectedText;
         } else {
-            bg = down ? c.pressed : buttonFill(w, flat ? QColor(Qt::transparent) : bg,
-                                               flat ? c.hover : c.buttonHover, hover);
+            bg = down ? (flat ? c.pressed : c.buttonPressed)
+                      : buttonFill(w, flat ? QColor(Qt::transparent) : bg, flat ? c.hover : c.buttonHover, hover);
             if (down || hover) fg = c.text;
+            if (!enabled) fg = b.palette.color(QPalette::Active, QPalette::ButtonText);
         }
 
         p->save();
         if (!enabled)
-            p->setOpacity(p->opacity() * 0.55);
+            p->setOpacity(p->opacity() * (c.highContrast ? 0.4 : 0.5));
         surface(p, b.rect, c.radius, bg, c.text, c.highContrast && !flat ? 1 : 0);
         if (keyboardFocus(&b))
             surface(p, b.rect.adjusted(2, 2, -2, -2), c.radius - 2,
@@ -137,21 +139,30 @@ class ThemeBridgeStyle final : public ComplexStyle
     {
         const auto &c = colors();
         const bool on = o->state & State_On;
-        const bool hover = o->state & State_MouseOver;
+        const bool enabled = o->state & State_Enabled;
+        const bool hover = enabled && (o->state & State_MouseOver);
+        const bool down = enabled && (o->state & State_Sunken);
         const auto track = QRectF(alignedRect(o->direction, Qt::AlignCenter,
                                                QSize(c.switchWidth, c.switchHeight), o->rect));
-        p->save();
-        if (!(o->state & State_Enabled))
-            p->setOpacity(p->opacity() * 0.48);
-        const QColor fill = on ? (c.highContrast ? c.primary : c.accent) : hover ? c.hover : c.highContrast ? c.button : c.border;
-        surface(p, track, c.switchHeight/2, fill, hover ? c.focus : c.text, hover || c.highContrast ? 1 : 0);
         const qreal pos = switchPosition(w, on);
-        const qreal width = c.indicatorSize + ((o->state & State_Sunken) ? 4 : 0);
-        const qreal x = (o->direction == Qt::RightToLeft ? 1 - pos : pos) * (track.width() - width - 6);
-        const QRectF thumb(track.left() + 3 + x, track.top() + 3, width, c.indicatorSize);
-        surface(p, thumb.translated(0, 1), 10, QColor(0, 0, 0, 28));
-        const QColor knob = c.dark && !on && !c.highContrast ? QColor("#d6d6d7") : QColor(Qt::white);
-        surface(p, thumb, 10, knob, QColor(0, 0, 0, 16), 1);
+        const qreal inset = (c.switchHeight - c.indicatorSize) / 2.;
+        const qreal x = (o->direction == Qt::RightToLeft ? 1 - pos : pos) * (track.width() - track.height());
+        const QRectF knob(track.left() + inset + x, track.top() + inset, c.indicatorSize, c.indicatorSize);
+        const QColor active = c.highContrast ? c.primary : down ? c.accentPressed : hover ? c.accentHover : c.accent;
+        const QColor idle = down ? c.troughPressed : hover ? c.troughHover : c.trough;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (!enabled)
+            p->setOpacity(p->opacity() * (c.highContrast ? 0.4 : 0.5));
+        p->save();
+        if (!enabled)
+            clipTrack(p, track, knob);
+        surface(p, track, c.switchHeight/2, on ? active : idle, c.text, c.highContrast ? 1 : 0);
+        p->restore();
+        drawKnob(p, knob, on || hover || down ? c.accentText : c.knob, enabled && !c.highContrast);
+        if (keyboardFocus(o))
+            surface(p, track.adjusted(1, 1, -1, -1), c.switchHeight/2 - 1,
+                    Qt::transparent, on ? c.accentText : c.focus, 2);
         p->restore();
     }
 
@@ -556,6 +567,7 @@ public:
             return;
         }
         case PE_FrameFocusRect:
+            if (isSwitch(w)) return;
             if ((o->state & State_KeyboardFocusChange) || c.highContrast) {
                 auto rect = r;
                 const auto view = paintedTable(w, p);

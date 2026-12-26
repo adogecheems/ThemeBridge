@@ -62,7 +62,8 @@ Basic.ComboBox {
     background: FieldSurface {
         implicitWidth: 140
         focused: combo.visualFocus || (combo.editable && combo.activeFocus)
-        color: combo.down ? ThemeBridge.pressed : combo.hovered ? (combo.flat ? ThemeBridge.hover : ThemeBridge.buttonHover)
+        color: combo.down ? (combo.flat ? ThemeBridge.pressed : ThemeBridge.buttonPressed)
+             : combo.hovered ? (combo.flat ? ThemeBridge.hover : ThemeBridge.buttonHover)
              : combo.flat ? "transparent" : combo.editable ? ThemeBridge.field : ThemeBridge.button
     }
 

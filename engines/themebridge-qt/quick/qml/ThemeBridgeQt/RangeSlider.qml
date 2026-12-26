@@ -4,7 +4,8 @@ import QtQuick.Controls.Basic as Basic
 
 Basic.RangeSlider {
     id: root
-    padding: 6
+    horizontalPadding: horizontal ? 2 : 7
+    verticalPadding: horizontal ? 7 : 2
 
     first.handle: ScaleHandle {
         control: root
@@ -25,6 +26,7 @@ Basic.RangeSlider {
     }
 
     background: ScaleTrack {
+        pressed: root.first.pressed || root.second.pressed
         control: root
         horizontal: root.horizontal
         start: root.first.visualPosition

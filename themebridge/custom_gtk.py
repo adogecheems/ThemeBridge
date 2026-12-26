@@ -63,19 +63,20 @@ def render_overlay(source: Path, target: Path, profile: dict):
     (css / "tokens.css").write_text(render_tokens(profile))
 
 
-def _suggested(accent):
-    # Mirror suggested_shade() in the GTK 3 engine. Keep white button labels
-    # legible when the fixed accent is brighter than the original preset.
-    rgb = [int(accent[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-
+def suggested_color(accent: str) -> str:
+    """Limit linear luminance for white labels, as in GTK 4 and Qt."""
     def linear(c):
         return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
 
-    for percent in range(100, -1, -1):
-        luminance = sum(w * linear(c * percent / 100)
-                        for c, w in zip(rgb, (.2126, .7152, .0722)))
-        if luminance <= .181:
-            return f"mix(black, @accent_bg_color, {percent / 100})"
+    def encode(n):
+        srgb = n * 12.92 if n <= .0031308 else 1.055 * n ** (1 / 2.4) - .055
+        return round(255 * srgb)
+
+    rgb = [linear(int(accent[i:i + 2], 16) / 255) for i in (1, 3, 5)]
+    y = sum(w * c for c, w in zip(rgb, (.2126, .7152, .0722)))
+    if y <= .18:
+        return accent
+    return "#" + "".join(f"{encode(c * .18 / y):02x}" for c in rgb)
 
 
 def gtk3_overrides(profile: dict, dark: bool) -> str:
@@ -88,11 +89,12 @@ def gtk3_overrides(profile: dict, dark: bool) -> str:
     colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
                   sidebar_bg_color=f"mix(@window_bg_color, @accent_bg_color, {surface})",
                   tb_toolbar="@sidebar_bg_color",
-                  tb_button_hover=f"mix({palette['button']}, @accent_bg_color, {mix['hover'] / 100})",
+                  tb_button_hover=f"mix({palette['button']}, @window_fg_color, 0.06)",
+                  tb_button_pressed=f"mix({palette['button']}, @window_fg_color, 0.22)",
                   tb_border=palette["border"], tb_borders=palette["border"],
                   tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
     if "accent" in palette:
-        colors["tb_suggested"] = _suggested(palette["accent"])
+        colors["tb_suggested"] = suggested_color(palette["accent"])
     for name, role in (("hover", "hover"), ("selected", "selected"), ("selected_hover", "selectedHover")):
         ratio = mix[role] / 100
         colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"

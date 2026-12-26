@@ -13,6 +13,18 @@ $palette: (
   'purple': (#9141ac, #8939a4, #fba7ff),
   'slate': (#6f8396, #526678, #bbd1e5),
 );
+$suggested: (
+  'blue': #2f76cd,
+  'teal': #1c8193,
+  'green': #348542,
+  'yellow': #9f6b00,
+  'orange': #cb4d00,
+  'red': #e02c40,
+  'pink': #b85384,
+  'purple': #9141ac,
+  'slate': #657889,
+);
+$primary: map.get($suggested, '@ACCENT@');
 $colors: map.get($palette, '@ACCENT@');
 $fill: list.nth($colors, 1);
 $light: list.nth($colors, 2);
@@ -22,8 +34,8 @@ $radius: 9px;
 $card-radius: 12px;
 $control-height: 34px;
 $bar-height: 46px;
-$surface: 13;
-$hover: 13;
-$selected: 28;
-$selected-hover: 34;
+$surface: 10;
+$hover: 11;
+$selected: 25;
+$selected-hover: 31;
 $selected-text: 54;

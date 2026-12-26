@@ -12,6 +12,7 @@ from . import __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
+from .custom_gtk import suggested_color
 from .install import APP_ID, Installation
 from .sync import start_watcher
 from .library import ThemeLibrary
@@ -115,6 +116,12 @@ class Window(Adw.ApplicationWindow):
         self.apply_button = action("应用", self.confirm_apply, css_classes=["suggested-action"])
         header.pack_end(self.apply_button)
         body.add_top_bar(header)
+        self.theme_warning = Adw.Banner(title="桌面主题未能完整加载", button_label="查看详情")
+        self.theme_warning.connect("button-clicked", self.show_theme_problem)
+        body.add_top_bar(self.theme_warning)
+        self._check_target = None
+        self._theme_report = None
+        self._checking = False
         fold = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 735px"))
         fold.add_setter(self.split, "collapsed", True)
         fold.add_setter(self.split, "show-sidebar", False)
@@ -137,6 +144,7 @@ class Window(Adw.ApplicationWindow):
         self.connect("close-request", self.cleanup)
 
     def cleanup(self, *_):
+        self._check_target = None
         self.library.thumbnails.close()
         Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
         return False
@@ -178,6 +186,7 @@ class Window(Adw.ApplicationWindow):
         self.import_button.set_visible(index == 0)
         if index == 3:
             self.update_files()
+            self.update_status(recheck=True)
         self.stack.set_visible_child_name(str(index))
         if self.split.get_collapsed():
             self.split.set_show_sidebar(False)
@@ -291,11 +300,6 @@ class Window(Adw.ApplicationWindow):
         self.active = Adw.ActionRow(title="ThemeBridge")
         status.add(self.gnome)
         status.add(self.active)
-        self.diagnostics = Adw.ActionRow(title="主题诊断", activatable=True,
-                                        subtitle="用独立进程检查当前桌面的主题与回退原因")
-        self.diagnostics.add_suffix(picture("go-next-symbolic"))
-        self.diagnostics.connect("activated", self.diagnose)
-        status.add(self.diagnostics)
         page.append(status)
         group = Adw.PreferencesGroup()
         self.file_details = Adw.ExpanderRow(title="本地引擎文件")
@@ -315,7 +319,7 @@ class Window(Adw.ApplicationWindow):
         page.append(self.restore_button)
         return page
 
-    def reload(self):
+    def reload(self, *, recheck=False):
         current = self.store.desktop.current()
         self.loading = True
         name = current["gtk-theme"]
@@ -329,7 +333,7 @@ class Window(Adw.ApplicationWindow):
         self.auto.set_active(not self.store.installed or self.store.autostart.is_file())
         self.loading = False
         self.refresh()
-        self.update_status()
+        self.update_status(recheck=recheck)
 
     def external_change(self):
         if not self.dirty:
@@ -338,17 +342,29 @@ class Window(Adw.ApplicationWindow):
             self.update_status()
         return GLib.SOURCE_REMOVE
 
-    def update_status(self):
+    def update_status(self, *, recheck=False):
         current = self.store.desktop.current()
         self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
             (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
         installed = self.store.installed
         high_contrast = self.store.desktop.high_contrast
-        status = "已安装" if installed else "尚未应用"
+        applied = installed and CATALOG.identify(current["gtk-theme"]) is not None
+        target = current if applied and not high_contrast else None
+        if recheck or target != self._check_target:
+            self._check_target = target
+            self._theme_report = None
+            if target and not self._checking:
+                self._check_theme(target)
+
+        problem = bool(self._theme_report and self._theme_report.problems)
+        self.theme_warning.set_revealed(problem)
         if high_contrast:
-            status += "，高对比度下暂停应用与同步"
-        elif installed:
+            status = "高对比度下暂停应用与同步"
+        elif applied:
+            status = "加载异常" if problem else "已应用"
             status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+        else:
+            status = "未应用"
         self.active.set_subtitle(status)
         self.restore_button.set_visible(installed)
         self.apply_button.set_sensitive(not high_contrast)
@@ -385,7 +401,13 @@ class Window(Adw.ApplicationWindow):
           }}
           window.tb-manager button.tb-choice .tb-check,
           window.tb-manager button.suggested-action:not(:disabled) {{
-            background-color: oklab(from {fill} min(l, 0.565 + a * 0.11) a b);
+            background-color: {suggested_color(fill)};
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):hover {{
+            background-image: image(rgb(0 0 6 / 9%));
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):active {{
+            background-image: image(rgb(0 0 6 / 20%));
           }}
           window.tb-manager .tb-nav > row:selected {{
             background-color: color-mix(in srgb, {fill} {selected}%, transparent);
@@ -428,30 +450,46 @@ class Window(Adw.ApplicationWindow):
             self.file_details.set_expanded(True)
         self.file_issues = issues
 
-    def diagnose(self, row):
-        from .diagnostics import diagnose
-        desktop = self.store.desktop
-        current, contrast = desktop.current(), desktop.high_contrast
-        row.set_sensitive(False)
-        row.set_title("正在检查主题…")
+    def _check_theme(self, current):
+        from .diagnostics import check_theme
+        self._checking = True
 
-        def show(message):
-            row.set_title("主题诊断")
-            row.set_sensitive(True)
-            if self.get_visible():
-                dialog = Adw.AlertDialog(heading="主题诊断", body=message, body_use_markup=False)
-                dialog.add_response("close", "关闭")
-                dialog.present(self)
+        def show(report):
+            self._checking = False
+            # 同时只跑一组检查。重新应用相同主题也会产生新的设置快照。
+            if self._check_target is not current:
+                if self._check_target:
+                    self._check_theme(self._check_target)
+            else:
+                self._theme_report = report
+                self.update_status()
             return GLib.SOURCE_REMOVE
 
         def run():
             try:
-                report = diagnose(current, contrast)
-            except (OSError, ValueError, GLib.Error) as exc:
-                report = f"主题诊断失败，{exc}"
+                report = check_theme(current, high_contrast=False)
+            except (OSError, ValueError, GLib.Error):
+                # 检查本身失败不能说明主题加载异常。
+                report = None
             GLib.idle_add(show, report)
 
         Thread(target=run, daemon=True).start()
+
+    def show_theme_problem(self, _banner):
+        report = self._theme_report
+        if not report or not report.problems:
+            return
+        message = (f"部分应用可能无法显示“{report.requested}”的外观。"
+                   "如有文件缺失或被改动，请从备份还原后再检查。")
+        dialog = Adw.AlertDialog(heading=self.theme_warning.get_title(), body=message, body_use_markup=False)
+        dialog.set_extra_child(Gtk.Label(label=report.problems, xalign=0, wrap=True, selectable=True,
+                                         wrap_mode=Pango.WrapMode.WORD_CHAR))
+        dialog.add_response("close", "关闭")
+        dialog.add_response("retry", "重新检查")
+        dialog.set_close_response("close")
+        dialog.connect("response", lambda _, response:
+                       self.update_status(recheck=True) if response == "retry" else None)
+        dialog.present(self)
 
     def error(self, text):
         dialog = Adw.AlertDialog(heading="操作未完成", body=text)
@@ -521,7 +559,7 @@ class Window(Adw.ApplicationWindow):
         if restore and ROOT == self.store.runtime:
             self.close()
             return
-        self.reload()
+        self.reload(recheck=True)
         text = "已恢复" if restore else "已应用"
         if first or restore:
             text += "，重新登录后 Qt 生效"

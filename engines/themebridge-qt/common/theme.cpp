@@ -31,10 +31,21 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
                   channel(base.blue(), tint.blue()));
 }
 
-double luminance(const QColor &c)
+// As in GTK, scale linear RGB equally to preserve the accent's chromaticity.
+// Leave a little room for 8-bit rounding at 4.5:1 and 7:1 against white.
+QColor primaryFill(const QColor &accent, bool highContrast)
 {
-    auto linear = [](double n) { return n < 0.04045 ? n / 12.92 : std::pow((n + .055) / 1.055, 2.4); };
-    return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+    const auto linear = [](double n) { return n <= .04045 ? n / 12.92 : std::pow((n + .055) / 1.055, 2.4); };
+    const double r = linear(accent.redF()), g = linear(accent.greenF()), b = linear(accent.blueF());
+    const double y = .2126 * r + .7152 * g + .0722 * b;
+    const double limit = highContrast ? .097 : .18;
+    if (y <= limit)
+        return accent;
+    const auto channel = [scale = limit / y](double value) {
+        const double n = value * scale;
+        return qRound(255 * (n <= .0031308 ? n * 12.92 : 1.055 * std::pow(n, 1 / 2.4) - .055));
+    };
+    return QColor(channel(r), channel(g), channel(b));
 }
 
 QString readKey(GSettings *settings, const char *key)
@@ -92,10 +103,12 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.controlHeight = style.controlHeight;
     c.barHeight = style.barHeight;
     c.field = c.button;
-    c.primary = c.accent;
-    // Keep the chosen hue on checks/sliders, with a darker surface for white labels.
-    for (int p = 1; 1.05 / (luminance(c.primary) + .05) < (highContrast ? 7.0 : 4.5); ++p)
-        c.primary = mix(c.accent, Qt::black, p);
+    c.primary = primaryFill(c.accent, highContrast);
+    const QColor shade(0, 0, 6);
+    c.primaryHover = mix(c.primary, shade, 9);
+    c.primaryPressed = mix(c.primary, shade, 20);
+    c.accentHover = mix(c.accent, Qt::white, 10);
+    c.accentPressed = mix(c.accent, shade, 20);
     c.bar = mix(c.base, c.accent, style.surface);
     c.sidebar = mix(c.window, c.accent, style.surface);
     // GTK layers the accent over the actual card, sidebar or window.
@@ -106,7 +119,6 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         return color;
     };
     c.hover = overlay(style.hover);
-    c.buttonHover = mix(c.button, c.accent, style.hover);
     c.pressed = overlay(style.selectedHover);
     c.selectionOverlay = overlay(style.selected);
     c.selected = mix(c.view, c.accent, style.selected);
@@ -118,7 +130,6 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     // keyboard rings outside text fields distinct from the control surface.
     c.fieldFocus = mix(c.field, c.ink, 50);
     c.thumb = mix(c.base, c.ink, dark ? 56 : 72);
-    c.track = mix(c.window, c.ink, 16);
     if (highContrast) {
         c.text = dark ? Qt::white : Qt::black;
         c.muted = c.border = c.thumb = c.focus = c.fieldFocus = c.text;
@@ -126,7 +137,19 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.selectedText = Qt::white;
         // Keep at least 3:1 between the dark primary fill and its track.
         c.track = mix(c.window, c.text, dark ? 66 : 28);
+        c.trough = c.troughHover = c.troughPressed = c.track;
+    } else {
+        c.track = mix(c.window, c.ink, 16);
+        // Translucent troughs follow the actual surface, including card backgrounds.
+        c.trough = c.troughHover = c.troughPressed = c.text;
+        c.trough.setAlphaF(.15);
+        c.troughHover.setAlphaF(.20);
+        c.troughPressed.setAlphaF(.25);
     }
+    c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
+    // The normal Adwaita button already contains about 10% foreground.
+    c.buttonHover = mix(c.button, c.text, 6);
+    c.buttonPressed = mix(c.button, c.text, 22);
     return c;
 }
 
