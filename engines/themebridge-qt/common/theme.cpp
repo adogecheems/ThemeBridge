@@ -6,12 +6,8 @@
 #include <QGuiApplication>
 #endif
 #include "theme.h"
-#include <QFile>
-#include <QFileInfo>
+#include "profile.h"
 #include <QIcon>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <cmath>
 
@@ -33,102 +29,6 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
     auto channel = [percent](int a, int b) { return (a * (100-percent) + b * percent + 50) / 100; };
     return QColor(channel(base.red(), tint.red()), channel(base.green(), tint.green()),
                   channel(base.blue(), tint.blue()));
-}
-
-// Preview and deployment both place the resolved profile beside the GTK files.
-// Use only the user's exact theme directory, never an arbitrary search path.
-QString loadImported(const QString &gtkTheme, ThemeBridgeTokens::Style &style, ThemeBridgeColors &c)
-{
-    static const QRegularExpression pattern(
-        R"(\AThemeBridge-(user-[a-z0-9]+(?:-[a-z0-9]+)+?)-([a-z]+)(?:-dark)?\z)");
-    const auto match = pattern.match(gtkTheme);
-    if (!match.hasMatch())
-        return "unknown";
-    bool known = false;
-    for (const auto &preset : presets)
-        if (match.captured(2) == QLatin1String(preset.name))
-            known = true;
-    if (!known)
-        return "unknown";
-    const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    if (root.isEmpty())
-        return "unreadable";
-    QFile file(root + "/themes/" + gtkTheme + "/themebridge.json");
-    const QFileInfo info(file);
-    constexpr int limit = 16384;
-    if (info.isSymLink())
-        return "unreadable";
-    if (!info.exists())
-        return "missing";
-    if (!info.isFile() || !file.open(QIODevice::ReadOnly))
-        return "unreadable";
-    const auto data = file.read(limit + 1);
-    if (file.error() != QFileDevice::NoError)
-        return "unreadable";
-    if (data.size() > limit)
-        return "invalid";
-    auto obj = QJsonDocument::fromJson(data).object();
-    // Version 1 profiles originally omitted the version field.
-    const auto version = obj.take("version");
-    if (!version.isUndefined() && version.toInt() != 1)
-        return "unsupported-version";
-    const auto metrics = obj.value("metrics").toObject();
-    const auto tint = obj.value("mix").toObject();
-    const auto palette = obj.value("palette").toObject();
-    if (obj.size() != 4 || !obj.value("style").isString()
-        || metrics.size() != 4 || tint.size() != 5 || palette.size() != 2)
-        return "invalid";
-    if (obj.value("style").toString() != match.captured(1))
-        return "mismatch";
-    const int radius = metrics.value("radius").toInt();
-    const int card = metrics.value("cardRadius").toInt();
-    const int control = metrics.value("controlHeight").toInt();
-    const int bar = metrics.value("barHeight").toInt();
-    if (radius < 4 || radius > card || card > 256 || control < 26 || control > bar
-        || bar > 256 || radius * 2 > control)
-        return "invalid";
-    for (const auto *role : {"surface", "hover", "selected", "selectedHover", "selectedText"}) {
-        const int n = tint.value(role).toInt(-1);
-        if (n < 0 || n > 100)
-            return "invalid";
-    }
-    static const QRegularExpression rgb(R"(\A#[0-9a-fA-F]{6}\z)");
-    const bool fixed = palette.value("light").toObject().contains("accent");
-    for (const auto *mode : {"light", "dark"}) {
-        const auto colors = palette.value(mode).toObject();
-        if (colors.size() != (fixed ? 9 : 7) || fixed != colors.contains("accent")
-            || fixed != colors.contains("ink"))
-            return "invalid";
-        for (const auto *role : {"window", "base", "view", "text", "muted", "button", "border"})
-            if (!colors.contains(role))
-                return "invalid";
-        for (const auto &color : colors)
-            if (!rgb.match(color.toString()).hasMatch())
-                return "invalid";
-    }
-    c.styleId = match.captured(1);
-    style.radius = radius;
-    style.cardRadius = card;
-    style.controlHeight = control;
-    style.barHeight = bar;
-    style.surface = tint.value("surface").toInt();
-    style.hover = tint.value("hover").toInt();
-    style.selected = tint.value("selected").toInt();
-    style.selectedHover = tint.value("selectedHover").toInt();
-    style.selectedText = tint.value("selectedText").toInt();
-    const auto colors = palette.value(c.dark ? "dark" : "light").toObject();
-    c.window = colors.value("window").toString();
-    c.base = colors.value("base").toString();
-    c.view = colors.value("view").toString();
-    c.text = colors.value("text").toString();
-    c.muted = colors.value("muted").toString();
-    c.button = colors.value("button").toString();
-    c.border = colors.value("border").toString();
-    if (colors.contains("accent")) {
-        c.accent = colors.value("accent").toString();
-        c.ink = colors.value("ink").toString();
-    }
-    return {};
 }
 
 double luminance(const QColor &c)
@@ -178,7 +78,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     if (highContrast) {
         c.fallbackReason = "high-contrast";
     } else if (gtkTheme.startsWith("ThemeBridge-user-")) {
-        c.fallbackReason = loadImported(gtkTheme, style, c);
+        c.fallbackReason = ThemeBridgeProfile::load(gtkTheme, style, c);
     } else if (!builtIn) {
         c.fallbackReason = "unknown";
     } else if (colors.fixed) {
@@ -374,6 +274,7 @@ void ThemeBridgeTheme::refresh()
     }
     if (current.variant == next.variant && current.styleId == next.styleId
         && current.requestedTheme == next.requestedTheme && current.fallbackReason == next.fallbackReason
+        && current.validationField == next.validationField
         && current.duration == next.duration && current.highContrast == next.highContrast)
         return;
     current = next;

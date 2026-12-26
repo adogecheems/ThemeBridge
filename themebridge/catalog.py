@@ -2,16 +2,16 @@
 """Theme definition and identity. No GUI, GNOME session or build-time dependencies."""
 from copy import deepcopy
 from itertools import product
-import json
 from pathlib import Path
 import re
 
-from .packages import _unique, keys, register_file
+from .packages import register_file
+from .rules import NUMBERS, RGB, keys, parse_json, validate_parameters
 
 ACCENTS = "blue teal green yellow orange red pink purple slate".split()
 COLORS = ("fill", "light", "dark")
-METRICS = ("radius", "cardRadius", "controlHeight", "barHeight")
-MIX = ("surface", "hover", "selected", "selectedHover", "selectedText")
+METRICS = tuple(NUMBERS["metrics"])
+MIX = tuple(NUMBERS["mix"])
 IMPORT_MARKER = ".themebridge-import-v1"
 
 
@@ -24,18 +24,9 @@ def validate_tokens(data):
             raise ValueError(f"{name}.label 不能为空")
         for role in COLORS:
             value = entry[role]
-            if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            if not isinstance(value, str) or not re.fullmatch(RGB, value):
                 raise ValueError(f"{name}.{role} 应为 #RRGGBB")
-    for group, names, lower, upper in (("metrics", METRICS, 1, 256), ("mix", MIX, 0, 100)):
-        keys(data[group], names, group)
-        for role, number in data[group].items():
-            if type(number) is not int or not lower <= number <= upper:
-                raise ValueError(f"{group}.{role} 应为 {lower} 到 {upper} 之间的整数")
-    m = data["metrics"]
-    if not (4 <= m["radius"] <= m["cardRadius"] and
-            2 * m["radius"] <= m["controlHeight"] and
-            26 <= m["controlHeight"] <= m["barHeight"]):
-        raise ValueError("圆角、控件高度或标题栏高度不匹配")
+    validate_parameters(data)
 
 
 class Catalog:
@@ -50,25 +41,26 @@ class Catalog:
         self.families = {}
         self._index = {}
 
-    def add_styles(self, family, styles, palette):
+    def add_styles(self, family, styles, palette, prefix=""):
         """Validate the entire family before making any variant visible."""
         if family in self.families:
             raise ValueError(f"主题名称已存在 “{family}”")
         variants = {}
         profiles = {}
         for key, item in styles.items():
+            path = "variants." + key.removeprefix(prefix)
             if key in self.styles:
-                raise ValueError(f"风格标识已存在 {key}")
+                raise ValueError(f"{path} 风格标识已存在 {key}")
             title = item["variant"]
             if title in variants.values():
-                raise ValueError(f"{key} 在该主题下存在同名变体 {title}")
+                raise ValueError(f"{path}.name 在该主题下存在同名变体 {title}")
             variants[key] = title
-            values = deepcopy(self.tokens)
-            for group in ("metrics", "mix"):
+            values = {}
+            for group in NUMBERS:
                 if not isinstance(item[group], dict):
-                    raise ValueError(f"{key}.{group} 应为对象")
-                values[group].update(item[group])
-            validate_tokens(values)
+                    raise ValueError(f"{path}.{group} 应为对象")
+                values[group] = self.tokens[group] | item[group]
+            validate_parameters(values, path + ".")
             profiles[key] = dict(style=key, metrics=values["metrics"], mix=values["mix"], palette=palette)
         self.styles.update(deepcopy(styles))
         self.families[family] = variants
@@ -113,7 +105,7 @@ def builtin_files(root):
 def load_catalog(root):
     """Load only bundled definitions. Invalid built-ins must fail the build."""
     root = Path(root)
-    tokens = json.loads((root / "tokens.json").read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    tokens = parse_json((root / "tokens.json").read_text(encoding="utf-8"))
     catalog = Catalog(tokens)
     for path in builtin_files(root):
         try:

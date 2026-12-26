@@ -10,17 +10,19 @@
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    if (argc != 8 || app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive))
+    if (argc != 9 || app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive))
         return 1;
     const QColor window(argv[2]), accent(argv[3]);
     const int height = QString(argv[4]).toInt();
-    const QString requested(argv[6]), reason(argv[7]);
+    const QString requested(argv[6]), reason(argv[7]), field(argv[8]);
     const bool contrast = reason == "high-contrast";
     const auto style = app.style();
     if (style->property("themeBridgeRequestedTheme").toString() != requested
         || style->property("themeBridgeStyleId").toString() != argv[1]
         || !style->property("themeBridgeFallbackReason").isValid()
-        || style->property("themeBridgeFallbackReason").toString() != reason)
+        || style->property("themeBridgeFallbackReason").toString() != reason
+        || !style->property("themeBridgeValidationField").isValid()
+        || style->property("themeBridgeValidationField").toString() != field)
         return 4;
     QPushButton button("OK");
     auto font = button.font();
@@ -44,6 +46,7 @@ int main(int argc, char **argv)
             readonly property string requestedTheme: ThemeBridge.requestedTheme
             readonly property string styleId: ThemeBridge.styleId
             readonly property string fallbackReason: ThemeBridge.fallbackReason
+            readonly property string validationField: ThemeBridge.validationField
             readonly property bool highContrast: ThemeBridge.highContrast
             readonly property color surface: ThemeBridge.window
             readonly property color fill: ThemeBridge.accent
@@ -54,6 +57,7 @@ int main(int argc, char **argv)
     if (!quick || quick->property("requestedTheme").toString() != requested
         || quick->property("styleId").toString() != argv[1]
         || quick->property("fallbackReason").toString() != reason
+        || quick->property("validationField").toString() != field
         || quick->property("highContrast").toBool() != contrast
         || quick->property("surface").value<QColor>() != window
         || quick->property("fill").value<QColor>() != accent

@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GTK = Path("engines/themebridge-gtk/src")
 QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
+from themebridge import rules
 from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, load_catalog, validate_tokens
 from themebridge.custom_gtk import render_tokens
-from themebridge.packages import ROLES
 
 NOTICE = "Generated from tokens.json and built-in .tbtheme files by tools/tokens.py. Do not edit."
 
@@ -33,7 +33,7 @@ def render_qt(catalog):
         rgb = rgb_values(catalog.tokens["accents"][name], COLORS)
         cpp.append(f'    {{"{name}", {rgb}}},')
     cpp.extend(["};", "", "struct Palette {",
-                "    unsigned int " + ", ".join(ROLES) + ";",
+                "    unsigned int " + ", ".join(rules.ROLES) + ";",
                 "    bool fixed = false;",
                 "    unsigned int accent = 0, ink = 0;",
                 "};", "", "struct Style {", "    const char *id;",
@@ -53,13 +53,39 @@ def render_qt(catalog):
         cpp.append("    },")
         for mode in ("light", "dark"):
             colors = profile["palette"][mode]
-            values = rgb_values(colors, ROLES)
+            values = rgb_values(colors, rules.ROLES)
             if "accent" in colors:
                 values += ", true, " + rgb_values(colors, ("accent", "ink"))
             cpp.append(f"        {{{values}}},")
         cpp.append("    },")
     cpp.extend(["};", "} // namespace ThemeBridgeTokens"])
     return "\n".join(cpp) + "\n"
+
+
+def render_rules():
+    """把 Python 使用的字段和约束编译成 Qt 5/6 共用的校验表。"""
+    lines = ["// Generated from themebridge/rules.py by tools/tokens.py. Do not edit.",
+             "#pragma once", '#include "tokens.h"', "", "namespace ThemeBridgeRules {",
+             "using ThemeBridgeTokens::Style;",
+             f"inline constexpr int version = {rules.VERSION};",
+             f"inline constexpr int idLimit = {rules.ID_LIMIT};"]
+    for name, value in (("identifier", rules.IDENTIFIER), ("rgb", rules.RGB)):
+        lines.append(f'inline constexpr auto {name} = R"(\\A{value}\\z)";')
+    for name, keys in (("fields", rules.PROFILE_FIELDS), ("groups", rules.NUMBERS),
+                       ("modes", rules.MODES), ("roles", rules.ROLES), ("fixedRoles", rules.FIXED)):
+        values = ", ".join(f'"{key}"' for key in keys)
+        lines.append(f"inline constexpr const char *{name}[] = {{{values}}};")
+    lines += ["", "struct Number { const char *group, *key; int lower, upper; int Style::*member; };",
+              "inline constexpr Number numbers[] = {"]
+    for group, fields in rules.NUMBERS.items():
+        for key, (lo, hi) in fields.items():
+            lines.append(f'    {{"{group}", "{key}", {lo}, {hi}, &Style::{key}}},')
+    lines += ["};", "", "struct Bound { const char *key; int factor; int Style::*left, Style::*right; };",
+              "inline constexpr Bound bounds[] = {"]
+    for left, factor, right in rules.BOUNDS:
+        lines.append(f'    {{"{left}", {factor}, &Style::{left}, &Style::{right}}},')
+    lines += ["};", "} // namespace ThemeBridgeRules", ""]
+    return "\n".join(lines)
 
 
 def render_sass(data):
@@ -85,6 +111,7 @@ def render(catalog):
         GTK / "sass/_accent.scss.in": render_sass(catalog.resolve()),
         GTK / "theme-light/gtk4/tokens.css": f"/* {NOTICE} */\n" + render_tokens(profile),
         QT / "tokens.h": render_qt(catalog),
+        QT / "profile_rules.h": render_rules(),
     }
 
 

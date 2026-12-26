@@ -67,6 +67,26 @@ class InstallTests(unittest.TestCase):
                     files[path] = (path.read_bytes(), path.stat().st_mode)
         return self.desktop.explicit(), files
 
+    def test_invalid_import_rejected_before_preview_or_deployment(self):
+        from themebridge import preview
+        from themebridge.catalog import load_catalog
+        from themebridge.packages import read_theme, register
+
+        catalog = load_catalog(self.core.ROOT)
+        style = register(catalog, read_theme(self.core.ROOT / "examples/harbor.tbtheme"))
+        catalog.profiles[style]["mix"]["hover"] = 12.0
+        self.put(self.bundle / self.core.IMPORT_MARKER, "ThemeBridge\n")
+        before = self.snapshot()
+        # 模拟导入后内存中的配置受损，两条路径均须在启动或写入前拦截。
+        with patch.object(self.core, "CATALOG", catalog), patch.object(self.install, "CATALOG", catalog), \
+                patch.object(self.install, "theme_name", catalog.theme_name), \
+                patch.object(preview, "theme_name", catalog.theme_name):
+            with self.assertRaisesRegex(ValueError, r"mix\.hover"):
+                preview.launch(self.bundle, "qt6", "blue", False, style)
+            with self.assertRaisesRegex(ValueError, r"mix\.hover"):
+                self.app.apply(style=style)
+        self.assertEqual(self.snapshot(), before)
+
     def test_install_reapply_restore(self):
         self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})
         before = self.snapshot()

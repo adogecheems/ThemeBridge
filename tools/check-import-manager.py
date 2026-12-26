@@ -102,10 +102,13 @@ def run():
     choose()
     assert win.get_visible_dialog() is None and not theme_folder().exists()
     invalid = Path.home() / "invalid.tbtheme"
-    invalid.write_text("{}")
+    broken = json.loads(sample.read_text())
+    broken["variants"]["swell"]["metrics"]["radius"] = 16.0
+    invalid.write_text(json.dumps(broken))
     choose(invalid)
     error = win.get_visible_dialog()
     assert error.get_heading() == "操作未完成"
+    assert "variants.swell.metrics.radius" in error.get_body()
     error.close()
     wait_for(lambda: win.get_visible_dialog() is None)
     assert win.style_id == "soft" and not theme_folder().exists()
