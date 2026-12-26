@@ -55,6 +55,25 @@ QString readKey(GSettings *settings, const char *key)
     g_free(text);
     return result;
 }
+
+void resolveDrawing(ThemeBridgeColors &c)
+{
+    // 模板回退保留用户色板和尺寸，与整份配置加载失败分开报告。
+    c.drawingStyle = c.requestedDrawingStyle.isEmpty() ? QStringLiteral("standard") : c.requestedDrawingStyle;
+    bool supported = false;
+    for (auto id : ThemeBridgeTokens::drawingStyles)
+        if (c.drawingStyle == QLatin1String(id))
+            supported = true;
+    if (!supported) {
+        c.drawingStyle = QString::fromLatin1(ThemeBridgeTokens::defaultDrawing);
+        c.drawingFallbackReason = "unknown-drawing-style";
+    }
+    c.search = c.button;
+    if (!c.highContrast && c.drawingStyle != "standard") {
+        c.search = c.text;
+        c.search.setAlphaF(0.1);
+    }
+}
 } // namespace
 
 ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool highContrast, bool animate,
@@ -70,6 +89,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     ThemeBridgeColors c;
     c.requestedTheme = gtkTheme;
     c.styleId = QString::fromLatin1(style.id);
+    c.requestedDrawingStyle = QString::fromLatin1(style.drawingStyle);
     c.variant = QString::fromLatin1(choice->name) + (dark ? "-dark" : "-light");
     c.dark = dark;
     c.highContrast = highContrast;
@@ -96,6 +116,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.accent = QColor::fromRgb(colors.accent);
         c.ink = QColor::fromRgb(colors.ink);
     }
+    resolveDrawing(c);
     c.workspace = mix(c.window, Qt::black, 10);
     c.disabled = mix(c.window, c.text, 50);
     c.radius = style.radius;
@@ -298,6 +319,7 @@ void ThemeBridgeTheme::refresh()
     if (current.variant == next.variant && current.styleId == next.styleId
         && current.requestedTheme == next.requestedTheme && current.fallbackReason == next.fallbackReason
         && current.validationField == next.validationField
+        && current.requestedDrawingStyle == next.requestedDrawingStyle
         && current.duration == next.duration && current.highContrast == next.highContrast)
         return;
     current = next;

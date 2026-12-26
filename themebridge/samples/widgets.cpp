@@ -28,6 +28,10 @@ int main(int argc, char **argv)
         // 旧版插件仍能报告回退原因，缺少字段路径时返回空字符串。
         const auto field = app.style()->property("themeBridgeValidationField");
         const QJsonObject report{{"requestedTheme", requested.toString()},
+                                 {"apiVersion", app.style()->property("themeBridgeApiVersion").toInt()},
+                                 {"requestedDrawingStyle", app.style()->property("themeBridgeRequestedDrawingStyle").toString()},
+                                 {"drawingStyle", app.style()->property("themeBridgeDrawingStyle").toString()},
+                                 {"drawingFallbackReason", app.style()->property("themeBridgeDrawingFallbackReason").toString()},
                                  {"styleId", actual.toString()},
                                  {"fallbackReason", reason.toString()},
                                  {"validationField", field.toString()}};

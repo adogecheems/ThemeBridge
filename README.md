@@ -29,6 +29,17 @@ python3 tools/build.py --check
 3. 在[控件预览](docs/engines.png)核对草稿，点击列表中的框架，在独立窗口打开阅读清单。每个窗口有自己的设置目录，可以并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
 4. 在[桌面集成](docs/integration.png)查看当前 GNOME 外观、主题应用和同步状态。展开“本地引擎文件”可查看五个框架各自的文件状态。缺少文件或导入主题需要更新引擎时，列表会自动展开。文件就绪不代表运行中的应用已加载对应插件。
 
+## 应用前检查引擎能力
+
+运行 `./bin/themebridge capabilities` 可查看六个框架支持的控件效果和回退方式。下面两条命令分别检查柔和变体在 Qt Quick 中的搜索框，以及引擎遇到未知绘制风格时的处理。
+
+```sh
+./bin/themebridge capabilities --style soft --framework quick --effect search.inset
+./bin/themebridge capabilities --drawing-style future --json
+```
+
+查询使用[引擎 API 版本 1](docs/theme-format.md#绘制风格和引擎能力)，不读取桌面设置，也不要求先构建或安装主题包。检查已部署的主题请使用 `status`。
+
 ## 检查主题是否生效
 
 打开管理器、应用主题或进入“桌面集成”时，管理器会在后台检查当前已应用的 ThemeBridge 主题。未应用的预览草稿不参与检查。只有确认主题加载异常时，窗口顶部才显示提示。点击“查看详情”可了解哪些引擎受到影响及原因。修复后点击“重新检查”，问题解决后提示会消失。

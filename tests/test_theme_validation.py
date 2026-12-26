@@ -28,6 +28,8 @@ INVALID = (
     ("mix.selectedHover", 36.0), ("mix.typo", 1), ("mix", None), ("metrics", []),
     ("palette.light.text", "#abc"), ("palette.dark.ink", DELETE),
     ("palette.dark.view", "#10272e\n"), ("palette.light.extra", "#ffffff"),
+    ("drawingStyle", None), ("drawingStyle", 2), ("drawingStyle", "soft\n"),
+    ("drawingStyle", "bad--id"), ("drawingStyle", "a" * 33),
     ("version", 2), ("version", 1.0), ("version", True),
 )
 
@@ -67,7 +69,7 @@ class ThemeValidationTests(unittest.TestCase):
     def test_rejected_theme_reports_source_field_and_publishes_nothing(self):
         library = self.home / "themes"
         for field, value in INVALID:
-            path = "variants.swell." + field if field.startswith(("metrics", "mix")) else field
+            path = "variants.swell." + field if field.startswith(("metrics", "mix", "drawingStyle")) else field
             with self.subTest(path=path, value=value):
                 self.source.write_text(json.dumps(changed(self.harbor, path, value)))
                 with self.assertRaisesRegex(ValueError, re.escape(path)):
@@ -99,6 +101,8 @@ class ThemeValidationTests(unittest.TestCase):
         long_id = "user-" + "a" * 32 + "-" + "b" * 32
         yield long_id, dict(profile, style=long_id), "", ""
         yield STYLE, dict(profile, style="user-harbor-daybreak"), "mismatch", "style"
+        for drawing in ("soft", "future", "a" * 32):
+            yield STYLE, dict(profile, drawingStyle=drawing), "", ""
         yield STYLE, dict(profile, version=1), "", ""
         yield STYLE, {key: value for key, value in profile.items() if key != "version"}, "", ""
 

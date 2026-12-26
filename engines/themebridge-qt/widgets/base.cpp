@@ -26,6 +26,10 @@
 ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion")))
 {
     auto publishTheme = [this] {
+        setProperty("themeBridgeApiVersion", colors().apiVersion);
+        setProperty("themeBridgeRequestedDrawingStyle", colors().requestedDrawingStyle);
+        setProperty("themeBridgeDrawingStyle", colors().drawingStyle);
+        setProperty("themeBridgeDrawingFallbackReason", colors().drawingFallbackReason);
         setProperty("themeBridgeRequestedTheme", colors().requestedTheme);
         setProperty("themeBridgeStyleId", colors().styleId);
         setProperty("themeBridgeFallbackReason", colors().fallbackReason);

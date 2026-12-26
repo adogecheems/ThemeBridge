@@ -8,6 +8,7 @@
 - Adwaita 标准采用小圆角和淡选区，默认的标准增强突出工具栏与选中行，柔和改用淡彩和更大的控件。保留已有变体标识。
 - GTK 和 Qt 统一了卡片选区、按钮悬停和阅读清单行高。Qt Quick 的默认窗口跟随应用字体。
 - 引擎更名为 ThemeBridge GTK 和 ThemeBridge Qt。Qt Widgets 与 Quick 统一使用 `ThemeBridgeQt`。本次 Alpha 版本不迁移旧安装，已应用旧版的用户请先用原管理器[恢复桌面集成](README.md#应用和恢复)。
+- 可用 `capabilities` 在应用前查询各框架的控件效果与回退。版本 1 主题可用 [drawingStyle](docs/theme-format.md#绘制风格和引擎能力) 指定绘制模板，旧主题继续可用。
 - 内置 Adwaita 的标准、标准增强和柔和变体共用[一份主题文件](builtins/adwaita.tbtheme)。可复制后改名，按个人主题导入。
 - 主题库、变体和外观页改用 GTK 4 与 libadwaita 控件生成预览。各框架仍可打开独立预览。
 - 版本 1 主题在导入、预览和应用时共用校验规则。导入提示和 Qt 回退诊断可显示[出错字段](docs/theme-format.md#根据错误字段修改配置)。
