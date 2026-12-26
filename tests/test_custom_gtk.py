@@ -73,10 +73,11 @@ class ImportedGtkTests(unittest.TestCase):
                         for sheet in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/tokens.css"):
                             self.assertEqual((original / sheet).read_bytes(), (copy / sheet).read_bytes(), sheet)
 
-    def test_changed_palette_keeps_its_own_entry_color(self):
+    def test_legacy_changed_palette_keeps_its_own_entry_color(self):
         from themebridge import core
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+        del data["variants"]["soft"]["drawingStyle"]
         data["palette"]["light"]["button"] = "#ffeedd"
         register(catalog, {**data, "id": "custom", "name": "自定义色板"})
         self.enterContext(patch.object(core, "CATALOG", catalog))

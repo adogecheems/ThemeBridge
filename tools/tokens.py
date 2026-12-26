@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GTK = Path("engines/themebridge-gtk/src")
 QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
+from themebridge.capabilities import API_VERSION, DEFAULT_DRAWING, DRAWING_STYLES
 from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, load_catalog, validate_tokens
 from themebridge.custom_gtk import render_tokens
 from themebridge.packages import ROLES
@@ -26,7 +27,11 @@ def rgb_values(colors, roles):
 
 
 def render_qt(catalog):
+    drawings = ", ".join(f'"{name}"' for name in DRAWING_STYLES)
     cpp = [f"// {NOTICE}", "#pragma once", "", "namespace ThemeBridgeTokens {",
+           f"inline constexpr int apiVersion = {API_VERSION};",
+           f'inline constexpr auto defaultDrawing = "{DEFAULT_DRAWING}";',
+           f"inline constexpr const char *drawingStyles[] = {{{drawings}}};", "",
            "struct Accent { const char *name; unsigned int fill, light, dark; };",
            "inline constexpr Accent presets[] = {"]
     for name in ACCENTS:
@@ -41,6 +46,7 @@ def render_qt(catalog):
                 "    int " + ", ".join(MIX) + ";",
                 f"    const char *themes[{2 * len(ACCENTS)}];",
                 "    Palette light, dark;",
+                "    const char *drawingStyle;",
                 "};", "inline constexpr Style styles[] = {"])
     # Qt falls back to the first style for unknown GTK theme names.
     for key in (catalog.default, *sorted(set(catalog.styles) - {catalog.default})):
@@ -57,6 +63,7 @@ def render_qt(catalog):
             if "accent" in colors:
                 values += ", true, " + rgb_values(colors, ("accent", "ink"))
             cpp.append(f"        {{{values}}},")
+        cpp.append(f'        "{profile.get("drawingStyle", "")}",')
         cpp.append("    },")
     cpp.extend(["};", "} // namespace ThemeBridgeTokens"])
     return "\n".join(cpp) + "\n"

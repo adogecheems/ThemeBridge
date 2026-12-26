@@ -26,6 +26,10 @@ int main(int argc, char **argv)
             return 1;
         }
         const QJsonObject report{{"requestedTheme", requested.toString()},
+                                 {"apiVersion", app.style()->property("themeBridgeApiVersion").toInt()},
+                                 {"requestedDrawingStyle", app.style()->property("themeBridgeRequestedDrawingStyle").toString()},
+                                 {"drawingStyle", app.style()->property("themeBridgeDrawingStyle").toString()},
+                                 {"drawingFallbackReason", app.style()->property("themeBridgeDrawingFallbackReason").toString()},
                                  {"styleId", actual.toString()},
                                  {"fallbackReason", reason.toString()}};
         std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());

@@ -72,6 +72,37 @@
 
 控件圆角至少为 4，不超过卡片圆角及控件高度的一半。控件高度至少为 26，且不能超过标题栏高度。各框架会保留原生控件的最小尺寸和特殊绘制，个别控件的实际外观会有差异。
 
+### 绘制风格和引擎能力
+
+变体可用 `drawingStyle` 选择绘制模板。标识的格式与变体键相同。变体键决定命令行 `--style` 和部署目录，绘制标识决定画法。下面两个变体继承同一组尺寸、混色和色板。
+
+```json
+{
+  "plain": {"name": "普通搜索框", "drawingStyle": "standard"},
+  "tinted": {"name": "透色搜索框", "drawingStyle": "enhanced"}
+}
+```
+
+| 绘制标识 | 搜索框 |
+| --- | --- |
+| `standard` | 使用普通输入框底色 |
+| `enhanced` | 以 10% 的文字色叠在下方背景上 |
+| `soft` | 沿用透色底，在 GTK 和 libadwaita 中将图标向内移动 4 个逻辑像素。Qt 保留原有间距 |
+
+Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit` 需由应用[标记为搜索框](../engines/themebridge-qt/README.md#通用控件扩展)，普通输入框保持原样。
+
+省略该字段时，尺寸、混色和色板与当前内置变体完全一致的副本沿用对应画法，其他旧主题使用普通输入框底色。若提供了合法但未知的标识，引擎保留原变体及其参数，改用 `enhanced` 模板，并给出 `unknown-drawing-style`。非法标识会在导入时指出错误字段。旧版管理器可能拒绝带新字段的文件，请先更新管理器和引擎。
+
+```sh
+./bin/themebridge capabilities --style user-harbor-daybreak
+./bin/themebridge capabilities --framework gtk4 --effect button.hover --effect button.gradient
+./bin/themebridge capabilities --style soft --framework quick --json
+```
+
+`--style` 默认选标准增强。`--drawing-style` 可模拟另一种模板，`--effect` 可重复指定要检查的效果。引擎 API 与主题文件分别编号，当前均为版本 1。查询描述本版引擎提供的效果，主题文件仍只接受本页列出的字段。高对比度和关闭动画等系统设置优先。
+
+JSON 中的 `apiVersion` 是引擎接口版本，`styleId` 是变体标识。`requestedDrawingStyle`、`drawingStyle` 和 `drawingFallbackReason` 分别记录请求、选定模板和回退原因。`frameworks` 按 `gtk3`、`gtk4`、`libadwaita`、`qt5`、`qt6` 和 `quick` 列出结果。每项的 `effects` 是支持的效果，`unsupportedEffects` 列出不能实现的请求并标注 `unsupported-effect`，`fallback` 说明保留哪种默认画法。柔和变体会自动检查 `search.inset`。不支持单个效果时，其他效果继续生效。
+
 ## 保存、冲突与恢复
 
 - 导入的副本保存在 `$XDG_CONFIG_HOME/themebridge/themes/<id>.tbtheme`，默认使用 `~/.config/themebridge/themes/`。若配置和数据目录设为同一位置，副本改存到该目录下的 `themebridge-themes/`，与部署文件分开。原文件可以移走。重复导入相同配置会选中已有主题，不产生副本。

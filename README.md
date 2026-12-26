@@ -29,6 +29,17 @@ python3 tools/build.py --check
 3. 在[控件预览](docs/engines.png)中选择 ThemeBridge GTK 或 ThemeBridge Qt 下的框架，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
 4. 在“桌面集成”查看 GNOME 外观、安装状态以及 ThemeBridge GTK 和 ThemeBridge Qt 的本地文件状态。文件状态无法判断正在运行的应用加载了哪个插件。
 
+## 应用前检查引擎能力
+
+运行 `./bin/themebridge capabilities` 可查看六个框架支持的控件效果和回退方式。下面两条命令分别检查柔和变体在 Qt Quick 中的搜索框，以及引擎遇到未知绘制风格时的处理。
+
+```sh
+./bin/themebridge capabilities --style soft --framework quick --effect search.inset
+./bin/themebridge capabilities --drawing-style future --json
+```
+
+查询使用[引擎 API 版本 1](docs/theme-format.md#绘制风格和引擎能力)，不读取桌面设置，也不要求先构建或安装主题包。检查已部署的主题请使用 `status`。
+
 ## 检查主题是否生效
 
 在“桌面集成”打开“主题诊断”，或运行 `./bin/themebridge status`。诊断按当前 GNOME 设置启动独立进程，使用随管理器提供的本地引擎读取已部署的主题。未应用的预览草稿不会参与检查。

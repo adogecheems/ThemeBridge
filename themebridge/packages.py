@@ -80,9 +80,10 @@ def register(catalog, data, *, builtin=False):
         prefix = "" if theme_id == "adwaita" else f"{theme_id}-"
     family = data["name"]
     styles = {}
+    allowed = {"name", "description", "metrics", "mix", "drawingStyle"}
     for key, item in data["variants"].items():
-        if not isinstance(item, dict) or "name" not in item or set(item) - {"name", "description", "metrics", "mix"}:
-            raise ValueError("每个变体应包含 name，另可填写 description、metrics 和 mix")
+        if not isinstance(item, dict) or "name" not in item or set(item) - allowed:
+            raise ValueError("每个变体应包含 name，另可填写 description、metrics、mix 和 drawingStyle")
         title = label(item["name"])
         style = prefix + identifier(key)
         if builtin and (style == "user" or style.startswith("user-")):
@@ -90,6 +91,11 @@ def register(catalog, data, *, builtin=False):
         styles[style] = dict(family=family, variant=title, name=f"{family} {title}",
                              description=label(item.get("description", title), 240),
                              metrics=item.get("metrics", {}), mix=item.get("mix", {}))
+        if "drawingStyle" in item:
+            try:
+                styles[style]["drawingStyle"] = identifier(item["drawingStyle"])
+            except ValueError as error:
+                raise ValueError(f"variants.{key}.drawingStyle {error}") from error
     catalog.add_styles(family, styles, data["palette"])
     return next(iter(styles))
 

@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 
+from .capabilities import drawing_style
 from .catalog import METRICS, MIX
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
@@ -39,9 +40,10 @@ def render_tokens(profile: dict) -> str:
         css_name = re.sub("[A-Z]", lambda m: "-" + m[0].lower(), name)
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
         tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
-    if profile["style"] in _SEARCH_INSET:
+    drawing = drawing_style(profile)
+    if drawing in _SEARCH_INSET:
         tokens.append("  --tb-search-bg: color-mix(in srgb, currentColor 10%, transparent);")
-        tokens.append(f"  --tb-search-inset: {_SEARCH_INSET[profile['style']]}px;")
+        tokens.append(f"  --tb-search-inset: {_SEARCH_INSET[drawing]}px;")
     css = ":root {\n" + "\n".join(tokens) + "\n}\n"
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
@@ -98,9 +100,10 @@ def gtk3_overrides(profile: dict, dark: bool) -> str:
         colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
         colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
     search = ""
-    if profile["style"] in _SEARCH_INSET:
+    drawing = drawing_style(profile)
+    if drawing in _SEARCH_INSET:
         # GTK 3 的边框占用一像素。
-        inset = _SEARCH_INSET[profile["style"]] - 1
+        inset = _SEARCH_INSET[drawing] - 1
         search = f"""
 box:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
 grid:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled) {{

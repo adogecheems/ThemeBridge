@@ -70,6 +70,15 @@ class Catalog:
                 values[group].update(item[group])
             validate_tokens(values)
             profiles[key] = dict(style=key, metrics=values["metrics"], mix=values["mix"], palette=palette)
+            if "drawingStyle" in item:
+                profiles[key]["drawingStyle"] = item["drawingStyle"]
+            elif key.startswith("user-"):
+                # 仅为缺少绘制标识的旧版完整副本恢复原来的搜索框样式。
+                for original, base in self.profiles.items():
+                    if not original.startswith("user-") and "drawingStyle" in base and all(
+                            base[group] == profiles[key][group] for group in ("metrics", "mix", "palette")):
+                        profiles[key]["drawingStyle"] = base["drawingStyle"]
+                        break
         self.styles.update(deepcopy(styles))
         self.families[family] = variants
         self.profiles.update(deepcopy(profiles))

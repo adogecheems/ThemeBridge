@@ -52,10 +52,14 @@
 
 ## 查询主题加载结果
 
-Widgets 应用可读取 `QApplication::style()` 的三个动态属性。Qt Quick 应用通过 `import ThemeBridgeQt.Theme` 访问对应属性。
+Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应用通过 `import ThemeBridgeQt.Theme` 访问对应属性。
 
 | Widgets 属性 | QML 属性 | 内容 |
 | --- | --- | --- |
+| `themeBridgeApiVersion` | `ThemeBridge.apiVersion` | 引擎 API 版本 |
+| `themeBridgeRequestedDrawingStyle` | `ThemeBridge.requestedDrawingStyle` | 配置请求的绘制模板，缺省时为空 |
+| `themeBridgeDrawingStyle` | `ThemeBridge.drawingStyle` | 实际选用的绘制模板 |
+| `themeBridgeDrawingFallbackReason` | `ThemeBridge.drawingFallbackReason` | 未知模板返回 `unknown-drawing-style`，使用增强模板并保留原变体参数 |
 | `themeBridgeRequestedTheme` | `ThemeBridge.requestedTheme` | GNOME 请求的完整 GTK 主题名 |
 | `themeBridgeStyleId` | `ThemeBridge.styleId` | 引擎选用的变体标识 |
 | `themeBridgeFallbackReason` | `ThemeBridge.fallbackReason` | 正常加载时为空，否则说明回退或覆盖的原因 |
@@ -87,6 +91,7 @@ Widgets 应用可读取 `QApplication::style()` 的三个动态属性。Qt Quick
 | `themeBridgeCard` | 为带标准边框的滚动视图启用或禁用卡片外框。显式启用时，普通单列列表还会采用卡片底色和行间距 |
 | `themeBridgeSymbolic` | 在对应控件上启用或禁用小型单色图标的配色适配 |
 | `themeBridgeProgressTrack` | 为无文字的被动横条启用或禁用轨道与外缘处理 |
+| `themeBridgeSearch` | 将带边框的 QLineEdit 绘制为搜索框。Quick 的 SearchField 自动使用同一模板，普通输入框保持原样 |
 | `themeBridgeSwitch` | 将双态复选框显示为开关 |
 
 ## 验证
