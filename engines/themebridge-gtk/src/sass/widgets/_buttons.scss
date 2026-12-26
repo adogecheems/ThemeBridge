@@ -71,6 +71,12 @@ button {
       transition: $button_transition;
       @include focus-ring($transition: $button_transition);
     }
+    &:active:not(.suggested-action):not(.destructive-action):not(.osd):not(:disabled) {
+      background-color: $active_color;
+    }
+    &.toggle:checked:not(.suggested-action):not(.destructive-action):not(.osd):not(:disabled) {
+      color: $selected_ink;
+    }
 
     &:backdrop {
       &.flat, & {
@@ -413,7 +419,7 @@ toolbar.inline-toolbar toolbutton {
 // menu buttons
 modelbutton.flat,
 .menuitem.button.flat {
-  min-height: 32px;
+  min-height: $control_height - 2px;
   padding: 0 12px;
   border-radius: $button_radius;
   outline-offset: -2px;

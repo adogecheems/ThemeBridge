@@ -59,7 +59,7 @@ stacksidebar {
   }
 
   row {
-    min-height: 36px;
+    min-height: $control_height + 2px;
     padding: 0 6px;
 
     > label {
@@ -86,12 +86,12 @@ separator.sidebar {
 
 // Standalone navigation lists without GtkStackSidebar.
 list.navigation-sidebar {
-  background-color: gtkalpha($accent_bg_color, .06);
+  background-color: $toolbar_color;
   &:backdrop, .sidebar & { background-color: transparent; }
   padding: 6px 0 4px;
   > row {
     border-radius: $button_radius;
-    min-height: 36px;
+    min-height: $control_height + 2px;
     margin: 0 6px 2px;
     padding: 0 8px;
   }

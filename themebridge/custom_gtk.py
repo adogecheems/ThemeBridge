@@ -48,21 +48,7 @@ def render_tokens(profile: dict) -> str:
         for key, value in colors.items():
             css += f"  --{key.replace('_', '-')}: {value};\n"
         css += "}\n}\n"
-    return css + """
-@media (prefers-contrast: no-preference) {
-  box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {
-    min-width: var(--themebridge-gtk-token-control-height);
-    min-height: var(--themebridge-gtk-token-control-height);
-    padding: 0;
-    border-radius: var(--themebridge-gtk-token-radius);
-  }
-  box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active),
-  box:not(.linked) > entry:not(.flat):not(.osd) {
-    background-color: var(--tb-button);
-  }
-  label.dim-label { color: var(--tb-muted); opacity: 1; }
-}
-"""
+    return css
 
 
 def render_overlay(source: Path, target: Path, profile: dict):
@@ -98,6 +84,7 @@ def gtk3_overrides(profile: dict, dark: bool) -> str:
     colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
                   sidebar_bg_color=f"mix(@window_bg_color, @accent_bg_color, {surface})",
                   tb_toolbar="@sidebar_bg_color",
+                  tb_button_hover=f"mix({palette['button']}, @accent_bg_color, {mix['hover'] / 100})",
                   tb_border=palette["border"], tb_borders=palette["border"],
                   tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
     if "accent" in palette:
@@ -107,24 +94,55 @@ def gtk3_overrides(profile: dict, dark: bool) -> str:
         colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
         colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
     return _GTK3_MARKER + _named(colors) + f"""
-headerbar, .titlebar:not(headerbar) {{ min-height: {size['barHeight']}px; }}
-box:not(.linked) > button.text-button:not(.circular):not(.osd) {{
+headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decoration) {{ min-height: {size['barHeight']}px; }}
+box:not(.linked) > button.text-button:not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.text-button:not(.circular):not(.pill):not(.osd),
+box:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd) {{
   min-height: {size['controlHeight'] - 10}px;
   border-radius: {size['radius']}px;
   -gtk-outline-radius: {size['radius'] - 2}px;
 }}
-box:not(.linked) > entry:not(.flat):not(.osd) {{
+box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {{
+  min-width: {size['controlHeight'] - 10}px;
+}}
+box:not(.linked) > entry:not(.flat):not(.osd),
+grid:not(.linked) > entry:not(.flat):not(.osd) {{
   min-height: {size['controlHeight'] - 2}px;
   border-radius: {size['radius']}px;
-  background-color: {palette['button']};
 }}
-box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active) {{
+box:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
+grid:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled) {{
   background-color: {palette['button']};
 }}
 label.dim-label {{ color: {palette['muted']}; opacity: 1; }}
-list.boxed-list, list.content, popover.background {{ border-radius: {size['cardRadius']}px; }}
-list:not(.osd) > row:selected:not(.expander):not(:disabled) {{
+list.navigation-sidebar > row, stacksidebar row {{
+  min-height: {size['controlHeight'] + 2}px;
   border-radius: {size['radius']}px;
+  -gtk-outline-radius: {size['radius']}px;
+}}
+list.boxed-list, list.content, popover.background {{ border-radius: {size['cardRadius']}px; }}
+list.boxed-list > row:not(.expander), list.content > row:not(.expander) {{
+  min-height: {size['controlHeight'] + 6}px;
+}}
+list:not(.osd) > row:selected:not(.expander) {{
+  border-radius: {size['radius']}px;
+  -gtk-outline-radius: {size['radius']}px;
+}}
+list.boxed-list > row:first-child:not(.expander), list.content > row:first-child:not(.expander) {{
+  border-top-left-radius: {size['cardRadius']}px;
+  border-top-right-radius: {size['cardRadius']}px;
+  -gtk-outline-top-left-radius: {size['cardRadius']}px;
+  -gtk-outline-top-right-radius: {size['cardRadius']}px;
+}}
+list.boxed-list > row:last-child:not(.expander), list.content > row:last-child:not(.expander) {{
+  border-bottom-left-radius: {size['cardRadius']}px;
+  border-bottom-right-radius: {size['cardRadius']}px;
+  -gtk-outline-bottom-left-radius: {size['cardRadius']}px;
+  -gtk-outline-bottom-right-radius: {size['cardRadius']}px;
 }}
 """
 

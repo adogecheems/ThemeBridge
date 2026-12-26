@@ -87,7 +87,7 @@ python3 tools/build.py --check
 
 开始协作前运行 `python3 tools/check_workflow.py`，核对[项目看板](AGENTS.md)及在制数量。查阅[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)了解如何复现某次提交、验证发布条件和处理升级。
 
-[共享参数](tokens.json) 定义九组系统强调色和默认尺寸、混色比例。[内置主题文件](builtins/) 定义明暗色板及各变体的差异。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
+[共享参数](tokens.json) 定义九组系统强调色和默认尺寸、混色比例。[内置主题文件](builtins/) 定义明暗色板及各变体的差异。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。libadwaita 的常规控件跟随变体，连体按钮、窗口控制按钮等保留原生形状。
 
 [图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[部署与恢复](themebridge/install.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [ThemeBridge GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [ThemeBridge Qt](engines/themebridge-qt/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
 

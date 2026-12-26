@@ -143,11 +143,10 @@ $focus_transition: outline-color 200ms $ease-out-quad,
   $button_color: gtkmix($tc, $c, 10%);
   // Preserve the original state colors on selection bars and semantic buttons.
   $tint: $c == $window_bg_color or $c == $headerbar_bg_color or $c == $card_bg_color;
-  $state_color: if(sass($tint): $accent_bg_color; else: $tc);
-  $button_hover_color: if(sass($tint): gtkmix($state_color, $button_color, 14%); else: gtkmix($tc, $c, 15%));
-  $button_active_color: gtkmix($state_color, $c, if(sass($tint): 26%; else: 30%));
-  $button_checked_hover_color: gtkmix($state_color, $c, if(sass($tint): 33%; else: 35%));
-  $button_checked_active_color: gtkmix($state_color, $c, 40%);
+  $button_hover_color: if(sass($tint): gtkcolor(tb_button_hover); else: gtkmix($tc, $c, 15%));
+  $button_active_color: if(sass($tint): $selected_color; else: gtkmix($tc, $c, 30%));
+  $button_checked_hover_color: if(sass($tint): $selected_hover_color; else: gtkmix($tc, $c, 35%));
+  $button_checked_active_color: if(sass($tint): $selected_active_color; else: gtkmix($tc, $c, 40%));
   $button_disabled: gtkmix($tc, $c, 5%);
 
   $button_text_disabled: gtkalpha($tc, $disabled_opacity);

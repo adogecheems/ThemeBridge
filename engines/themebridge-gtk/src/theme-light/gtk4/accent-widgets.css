@@ -33,6 +33,14 @@
     background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), transparent);
   }
   .sidebar-pane .navigation-sidebar:not(:backdrop) { background-color: transparent; }
+  .navigation-sidebar > row {
+    min-height: calc(var(--themebridge-gtk-token-control-height) + 2px);
+  }
+  .navigation-sidebar > row,
+  .navigation-sidebar > child,
+  .navigation-sidebar > flowboxchild {
+    border-radius: var(--themebridge-gtk-token-radius);
+  }
 
   /* Both plain GTK 4 and libadwaita use this layer. Keep the geometry of
    * connected, circular, pill and window-control buttons under toolkit control. */
@@ -43,12 +51,28 @@
     padding-bottom: min(5px, calc((var(--themebridge-gtk-token-control-height) - 24px) / 2));
     border-radius: var(--themebridge-gtk-token-radius);
   }
+  box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  grid:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.card):not(.osd) {
+    min-width: var(--themebridge-gtk-token-control-height);
+    min-height: var(--themebridge-gtk-token-control-height);
+    padding: 0;
+    border-radius: var(--themebridge-gtk-token-radius);
+  }
   box:not(.linked) > entry:not(.flat):not(.osd),
   grid:not(.linked) > entry:not(.flat):not(.osd) {
     min-height: var(--themebridge-gtk-token-control-height);
     border-radius: var(--themebridge-gtk-token-radius);
   }
-  headerbar.titlebar:not(.default-decoration) {
+  box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
+  grid:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
+  box:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+  grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled) {
+    background-color: var(--tb-button);
+  }
+  label.dim-label { color: var(--tb-muted); opacity: 1; }
+  headerbar.titlebar:not(.default-decoration),
+  toolbarview > .top-bar > headerbar:not(.default-decoration),
+  toolbarview > .bottom-bar > headerbar:not(.default-decoration) {
     min-height: var(--themebridge-gtk-token-bar-height);
   }
   popover.menu modelbutton {
@@ -60,6 +84,9 @@
   menubar > item popover.menu popover.menu > contents,
   notebook.frame,
   scrolledwindow.frame { border-radius: var(--themebridge-gtk-token-card-radius); }
+  list.boxed-list > row:not(.expander), list.content > row:not(.expander) {
+    min-height: calc(var(--themebridge-gtk-token-control-height) + 6px);
+  }
   list.boxed-list > row:first-child:not(.expander),
   list.content > row:first-child:not(.expander) {
     border-top-left-radius: var(--themebridge-gtk-token-card-radius);
@@ -202,11 +229,16 @@
 
   :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
     button:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
-    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, color-mix(in srgb, currentColor 8%, transparent));
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-hover), var(--tb-button));
+  }
+  :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
+    button.flat:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
+    background-color: var(--themebridge-gtk-hover);
   }
   :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked {
     background-color: var(--themebridge-gtk-selected);
+    color: var(--themebridge-gtk-ink);
   }
   :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked:hover,

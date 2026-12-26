@@ -67,23 +67,24 @@ $toolbar_color: gtkcolor(tb_toolbar);
 @define-color tb_hover #{gtkalpha($accent_bg_color, accent.$hover * .01)};
 @define-color tb_selected #{gtkalpha($accent_bg_color, accent.$selected * .01)};
 @define-color tb_selected_hover #{gtkalpha($accent_bg_color, accent.$selected-hover * .01)};
+@define-color tb_button_hover #{gtkmix($accent_bg_color, gtkmix($window_fg_color, $window_bg_color, 10%), accent.$hover * 1%)};
 $view_hover_color: gtkcolor(tb_hover);
-$view_active_color: gtkalpha($accent_bg_color, .17);
 $view_selected_color: gtkcolor(tb_selected);
 $view_selected_hover_color: gtkcolor(tb_selected_hover);
-$view_selected_active_color: gtkalpha($accent_bg_color, .32);
+$view_active_color: $view_selected_hover_color;
+$view_selected_active_color: $view_selected_hover_color;
 
 // libadwaita button colors (only used on a few selected elements)
 $adw_button: gtkalpha(currentColor, .1);
-$adw_button_hover: gtkalpha($accent_bg_color, .16);
-$adw_button_active: gtkalpha($accent_bg_color, .30);
-$adw_button_checked: gtkalpha($accent_bg_color, .23);
-$adw_button_checked_hover: gtkalpha($accent_bg_color, .29);
-$adw_button_checked_active: gtkalpha($accent_bg_color, .35);
+$adw_button_hover: $view_hover_color;
+$adw_button_active: $view_active_color;
+$adw_button_checked: $view_selected_color;
+$adw_button_checked_hover: $view_selected_hover_color;
+$adw_button_checked_active: $view_selected_active_color;
 
 // These are mostly used for tabs and lists
 $hover_color: $view_hover_color;
-$active_color: gtkalpha($accent_bg_color, .26);
+$active_color: $view_active_color;
 $selected_color: $view_selected_color;
 $selected_hover_color: $view_selected_hover_color;
 $selected_active_color: $view_selected_active_color;
