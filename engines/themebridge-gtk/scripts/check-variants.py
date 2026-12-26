@@ -44,12 +44,15 @@ def snapshot(box):
         height = box.measure(Gtk.Orientation.VERTICAL, width).natural
         box.allocate(width, height, -1, None)
         scene = Gtk.Snapshot()
+        scale = win.get_scale_factor()
+        scene.scale(scale, scale)
         win.snapshot_child(box, scene)
-        texture = renderer.render_texture(scene.to_node(), Graphene.Rect().init(0, 0, width, height))
+        bounds = Graphene.Rect().init(0, 0, width * scale, height * scale)
+        texture = renderer.render_texture(scene.to_node(), bounds)
         reader = Gdk.TextureDownloader.new(texture)
         reader.set_format(Gdk.MemoryFormat.R8G8B8)
         data, stride = reader.download_bytes()
-        return data.get_data(), stride, 3, 1
+        return data.get_data(), stride, 3, scale
     finally:
         box.unmap()
         win.destroy()
@@ -117,6 +120,21 @@ def check(catalog, style, dark):
             if hovering:
                 control.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
 
+    controls = []
+    if gtk4:
+        # 挂接到窗口后才会创建最小化、最大化和关闭按钮。
+        def set_state(row, state):
+            for button in row:
+                button.set_state_flags(state, False)
+
+        hover_state = Gtk.StateFlags.PRELIGHT
+        for state, opacity in ((Gtk.StateFlags.NORMAL, .10), (hover_state, .15),
+                               (hover_state | Gtk.StateFlags.ACTIVE, .30)):
+            row = Gtk.WindowControls(side=Gtk.PackType.END, decoration_layout=":minimize,maximize,close")
+            row.connect("map", set_state, state)
+            append(row)
+            controls.append((row, opacity))
+
     data, stride, channels, scale = snapshot(column)
     profile = catalog.profiles[style]
     palette = profile["palette"]["dark" if dark else "light"]
@@ -176,6 +194,18 @@ def check(catalog, style, dark):
         sample(140, y + 39, active)
         sample(160, y + 39, white)
         y += 52
+
+    for row, opacity in controls:
+        assert len(list(row)) == 3, name
+        center = y + row.get_height() // 2
+        for control in row:
+            ok, bounds = control.compute_bounds(column)
+            assert ok, name
+            # 沿水平中线分别取外层留白和圆形内部的颜色，避开图标。
+            x = round(bounds.get_x())
+            sample(x + 2, center, window)
+            sample(x + 7, center, blend(window, ink, opacity))
+        y += row.get_height()
     assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
 
 

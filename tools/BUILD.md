@@ -70,7 +70,7 @@ build/package/usr/bin/themebridge styles
 
 在可用的图形会话中运行 `tools/check-runtime.sh`。如需使用虚拟显示，可运行 `GDK_BACKEND=x11 xvfb-run -a tools/check-runtime.sh`。此项额外依赖 Python 的 PyGObject 及 GTK 3、GTK 4 类型库，Qt 测试还需 Qt 6 Quick 开发文件。
 
-测试用 GTK 3 和 GTK 4 解析所有注册主题入口，并在 1× 与 2× 下[实测三个变体](../engines/themebridge-gtk/scripts/check-variants.py)的输入框、按钮、导航和卡片行。再用 GTK 3 离屏窗口检查每个主题的表格选区。可通过 `JOBS` 限制窗口测试并行度。Qt 5、Qt 6 Widgets 和 Qt 6 Quick 测试在临时用户目录中切换 GNOME 设置，检查每个风格的运行时配色、动画和高对比度响应。
+测试用 GTK 3 和 GTK 4 解析所有注册主题入口，并在 1× 与 2× 下[实测三个变体](../engines/themebridge-gtk/scripts/check-variants.py)的输入框、按钮、导航和卡片行。GTK 4 还会检查最小化、最大化和关闭按钮在常态、悬停和按下时的圆形底色与外层留白。再用 GTK 3 离屏窗口检查每个主题的表格选区。可通过 `JOBS` 限制窗口测试并行度。Qt 5、Qt 6 Widgets 和 Qt 6 Quick 测试在临时用户目录中切换 GNOME 设置，检查每个风格的运行时配色、动画和高对比度响应。
 
 构建完成后，可用 `python3 -m unittest discover -s tests -p test_build.py -v` 在临时目录中测试缺少风格文件、GTK 参数不匹配等情况。
 
