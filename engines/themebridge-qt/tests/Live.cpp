@@ -158,6 +158,15 @@ int main(int argc, char **argv)
             readonly property int duration: ThemeBridge.duration
             readonly property color surface: meter.palette.window
             readonly property color primary: ThemeBridge.primary
+            readonly property color primaryHover: ThemeBridge.primaryHover
+            readonly property color primaryPressed: ThemeBridge.primaryPressed
+            readonly property color buttonPressed: ThemeBridge.buttonPressed
+            readonly property color knob: ThemeBridge.knob
+            readonly property color trough: ThemeBridge.trough
+            readonly property color troughHover: ThemeBridge.troughHover
+            readonly property color troughPressed: ThemeBridge.troughPressed
+            readonly property color accentHover: ThemeBridge.accentHover
+            readonly property color accentPressed: ThemeBridge.accentPressed
             readonly property color track: ThemeBridge.track
             readonly property color workspace: ThemeBridge.workspace
             readonly property color fieldFocus: ThemeBridge.fieldFocus
@@ -257,7 +266,26 @@ int main(int argc, char **argv)
             const auto primary = quick->property("primary").value<QColor>();
             const auto selection = quick->property("selection").value<QColor>();
             const auto selectionText = quick->property("selectionText").value<QColor>();
-            check("primary contrast", contrastRatio(primary, Qt::white) >= (contrast ? 7.0 : 4.5), true);
+            const QColor shade(0, 0, 6);
+            for (const auto role : {"primary", "primaryHover", "primaryPressed"}) {
+                const QColor fill = quick->property(role).value<QColor>();
+                check(role, contrastRatio(fill, Qt::white) >= (contrast ? 7.0 : 4.5), true);
+            }
+            check("switch hover", closeColor(quick->property("accentHover").value<QColor>(),
+                  tint(accent, Qt::white, 10)), true);
+            check("switch press", closeColor(quick->property("accentPressed").value<QColor>(),
+                  tint(accent, shade, 20)), true);
+            if (!contrast) {
+                check("handle", closeColor(quick->property("knob").value<QColor>(), tint(view, Qt::white, 80)), true);
+                auto checkTrack = [&](const char *role, int opacity) {
+                    const auto track = quick->property(role).value<QColor>();
+                    check(role, track.rgb(), text.rgb());
+                    check(role, qRound(track.alphaF() * 100), opacity);
+                };
+                checkTrack("trough", 15);
+                checkTrack("troughHover", 20);
+                checkTrack("troughPressed", 25);
+            }
             const auto selectedOn = [&](QColor background, int percent) {
                 return contrast ? primary : tint(background, accent, percent);
             };
@@ -270,14 +298,16 @@ int main(int argc, char **argv)
                   selectedOn(sidebar, profile.selected)), true);
             check("Quick pressed tint", qRound(quick->property("pressed").value<QColor>().alphaF() * 100),
                   profile.selectedHover);
-            check("Quick button hover", quick->property("buttonHover").value<QColor>(),
-                  tint(QColor::fromRgb(colors.button), accent, profile.hover));
+            const auto normal = QColor::fromRgb(colors.button);
+            check("Quick button hover", quick->property("buttonHover").value<QColor>(), tint(normal, text, 6));
+            check("Quick button press", quick->property("buttonPressed").value<QColor>(), tint(normal, text, 22));
             for (const auto &background : {view, base, sidebar})
                 for (const int percent : {profile.selected, profile.selectedHover})
                     check("selection contrast", contrastRatio(selectedOn(background, percent), selectionText) >= 4.5, true);
             check("workspace contrast", contrastRatio(quick->property("workspace").value<QColor>(), text) >= 7, true);
             if (contrast) {
                 check("field outline", quick->property("fieldFocus").value<QColor>(), text);
+                check("trough contrast", contrastRatio(primary, quick->property("trough").value<QColor>()) >= 3, true);
                 check("track contrast", contrastRatio(primary, quick->property("track").value<QColor>()) >= 3, true);
             }
             check("Quick fill", filledPixel(quick->grabWindow()), contrast ? primary : accent);

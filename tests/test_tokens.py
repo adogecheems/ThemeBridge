@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge.catalog import Catalog
 from themebridge.packages import read_theme, register
-from themebridge.custom_gtk import render_tokens
+from themebridge.custom_gtk import render_tokens, suggested_color
 from tools import tokens
 
 
@@ -37,6 +37,22 @@ class TokenTests(unittest.TestCase):
             self.assertIn(f"'{name}': ({', '.join(roles)})", sass)
             rgb = ", ".join("0x" + v[1:] for v in roles)
             self.assertIn(f'{{"{name}", {rgb}}}', cpp)
+
+    def test_primary_button_preserves_dark_accents_and_limits_luminance(self):
+        def channel(c):
+            value = c / 255
+            return value / 12.92 if value <= .04045 else ((value + .055) / 1.055) ** 2.4
+
+        self.assertEqual(suggested_color("#000000"), "#000000")
+        self.assertEqual(suggested_color("#9141ac"), "#9141ac")
+        self.assertEqual(suggested_color("#2190a4"), "#1c8193")
+        sass = tokens.render_sass(self.data)
+        for name, preset in self.data["accents"].items():
+            self.assertIn(f"'{name}': {suggested_color(preset['fill'])},", sass)
+        for fill in ["#ffffff", "#ffff00", *(p["fill"] for p in self.data["accents"].values())]:
+            rgb = bytes.fromhex(suggested_color(fill)[1:])
+            y = sum(w * channel(c) for c, w in zip(rgb, (.2126, .7152, .0722)))
+            self.assertGreaterEqual(1.05 / (y + .05), 4.5, fill)
 
     def test_custom_values_reach_all_backends(self):
         # Leave these values inherited in the fixture, independent of Adwaita's overrides.

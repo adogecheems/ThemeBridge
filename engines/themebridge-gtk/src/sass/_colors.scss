@@ -1,4 +1,3 @@
-@use 'sass:color';
 @use 'accent';
 @use 'settings' as *;
 @use 'functions' as *;
@@ -67,7 +66,8 @@ $toolbar_color: gtkcolor(tb_toolbar);
 @define-color tb_hover #{gtkalpha($accent_bg_color, accent.$hover * .01)};
 @define-color tb_selected #{gtkalpha($accent_bg_color, accent.$selected * .01)};
 @define-color tb_selected_hover #{gtkalpha($accent_bg_color, accent.$selected-hover * .01)};
-@define-color tb_button_hover #{gtkmix($accent_bg_color, gtkmix($window_fg_color, $window_bg_color, 10%), accent.$hover * 1%)};
+@define-color tb_button_hover #{gtkmix($window_fg_color, $window_bg_color, 15%)};
+@define-color tb_button_pressed #{gtkmix($window_fg_color, $window_bg_color, 30%)};
 $view_hover_color: gtkcolor(tb_hover);
 $view_selected_color: gtkcolor(tb_selected);
 $view_selected_hover_color: gtkcolor(tb_selected_hover);
@@ -95,6 +95,9 @@ $progress_bg_color: $accent_bg_color;
 $progress_border_color: $selected_borders_color;
 $slider_color: gtkmix(white, $view_bg_color, 80%);
 $slider_hover_color: white;
+// GTK 3 的 2px 模糊与 GTK 4 的 4px 模糊产生相同的投影范围。
+$slider_shadow: 0 2px 2px rgba(0, 0, 6, .20);
+$slider_border: 0 0 0 1px rgba(0, 0, 6, .10);
 
 // Switches & check/radio buttons
 $switch_color: gtkalpha(currentColor, .15);
@@ -147,17 +150,8 @@ $link_visited_color: gtkmix($link_color, $view_fg_color, 80%);
 $borders_edge: if(sass($variant == 'light'): gtkalpha(white, 0.5); else: gtkalpha($window_fg_color, 0.07));
 $top_hilight: $borders_edge;
 $alt_borders_color: if(sass($variant == 'light'): gtkmix(black, $window_bg_color, 24%); else: gtkmix(black, $window_bg_color, 18%));
-// GTK 3 lacks relative colors. Find the least black needed by white text
-// for this preset while keeping the fill tied to the named accent at runtime.
-@function suggested_shade() {
-  @for $step from 0 through 100 {
-    $weight: $step * 1%;
-    @if color.channel(color.mix(black, accent.$fill, $weight), "y", $space: xyz) <= .181 {
-      @return $weight;
-    }
-  }
-}
-@define-color tb_suggested #{gtkmix(black, $accent_bg_color, suggested_shade())};
+// GTK 3 needs a precomputed fill. Imported fixed accents rebind this name.
+@define-color tb_suggested #{accent.$primary};
 $suggested_button_color: gtkcolor(tb_suggested);
 $suggested_bg_color: $accent_bg_color;
 $suggested_border_color: $selected_borders_color;

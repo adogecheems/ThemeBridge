@@ -4,7 +4,8 @@ import QtQuick.Controls.Basic as Basic
 
 Basic.Slider {
     id: root
-    padding: 6
+    horizontalPadding: horizontal ? 2 : 7
+    verticalPadding: horizontal ? 7 : 2
 
     handle: ScaleHandle {
         control: root
@@ -15,6 +16,7 @@ Basic.Slider {
     }
 
     background: ScaleTrack {
+        pressed: root.pressed
         control: root
         horizontal: root.horizontal
         start: root.vertical || root.mirrored ? 1 : 0

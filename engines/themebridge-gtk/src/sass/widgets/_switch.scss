@@ -10,29 +10,19 @@ switch {
   color: $window_fg_color;
   background-color: $switch_color;
 
-  &:hover:not(:checked) {
-    background-color: $switch_hover_color;
-  }
+  &:hover:not(:checked):not(:disabled) { background-color: $switch_hover_color; }
+  &:active:not(:checked):not(:disabled) { background-color: gtkalpha(currentColor, .25); }
 
   &:checked {
     color: $accent_fg_color;
     background-color: $checkradio_bg_color;
 
-    &:hover {
-      background-image: image(gtkalpha(currentColor, .1));
-      &:active { background-image: image(transparentize(black, .8)); }
-    }
-
-    &:disabled {
-      background-color: gtkalpha($checkradio_bg_color, $disabled_opacity);
-    }
+    &:hover:not(:disabled) { background-image: image(gtkalpha(currentColor, .1)); }
+    &:active:not(:disabled) { background-image: image(rgba(0,0,6,.20)); }
   }
 
   &:disabled {
-    color: $disabled_fg_color;
-    border-color: transparent;
-    background-color: $backdrop_dark_fill;
-    text-shadow: none;
+    opacity: $disabled_opacity;
   }
 
   slider {
@@ -42,21 +32,20 @@ switch {
     background-color: $slider_color;
     border: none;
     border-radius: 50%;
-    box-shadow: 0 2px 4px transparentize(black, .8);
+    box-shadow: $slider_shadow;
     transition: $button_transition;
     -gtk-outline-radius: 20px;
   }
   
   image { color: transparent; } // only show i / o for the accessible theme
 
-  &:hover slider {
+  &:hover slider, &:active slider {
     background-color: $slider_hover_color;
   }
 
   &:checked > slider { background-color: $slider_hover_color; }
 
   &:disabled slider {
-    background-color: gtkmix($view_bg_color, $slider_color, 50%);
     box-shadow: none;
   }
 

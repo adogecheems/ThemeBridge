@@ -77,8 +77,6 @@ ApplicationWindow {
         }
         Slider {
             id: slider
-            horizontalPadding: 2
-            verticalPadding: 7
             Accessible.name: "阅读进度"
             Layout.fillWidth: true
             to: 100

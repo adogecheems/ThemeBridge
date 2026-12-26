@@ -9,6 +9,7 @@ import gi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from themebridge.catalog import load_catalog
+from themebridge.custom_gtk import suggested_color
 
 api = sys.argv[1]
 gtk4 = api == "4"
@@ -97,34 +98,84 @@ def check(catalog, style, dark):
         items.select_row(items.get_row_at_index(0))
         append(items)
 
+    for state in (Gtk.StateFlags.NORMAL, Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.ACTIVE):
+        primary = Gtk.Button(label="E")
+        if gtk4:
+            primary.add_css_class("suggested-action")
+        else:
+            primary.get_style_context().add_class("suggested-action")
+        append(primary)
+        primary.set_state_flags(state, False)
+
+    for hovering in (False, True):
+        slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        slider.set_draw_value(False)
+        slider.set_value(50)
+        for control in (slider, Gtk.Switch(halign=Gtk.Align.CENTER),
+                        Gtk.Switch(halign=Gtk.Align.CENTER, active=True)):
+            append(control)
+            if hovering:
+                control.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+
     data, stride, channels, scale = snapshot(column)
     profile = catalog.profiles[style]
     palette = profile["palette"]["dark" if dark else "light"]
-    accent = bytes.fromhex(catalog.tokens["accents"]["teal"]["fill"][1:])
+    fill = catalog.tokens["accents"]["teal"]["fill"]
+    accent = bytes.fromhex(fill[1:])
+    suggested = bytes.fromhex(suggested_color(fill)[1:])
+
+    def blend(base, color, amount):
+        return [a + (b - a) * amount for a, b in zip(base, color)]
 
     def mix(base, role):
-        amount = profile["mix"][role] / 100
-        return [a + (b - a) * amount for a, b in zip(base, accent)]
+        return blend(base, accent, profile["mix"][role] / 100)
 
-    button, window, card = (bytes.fromhex(palette[key][1:]) for key in ("button", "window", "base"))
+    def pixel(x, y):
+        offset = (y * stride + x * channels) * scale
+        return data[offset:offset + 3]
+
+    def sample(x, y, color):
+        actual = pixel(x, y)
+        assert max(abs(a - b) for a, b in zip(actual, color)) <= 2, (name, x, y, actual, color)
+
+    button, window, card, ink, view = (bytes.fromhex(palette[key][1:]) for key in
+                                       ("button", "window", "base", "text", "view"))
     h = profile["metrics"]["controlHeight"]
     # 导航行及行距共 h + 4，列表的上下内边距沿用各框架默认值。
     navigation = h + 4 + (12 if gtk4 else 10)
     # 有色工具栏应透过搜索框，普通输入框仍使用按钮底色。
     search_bg = button
     if style != "standard":
-        ink = bytes.fromhex(palette["text"][1:])
-        search_bg = [0.9 * a + 0.1 * b for a, b in zip(mix(window, "surface"), ink)]
-    expected = [(h, button), (h, search_bg), (h, mix(button, "hover")), (h, mix(window, "selected")),
-                (h, mix(window, "selectedHover")),
-                (navigation, mix(mix(window, "surface"), "selected")), (h + 10, mix(card, "selected"))]
+        search_bg = blend(mix(window, "surface"), ink, .10)
+    expected = [(h, button), (h, search_bg), (h, blend(button, ink, .06)), (h, mix(window, "selected")),
+                (h, blend(button, ink, .22)),
+                (navigation, mix(mix(window, "surface"), "selected")), (h + 10, mix(card, "selected")),
+                (h, suggested), (h, blend(suggested, (0, 0, 6), .09)), (h, blend(suggested, (0, 0, 6), .20))]
     y = 0
     for height, color in expected:
         # 避开圆角、文字和轮廓。允许透明叠加与分步混色的舍入差异。
-        offset = ((y + height // 2) * stride + 48 * channels) * scale
-        actual = data[offset:offset + 3]
-        assert max(abs(a - b) for a, b in zip(actual, color)) <= 2, (name, y, actual, color)
+        sample(48, y + height // 2, color)
         y += height
+
+    # 以中心为准，分别核对滑块、关闭开关、开启开关的轨道和圆钮。
+    white = (255, 255, 255)
+    for hovering in (False, True):
+        active = blend(accent, white, .10) if hovering else accent
+        inactive = blend(window, ink, .20 if hovering else .15)
+        knob = white if hovering else blend(view, white, .80)
+        sample(48, y + 17, active)
+        sample(252, y + 17, inactive)
+        sample(150, y + 17, knob)
+        if not dark:
+            # 圆钮下方应有短投影，避免 GTK 3 的模糊半径拉长阴影。
+            assert pixel(150, y + 28)[0] < window[0] - 12, name
+            sample(150, y + 33, window)
+        y += 34
+        sample(160, y + 13, inactive)
+        sample(140, y + 13, knob)
+        sample(140, y + 39, active)
+        sample(160, y + 39, white)
+        y += 52
     assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
 
 

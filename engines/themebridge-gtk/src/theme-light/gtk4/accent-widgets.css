@@ -218,24 +218,28 @@
     background-color: var(--themebridge-gtk-pressed);
   }
 
-  /* Cap OKLab lightness for white text, allowing for the difference in
-   * luminance between red and green hues. Keep darker accents unchanged. */
+  /* Scale XYZ by .18 / max(Y, .18) for white labels. GTK can resolve a
+   * named accent after evaluating a calc() divisor. Premultiplied mixing
+   * normalizes the two weights at paint time. Restore opaque alpha last. */
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled),
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button {
-    background-color: oklab(from var(--accent-bg-color) min(l, 0.565 + a * 0.11) a b);
+    background-color: color(from color-mix(in xyz,
+        color(from var(--accent-bg-color) xyz x y z / .18),
+        color(from var(--accent-bg-color) xyz 0 0 0 / max(0, y - .18))
+    ) xyz x y z / 1);
   }
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover,
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button:hover {
-    background-image: image(rgb(0 0 0 / 9%));
+    background-image: image(rgb(0 0 6 / 9%));
   }
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active,
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button:active {
-    background-image: image(rgb(0 0 0 / 18%));
+    background-image: image(rgb(0 0 6 / 20%));
   }
 
   :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
     button:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-hover), var(--tb-button));
+    background-color: color-mix(in srgb, var(--window-fg-color) 6%, var(--tb-button));
   }
   :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
     button.flat:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
@@ -253,7 +257,12 @@
     background-color: var(--themebridge-gtk-pressed);
   }
 
-  scale:not(.osd):not(:disabled) > trough,
+  :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
+    button:not(.flat):not(.toggle):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active {
+    background-color: color-mix(in srgb, var(--window-fg-color) 22%, var(--tb-button));
+  }
+
+  /* 滑块与开关使用 libadwaita 的轨道、圆钮和投影。 */
   progressbar:not(.osd):not(:disabled) > trough {
     background-color: color-mix(in srgb, var(--accent-color) 16%, transparent);
   }
