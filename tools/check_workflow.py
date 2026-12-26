@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HEADER = ["编号", "优先级", "状态", "负责人", "用户结果与验收条件", "证据或下一步"]
 STATES = ("待办", "就绪", "进行中", "待验证", "阻塞", "完成")
 ACTIVE = ("进行中", "待验证", "阻塞")
-LIMIT = 4
+LIMIT = 8
 
 
 def check_board(root, *, release=False):

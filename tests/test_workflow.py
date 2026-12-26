@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.check_workflow import check_board, check_release
+from tools.check_workflow import LIMIT, check_board, check_release
 
 
 HEADER = """| 编号 | 优先级 | 状态 | 负责人 | 用户结果与验收条件 | 证据或下一步 |
@@ -35,12 +35,14 @@ class BoardTests(unittest.TestCase):
 
     def test_limit_counts_review_and_blocked_but_excludes_archive(self):
         self.archive.write_text(HEADER + row(10, "完成", evidence="测试通过"))
-        states = ["待办", "就绪", "进行中", "进行中", "待验证", "阻塞", "完成"]
+        states = ["待办", "就绪", "完成", "待验证", "阻塞"] + ["进行中"] * (LIMIT - 2)
         rows = "".join(row(i, state) for i, state in enumerate(states, 11))
         self.board.write_text(HEADER + rows)
         self.assertEqual(check_board(self.root), (Counter(states), []))
-        self.board.write_text(HEADER + rows + row(18))
-        self.assertTrue(check_board(self.root)[1])
+        self.board.write_text(HEADER + rows + row(11 + len(states)))
+        _, errors = check_board(self.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"在制超过 {LIMIT} 项", errors[0])
 
     def test_empty_board_or_invalid_fields(self):
         for entry in ("", row("X"), row(10, "未知"), row(10, priority="P3"),
