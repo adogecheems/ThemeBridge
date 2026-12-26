@@ -44,7 +44,7 @@ def run():
         # Return the picker's async result without opening a system portal.
         calls = []
         with patch.object(Gtk.FileDialog, "open", lambda *args: calls.append(args)):
-            library.import_button.emit("clicked")
+            win.import_button.emit("clicked")
         (dialog, parent, _, callback), = calls
         assert parent == win and "tbtheme" in dialog.get_default_filter().get_name()
         with patch.object(Gtk.FileDialog, "open_finish") as finish:

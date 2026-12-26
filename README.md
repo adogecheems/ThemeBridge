@@ -31,7 +31,7 @@ python3 tools/build.py --check
 
 ## 导入主题
 
-在“主题库”点击 **导入主题**，选择一个本地 `.tbtheme` 文件。可以直接打开[海港](examples/harbor.tbtheme)体验独立的青绿色板，或打开[纸墨](examples/paper.tbtheme)让强调色跟随 GNOME。导入后立即显示第一个变体，选择“调整外观”可预览深浅色。无需编辑源码或重新编译。
+在“主题库”标题栏左侧点击 **导入主题**，选择一个本地 `.tbtheme` 文件。窗口较窄时，按钮只显示加号。可以直接打开[海港](examples/harbor.tbtheme)体验独立的青绿色板，或打开[纸墨](examples/paper.tbtheme)让强调色跟随 GNOME。导入后立即显示第一个变体，选择“调整外观”可预览深浅色。无需编辑源码或重新编译。
 
 ```sh
 ./bin/themebridge import examples/harbor.tbtheme

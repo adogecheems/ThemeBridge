@@ -90,13 +90,18 @@ class Window(Adw.ApplicationWindow):
         self._sidebar()
         body = Adw.ToolbarView()
         self.split.set_content(body)
-        self.title_bar = Adw.WindowTitle()
+        self.title_bar = Gtk.Label(css_classes=["heading"], ellipsize=Pango.EllipsizeMode.END)
         header = Adw.HeaderBar(title_widget=self.title_bar)
         self.menu = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", tooltip_text="显示侧栏",
                                      visible=False)
         self.split.bind_property("show-sidebar", self.menu, "active",
                                  GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE)
         header.pack_start(self.menu)
+        import_content = Adw.ButtonContent(icon_name="list-add-symbolic", label="导入主题")
+        self.import_button = Gtk.Button(child=import_content, tooltip_text="导入主题（.tbtheme）")
+        self.import_button.update_property([Gtk.AccessibleProperty.LABEL], ["导入主题"])
+        self.import_button.connect("clicked", self.choose_theme)
+        header.pack_start(self.import_button)
         self.reset = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="放弃更改")
         self.reset.connect("clicked", lambda *_: self.reload())
         header.pack_start(self.reset)
@@ -107,6 +112,7 @@ class Window(Adw.ApplicationWindow):
         fold.add_setter(self.split, "collapsed", True)
         fold.add_setter(self.split, "show-sidebar", False)
         fold.add_setter(self.menu, "visible", True)
+        fold.add_setter(import_content, "label", "")
         self.add_breakpoint(fold)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
                                transition_duration=140)
@@ -161,16 +167,17 @@ class Window(Adw.ApplicationWindow):
         if row is None:
             return
         index = row.get_index()
-        self.title_bar.set_title(self.tabs[index][1])
+        self.title_bar.set_label(self.tabs[index][1])
+        self.import_button.set_visible(index == 0)
         self.stack.set_visible_child_name(str(index))
         if self.split.get_collapsed():
             self.split.set_show_sidebar(False)
 
     def _themes(self):
-        self.library = ThemeLibrary(self.changed, lambda: self.go_to(1), self.choose_theme)
+        self.library = ThemeLibrary(self.changed, lambda: self.go_to(1))
         return self.library
 
-    def choose_theme(self):
+    def choose_theme(self, _button):
         theme = Gtk.FileFilter(name="ThemeBridge 主题文件（*.tbtheme）")
         theme.add_suffix("tbtheme")
         filters = Gio.ListStore.new(Gtk.FileFilter)

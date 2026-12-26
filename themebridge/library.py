@@ -35,16 +35,12 @@ def card(title, compact, group):
 
 
 class ThemeLibrary(Gtk.Box):
-    def __init__(self, on_change, go_to_appearance, on_import):
+    def __init__(self, on_change, go_to_appearance):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         self.on_change = on_change
         self.memory = {}
         self.hero = Sample(large=True)
-        self.import_button = Gtk.Button(child=Adw.ButtonContent(
-            icon_name="document-open-symbolic", label="导入主题"),
-            tooltip_text="打开 ThemeBridge 主题文件（.tbtheme）")
-        self.import_button.connect("clicked", lambda *_: on_import())
-        self.collection = Adw.PreferencesGroup(header_suffix=self.import_button)
+        self.collection = Adw.PreferencesGroup()
         self.append(self.collection)
         self.gallery = None
         self.cards = grid(3)

@@ -61,6 +61,13 @@ def run():
         gtk_settings.set_property("gtk-accent-color", tone)
     flush("library")
 
+    header = win.import_button.get_ancestor(Adw.HeaderBar)
+    assert header and header.get_title_widget() == win.title_bar
+    assert win.library.collection.get_header_suffix() is None
+    assert win.import_button.get_mapped() and win.import_button.grab_focus()
+    import_content = win.import_button.get_child()
+    assert import_content.get_label() == ("" if win.split.get_collapsed() else "导入主题")
+    assert import_content.get_icon_name() == "list-add-symbolic"
     previews = win.library.thumbnails
 
     def group_titles(widget):
@@ -119,6 +126,7 @@ def run():
     win.library.next.emit("activated")
     flush("appearance")
     assert win.stack.get_visible_child_name() == "1"
+    assert not win.import_button.get_visible()
     assert win.style_label.get_label() == "Adwaita 标准"
     win.modes.set_active_name("prefer-dark")
     flush()
@@ -167,6 +175,7 @@ def run():
         win.nav.emit("row-activated", win.nav.get_selected_row())
         flush(name)
         assert win.stack.get_visible_child_name() == str(index)
+        assert win.import_button.get_visible() == (index == 0)
         if name in ("preview", "integration"):
             assert list(group_titles(win.stack.get_visible_child()))[-2:] == ["ThemeBridge GTK", "ThemeBridge Qt"]
         if name == "preview":
@@ -177,6 +186,8 @@ def run():
     win.set_default_size(362, 690)
     flush("narrow")
     assert win.split.get_collapsed() and win.menu.get_visible()
+    assert not import_content.get_label() and win.import_button.grab_focus()
+    assert header.measure(Gtk.Orientation.HORIZONTAL, -1).minimum <= win.get_width()
     win.menu.set_active(True)
     flush()
     assert win.split.get_show_sidebar()
