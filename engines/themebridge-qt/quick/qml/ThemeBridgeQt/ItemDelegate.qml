@@ -18,7 +18,6 @@ Basic.ItemDelegate {
     background: OptionRow {
         control: root
         selected: root.checked || root.highlighted
-        selectedFill: ThemeBridge.sidebarSelected
-        implicitHeight: 36
+        implicitHeight: ThemeBridge.controlHeight + 2
     }
 }

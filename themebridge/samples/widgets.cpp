@@ -34,10 +34,6 @@ int main(int argc, char **argv)
     list->setProperty("themeBridgeCard", true);
     list->setAccessibleName("阅读清单");
     list->addItems(titles);
-    const int height = qMax(42, list->fontMetrics().height() + 12);
-    for (int i = 0; i < list->count(); ++i)
-        list->item(i)->setSizeHint(QSize(0, height));
-    list->setFixedHeight(height * list->count() + 16);
     column->addWidget(list);
     column->addStretch();
     QObject::connect(numbers, &QCheckBox::toggled, [&](bool enabled) {
@@ -89,6 +85,9 @@ int main(int argc, char **argv)
     });
     QObject::connect(finish, &QPushButton::clicked, [=] { slider->setValue(100); });
     list->setCurrentRow(1);
+    // Let the style size the rows after their titles and font are available.
+    list->ensurePolished();
+    list->setFixedHeight(list->sizeHintForRow(0) * list->count() + 2 * list->frameWidth());
     window.resize(480, 384);
     window.show();
     return app.exec();

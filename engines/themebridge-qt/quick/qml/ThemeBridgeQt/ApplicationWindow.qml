@@ -4,6 +4,8 @@ import QtQuick.Controls.Basic as Basic
 import ThemeBridgeQt.Theme
 
 Basic.ApplicationWindow {
+    // Basic caches its default before the GNOME font is applied to the app.
+    font: Application.font
     // Native Basic fallbacks and application content inherit this palette.
     palette.window: ThemeBridge.window
     palette.base: ThemeBridge.view

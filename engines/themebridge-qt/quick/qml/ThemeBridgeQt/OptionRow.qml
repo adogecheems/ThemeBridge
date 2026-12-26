@@ -6,13 +6,13 @@ import ThemeBridgeQt.Theme
 Rectangle {
     required property T.ItemDelegate control
     property bool selected: control.highlighted
-    property color selectedFill: ThemeBridge.selected
 
-    implicitHeight: 42
+    implicitHeight: ThemeBridge.controlHeight + 8
     implicitWidth: 100
     radius: ThemeBridge.radius
-    color: selected ? (control.hovered || control.down ? ThemeBridge.selectedHover : selectedFill)
-           : control.down ? ThemeBridge.pressed
+    color: selected && ThemeBridge.highContrast ? ThemeBridge.primary
+           : control.down || (selected && control.hovered) ? ThemeBridge.pressed
+           : selected ? ThemeBridge.selectionOverlay
            : control.hovered ? ThemeBridge.hover : "transparent"
     border.width: control.visualFocus ? 2 : 0
     border.color: selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : ThemeBridge.focus

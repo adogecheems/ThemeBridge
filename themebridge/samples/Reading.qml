@@ -11,7 +11,7 @@ ApplicationWindow {
     width: 480
     height: 384
     minimumWidth: 330
-    minimumHeight: page.implicitHeight + 48
+    minimumHeight: page.implicitHeight + 46
     property int selected: 1
     property var progress: [24, 68, 45]
 
@@ -19,9 +19,10 @@ ApplicationWindow {
         id: page
         anchors.fill: parent
         anchors.margins: 24
-        anchors.topMargin: 16
+        anchors.topMargin: 22
         spacing: 14
         RowLayout {
+            spacing: 8
             Label {
                 text: "阅读清单"
                 font.pixelSize: 20
@@ -33,8 +34,7 @@ ApplicationWindow {
                 id: numbers
                 Accessible.name: "显示序号"
                 checked: true
-                topPadding: 0
-                bottomPadding: 0
+                padding: 0
             }
         }
         Frame {
@@ -49,7 +49,9 @@ ApplicationWindow {
                         required property int index
                         required property string modelData
                         Layout.fillWidth: true
-                        Layout.minimumHeight: 45
+                        Layout.minimumHeight: reset.implicitHeight + 10
+                        topInset: 0
+                        bottomInset: 0
                         text: (numbers.checked ? "0" + (index + 1) + "      " : "") + modelData
                         highlighted: window.selected === index
                         onClicked: window.selected = index
@@ -58,9 +60,10 @@ ApplicationWindow {
             }
         }
         RowLayout {
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            Label { text: "阅读进度"; Layout.fillWidth: true }
-            Label { text: slider.value.toFixed(0) + "%" }
+            Label { text: "阅读进度"; Layout.fillWidth: true; Layout.alignment: Qt.AlignBottom }
+            Label { text: slider.value.toFixed(0) + "%"; Layout.alignment: Qt.AlignBottom }
         }
         Slider {
             id: slider
@@ -75,6 +78,7 @@ ApplicationWindow {
             Layout.alignment: Qt.AlignRight
             spacing: 10
             Button {
+                id: reset
                 text: "重置"
                 onClicked: {
                     window.selected = 1

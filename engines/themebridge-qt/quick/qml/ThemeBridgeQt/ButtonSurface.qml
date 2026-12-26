@@ -8,7 +8,6 @@ Rectangle {
     property bool flat: false
     property bool primary: false
     property bool selected: control.checked
-    property color selectedFill: ThemeBridge.selected
 
     implicitHeight: ThemeBridge.controlHeight
     implicitWidth: ThemeBridge.controlHeight
@@ -22,11 +21,11 @@ Rectangle {
             return control.hovered ? Qt.darker(ThemeBridge.primary, 1.10) : ThemeBridge.primary
         }
         if (selected)
-            return control.hovered || control.down ? ThemeBridge.selectedHover : selectedFill
+            return !ThemeBridge.highContrast && (control.hovered || control.down) ? ThemeBridge.pressed : ThemeBridge.selectionOverlay
         if (control.down)
             return ThemeBridge.pressed
         if (control.hovered)
-            return ThemeBridge.hover
+            return flat ? ThemeBridge.hover : ThemeBridge.buttonHover
         return flat ? "transparent" : ThemeBridge.button
     }
     opacity: control.enabled ? 1 : 0.55

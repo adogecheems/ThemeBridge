@@ -17,7 +17,8 @@ struct ThemeBridgeColors
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
-    QColor hover, pressed, selected, selectedHover, sidebarSelected, selectedText, accent, accentText;
+    QColor hover, buttonHover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected;
+    QColor selectedText, accent, accentText;
     QColor primary, ink, focus, fieldFocus, thumb, track;
 
     static ThemeBridgeColors from(const QString &name, bool dark, bool highContrast, bool animate,
@@ -67,7 +68,9 @@ public:
     THEMEBRIDGE_ROLE(QColor, bar)
     THEMEBRIDGE_ROLE(QColor, sidebar)
     THEMEBRIDGE_ROLE(QColor, hover)
+    THEMEBRIDGE_ROLE(QColor, buttonHover)
     THEMEBRIDGE_ROLE(QColor, pressed)
+    THEMEBRIDGE_ROLE(QColor, selectionOverlay)
     THEMEBRIDGE_ROLE(QColor, selected)
     THEMEBRIDGE_ROLE(QColor, selectedHover)
     THEMEBRIDGE_ROLE(QColor, selectedText)

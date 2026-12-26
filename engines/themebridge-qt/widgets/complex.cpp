@@ -114,7 +114,7 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
 {
     const QRect r = o->rect;
     const auto visual = [&](const QRect &part) { return visualRect(o->direction, r, part); };
-    const int side = qBound(0, r.height() - 2, 32);
+    const int side = qBound(0, r.height() - 2, cc == CC_SpinBox ? colors().controlHeight - 2 : 32);
     if (cc == CC_ComboBox) {
         const int arrow = qMin(side, r.width() / 2);
         if (sc == SC_ComboBoxArrow)
@@ -311,7 +311,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
     } else if (const auto *combo = cc == CC_ComboBox ? qstyleoption_cast<const QStyleOptionComboBox *>(o) : nullptr) {
         if (combo->frame && show(SC_ComboBoxFrame)) {
             const QColor normal = combo->editable ? c.field : c.button;
-            surface(p, o->rect, c.radius, down ? c.pressed : hovered ? c.hover : normal);
+            surface(p, o->rect, c.radius, down ? c.pressed : hovered ? c.buttonHover : normal);
             ring(o->rect, c.radius, focus);
         }
         if (show(SC_ComboBoxArrow))
@@ -348,9 +348,10 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
         const bool menu = split || tool->features.testFlag(QStyleOptionToolButton::HasMenu);
         const bool flat = o->state.testFlag(State_AutoRaise);
         const QColor normal = flat ? QColor(Qt::transparent) : c.button;
-        const QColor on = checked ? buttonFill(w, c.selected, c.selectedHover, hovered) : normal;
+        const QColor on = checked ? buttonFill(w, c.selectionOverlay, c.highContrast ? c.primary : c.pressed, hovered)
+                                  : normal;
         const QColor pressedFill = checked && c.highContrast ? c.primary.darker(110) : c.pressed;
-        const QColor fill = down ? pressedFill : checked ? on : buttonFill(w, normal, c.hover, hovered);
+        const QColor fill = down ? pressedFill : checked ? on : buttonFill(w, normal, flat ? c.hover : c.buttonHover, hovered);
         if (split && (down || hovered)) {
             surface(p, o->rect, c.radius, on);
             p->save();

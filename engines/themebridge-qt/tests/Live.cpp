@@ -3,11 +3,14 @@
 #include <QApplication>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QListWidget>
+#include <QPainter>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include "../common/tokens.h"
 #include <QStyle>
+#include <QStyleOptionViewItem>
 #include <QThread>
 #include <cstdlib>
 #include <cmath>
@@ -62,6 +65,27 @@ static QColor filledPixel(const QImage &image)
     return image.isNull() ? QColor() : image.pixelColor(image.width() / 4, image.height() / 2);
 }
 
+// Raster backends may round the alpha channel before blending.
+static bool closeColor(const QColor &a, const QColor &b)
+{
+    return qAbs(a.red() - b.red()) <= 1 && qAbs(a.green() - b.green()) <= 1
+        && qAbs(a.blue() - b.blue()) <= 1 && a.alpha() == b.alpha();
+}
+
+static QColor selectedPixel(QListWidget &list, bool hover)
+{
+    QImage image(120, 50, QImage::Format_ARGB32_Premultiplied);
+    image.fill(list.viewport()->palette().base().color());
+    QStyleOptionViewItem option;
+    option.initFrom(&list);
+    option.rect = image.rect();
+    option.state = QStyle::State_Enabled | QStyle::State_Selected;
+    if (hover) option.state |= QStyle::State_MouseOver;
+    QPainter painter(&image);
+    list.style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &option, &painter, &list);
+    return filledPixel(image);
+}
+
 int main(int argc, char **argv)
 {
     if (qgetenv("GSETTINGS_BACKEND") != "keyfile" || qgetenv("HOME").isEmpty()
@@ -72,6 +96,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QGuiApplication> app;
     std::unique_ptr<QProgressBar> bar;
     std::unique_ptr<QPushButton> button;
+    std::unique_ptr<QListWidget> card;
     QStyle *style = nullptr;
     const QColor customLink("#5871a1");
     if (quickOnly) {
@@ -94,6 +119,10 @@ int main(int argc, char **argv)
         small.setPixelSize(10);
         button->setFont(small);
         button->show();
+        card = std::make_unique<QListWidget>(button.get());
+        card->setProperty("themeBridgeCard", true);
+        card->addItem("Test");
+        card->ensurePolished();
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -107,6 +136,12 @@ int main(int argc, char **argv)
             width: 200
             height: 40
             Button { id: sample; visible: false; text: "OK"; font.pixelSize: 10 }
+            Frame {
+                id: card
+                visible: false
+                ItemDelegate { id: row; highlighted: true; font.pixelSize: 10 }
+            }
+            SpinBox { id: spin; visible: false; font.pixelSize: 10 }
             readonly property string variant: ThemeBridge.variant
             readonly property string styleId: ThemeBridge.styleId
             readonly property int buttonHeight: sample.implicitHeight
@@ -122,6 +157,13 @@ int main(int argc, char **argv)
             readonly property color fieldFocus: ThemeBridge.fieldFocus
             readonly property color selection: ThemeBridge.selected
             readonly property color selectionText: ThemeBridge.selectedText
+            readonly property color selectionHover: ThemeBridge.selectedHover
+            readonly property color cardSelection: Qt.tint(card.background.color, row.background.color)
+            readonly property color sidebarSelection: Qt.tint(ThemeBridge.sidebar, row.background.color)
+            readonly property color pressed: ThemeBridge.pressed
+            readonly property color buttonHover: ThemeBridge.buttonHover
+            readonly property int rowHeight: row.implicitHeight
+            readonly property int stepWidth: spin.up.implicitIndicatorWidth
             readonly property color foreground: meter.palette.windowText
             ProgressBar { id: meter; anchors.fill: parent; value: 0.5 }
         }
@@ -140,6 +182,9 @@ int main(int argc, char **argv)
         const auto &colors = dark ? source.dark : source.light;
         const QColor accent = QColor::fromRgb(colors.fixed && !contrast ? colors.accent : preset.fill);
         const QColor window = QColor::fromRgb(colors.window);
+        const QColor base = QColor::fromRgb(colors.base);
+        const QColor view = QColor::fromRgb(colors.view);
+        const QColor sidebar = tint(window, accent, profile.surface);
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
         const int duration = animate ? 120 : 0;
         QElapsedTimer timer;
@@ -171,6 +216,17 @@ int main(int argc, char **argv)
             }
             if (bar) {
                 check("widget button height", button->sizeHint().height(), profile.controlHeight);
+                check("widget card row height", card->sizeHintForRow(0), profile.controlHeight + 10);
+                check("widget hover delivery", card->viewport()->testAttribute(Qt::WA_Hover), true);
+                // The viewport corner must fall inside the card's one-pixel outline.
+                const int distance = qMax(0, profile.cardRadius + 1 - card->frameWidth());
+                const int innerRadius = profile.cardRadius - 1;
+                check("widget card outline", 2 * distance * distance <= innerRadius * innerRadius, true);
+                for (bool hover : {false, true}) {
+                    const auto expected = contrast ? p.highlight().color()
+                        : tint(base, accent, hover ? profile.selectedHover : profile.selected);
+                    check("widget card selection", closeColor(selectedPixel(*card, hover), expected), true);
+                }
                 check("widget duration", style->styleHint(QStyle::SH_Widget_Animation_Duration), duration);
                 check("widget animations", bool(style->styleHint(QStyle::SH_Widget_Animate)), animate);
                 check("widget fill", filledPixel(bar->grab().toImage()), p.highlight().color());
@@ -182,6 +238,8 @@ int main(int argc, char **argv)
             check("Quick style", quick->property("styleId").toString(), QString::fromLatin1(profile.id));
             check("Quick button height", quick->property("buttonHeight").toInt(), profile.controlHeight);
             check("Quick button radius", quick->property("buttonRadius").toInt(), profile.radius);
+            check("Quick row height", quick->property("rowHeight").toInt(), profile.controlHeight + 4);
+            check("Quick stepper width", quick->property("stepWidth").toInt(), profile.controlHeight - 2);
             check("Quick bar height", quick->property("barHeight").toInt(), profile.barHeight);
             check("Quick card radius", quick->property("cardRadius").toInt(), profile.cardRadius);
             check("Quick contrast", quick->property("contrast").toBool(), contrast);
@@ -192,7 +250,23 @@ int main(int argc, char **argv)
             const auto selection = quick->property("selection").value<QColor>();
             const auto selectionText = quick->property("selectionText").value<QColor>();
             check("primary contrast", contrastRatio(primary, Qt::white) >= (contrast ? 7.0 : 4.5), true);
-            check("selection contrast", contrastRatio(selection, selectionText) >= 4.5, true);
+            const auto selectedOn = [&](QColor background, int percent) {
+                return contrast ? primary : tint(background, accent, percent);
+            };
+            check("Quick view selection", selection, selectedOn(view, profile.selected));
+            check("Quick view hover", quick->property("selectionHover").value<QColor>(),
+                  selectedOn(view, profile.selectedHover));
+            check("Quick card selection", closeColor(quick->property("cardSelection").value<QColor>(),
+                  selectedOn(base, profile.selected)), true);
+            check("Quick sidebar selection", closeColor(quick->property("sidebarSelection").value<QColor>(),
+                  selectedOn(sidebar, profile.selected)), true);
+            check("Quick pressed tint", qRound(quick->property("pressed").value<QColor>().alphaF() * 100),
+                  profile.selectedHover);
+            check("Quick button hover", quick->property("buttonHover").value<QColor>(),
+                  tint(QColor::fromRgb(colors.button), accent, profile.hover));
+            for (const auto &background : {view, base, sidebar})
+                for (const int percent : {profile.selected, profile.selectedHover})
+                    check("selection contrast", contrastRatio(selectedOn(background, percent), selectionText) >= 4.5, true);
             check("workspace contrast", contrastRatio(quick->property("workspace").value<QColor>(), text) >= 7, true);
             if (contrast) {
                 check("field outline", quick->property("fieldFocus").value<QColor>(), text);

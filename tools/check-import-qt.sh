@@ -46,9 +46,13 @@ Path(sys.argv[1]).write_text(json.dumps(data))
 PY
 ./bin/themebridge import "$tmp/copy.tbtheme"
 gsettings set org.gnome.desktop.interface accent-color teal
-for style in soft user-copy-soft; do
-    verify prefer-light "$style" '#fafafb' '#2190a4' 40 14
-    verify prefer-dark "$style" '#222226' '#2190a4' 40 14
+for prefix in '' user-copy-; do
+    for mode in prefer-light prefer-dark; do
+        if [[ $mode == prefer-light ]]; then window='#fafafb'; else window='#222226'; fi
+        verify "$mode" "${prefix}standard" "$window" '#2190a4' 34 5
+        verify "$mode" "${prefix}enhanced" "$window" '#2190a4' 34 9
+        verify "$mode" "${prefix}soft" "$window" '#2190a4' 44 20
+    done
 done
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 柔和及其副本的明暗配色和两种缩放。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 三种变体及其副本的明暗配色和两种缩放。'

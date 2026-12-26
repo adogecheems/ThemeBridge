@@ -35,13 +35,13 @@ Basic.SpinBox {
         readonly property bool onLeft: increment && spin.mirrored
         readonly property bool onRight: increment && !spin.mirrored
 
-        implicitWidth: 32
-        implicitHeight: 32
+        implicitWidth: ThemeBridge.controlHeight - 2
+        implicitHeight: ThemeBridge.controlHeight - 2
         height: spin.height - 4
         y: 2
-        topLeftRadius: onLeft ? 7 : 0
+        topLeftRadius: onLeft ? ThemeBridge.radius - 2 : 0
         bottomLeftRadius: topLeftRadius
-        topRightRadius: onRight ? 7 : 0
+        topRightRadius: onRight ? ThemeBridge.radius - 2 : 0
         bottomRightRadius: topRightRadius
         color: pressed ? ThemeBridge.pressed : hovered && enabled ? ThemeBridge.hover : "transparent"
 
@@ -79,7 +79,7 @@ Basic.SpinBox {
                          : spin.width - spin.up.implicitIndicatorWidth - width - 2
     }
     background: FieldSurface {
-        implicitWidth: 106
+        implicitWidth: 42 + spin.stepperWidth
         focused: spin.activeFocus
     }
 }
