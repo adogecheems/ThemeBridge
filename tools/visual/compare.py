@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""按原始物理像素对照同一控件的两个不透明画布。"""
+import sys
+
+import cairo
+
+
+CONTROLS = ("button", "suggested", "slider", "switch")
+STATES = ("normal", "hover", "pressed", "focus", "disabled")
+FRAMES = [(control, state) for control in CONTROLS for state in STATES] + [("switch", "off")]
+
+
+def read_image(path, scale):
+    image = cairo.ImageSurface.create_from_png(str(path))
+    size = image.get_width(), image.get_height()
+    if size != (256 * scale, 72 * scale):
+        raise ValueError(f"{path} 画布尺寸不符 {size}")
+    pixels = image.get_data().cast("I")
+    if image.get_format() != cairo.FORMAT_RGB24 and (
+            image.get_format() != cairo.FORMAT_ARGB32 or min(pixels) < 0xff000000):
+        raise ValueError(f"{path} 画布未完全填充")
+    if pixels.tobytes() == pixels[:1].tobytes() * len(pixels):
+        raise ValueError(f"{path} 画布为空白")
+    return image
+
+
+def difference(actual, reference, output, tolerance):
+    """以最大通道差计数。小差异也提高亮度，便于在黑底上辨认阴影轮廓。"""
+    width, height = actual.get_width(), actual.get_height()
+    if (width, height) != (reference.get_width(), reference.get_height()):
+        raise ValueError("两幅画布尺寸不符")
+    heat = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+    ctx = cairo.Context(heat)
+    ctx.set_source_surface(actual)
+    ctx.paint()
+    ctx.set_operator(cairo.OPERATOR_DIFFERENCE)
+    ctx.set_source_surface(reference)
+    ctx.paint()
+    heat.flush()
+    # RGB24 每个像素占一个本机字节序的 32 位整数，高字节没有颜色信息。
+    data = heat.get_data()
+    start = int(sys.byteorder == "big")
+    blue, green, red = (slice(start + i, None, 4) for i in range(3))
+    if start:
+        red, blue = blue, red
+    rgb = data.tobytes()
+    delta = bytes(map(max, rgb[red], rgb[green], rgb[blue]))
+    levels = bytes(0 if n <= tolerance else min(255, 80 + n * 3) for n in range(256))
+    highlight = delta.translate(levels)
+    data[red] = highlight
+    data[green] = delta.translate(bytes(0 if n <= tolerance else n for n in range(256)))
+    data[blue] = bytes(len(delta))
+    heat.mark_dirty()
+    heat.write_to_png(str(output))
+    return {"changed": len(delta) - highlight.count(0), "pixels": len(delta), "maxDelta": max(delta)}
