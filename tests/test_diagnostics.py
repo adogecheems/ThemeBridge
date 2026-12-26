@@ -35,6 +35,15 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("\x1b", unsafe)
         self.assertNotIn("x" * 81, unsafe)
 
+    def test_drawing_fallback_keeps_loaded_theme(self):
+        result = dict(requestedTheme="ThemeBridge-blue", styleId="enhanced", fallbackReason="",
+                      requestedDrawingStyle="future", drawingStyle="enhanced",
+                      drawingFallbackReason="unknown-drawing-style")
+        with patch.object(diagnostics, "_probe", return_value=json.dumps(result)):
+            check = diagnostics._qt(result["requestedTheme"], {}, "qt6")
+        self.assertFalse(check.has_problem)
+        self.assertIn("未知绘制风格 future，模板回退到 enhanced", check.details)
+
     def test_incomplete_reports_are_not_success(self):
         theme = "ThemeBridge-soft-blue"
         current = {"gtk-theme": theme, "accent-color": "blue", "color-scheme": "default"}
@@ -168,6 +177,9 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("不支持此版本", report)
         self.assertNotIn("请检查字段", report)
         run(*contrast, "false")
+        profile.write_text(json.dumps(valid | {"drawingStyle": "future"}))
+        detail = run(cli, "status")
+        self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
         profile.write_text(json.dumps(valid))
         report = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”", report)

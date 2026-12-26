@@ -183,12 +183,20 @@ QString ThemeBridgeProfile::load(const QString &gtkTheme, ThemeBridgeTokens::Sty
         field = "style";
         return valid ? "mismatch" : "invalid";
     }
+    const auto drawing = obj.take("drawingStyle");
+    static const QRegularExpression drawingId(ThemeBridgeRules::identifier);
+    if (!drawing.isUndefined() && (drawing.toString().size() > ThemeBridgeRules::idLimit
+        || !drawingId.match(drawing.toString()).hasMatch())) {
+        field = "drawingStyle";
+        return "invalid";
+    }
     // 完整验证后才发布，避免回退时混入部分个人主题参数。
     auto candidate = style;
     field = validateFields(obj, candidate);
     if (!field.isEmpty())
         return "invalid";
     c.styleId = id;
+    c.requestedDrawingStyle = drawing.toString();
     style = candidate;
     const auto palette = obj.value("palette").toObject();
     const auto colors = palette.value(c.dark ? "dark" : "light").toObject();

@@ -1,17 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+import json
 import os
 import sys
 
 from gi.repository import GLib
 
-from . import __version__
+from . import __version__, capabilities
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, import_theme, selected_style)
 from .diagnostics import diagnose
 from .engines import ENGINES
 from .install import Installation
+from .packages import identifier
 from .sync import start_watcher, watch
+
+
+def _pid(value):
+    if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+        raise argparse.ArgumentTypeError("PID 应为正整数")
+    return int(value)
 
 
 def parser():
@@ -20,6 +28,12 @@ def parser():
     commands = p.add_subparsers(dest="command")
     commands.add_parser("gui", help="打开图形管理器（默认）")
     commands.add_parser("styles", help="列出内置和已导入的风格及控件尺寸")
+    query = commands.add_parser("capabilities", help="应用前查看引擎 API、绘制风格和效果回退")
+    query.add_argument("--style", choices=STYLES, default=CATALOG.default, help="查询变体，默认标准增强")
+    query.add_argument("--drawing-style", help="模拟指定绘制风格，不改变变体")
+    query.add_argument("--framework", choices=capabilities.FRAMEWORKS, help="只查看指定框架")
+    query.add_argument("--effect", action="append", default=[], help="检查控件效果，可重复，例如 search.inset")
+    query.add_argument("--json", action="store_true", help="输出 JSON")
     add = commands.add_parser("import", help="导入主题配置，不更改桌面外观")
     add.add_argument("file", metavar="FILE.tbtheme", help="ThemeBridge 主题文件")
     commands.add_parser("status", help="查看桌面设置、主题诊断和主题包状态")
@@ -34,6 +48,8 @@ def parser():
     commands.add_parser("restore", help="恢复之前的设置并移除本程序部署的文件")
     commands.add_parser("sync", help="根据 GNOME 当前设置切换一次 GTK 主题")
     commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
+    processes = commands.add_parser("processes", help="检查当前用户运行中的应用是否加载主题引擎")
+    processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
     return p
 
 
@@ -46,6 +62,13 @@ def main():
         if args.command == "import":
             style = import_theme(args.file)
             print(f"主题库已包含“{CATALOG.family_of(style)}”。预览可使用 --style {style}")
+            return 0
+        if args.command == "capabilities":
+            profile = CATALOG.profiles[args.style]
+            if args.drawing_style is not None:
+                profile = profile | {"drawingStyle": identifier(args.drawing_style, "drawingStyle")}
+            report = capabilities.query(profile, args.framework, args.effect)
+            print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else capabilities.describe(report))
             return 0
         if args.command == "styles":
             for family, variants in CATALOG.families.items():
@@ -86,6 +109,9 @@ def main():
             print("已切换 GTK 主题" if app.sync() else "未更改 GTK 主题")
         elif args.command == "watch":
             watch(app)
+        elif args.command == "processes":
+            from .processes import report
+            print(report(app, current, args.pid))
         return 0
     except (RuntimeError, ValueError, OSError, GLib.Error, ImportError) as exc:
         print(f"ThemeBridge {exc}", file=sys.stderr)

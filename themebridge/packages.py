@@ -63,13 +63,15 @@ def register(catalog, data, *, builtin=False):
     for key, item in data["variants"].items():
         path = field_path("variants", key)
         style = prefix + identifier(key, path)
-        keys(item, ("name",), path, ("description", "metrics", "mix"))
+        keys(item, ("name",), path, ("description", "metrics", "mix", "drawingStyle"))
         title = label(item["name"], path + ".name")
         if builtin and (style == "user" or style.startswith("user-")):
             raise ValueError(f"{path} 内置风格不能使用个人主题的 user- 前缀")
         styles[style] = dict(family=family, variant=title, name=f"{family} {title}",
                              description=label(item.get("description", title), path + ".description", 240),
                              metrics=item.get("metrics", {}), mix=item.get("mix", {}))
+        if "drawingStyle" in item:
+            styles[style]["drawingStyle"] = identifier(item["drawingStyle"], path + ".drawingStyle")
     catalog.add_styles(family, styles, data["palette"], prefix)
     return next(iter(styles))
 

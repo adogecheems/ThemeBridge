@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// 在离屏窗口向真实控件发送事件，只截取当前窗口中的一行。
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <QApplication>
+#include <QCheckBox>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSlider>
+#include <QStyle>
+#include <QTest>
+#if QT_VERSION_MAJOR >= 6
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QQuickStyle>
+#endif
+
+static const QStringList names{"button", "suggested", "slider", "switch"};
+static constexpr int width = 256, height = 72;
+static const bool search = qEnvironmentVariableIsSet("TB_VISUAL_SEARCH");
+
+static void require(bool ok, const QString &message)
+{
+    if (!ok) {
+        std::fprintf(stderr, "%s\n", qPrintable(message));
+        std::exit(1);
+    }
+}
+
+static void report(QObject *plugin, bool quick)
+{
+    require(plugin, "Qt 主题插件未加载");
+    const auto requested = plugin->property(quick ? "requestedTheme" : "themeBridgeRequestedTheme");
+    const auto actual = plugin->property(quick ? "styleId" : "themeBridgeStyleId");
+    const auto reason = plugin->property(quick ? "fallbackReason" : "themeBridgeFallbackReason");
+    require(requested.isValid() && actual.isValid() && reason.isValid(), "Qt 插件未提供诊断信息");
+    const bool contrast = quick ? plugin->property("highContrast").toBool() : reason == "high-contrast";
+    QJsonObject result{{"requestedTheme", requested.toString()}, {"styleId", actual.toString()},
+                       {"fallbackReason", reason.toString()}, {"highContrast", contrast}};
+    // TB-40 之前无此属性，保留新版插件提供的空字符串。
+    const auto field = plugin->property(quick ? "validationField" : "themeBridgeValidationField");
+    if (field.isValid())
+        result.insert("validationField", field.toString());
+    if (search) {
+        for (QByteArray key : {"apiVersion", "requestedDrawingStyle", "drawingStyle", "drawingFallbackReason"}) {
+            const auto name = "themeBridge" + key.left(1).toUpper() + key.mid(1);
+            const auto value = plugin->property(quick ? key.constData() : name.constData());
+            require(value.isValid(), "缺少绘制诊断 " + QString::fromLatin1(key));
+            result.insert(QString::fromLatin1(key), QJsonValue::fromVariant(value));
+        }
+    }
+    std::puts(QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
+}
+
+static void capture(QWindow *window, const QList<QObject *> &controls,
+                    const QDir &out, const std::function<QImage()> &grab)
+{
+    require(QTest::qWaitForWindowActive(window), "Qt 离屏窗口未激活");
+    const auto scale = window->devicePixelRatio();
+    auto save = [&](int row, const QString &state) {
+        QCoreApplication::processEvents();
+        const auto name = names[row] + "-" + state;
+        const auto image = grab();
+        require(image.size() == window->size() * scale, name + " 截图尺寸异常");
+        const auto cell = image.copy(0, row * height * scale, width * scale, height * scale);
+        require(cell.save(out.filePath(name + ".png")), name + " 保存失败");
+    };
+
+    QTest::mouseMove(window, {1, 1});
+    if (search) {
+        QCoreApplication::processEvents();
+        require(grab().save(out.filePath("search-normal.png")), "保存搜索框失败");
+        return;
+    }
+    for (int i = 0; i < controls.size(); ++i) {
+        auto *control = controls[i];
+        auto *widget = qobject_cast<QWidget *>(control);
+        const QPoint center(width / 2, i * height + height / 2);
+        save(i, "normal");
+        QTest::mouseMove(window, center);
+        auto hovering = [=] { return widget ? widget->underMouse() : control->property("hovered").toBool(); };
+        require(QTest::qWaitFor(hovering, 1000), names[i] + " 未悬停");
+        save(i, "hover");
+        QTest::mousePress(window, Qt::LeftButton, {}, center);
+        const auto pressed = !widget ? "pressed" : (qobject_cast<QSlider *>(widget) ? "sliderDown" : "down");
+        require(control->property(pressed).toBool(), names[i] + " 未按下");
+        save(i, "pressed");
+        QTest::mouseRelease(window, Qt::LeftButton, {}, center);
+        QTest::mouseMove(window, {1, 1});
+        require(QTest::qWaitFor([&] { return !hovering(); }, 1000), names[i] + " 悬停未结束");
+        if (names[i] == "switch") {
+            require(!control->property("checked").toBool(), "开关未关闭");
+            save(i, "off");
+            control->setProperty("checked", true);
+        }
+    }
+    // 鼠标最后点过开关，Tab 应回到第一个按钮，再依次到达其他控件。
+    for (int i = 0; i < controls.size(); ++i) {
+        QTest::keyClick(window, Qt::Key_Tab);
+        auto *widget = qobject_cast<QWidget *>(controls[i]);
+        require(widget ? widget->hasFocus() : controls[i]->property("visualFocus").toBool(),
+                names[i] + " 未获得键盘焦点");
+        save(i, "focus");
+    }
+    for (auto *control : controls)
+        control->setProperty("enabled", false);
+    for (int i = 0; i < controls.size(); ++i)
+        save(i, "disabled");
+}
+
+int main(int argc, char **argv)
+{
+    require(argc == 3 && qgetenv("QT_QPA_PLATFORM") == "offscreen"
+            && qgetenv("GSETTINGS_BACKEND") == "keyfile", "请通过隔离的视觉检查工具运行");
+    const QDir out(argv[2]);
+#if QT_VERSION_MAJOR >= 6
+    if (QByteArray(argv[1]) == "quick") {
+        // offscreen 默认忽略悬停，需要显式启用鼠标反馈。
+        qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
+        QGuiApplication app(argc, argv);
+        QQmlApplicationEngine engine;
+        engine.loadData(search ? R"(
+            import QtQuick
+            import QtQuick.Controls
+            import ThemeBridgeQt.Theme
+            ApplicationWindow {
+                visible: true
+                width: 256
+                height: 72
+                readonly property QtObject inspectedTheme: ThemeBridge
+                SearchField { objectName: "search"; anchors.centerIn: parent; width: 200 }
+            }
+        )" : R"(
+            import QtQuick
+            import QtQuick.Controls
+            import ThemeBridgeQt.Theme
+            ApplicationWindow {
+                visible: true
+                width: 256
+                height: 288
+                readonly property QtObject inspectedTheme: ThemeBridge
+                Button { objectName: "button"; x: 72; y: 36 - height / 2; width: 112; text: "重置" }
+                Button {
+                    objectName: "suggested"; x: 72; y: 108 - height / 2; width: 112
+                    text: "标为已读"; highlighted: true
+                }
+                Slider {
+                    objectName: "slider"; x: 16; y: 180 - height / 2; width: 224
+                    horizontalPadding: 2; verticalPadding: 7; to: 100; value: 50; stepSize: 1
+                }
+                Switch {
+                    objectName: "switch"; x: 128 - width / 2; y: 252 - height / 2
+                    checked: true; padding: 0
+                }
+            }
+        )");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        require(window && QQuickStyle::name() == "ThemeBridgeQt", "无法加载 ThemeBridgeQt Quick 样式");
+        QList<QObject *> controls;
+        for (const auto &name : search ? QStringList{"search"} : names) {
+            auto *control = window->findChild<QObject *>(name);
+            require(control, "Quick 窗口缺少控件 " + name);
+            controls << control;
+        }
+        capture(window, controls, out, [&] { return window->grabWindow(); });
+        report(window->property("inspectedTheme").value<QObject *>(), true);
+        return 0;
+    }
+#endif
+    QApplication app(argc, argv);
+    require(!app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive), "Qt 样式加载失败");
+    QWidget window;
+    if (search) {
+        window.resize(width, height);
+        QLineEdit field(&window);
+        field.setProperty("themeBridgeSearch", true);
+        field.setFixedSize(200, field.sizeHint().height());
+        field.move((width - field.width()) / 2, (height - field.height()) / 2);
+        window.setFocus();
+        window.show();
+        capture(window.windowHandle(), {}, out, [&] { return window.grab().toImage(); });
+        report(app.style(), false);
+        return 0;
+    }
+    window.resize(width, height * names.size());
+    QPushButton reset("重置", &window), finish("标为已读", &window);
+    finish.setDefault(true);
+    QSlider slider(Qt::Horizontal, &window);
+    slider.setMinimumHeight(34);
+    slider.setRange(0, 100);
+    slider.setValue(50);
+    QCheckBox numbers(&window);
+    numbers.setProperty("themeBridgeSwitch", true);
+    numbers.setFixedHeight(numbers.style()->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, &numbers));
+    numbers.setChecked(true);
+    QList<QWidget *> controls{&reset, &finish, &slider, &numbers};
+    for (int i = 0; i < controls.size(); ++i) {
+        auto *control = controls[i];
+        control->adjustSize();
+        // 与阅读清单一样，滑块行左右各留 12 像素。
+        if (control != &numbers)
+            control->setFixedWidth(control == &slider ? 224 - 2 * 12 : 112);
+        control->move((width - control->width()) / 2, i * height + (height - control->height()) / 2);
+    }
+    window.setFocus();
+    window.show();
+    capture(window.windowHandle(), {&reset, &finish, &slider, &numbers}, out,
+            [&] { return window.grab().toImage(); });
+    report(app.style(), false);
+}

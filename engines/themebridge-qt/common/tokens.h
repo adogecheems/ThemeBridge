@@ -2,6 +2,10 @@
 #pragma once
 
 namespace ThemeBridgeTokens {
+inline constexpr int apiVersion = 1;
+inline constexpr auto defaultDrawing = "enhanced";
+inline constexpr const char *drawingStyles[] = {"standard", "enhanced", "soft"};
+
 struct Accent { const char *name; unsigned int fill, light, dark; };
 inline constexpr Accent presets[] = {
     {"blue", 0x3584e4, 0x0461be, 0x81d0ff},
@@ -27,6 +31,7 @@ struct Style {
     int surface, hover, selected, selectedHover, selectedText;
     const char *themes[18];
     Palette light, dark;
+    const char *drawingStyle;
 };
 inline constexpr Style styles[] = {
     {"enhanced", 9, 12, 34, 46, 10, 11, 25, 31, 54, {
@@ -42,6 +47,7 @@ inline constexpr Style styles[] = {
     },
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+        "enhanced",
     },
     {"soft", 20, 22, 44, 56, 5, 8, 16, 21, 23, {
         "ThemeBridge-soft-blue", "ThemeBridge-soft-blue-dark",
@@ -56,6 +62,7 @@ inline constexpr Style styles[] = {
     },
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+        "soft",
     },
     {"standard", 5, 9, 34, 46, 0, 6, 11, 16, 0, {
         "ThemeBridge-standard-blue", "ThemeBridge-standard-blue-dark",
@@ -70,6 +77,7 @@ inline constexpr Style styles[] = {
     },
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+        "standard",
     },
 };
 } // namespace ThemeBridgeTokens

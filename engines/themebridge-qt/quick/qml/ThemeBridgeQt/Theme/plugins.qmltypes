@@ -9,6 +9,11 @@ Module {
         isCreatable: false
         isSingleton: true
         exportMetaObjectRevisions: [256]
+        Property { name: "apiVersion"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "requestedDrawingStyle"; type: "QString"; isReadonly: true; notify: "changed" }
+        Property { name: "drawingStyle"; type: "QString"; isReadonly: true; notify: "changed" }
+        Property { name: "drawingFallbackReason"; type: "QString"; isReadonly: true; notify: "changed" }
+        Property { name: "search"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "variant"; type: "QString"; isReadonly: true; notify: "changed" }
         Property { name: "styleId"; type: "QString"; isReadonly: true; notify: "changed" }
         Property { name: "requestedTheme"; type: "QString"; isReadonly: true; notify: "changed" }

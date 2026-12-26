@@ -564,7 +564,8 @@ public:
                 break;
             }
             const bool focus = o->state & State_HasFocus;
-            const auto fill = pe == PE_PanelLineEdit ? c.field : QColor(Qt::transparent);
+            const bool search = w && w->property("themeBridgeSearch").toBool() && (o->state & State_Enabled);
+            const auto fill = pe == PE_PanelLineEdit ? (search ? c.search : c.field) : QColor(Qt::transparent);
             surface(p, r, c.radius, fill, focus ? c.fieldFocus : c.border, focus ? 2 : c.highContrast ? 1 : 0);
             return;
         }

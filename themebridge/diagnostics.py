@@ -13,7 +13,7 @@ from gi.repository import GLib
 
 from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import QT_STYLE
-from .rules import field_path
+from .rules import field_path, valid_id
 
 QT_REASONS = {
     "missing": "缺少 themebridge.json",
@@ -89,6 +89,11 @@ def _qt(name, env, version):
             # 未知键来自配置文件，避免换行符和终端控制符混入报告。
             detail += "，请检查字段 " + field_path("", field)
         return ThemeCheck(f"回退到“{_style(key)}”，{detail}", has_problem=True)
+    if result.get("drawingFallbackReason") == "unknown-drawing-style":
+        requested, actual = result.get("requestedDrawingStyle"), result.get("drawingStyle")
+        if not valid_id(requested) or not valid_id(actual):
+            return ThemeCheck("引擎未返回有效的绘制风格信息")
+        return ThemeCheck(f"已加载“{_style(key)}”，未知绘制风格 {requested}，模板回退到 {actual}")
     return ThemeCheck(f"已加载“{_style(key)}”")
 
 

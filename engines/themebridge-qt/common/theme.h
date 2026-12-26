@@ -11,11 +11,14 @@ struct _GSettings;
 // These roles are also the public API of the ThemeBridgeQt.Theme QML singleton.
 struct ThemeBridgeColors
 {
+    static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
+    QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false;
     int duration = 120;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
+    QColor search;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
     QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;
     QColor buttonHover, buttonPressed, accent, accentText, accentHover, accentPressed;
@@ -43,6 +46,10 @@ public:
 
 #define THEMEBRIDGE_ROLE(type, role) Q_PROPERTY(type role READ role NOTIFY changed) \
     type role() const { return current.role; }
+    THEMEBRIDGE_ROLE(int, apiVersion)
+    THEMEBRIDGE_ROLE(QString, requestedDrawingStyle)
+    THEMEBRIDGE_ROLE(QString, drawingStyle)
+    THEMEBRIDGE_ROLE(QString, drawingFallbackReason)
     THEMEBRIDGE_ROLE(QString, variant)
     THEMEBRIDGE_ROLE(QString, requestedTheme)
     THEMEBRIDGE_ROLE(QString, styleId)
@@ -68,6 +75,7 @@ public:
     THEMEBRIDGE_ROLE(QColor, disabled)
     THEMEBRIDGE_ROLE(QColor, button)
     THEMEBRIDGE_ROLE(QColor, field)
+    THEMEBRIDGE_ROLE(QColor, search)
     THEMEBRIDGE_ROLE(QColor, border)
     THEMEBRIDGE_ROLE(QColor, bar)
     THEMEBRIDGE_ROLE(QColor, sidebar)

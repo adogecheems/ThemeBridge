@@ -102,7 +102,9 @@ def validate_profile(profile, expected_style=None):
     """检查交给引擎的个人主题配置。早期部署的版本 1 配置省略了 version。"""
     if isinstance(profile, dict) and "version" in profile:
         validate_version(profile["version"])
-    keys(profile, PROFILE_FIELDS, "", ("version",))
+    keys(profile, PROFILE_FIELDS, "", ("version", "drawingStyle"))
+    if "drawingStyle" in profile and not valid_id(profile["drawingStyle"]):
+        raise ValueError("drawingStyle 应为有效的绘制风格标识")
     style = profile["style"]
     if not isinstance(style, str) or not style.startswith("user-") or len(style) > 6 + 2 * ID_LIMIT:
         raise ValueError("style 应为个人主题的风格标识")

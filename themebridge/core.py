@@ -7,6 +7,7 @@ import tempfile
 
 from gi.repository import Gio
 
+from .capabilities import drawing_style
 from .catalog import IMPORT_MARKER, load_catalog
 from .engines import ENGINES, QT_PLUGINS, QT_QML
 from .packages import load_themes, save_theme
@@ -70,13 +71,17 @@ def check_engine(bundle, style):
 
 
 def gtk_template(bundle, accent, dark, style):
-    # GTK 3 bakes some sizes into Sass. Reuse the same template for a copy
-    # of a built-in variant, including when only its palette was changed.
     if is_imported(style):
         profile = CATALOG.profiles[style]
-        style = next((key for key, candidate in BUILTINS.profiles.items()
-                      if candidate["metrics"] == profile["metrics"] and candidate["mix"] == profile["mix"]),
-                     BUILTINS.default)
+        if "drawingStyle" in profile:
+            drawing = drawing_style(profile)
+            style = next((key for key, candidate in BUILTINS.profiles.items()
+                          if candidate.get("drawingStyle") == drawing), BUILTINS.default)
+        else:
+            # 未声明模板的旧主题沿用原先的 GTK 3 Sass 尺寸匹配规则。
+            style = next((key for key, candidate in BUILTINS.profiles.items()
+                          if candidate["metrics"] == profile["metrics"] and candidate["mix"] == profile["mix"]),
+                         BUILTINS.default)
     return bundle / "themes" / theme_name(accent, dark, style)
 
 
@@ -95,13 +100,10 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
             folder = Path(tmp) / name
             folder.mkdir()
             source = gtk_template(bundle, accent, dark, style)
-            # 只有完整副本才沿用内置搜索框样式。导入标识仍写入 themebridge.json。
-            gtk_profile = next((base for base in BUILTINS.profiles.values()
-                                if dict(base, style=style) == profile), profile)
             if overlay_only:
-                render_overlay(source, folder, gtk_profile)
+                render_overlay(source, folder, profile)
             else:
-                render_gtk(source, folder, dark, gtk_profile)
+                render_gtk(source, folder, dark, profile)
                 (folder / "themebridge.json").write_text(json.dumps({"version": VERSION, **profile}))
             folder.rename(target)
     return target

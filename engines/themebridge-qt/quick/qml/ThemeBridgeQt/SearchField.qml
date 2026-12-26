@@ -18,6 +18,7 @@ Basic.SearchField {
 
     background: FieldSurface {
         implicitWidth: 200
+        fill: search.enabled ? ThemeBridge.search : ThemeBridge.field
         focused: search.activeFocus
         hovered: search.hovered
     }
