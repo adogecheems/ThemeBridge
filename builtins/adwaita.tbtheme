@@ -16,18 +16,20 @@
   "variants": {
     "standard": {
       "name": "标准",
-      "description": "保留原生比例，工具栏不染色，选区使用淡色背景和常规文字。",
-      "mix": {"surface": 0, "hover": 7, "selected": 14, "selectedHover": 19, "selectedText": 0}
+      "description": "小圆角，工具栏保留原色，选区用浅淡的底色和常规文字。",
+      "metrics": {"radius": 5, "cardRadius": 9},
+      "mix": {"surface": 0, "hover": 6, "selected": 11, "selectedHover": 16, "selectedText": 0}
     },
     "enhanced": {
       "name": "标准增强",
-      "description": "保留原生比例，以强调色突出选区和导航。"
+      "description": "保留原生比例，用更鲜明的强调色突出工具栏、导航和选中项。",
+      "mix": {"surface": 13, "hover": 13, "selected": 28, "selectedHover": 34, "selectedText": 54}
     },
     "soft": {
       "name": "柔和",
-      "description": "圆润的边角和更宽松的间距，适合阅读与触控。",
-      "metrics": {"radius": 14, "cardRadius": 18, "controlHeight": 40, "barHeight": 52},
-      "mix": {"surface": 13, "hover": 9, "selected": 17, "selectedHover": 23, "selectedText": 50}
+      "description": "大圆角、淡彩工具栏和更高的控件，适合阅读与触控。",
+      "metrics": {"radius": 20, "cardRadius": 22, "controlHeight": 44, "barHeight": 56},
+      "mix": {"surface": 5, "hover": 9, "selected": 18, "selectedHover": 24, "selectedText": 28}
     }
   }
 }

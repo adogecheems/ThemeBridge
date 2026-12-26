@@ -16,7 +16,9 @@ def playlist():
     line = Gtk.Box(spacing=8, hexpand=True, margin_start=9, margin_end=9,
                    margin_top=9, margin_bottom=9)
     line.append(Gtk.Entry(primary_icon_name="system-search-symbolic", width_chars=4, hexpand=True))
-    line.append(Gtk.Button(icon_name="list-add-symbolic", css_classes=["suggested-action"]))
+    add = Gtk.Button(icon_name="list-add-symbolic")
+    add.add_css_class("suggested-action")
+    line.append(add)
     toolbar.append(line)
     panel.append(toolbar)
 

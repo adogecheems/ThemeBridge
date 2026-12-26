@@ -17,6 +17,27 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 
 
+def check_card(surface, profile, palette, fill):
+    """实测工具栏与卡片选中行。两种底色在深色模式下尤其容易混淆。"""
+    accent = bytes.fromhex(fill[1:])
+    pixels = surface.get_data().cast("I")
+    width, height = surface.get_width(), surface.get_height()
+
+    def check_pixel(x, y, background, role):
+        base = bytes.fromhex(palette[background][1:])
+        ratio = profile["mix"][role] / 100
+        expected = [round(a + (b - a) * ratio) for a, b in zip(base, accent)]
+        rgb = pixels[y * surface.get_stride() // 4 + x]
+        actual = [(rgb >> shift) & 255 for shift in (16, 8, 0)]
+        # Allow for rounding in premultiplied alpha and Cairo compositing.
+        assert max(abs(a - b) for a, b in zip(actual, expected)) <= 2, (
+            profile["style"], role, fill, actual, expected)
+
+    check_pixel(0, 0, "window", "surface")
+    # The unlabelled end of the selected row, clear of its rounded edges.
+    check_pixel(width * 4 // 5, height * 3 // 4, "base", "selected")
+
+
 def check(root):
     from gi.repository import GLib
     from themebridge import thumbnails
@@ -65,6 +86,8 @@ def check(root):
                             # adjust its lightness to keep the icon legible.
                             assert data.count(pixel) > 100, (theme, fill)
                         elif "accent" not in palette:
+                            if style in adwaita["variants"]:
+                                check_card(surface, CATALOG.profiles[style], palette, fill)
                             seen = variants.setdefault((style, dark), set())
                             assert crc32(data) not in seen, (theme, "变体预览未随强调色变化")
                             seen.add(crc32(data))

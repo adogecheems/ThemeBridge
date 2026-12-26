@@ -116,7 +116,9 @@ class Sample(Gtk.Overlay):
         self.compact, self.large = compact, large
         self.add_css_class("tb-hero" if large else "tb-scene")
         if large or compact:
-            sky = Gtk.DrawingArea(content_height=238 if large else 94)
+            # Leave room for the taller controls without shrinking the entire
+            # soft variant relative to the other two previews.
+            sky = Gtk.DrawingArea(content_height=238 if large else 108)
         else:
             sky = Wallpaper()
         if not compact:

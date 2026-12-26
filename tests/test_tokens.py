@@ -39,6 +39,8 @@ class TokenTests(unittest.TestCase):
             self.assertIn(f'{{"{name}", {rgb}}}', cpp)
 
     def test_custom_values_reach_all_backends(self):
+        # Leave these values inherited in the fixture, independent of Adwaita's overrides.
+        self.adwaita["variants"][Catalog.default] = {"name": "测试"}
         self.data["metrics"].update(radius=8, cardRadius=11, controlHeight=36, barHeight=48)
         self.data["mix"].update(surface=6, hover=12, selected=23)
         rendered = tokens.render(self.catalog())

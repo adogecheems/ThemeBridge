@@ -23,13 +23,27 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.base.theme_name("pink", True), "ThemeBridge-pink-dark")
         self.assertIsNone(self.base.identify("ThemeBridge-unknown-pink-dark"))
 
-    def test_adwaita_standard_keeps_native_sizes_and_softens_color(self):
+    def test_adwaita_variants_have_distinct_shapes_and_tints(self):
         self.assertEqual(self.base.families["Adwaita"]["standard"], "标准")
         standard = self.base.resolve("standard")
         enhanced = self.base.resolve("enhanced")
-        self.assertEqual(standard["metrics"], enhanced["metrics"])
+        soft = self.base.resolve("soft")
+        self.assertEqual(enhanced["metrics"], self.base.tokens["metrics"])
+        for name in ("controlHeight", "barHeight"):
+            self.assertEqual(standard["metrics"][name], enhanced["metrics"][name])
+            self.assertGreaterEqual(soft["metrics"][name] - enhanced["metrics"][name], 8)
+        for name in ("radius", "cardRadius"):
+            self.assertLess(standard["metrics"][name], enhanced["metrics"][name])
+            self.assertLess(enhanced["metrics"][name], soft["metrics"][name])
         self.assertEqual(standard["mix"]["surface"], 0)
-        self.assertLess(standard["mix"]["selected"], enhanced["mix"]["selected"])
+        self.assertEqual(standard["mix"]["selectedText"], 0)
+        for name in ("surface", "selected", "selectedHover", "selectedText"):
+            self.assertLess(standard["mix"][name], soft["mix"][name])
+            self.assertLess(soft["mix"][name], enhanced["mix"][name])
+        for variant in (standard, enhanced, soft):
+            mix = variant["mix"]
+            self.assertLess(mix["hover"], mix["selected"])
+            self.assertLess(mix["selected"], mix["selectedHover"])
         self.assertEqual(self.base.identify("ThemeBridge-standard-teal-dark"), ("standard", "teal", True))
         self.assertEqual(self.base.identify("ThemeBridge-teal-dark"), ("enhanced", "teal", True))
 

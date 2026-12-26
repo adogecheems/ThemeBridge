@@ -29,7 +29,7 @@ struct Style {
     Palette light, dark;
 };
 inline constexpr Style styles[] = {
-    {"enhanced", 9, 12, 34, 46, 6, 12, 22, 28, 58, {
+    {"enhanced", 9, 12, 34, 46, 13, 13, 28, 34, 54, {
         "ThemeBridge-blue", "ThemeBridge-blue-dark",
         "ThemeBridge-teal", "ThemeBridge-teal-dark",
         "ThemeBridge-green", "ThemeBridge-green-dark",
@@ -43,7 +43,7 @@ inline constexpr Style styles[] = {
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
     },
-    {"soft", 14, 18, 40, 52, 13, 9, 17, 23, 50, {
+    {"soft", 20, 22, 44, 56, 5, 9, 18, 24, 28, {
         "ThemeBridge-soft-blue", "ThemeBridge-soft-blue-dark",
         "ThemeBridge-soft-teal", "ThemeBridge-soft-teal-dark",
         "ThemeBridge-soft-green", "ThemeBridge-soft-green-dark",
@@ -57,7 +57,7 @@ inline constexpr Style styles[] = {
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
     },
-    {"standard", 9, 12, 34, 46, 0, 7, 14, 19, 0, {
+    {"standard", 5, 9, 34, 46, 0, 6, 11, 16, 0, {
         "ThemeBridge-standard-blue", "ThemeBridge-standard-blue-dark",
         "ThemeBridge-standard-teal", "ThemeBridge-standard-teal-dark",
         "ThemeBridge-standard-green", "ThemeBridge-standard-green-dark",
