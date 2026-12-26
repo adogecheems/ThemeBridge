@@ -50,6 +50,20 @@
 - Qt Quick 覆盖 49 种公开控件，其余通过 Basic 补齐。使用 `import QtQuick.Controls` 即可按环境变量选取样式。自定义界面可通过 `import ThemeBridgeQt.Theme` 访问 `ThemeBridge.accent`、`ThemeBridge.ink`、`ThemeBridge.primary` 和 `ThemeBridge.duration` 等属性。
 - 窗口装饰、应用自行绘制的区域、明确指定其他样式的应用、部分 Kirigami 组件及隔离运行的应用可能保留原有外观。Qt 5 的支持范围为 Widgets。
 
+## 查询主题加载结果
+
+Widgets 应用可读取 `QApplication::style()` 的三个动态属性。Qt Quick 应用通过 `import ThemeBridgeQt.Theme` 访问对应属性。
+
+| Widgets 属性 | QML 属性 | 内容 |
+| --- | --- | --- |
+| `themeBridgeRequestedTheme` | `ThemeBridge.requestedTheme` | GNOME 请求的完整 GTK 主题名 |
+| `themeBridgeStyleId` | `ThemeBridge.styleId` | 引擎选用的变体标识 |
+| `themeBridgeFallbackReason` | `ThemeBridge.fallbackReason` | 正常加载时为空，否则说明回退或覆盖的原因 |
+
+`missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到 `enhanced`。原有不带版本字段的部署配置仍按版本 1 读取。
+
+`high-contrast` 表示系统高对比度优先，跳过导入配置。内置主题保留变体尺寸，导入主题使用标准增强的尺寸。修复配置后，重新运行诊断或重新打开应用检查结果。
+
 ## 通用控件扩展
 
 扩展随 ThemeBridge Qt 样式一起加载。对已使用该主题的程序，无需修改启动器或安装单独皮肤。控件识别逻辑在 `widgets/extensions.cpp`，只依据 Qt 控件类型、属性、布局和模型关系，应用程序名、控件名称和翻译文本不参与判断。

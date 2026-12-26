@@ -97,6 +97,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QProgressBar> bar;
     std::unique_ptr<QPushButton> button;
     std::unique_ptr<QListWidget> card;
+    std::unique_ptr<QListWidget> reading;
     QStyle *style = nullptr;
     const QColor customLink("#5871a1");
     if (quickOnly) {
@@ -123,6 +124,11 @@ int main(int argc, char **argv)
         card->setProperty("themeBridgeCard", true);
         card->addItem("Test");
         card->ensurePolished();
+        reading = std::make_unique<QListWidget>(button.get());
+        reading->setProperty("themeBridgeCard", true);
+        reading->viewport()->setAutoFillBackground(false);
+        reading->addItems({"One", "Two", "Three"});
+        reading->ensurePolished();
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -222,6 +228,8 @@ int main(int argc, char **argv)
                 const int distance = qMax(0, profile.cardRadius + 1 - card->frameWidth());
                 const int innerRadius = profile.cardRadius - 1;
                 check("widget card outline", 2 * distance * distance <= innerRadius * innerRadius, true);
+                const int listHeight = reading->sizeHintForRow(0) * reading->count() + 2 * reading->frameWidth();
+                check("reading list height", listHeight, 3 * (profile.controlHeight + 10) + 2);
                 for (bool hover : {false, true}) {
                     const auto expected = contrast ? p.highlight().color()
                         : tint(base, accent, hover ? profile.selectedHover : profile.selected);

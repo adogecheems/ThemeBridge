@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Native manager. The draft belongs to this window until explicitly applied."""
 from pathlib import Path
+from threading import Thread
 
 import gi
 gi.require_version("Adw", "1")
@@ -290,6 +291,11 @@ class Window(Adw.ApplicationWindow):
         self.active = Adw.ActionRow(title="ThemeBridge")
         status.add(self.gnome)
         status.add(self.active)
+        self.diagnostics = Adw.ActionRow(title="主题诊断", activatable=True,
+                                        subtitle="用独立进程检查当前桌面的主题与回退原因")
+        self.diagnostics.add_suffix(picture("go-next-symbolic"))
+        self.diagnostics.connect("activated", self.diagnose)
+        status.add(self.diagnostics)
         page.append(status)
         group = Adw.PreferencesGroup()
         self.file_details = Adw.ExpanderRow(title="本地引擎文件")
@@ -421,6 +427,31 @@ class Window(Adw.ApplicationWindow):
         if issues and issues != self.file_issues:
             self.file_details.set_expanded(True)
         self.file_issues = issues
+
+    def diagnose(self, row):
+        from .diagnostics import diagnose
+        desktop = self.store.desktop
+        current, contrast = desktop.current(), desktop.high_contrast
+        row.set_sensitive(False)
+        row.set_title("正在检查主题…")
+
+        def show(message):
+            row.set_title("主题诊断")
+            row.set_sensitive(True)
+            if self.get_visible():
+                dialog = Adw.AlertDialog(heading="主题诊断", body=message, body_use_markup=False)
+                dialog.add_response("close", "关闭")
+                dialog.present(self)
+            return GLib.SOURCE_REMOVE
+
+        def run():
+            try:
+                report = diagnose(current, contrast)
+            except (OSError, ValueError, GLib.Error) as exc:
+                report = f"主题诊断失败，{exc}"
+            GLib.idle_add(show, report)
+
+        Thread(target=run, daemon=True).start()
 
     def error(self, text):
         dialog = Adw.AlertDialog(heading="操作未完成", body=text)

@@ -191,6 +191,43 @@ def run():
     dialog.close()
     wait_for(lambda: win.get_visible_dialog() is None)
     assert win.store.installed and win.style_id == first and desktop.current()["accent-color"] == "pink"
+    # 草稿与实际主题不同，诊断始终使用已应用的桌面请求。
+    library.select("soft")
+    win.go_to(3)
+
+    def diagnosis():
+        win.diagnostics.emit("activated")
+        wait_for(lambda: win.get_visible_dialog() is not None)
+        report = win.get_visible_dialog()
+        assert report.get_heading() == "主题诊断"
+        assert win.style_id == "soft" and win.dirty
+        body = report.get_body()
+        report.close()
+        wait_for(lambda: win.get_visible_dialog() is None)
+        return body
+
+    # 仅在隔离安装中制造三种故障，检查诊断能区分各个引擎并且不修复文件。
+    deployed = win.store.runtime / "themes" / desktop.current()["gtk-theme"]
+    assert deployed.resolve().is_relative_to(Path.home())
+    profile = deployed / "themebridge.json"
+    gtk3 = deployed / "gtk-3.0/gtk.css"
+    gtk4 = deployed / "gtk-4.0/gtk.css"
+    saved = {path: path.read_bytes() for path in (profile, gtk3, gtk4)}
+    try:
+        profile.unlink()
+        gtk3.unlink()
+        gtk4.write_text("{")
+        body = diagnosis()
+        assert "Qt 5/6 Widgets　回退到“Adwaita 标准增强”，缺少 themebridge.json" in body, body
+        assert "GTK 3　回退到系统 Adwaita" in body and "GTK 4　样式表不完整" in body, body
+        assert not profile.exists() and not gtk3.exists() and gtk4.read_text() == "{"
+    finally:
+        for path, data in saved.items():
+            path.write_bytes(data)
+    body = diagnosis()
+    for engine in ("Qt 5/6 Widgets", "GTK 3", "GTK 4"):
+        assert f"{engine}　已加载“海港 晨潮”" in body, body
+    win.go_to(0)
     win.commit(True)
     assert initial == desktop.explicit() and not win.store.installed
 
@@ -219,7 +256,7 @@ def run():
     wait_for(lambda: win.style_id == "enhanced")
     win.close()
     assert not library.thumbnails.root.exists()
-    print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、应用与恢复。")
+    print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、主题诊断、应用与恢复。")
 
 
 if __name__ == "__main__":

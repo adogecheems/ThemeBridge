@@ -12,9 +12,9 @@
 
 ## 日常协作
 
-每个任务有独立的 Git 工作树、分支、暂存区和 `build/` 目录。主工作树保留在 `main`，由主维护者统一更新看板和归档，合入已验收的改动。不要在其他人的工作树中切换分支。
+任务认领时才创建独立的 Git 工作树和分支，各自使用独立的暂存区和 `build/` 目录。待办和就绪阶段不预建。主工作树保留在 `main`，由主维护者统一更新看板和归档，合入已验收的改动。不要在其他人的工作树中切换分支。
 
-在主工作树运行 `git status --short --branch`、`python3 tools/check_workflow.py` 和 `git worktree list`，核对在制数量、负责人和任务目录。已有工作树就进入对应目录，先检查未提交改动和分支。已有分支但未检出时，用 `git worktree add <路径> <分支>` 接续。
+在主工作树运行 `git status --short --branch` 和 `python3 tools/check_workflow.py`，核对在制数量。认领时更新看板的状态和负责人，再用 `git worktree list` 核对任务目录。已有工作树就进入对应目录，先检查未提交改动和分支。已有分支但未检出时，用 `git worktree add <路径> <分支>` 接续。若分支落后且没有独有提交，在干净的任务工作树中用 `git merge --ff-only main` 更新。
 
 新任务默认使用同级目录 `../ThemeBridge-worktrees/TB-编号` 和分支 `tb-编号/简述`。首次创建时从主工作树执行以下命令，将示例编号和简述换成当前任务的值。
 
@@ -27,7 +27,8 @@ git status --short --branch
 1. 在对应工作树内编辑、构建和测试。不同任务涉及同一文件时，先约定各自负责的差异块和合入顺序。交接时提供任务号、工作树路径、分支和未提交范围。
 2. 每次提交描述一个可复核的改动，主题使用任务号、类型和中文结果，如 `TB-24 test: 覆盖导入后取消预览`。把相应测试与生成源码一同纳入。用 `git add -- <文件>` 或 `git add -p` 精确暂存，检查 `git diff --cached` 和 `git diff --cached --check`。只提交本人负责的内容。
 3. 合入 `main` 前复核差异，运行[相关检查](../AGENTS.md#验收标准与检查清单)，由主维护者在主工作树的任务行写下结果。可用 `git log --oneline --grep=TB-24` 追溯实现。归档时记录实测提交、环境、剩余风险和回退方式。进度只记在看板，避免在变更记录中重复维护。
-4. 确认分支已合入、工作树干净且本地测试产物无需保留后，可从主工作树运行 `git worktree remove <路径>`。遇到未提交改动先交接，保留其他人的工作树和分支。
+4. 验收通过并合入 `main` 后，主维护者在交接前一并回收工作树和本地任务分支。用 `git worktree list` 核对任务路径与分支名，用 `git merge-base --is-ancestor <任务分支> main` 确认全部提交已合入。用 `git -C <路径> status --short --branch --untracked-files=all` 检查未提交改动，确认无人使用后，将需要保留的截图、日志和补丁转存到主工作树的 `build/` 下。
+5. 确认工作树干净后，在主工作树的 `main` 分支上执行 `git worktree remove <路径> && git branch -d <任务分支>`。若工作树已回收，确认该分支已合入且未被其他工作树使用后，单独执行 `git branch -d <任务分支>`。用 `git worktree list` 和 `git branch --list` 复核结果。检查或清理失败时保留现场，在看板记录原因和跟进人，不使用 `--force` 或 `-D`。
 
 ## 准备发布
 
