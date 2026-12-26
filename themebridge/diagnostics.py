@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """用独立进程检查当前桌面请求，保留已部署资源，不重新生成导入配置。"""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -21,13 +22,26 @@ QT_REASONS = {
     "unsupported-version": "不支持此版本的 themebridge.json",
     "unknown": "Qt 引擎未识别此 GTK 主题",
 }
-GTK_RESULTS = {
+GTK_PROBLEMS = {
     "adwaita": "回退到系统 Adwaita，缺少主题样式表",
     "missing": "缺少部署的样式表，无法确认实际主题",
     "invalid": "样式表不完整或解析失败，无法确认实际主题",
     "mismatch": "按名称加载的样式与部署文件不符",
-    "no-display": "无图形显示，无法实测",
 }
+
+
+@dataclass(frozen=True)
+class ThemeCheck:
+    """只有确认主题加载异常时才提示用户，检查未完成时仍保留详情。"""
+    details: str
+    has_problem: bool = False
+
+
+@dataclass(frozen=True)
+class ThemeReport:
+    requested: str
+    details: str
+    problems: str
 
 
 def _style(key):
@@ -46,7 +60,7 @@ def _report(task):
     try:
         return task.result()
     except subprocess.TimeoutExpired:
-        return "检查超时，请稍后重试"
+        return ThemeCheck("检查超时，请稍后重试")
 
 
 def _qt(name, env, version):
@@ -55,42 +69,48 @@ def _qt(name, env, version):
                QT_PLUGIN_PATH=str(BUNDLE / "qt" / version), QT_STYLE_OVERRIDE=QT_STYLE)
     output = _probe([BUNDLE / "samples" / version, "--diagnose"], env)
     if not output:
-        return "无法实测，请检查 Qt 运行库和本地引擎版本"
+        return ThemeCheck("无法实测，请检查 Qt 运行库和本地引擎版本")
     try:
         result = json.loads(output)
         if result["requestedTheme"] != name:
-            return "检查期间主题请求不一致，请重试"
+            return ThemeCheck("检查期间主题请求不一致，请重试")
         key, reason = result["styleId"], result["fallbackReason"]
         if not isinstance(key, str) or not key or not isinstance(reason, str):
             raise ValueError
     except (ValueError, TypeError, KeyError):
-        return "引擎未返回有效的诊断信息"
+        return ThemeCheck("引擎未返回有效的诊断信息")
     if reason == "high-contrast":
-        return f"系统高对比度覆盖配色，使用“{_style(key)}”的尺寸"
+        return ThemeCheck(f"系统高对比度覆盖配色，使用“{_style(key)}”的尺寸")
     if reason:
-        return f"回退到“{_style(key)}”，{QT_REASONS.get(reason, '引擎未说明原因')}"
-    return f"已加载“{_style(key)}”"
+        detail = QT_REASONS.get(reason, "引擎未说明原因")
+        return ThemeCheck(f"回退到“{_style(key)}”，{detail}", has_problem=True)
+    return ThemeCheck(f"已加载“{_style(key)}”")
 
 
 def _gtk(version, name, request, data, env):
     folder = data / "themes" / name
     try:
         if folder.is_symlink() and folder.readlink() != data / "themebridge/themes" / name:
-            return "主题链接指向其他目录，无法确认实际主题"
+            return ThemeCheck("主题链接指向其他目录，无法确认实际主题", has_problem=True)
     except OSError:
-        return "无法读取主题链接"
+        return ThemeCheck("无法读取主题链接")
     sheet = folder / f"gtk-{version}.0/gtk.css"
     probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
     result = _probe([sys.executable, probe, version, name, sheet], env)
     if result == "ok":
-        return f"已加载“{request}”"
-    return GTK_RESULTS.get(result, "无法实测，请检查 GTK 运行库")
+        return ThemeCheck(f"已加载“{request}”")
+    if result in GTK_PROBLEMS:
+        return ThemeCheck(GTK_PROBLEMS[result], has_problem=True)
+    if result == "no-display":
+        return ThemeCheck("无图形显示，无法实测")
+    return ThemeCheck("无法实测，请检查 GTK 运行库")
 
 
-def diagnose(current, high_contrast):
+def check_theme(current, high_contrast):
     """只读当前部署。临时设置同时支持内存后端和桌面设置的跨进程复核。"""
     name = current["gtk-theme"]
     entry = CATALOG.identify(name)
+    check_loading = entry is not None and not high_contrast
     request = _style(entry[0]) if entry else name
     lines = [f"请求主题　“{request}”"]
     data = xdg("XDG_DATA_HOME", ".local/share")
@@ -110,18 +130,29 @@ def diagnose(current, high_contrast):
         with ThreadPoolExecutor(max_workers=4) as pool:
             qt = [pool.submit(_qt, name, env, key) for key in ("qt5", "qt6")]
             gtk = {}
-            if entry and not high_contrast:
+            if check_loading:
                 for version in ("3", "4"):
                     gtk[version] = pool.submit(_gtk, version, name, request, data, env)
             qt5, qt6 = map(_report, qt)
             if qt5 == qt6:
-                lines.append("Qt 5/6 Widgets　" + qt6)
+                reports = {"Qt 5/6 Widgets": qt6}
             else:
-                lines.extend(("Qt 5 Widgets　" + qt5, "Qt 6 Widgets　" + qt6))
+                reports = {"Qt 5 Widgets": qt5, "Qt 6 Widgets": qt6}
             if high_contrast:
-                lines.append("GTK　系统高对比度优先，跳过普通主题检查")
+                reports["GTK"] = ThemeCheck("系统高对比度优先，跳过普通主题检查")
             elif not entry:
-                lines.append("GTK　主题不在当前目录中，无法确认")
+                reports["GTK"] = ThemeCheck("主题不在当前目录中，无法确认")
             else:
-                lines.extend(f"GTK {version}　{_report(task)}" for version, task in gtk.items())
-    return "\n".join(lines)
+                for version, task in gtk.items():
+                    reports[f"GTK {version}"] = _report(task)
+    problems = []
+    for engine, report in reports.items():
+        line = f"{engine}　{report.details}"
+        lines.append(line)
+        if check_loading and report.has_problem:
+            problems.append(line)
+    return ThemeReport(request, "\n".join(lines), "\n\n".join(problems))
+
+
+def diagnose(current, high_contrast):
+    return check_theme(current, high_contrast).details

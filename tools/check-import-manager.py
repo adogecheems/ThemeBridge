@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 def run():
     from themebridge.gui import Manager
     from themebridge.core import CATALOG, Desktop, theme_folder
-    from gi.repository import Gio, GLib, Gtk
+    from gi.repository import Adw, Gio, GLib, Gtk
 
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
     assert theme_folder().is_relative_to(Path.home())
@@ -174,6 +174,7 @@ def run():
     error.close()
     wait_for(lambda: win.get_visible_dialog() is None)
     assert initial == desktop.explicit() and not win.store.installed
+    assert win.active.get_subtitle() == "未应用" and not win.theme_warning.get_revealed()
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
@@ -181,20 +182,28 @@ def run():
     dialog.close()
     wait_for(lambda: win.get_visible_dialog() is None)
     assert win.store.installed and win.style_id == first and desktop.current()["accent-color"] == "pink"
-    # 草稿与实际主题不同，诊断始终使用已应用的桌面请求。
+    wait_for(lambda: not win._checking)
+    assert win.active.get_subtitle().startswith("已应用") and not win.theme_warning.get_revealed()
+    # 修改草稿不重新检查，进入桌面集成时仍按已应用的主题检查。
     library.select("soft")
-    win.go_to(3)
+    assert not win._checking
 
-    def diagnosis():
-        win.diagnostics.emit("activated")
-        wait_for(lambda: win.get_visible_dialog() is not None)
-        report = win.get_visible_dialog()
-        assert report.get_heading() == "主题诊断"
-        assert win.style_id == "soft" and win.dirty
-        body = report.get_body()
-        report.close()
-        wait_for(lambda: win.get_visible_dialog() is None)
-        return body
+    def row_titles(widget):
+        if isinstance(widget, Adw.ActionRow):
+            yield widget.get_title()
+        for child in widget:
+            yield from row_titles(child)
+
+    def shot(label):
+        if not os.getenv("TB_SCREENSHOTS"):
+            return
+        from gi.repository import GdkX11
+        deadline = time.monotonic() + .25
+        wait_for(lambda: time.monotonic() >= deadline)
+        dest = Path(os.environ["TB_SCREENSHOTS"])
+        dest.mkdir(exist_ok=True, parents=True)
+        xid = GdkX11.X11Surface.get_xid(win.get_surface())
+        subprocess.run(["import", "-window", str(xid), str(dest / f"{label}.png")], check=True)
 
     # 仅在隔离安装中制造三种故障，检查诊断能区分各个引擎并且不修复文件。
     deployed = win.store.runtime / "themes" / desktop.current()["gtk-theme"]
@@ -207,16 +216,61 @@ def run():
         profile.unlink()
         gtk3.unlink()
         gtk4.write_text("{")
-        body = diagnosis()
+        win.go_to(3)
+        assert "主题诊断" not in row_titles(win.stack.get_visible_child())
+        wait_for(lambda: not win._checking)
+        warning = win.theme_warning
+        assert warning.get_revealed() and warning.get_button_label() == "查看详情"
+        assert win.active.get_subtitle().startswith("加载异常")
+        assert win.get_visible_dialog() is None and win.style_id == "soft" and win.dirty
+        shot("warning")
+        win.set_default_size(340, 690)
+        app.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        wait_for(lambda: win.split.get_collapsed() and win.get_width() <= 340
+                 and warning.get_mapped() and 0 < warning.get_width() <= 340)
+        win.set_focus_visible(True)
+        assert win.apply_button.grab_focus()
+        assert warning.child_focus(Gtk.DirectionType.TAB_FORWARD) and win.get_focus().is_ancestor(warning)
+        shot("warning-narrow")
+        assert win.get_focus().activate()
+        wait_for(lambda: win.get_visible_dialog() is not None)
+        report = win.get_visible_dialog()
+        assert report.get_heading() == warning.get_title()
+        assert "海港 晨潮" in report.get_body() and "柔和" not in report.get_body()
+        body = report.get_extra_child().get_text()
         assert "Qt 5/6 Widgets　回退到“Adwaita 标准增强”，缺少 themebridge.json" in body, body
         assert "GTK 3　回退到系统 Adwaita" in body and "GTK 4　样式表不完整" in body, body
         assert not profile.exists() and not gtk3.exists() and gtk4.read_text() == "{"
+        shot("details-narrow")
     finally:
         for path, data in saved.items():
             path.write_bytes(data)
-    body = diagnosis()
+    assert report.get_response_label("retry") == "重新检查"
+    report.set_close_response("retry")
+    report.close()
+    wait_for(lambda: win.get_visible_dialog() is None and not win._checking)
+    assert not warning.get_revealed() and win.style_id == "soft" and win.dirty
+    assert win.active.get_subtitle().startswith("已应用")
     for engine in ("Qt 5/6 Widgets", "GTK 3", "GTK 4"):
-        assert f"{engine}　已加载“海港 晨潮”" in body, body
+        assert f"{engine}　已加载“海港 晨潮”" in win._theme_report.details, win._theme_report.details
+    shot("repaired-narrow")
+    # 旧检查结束前切换到高对比度，不能让过期结果重新显示。
+    with patch("themebridge.diagnostics.check_theme") as check:
+        check.return_value.problems = "过期结果"
+        win.go_to(3)
+        assert win._checking
+        desktop.a11y.set_boolean("high-contrast", True)
+        win.update_status()
+        wait_for(lambda: not win._checking)
+        assert not warning.get_revealed() and not win.apply_button.get_sensitive()
+        check.assert_called_once()
+        desktop.write({"gtk-theme": initial["gtk-theme"]})
+        desktop.a11y.set_boolean("high-contrast", False)
+        wait_for(lambda: win.apply_button.get_sensitive())
+        assert win.active.get_subtitle() == "未应用" and not warning.get_revealed()
+        check.assert_called_once()
+    win.set_default_size(930, 730)
+    app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)
     win.go_to(0)
     win.commit(True)
     assert initial == desktop.explicit() and not win.store.installed
@@ -246,7 +300,7 @@ def run():
     wait_for(lambda: win.style_id == "enhanced")
     win.close()
     assert not library.thumbnails.root.exists()
-    print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、主题诊断、应用与恢复。")
+    print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、异常提示和复查、应用与恢复。")
 
 
 if __name__ == "__main__":
