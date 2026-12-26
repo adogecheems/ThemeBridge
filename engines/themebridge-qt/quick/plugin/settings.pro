@@ -1,4 +1,4 @@
 include(../../common/theme.pri)
 TARGET = themebridgeqttheme
-QT += qml
+QT += qml quick
 SOURCES += settings.cpp

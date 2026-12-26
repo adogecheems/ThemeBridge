@@ -64,7 +64,7 @@ def render_overlay(source: Path, target: Path, profile: dict):
 
 
 def suggested_color(accent: str) -> str:
-    """Limit linear luminance for white labels, as in GTK 4 and Qt."""
+    """Leave room for the 10% white hover overlay, as in GTK 4 and Qt."""
     def linear(c):
         return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
 
@@ -74,9 +74,10 @@ def suggested_color(accent: str) -> str:
 
     rgb = [linear(int(accent[i:i + 2], 16) / 255) for i in (1, 3, 5)]
     y = sum(w * c for c, w in zip(rgb, (.2126, .7152, .0722)))
-    if y <= .18:
+    limit = .134
+    if y <= limit:
         return accent
-    return "#" + "".join(f"{encode(c * .18 / y):02x}" for c in rgb)
+    return "#" + "".join(f"{encode(c * limit / y):02x}" for c in rgb)
 
 
 def gtk3_overrides(profile: dict, dark: bool) -> str:

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "complex.h"
+#include "../common/knobshadow.h"
 #include <QAbstractItemView>
 #include <QPainter>
 #include <QPainterPath>
-#include <QRadialGradient>
 #include <QMdiSubWindow>
 #include <QStyleOption>
 
@@ -51,23 +51,17 @@ void chevron(QPainter *p, const QRect &rect, QColor color, bool up = false)
 }
 } // namespace
 
-void ComplexStyle::drawKnob(QPainter *p, const QRectF &bounds, const QColor &color, bool shadow)
+void ComplexStyle::drawKnob(QPainter *p, const QRectF &bounds, const QColor &color,
+                            bool shadow, const QColor &rim)
 {
     p->setPen(Qt::NoPen);
-    if (shadow) {
-        // Radial falloff approximates the 4px blur of Adwaita's 20px disc.
-        // Keep all distances in logical pixels, including its 2px offset.
-        const auto center = bounds.center() + QPointF(0, 2);
-        const qreal radius = bounds.width() / 2 + 6;
-        QRadialGradient shade(center, radius);
-        shade.setColorAt(0.375, QColor(0, 0, 6, 51));
-        shade.setColorAt(0.5, QColor(0, 0, 6, 42));
-        shade.setColorAt(0.625, QColor(0, 0, 6, 24));
-        shade.setColorAt(0.75, QColor(0, 0, 6, 7));
-        shade.setColorAt(0.875, QColor(0, 0, 6, 1));
-        shade.setColorAt(1, QColor(0, 0, 6, 0));
-        p->setBrush(shade);
-        p->drawEllipse(center, radius, radius);
+    if (shadow)
+        KnobShadow::draw(p, bounds.center() + QPointF(0, KnobShadow::offset),
+                         bounds.width() / 2, p->device()->devicePixelRatioF());
+    // Fill under the opaque disc so the inner edge is antialiased only once.
+    if (rim.isValid()) {
+        p->setBrush(rim);
+        p->drawEllipse(bounds.adjusted(-1, -1, 1, 1));
     }
     p->setBrush(color);
     p->drawEllipse(bounds);
@@ -177,17 +171,32 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
             if (sc == SC_ToolButtonMenu)
                 return visual(QRect(r.right() + 1 - extra, r.y(), extra, r.height()));
         }
-    } else if (cc == CC_Slider && sc == SC_SliderHandle) {
-        QRect handle = ThemeBridgeBase::subControlRect(cc, o, sc, w);
+    } else if (cc == CC_Slider && (sc == SC_SliderHandle || sc == SC_SliderGroove)) {
+        const auto *slider = qstyleoption_cast<const QStyleOptionSlider *>(o);
+        if (!slider)
+            return ThemeBridgeBase::subControlRect(cc, o, sc, w);
+        QStyleOptionSlider adjusted(*slider);
+        const bool horizontal = slider->orientation == Qt::Horizontal;
+        const bool plain = slider->tickPosition == QSlider::NoTicks;
+        if (plain) {
+            // QSlider uses both rectangles to convert drag positions to values.
+            // Keep at least half the travel on unusually short sliders.
+            const int length = horizontal ? r.width() : r.height();
+            const int shadow = KnobShadow::margin + (horizontal ? 0 : KnobShadow::offset);
+            const int inset = qBound(0, (length - knobSize) / 4, shadow);
+            adjusted.rect = horizontal ? r.adjusted(inset, 0, -inset, 0)
+                                       : r.adjusted(0, inset, 0, -inset);
+        }
+        const QRect handle = ThemeBridgeBase::subControlRect(cc, &adjusted, sc, w);
+        if (sc == SC_SliderGroove)
+            return handle;
         // Fusion pads the cross axis for its own handle. A circular knob
         // should keep its aspect ratio for both ticked and plain sliders.
         const int side = qMin(handle.width(), handle.height());
         QRect knob(handle.x() + (handle.width() - side) / 2,
                    handle.y() + (handle.height() - side) / 2, side, side);
-        // Center an unticked slider without moving it along the drag axis.
-        const auto *slider = qstyleoption_cast<const QStyleOptionSlider *>(o);
-        if (slider && slider->tickPosition == QSlider::NoTicks) {
-            if (slider->orientation == Qt::Horizontal)
+        if (plain) {
+            if (horizontal)
                 knob.moveTop(r.y() + (r.height() - side) / 2);
             else
                 knob.moveLeft(r.x() + (r.width() - side) / 2);
@@ -516,13 +525,17 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                 p->restore();
             }
             if (show(SC_SliderHandle)) {
-                drawKnob(p, handle, hot ? c.accentText : c.knob, enabled && !c.highContrast);
-                const qreal stroke = keyboard ? 2 : 1;
+                const bool shadow = enabled && !c.highContrast;
+                const bool filledRim = shadow && !keyboard;
                 const auto edge = keyboard ? c.focus : c.highContrast ? c.border : QColor(0, 0, 6, 26);
-                p->setPen(QPen(edge, stroke));
-                p->setBrush(Qt::NoBrush);
-                const qreal offset = stroke / 2;
-                p->drawEllipse(handle.adjusted(-offset, -offset, offset, offset));
+                drawKnob(p, handle, hot ? c.accentText : c.knob, shadow, filledRim ? edge : QColor());
+                if (!filledRim) {
+                    const qreal stroke = keyboard ? 2 : 1;
+                    p->setPen(QPen(edge, stroke));
+                    p->setBrush(Qt::NoBrush);
+                    const qreal offset = stroke / 2;
+                    p->drawEllipse(handle.adjusted(-offset, -offset, offset, offset));
+                }
             }
         }
     } else if (const auto *group = cc == CC_GroupBox ? qstyleoption_cast<const QStyleOptionGroupBox *>(o) : nullptr) {

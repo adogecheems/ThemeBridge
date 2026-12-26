@@ -404,7 +404,7 @@ class Window(Adw.ApplicationWindow):
             background-color: {suggested_color(fill)};
           }}
           window.tb-manager button.suggested-action:not(:disabled):hover {{
-            background-image: image(rgb(0 0 6 / 9%));
+            background-image: image(rgb(255 255 255 / 10%));
           }}
           window.tb-manager button.suggested-action:not(:disabled):active {{
             background-image: image(rgb(0 0 6 / 20%));

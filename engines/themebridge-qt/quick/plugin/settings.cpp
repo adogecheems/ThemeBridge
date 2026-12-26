@@ -1,14 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../common/theme.h"
+#include "../../common/knobshadow.h"
+#include <QQuickImageProvider>
 #include <QGuiApplication>
 #include <QQmlExtensionPlugin>
 #include <QQmlEngine>
+
+class ShadowProvider final : public QQuickImageProvider
+{
+public:
+    ShadowProvider() : QQuickImageProvider(Image) {}
+
+    QImage requestImage(const QString &id, QSize *size, const QSize &requested) override
+    {
+        if (id != QLatin1String("knob-shadow"))
+            return {};
+        constexpr int radius = ThemeBridgeColors::indicatorSize / 2;
+        constexpr int side = 2 * (radius + KnobShadow::margin + KnobShadow::offset);
+        if (size)
+            *size = QSize(side, side);
+        const int pixels = requested.width() > 0 ? qMin(requested.width(), side * 8) : side;
+        const qreal scale = qreal(pixels) / side;
+        QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.scale(scale, scale);
+        KnobShadow::draw(&painter, QPointF(side / 2, side / 2 + KnobShadow::offset), radius, scale);
+        painter.end();
+        return image;
+    }
+};
 
 class SettingsPlugin final : public QQmlExtensionPlugin
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
 public:
+    void initializeEngine(QQmlEngine *engine, const char *) override
+    {
+        engine->addImageProvider("themebridgeqt", new ShadowProvider);
+    }
+
     void registerTypes(const char *uri) override
     {
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {

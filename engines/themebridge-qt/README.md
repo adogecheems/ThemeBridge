@@ -45,7 +45,7 @@
 - 引擎通过 GNOME 的 `gtk-theme` 识别主题桥选中的变体。导入主题的尺寸和色板取自主题目录中的 `themebridge.json`，固定强调色优先于系统强调色。开启高对比度时跳过导入配置。
 - 提供 GNOME 的蓝、青、绿、黄、橙、红、粉、紫、灰蓝九种强调色，响应 `accent-color`、`color-scheme`、`enable-animations`、`icon-theme` 与高对比度设置。默认跟随当前桌面，缺少对应设置时使用浅色与蓝色。
 - 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。
-- 默认变体的常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。主按钮在常态、悬停、按下时与白字的对比度都至少为 4.5∶1。滑块和开关使用直径 20 像素的圆钮和向下偏移 2 像素的投影。高对比度下保留轮廓，禁用时取消阴影。
+- 默认变体的常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。主按钮悬停时混入 10% 白色，按下时混入 20% 近黑色。九种预设在这两种状态和常态下的白字对比度均达到 4.5∶1。高对比度下保留加深反馈和至少 7∶1 的白字对比度。滑块和开关使用直径 20 像素的圆钮和向下偏移 2 像素的投影。Widgets 和 Quick 共用同一条径向渐变曲线，Quick 按缩放比例缓存投影。高对比度下保留轮廓，禁用或开启高对比度时取消阴影。
 - Widgets 将未特别绘制的部分交给 Fusion。按钮、输入框、组合框、数字框、进度条、列表、菜单、表头、工具栏、滑块、滚动条及标签页都使用统一规则。普通复选框保留原语义。开发者可在显示控件之前用 `box->setProperty("themeBridgeSwitch", true)` 将双态 QCheckBox 绘制为开关，用 `list->setProperty("themeBridgeSidebar", true)` 设置 QListView 的侧栏背景。示例见 `tests/Preview.cpp`。
 - Qt Quick 覆盖 49 种公开控件，其余通过 Basic 补齐。使用 `import QtQuick.Controls` 即可按环境变量选取样式。自定义界面可通过 `import ThemeBridgeQt.Theme` 访问 `ThemeBridge.accent`、`ThemeBridge.ink`、`ThemeBridge.primary` 和 `ThemeBridge.duration` 等属性。
 - 窗口装饰、应用自行绘制的区域、明确指定其他样式的应用、部分 Kirigami 组件及隔离运行的应用可能保留原有外观。Qt 5 的支持范围为 Widgets。

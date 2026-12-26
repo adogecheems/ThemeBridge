@@ -37,9 +37,14 @@ int main(int argc, char **argv)
     QWidget window;
     window.setWindowTitle(QString("Qt %1 Widgets 主题预览").arg(QT_VERSION_MAJOR));
     auto *column = new QVBoxLayout(&window);
-    column->setContentsMargins(24, 22, 24, 24);
+    // Use the existing gaps above and below the 26px track for its shadow.
+    constexpr int shadowSpace = 3;
+    column->setContentsMargins(24, 22 - shadowSpace, 24, 24);
     column->setSpacing(14);
 
+    auto *top = new QVBoxLayout;
+    top->setSpacing(14 - shadowSpace);
+    column->addLayout(top);
     auto *header = new QHBoxLayout;
     header->setSpacing(8);
     auto *heading = new QLabel("阅读清单");
@@ -53,9 +58,8 @@ int main(int argc, char **argv)
     auto *numbers = new QCheckBox;
     numbers->setAccessibleName("显示序号");
     numbers->setProperty("themeBridgeSwitch", true);
-    numbers->setFixedHeight(numbers->style()->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, numbers));
     header->addWidget(numbers);
-    column->addLayout(header);
+    top->addLayout(header);
 
     const QStringList titles = {"设计中的留白", "色彩与构图", "版式的节奏"};
     auto *list = new QListWidget;
@@ -63,7 +67,7 @@ int main(int argc, char **argv)
     list->viewport()->setAutoFillBackground(false);
     list->setAccessibleName("阅读清单");
     list->addItems(titles);
-    column->addWidget(list);
+    top->addWidget(list);
     column->addStretch();
     QObject::connect(numbers, &QCheckBox::toggled, [&](bool enabled) {
         for (int i = 0; i < titles.size(); ++i)
@@ -83,7 +87,8 @@ int main(int argc, char **argv)
     slider->setAccessibleName("阅读进度");
     slider->setRange(0, 100);
     auto *track = new QHBoxLayout;
-    track->setContentsMargins(12, 0, 12, 0);
+    // The style now reserves 4px inside the slider at each end.
+    track->setContentsMargins(8, 0, 8, 0);
     track->addWidget(slider);
     column->addLayout(track);
 

@@ -32,13 +32,13 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
 }
 
 // As in GTK, scale linear RGB equally to preserve the accent's chromaticity.
-// Leave a little room for 8-bit rounding at 4.5:1 and 7:1 against white.
+// Reserve contrast for the 10% white hover overlay and 8-bit rounding.
 QColor primaryFill(const QColor &accent, bool highContrast)
 {
     const auto linear = [](double n) { return n <= .04045 ? n / 12.92 : std::pow((n + .055) / 1.055, 2.4); };
     const double r = linear(accent.redF()), g = linear(accent.greenF()), b = linear(accent.blueF());
     const double y = .2126 * r + .7152 * g + .0722 * b;
-    const double limit = highContrast ? .097 : .18;
+    const double limit = highContrast ? .097 : .134;
     if (y <= limit)
         return accent;
     const auto channel = [scale = limit / y](double value) {
@@ -105,7 +105,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.field = c.button;
     c.primary = primaryFill(c.accent, highContrast);
     const QColor shade(0, 0, 6);
-    c.primaryHover = mix(c.primary, shade, 9);
+    c.primaryHover = highContrast ? mix(c.primary, shade, 9) : mix(c.primary, Qt::white, 10);
     c.primaryPressed = mix(c.primary, shade, 20);
     c.accentHover = mix(c.accent, Qt::white, 10);
     c.accentPressed = mix(c.accent, shade, 20);

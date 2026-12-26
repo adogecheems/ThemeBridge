@@ -147,10 +147,11 @@ def check(catalog, style, dark):
     search_bg = button
     if style != "standard":
         search_bg = blend(mix(window, "surface"), ink, .10)
+    white = (255, 255, 255)
     expected = [(h, button), (h, search_bg), (h, blend(button, ink, .06)), (h, mix(window, "selected")),
                 (h, blend(button, ink, .22)),
                 (navigation, mix(mix(window, "surface"), "selected")), (h + 10, mix(card, "selected")),
-                (h, suggested), (h, blend(suggested, (0, 0, 6), .09)), (h, blend(suggested, (0, 0, 6), .20))]
+                (h, suggested), (h, blend(suggested, white, .10)), (h, blend(suggested, (0, 0, 6), .20))]
     y = 0
     for height, color in expected:
         # 避开圆角、文字和轮廓。允许透明叠加与分步混色的舍入差异。
@@ -158,7 +159,6 @@ def check(catalog, style, dark):
         y += height
 
     # 以中心为准，分别核对滑块、关闭开关、开启开关的轨道和圆钮。
-    white = (255, 255, 255)
     for hovering in (False, True):
         active = blend(accent, white, .10) if hovering else accent
         inactive = blend(window, ink, .20 if hovering else .15)

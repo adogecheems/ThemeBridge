@@ -14,15 +14,15 @@ $palette: (
   'slate': (#6f8396, #526678, #bbd1e5),
 );
 $suggested: (
-  'blue': #2f76cd,
-  'teal': #1c8193,
-  'green': #348542,
-  'yellow': #9f6b00,
-  'orange': #cb4d00,
-  'red': #e02c40,
-  'pink': #b85384,
+  'blue': #2867b4,
+  'teal': #187080,
+  'green': #2c7439,
+  'yellow': #8b5d00,
+  'orange': #b24200,
+  'red': #c52537,
+  'pink': #a14873,
   'purple': #9141ac,
-  'slate': #657889,
+  'slate': #586878,
 );
 $primary: map.get($suggested, '@ACCENT@');
 $colors: map.get($palette, '@ACCENT@');

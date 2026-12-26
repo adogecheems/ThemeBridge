@@ -218,19 +218,19 @@
     background-color: var(--themebridge-gtk-pressed);
   }
 
-  /* Scale XYZ by .18 / max(Y, .18) for white labels. GTK can resolve a
+  /* Reserve contrast for the 10% white hover overlay. GTK can resolve a
    * named accent after evaluating a calc() divisor. Premultiplied mixing
    * normalizes the two weights at paint time. Restore opaque alpha last. */
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled),
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button {
     background-color: color(from color-mix(in xyz,
-        color(from var(--accent-bg-color) xyz x y z / .18),
-        color(from var(--accent-bg-color) xyz 0 0 0 / max(0, y - .18))
+        color(from var(--accent-bg-color) xyz x y z / .134),
+        color(from var(--accent-bg-color) xyz 0 0 0 / max(0, y - .134))
     ) xyz x y z / 1);
   }
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover,
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button:hover {
-    background-image: image(rgb(0 0 6 / 9%));
+    background-image: image(rgb(255 255 255 / 10%));
   }
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active,
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button:active {
