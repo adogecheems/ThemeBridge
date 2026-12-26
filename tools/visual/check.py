@@ -15,8 +15,8 @@ import cairo
 from themebridge import core
 from themebridge.engines import QT_STYLE
 from themebridge.preview import SAMPLES
-from .cases import DEFAULT, GROUPS, inject, scenarios
-from .compare import FRAMES, difference, read_image
+from .cases import DEFAULT, GROUPS, drawing_theme, inject, scenarios
+from .compare import FRAMES, difference, read_image, search_inset
 from .report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -71,9 +71,36 @@ high-contrast={str(contrast).lower()}
 """)
 
 
+def prepare_drawings(root):
+    try:
+        from themebridge.capabilities import query
+    except ModuleNotFoundError as exc:
+        raise RuntimeError("drawings 需使用包含 TB-41 接口的源码并重建引擎") from exc
+
+    path = root / "drawings.tbtheme"
+    theme = drawing_theme(json.loads((root / "adwaita.tbtheme").read_text()))
+    path.write_text(json.dumps(theme, ensure_ascii=False, indent=2))
+    core.import_theme(path)
+    forecasts = {}
+    for scene in scenarios(["drawings"]):
+        report = query(core.CATALOG.profiles[scene.style], effects=("search.inset", "button.gradient"))
+        if not scene.drawing_info().items() <= report.items():
+            raise ValueError(f"{scene.name} 应用前查询与预期不符，{report}")
+        for key in ("libadwaita", *core.FRAMEWORKS):
+            missing = {"button.gradient": "unsupported-effect"}
+            if key in ("qt5", "qt6", "quick"):
+                missing["search.inset"] = "unsupported-effect"
+            if report["frameworks"][key]["unsupportedEffects"] != missing:
+                raise ValueError(f"{scene.name}/{key} 效果回退与预期不符")
+        forecasts[scene.name] = report
+    return forecasts
+
+
 def run_probe(home, framework, dest, case, accent, dark, scale, folder):
     dest.mkdir(parents=True)
     env = dict(os.environ, XDG_DATA_DIRS=f"{core.BUNDLE}:/usr/local/share:/usr/share")
+    if case.drawing:
+        env["TB_VISUAL_SEARCH"] = str(folder / "gtk-4.0/accent-widgets.css")
     info = {}
     with (dest / "probe.log").open("w") as log:
         def run(cmd):
@@ -118,7 +145,8 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
             data["errors"].append(f"{path} 与 {target} 对照失败，{exc}")
             continue
         limit = args.native_limit if kind == "native" else 0
-        failed = limit is not None and metrics["changed"] > limit
+        failed = (metrics["changed"] == 0 if kind == "distinct" else
+                  limit is not None and metrics["changed"] > limit)
         data["comparisons"].append(dict(case=str(case_id), framework=framework,
                                         control=control, state=state, kind=kind, actual=str(path),
                                         reference=str(target), diff=str(diff), failed=failed, **metrics))
@@ -129,7 +157,8 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
 def measure(args, data, home, scene, group, framework, folder, accent, dark, scale):
     case_id = group / scene.name
     reference = group / ("contrast" if scene.contrast else "enhanced") / "adw"
-    dest = reference if framework == "adw" else case_id / framework
+    label = "libadwaita" if scene.drawing and framework == "adw" else framework
+    dest = reference if label == "adw" else case_id / label
     if framework == "adw" and str(dest) in data["probes"]:
         return
     try:
@@ -137,22 +166,31 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
         data["probes"][str(dest)] = info
         expected = scene.expected(framework, folder.name, dark,
                                   fields=args.require_fields or "validationField" in info)
+        if scene.drawing and framework in ("adw", "gtk3", "gtk4"):
+            image = read_image(args.output / dest / "search-normal.png", scale)
+            info["searchInset"] = search_inset(image, scale)
+            if scene.drawing != "standard":
+                expected["searchInset"] = 13 if scene.drawing == "soft" else 9
         if not expected.items() <= info.items():
             data["errors"].append(f"{dest} 请求与实测不符，预期 {expected}，实测 {info}")
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, cairo.Error, subprocess.SubprocessError) as exc:
         data["errors"].append(f"{dest} 采集失败，详见 {dest}/probe.log，{exc}")
         return
 
-    for control, state in FRAMES:
+    for control, state in ([("search", "normal")] if scene.drawing else FRAMES):
         filename = f"{control}-{state}.png"
         references = {}
-        if framework != "adw":
+        if scene.drawing:
+            if pair := scene.drawing_reference(framework):
+                kind, target = pair
+                references[kind] = group / target / label / filename
+        elif framework != "adw":
             references["native"] = reference / filename
             equivalent = scene.reference(framework)
             if equivalent:
                 references["equivalent"] = group / equivalent / framework / filename
         try:
-            compare_frame(args, data, dest / filename, dest.parent, framework, control, state, scale, references)
+            compare_frame(args, data, dest / filename, dest.parent, label, control, state, scale, references)
         except (OSError, ValueError, cairo.Error) as exc:
             data["errors"].append(f"{dest}/{filename} 对照失败，{exc}")
 
@@ -174,6 +212,8 @@ def check(args):
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
                 comparisons=[], baselineCommit=previous)
+    if "drawings" in args.case:
+        data["drawings"] = prepare_drawings(args.output)
     for accent, mode, scale in dict.fromkeys(product(args.accent, args.scheme, args.scale)):
         group = Path(accent) / mode / f"{scale}x"
         dark = mode == "dark"
