@@ -118,7 +118,7 @@ def run():
     assert win.style_id == first and library.name == "海港"
     assert list(library.buttons) == [first, second]
     assert win.accent == "teal" and not win.auto.get_active()
-    assert not win.palette.get_visible() and win.fixed_row.get_visible()
+    assert not win.palette.get_visible() and win.fixed_card.get_visible()
     assert win.color_label.get_label() == "#006d70"
     assert all(label.get_label() == "就绪" for label in win.files.values())
     assert not win.file_details.get_expanded()
@@ -150,6 +150,7 @@ def run():
     assert win.get_focus() == library.families["海港"][0]
     library.next.emit("activated")
     assert win.style_label.get_label() == "海港 晨潮"
+    assert win.fixed_row.get_mapped() and not win.palette.get_mapped()
     win.modes.set_active_name("prefer-dark")
     assert win.color_label.get_label() == "#087f81" and snapshot() != light
     win.go_to(0)
@@ -167,6 +168,7 @@ def run():
     assert card_positions(library.buttons, library.cards) == variants[:1]
     library.families["Adwaita"][0].set_active(True)
     assert win.style_id == "soft" and win.palette.get_visible() and win.accent == "teal"
+    assert not win.fixed_card.get_visible()
     library.families["海港"][0].set_active(True)
     assert win.style_id == second and win.dark
     assert card_positions(library.buttons, library.cards) == variants[:2]

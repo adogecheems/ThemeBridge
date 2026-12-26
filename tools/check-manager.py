@@ -135,6 +135,8 @@ def run():
     assert not win.import_button.get_visible()
     assert win.style_label.get_label() == "Adwaita 标准"
     assert win.library.hero.large and isinstance(win.library.hero.get_child(), Gtk.DrawingArea)
+    # 只隐藏提示行时，高度为零的列表仍会在色块上方绘制阴影。
+    assert win.palette.get_mapped() and not win.fixed_row.get_ancestor(Gtk.ListBox).get_mapped()
     win.modes.set_active_name("prefer-dark")
     flush()
     assert win.accent == "pink" and snapshot("standard") != standard

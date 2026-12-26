@@ -262,7 +262,10 @@ class Window(Adw.ApplicationWindow):
         self.fixed_row = Adw.ActionRow(title="主题配色", subtitle="应用时保留 GNOME 的强调色")
         self.fixed_row.add_prefix(Gtk.Box(css_classes=["tb-fixed-tone"], width_request=28,
                                           height_request=28, valign=Gtk.Align.CENTER))
-        group.add(self.fixed_row)
+        # 切换整个卡片，避免隐藏唯一一行后空列表仍然投下阴影。
+        self.fixed_card = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        self.fixed_card.append(self.fixed_row)
+        group.add(self.fixed_card)
         page.append(group)
         following = Adw.PreferencesGroup()
         self.auto = Adw.SwitchRow(title="自动同步 GTK 主题", tooltip_text="跟随 GNOME 的强调色和明暗模式")
@@ -386,7 +389,7 @@ class Window(Adw.ApplicationWindow):
         self.dark = self.scheme == "prefer-dark"
         self.fixed = fixed_accent(self.style_id, self.dark)
         self.palette.set_visible(not self.fixed)
-        self.fixed_row.set_visible(bool(self.fixed))
+        self.fixed_card.set_visible(bool(self.fixed))
         self.auto.set_tooltip_text("跟随 GNOME 的明暗模式" if self.fixed else "跟随 GNOME 的强调色和明暗模式")
         label = "固定配色" if self.fixed else ACCENTS[self.accent]["label"]
         self.library.update_preview(self.accent, SCHEMES[self.scheme], self.dark, label)
