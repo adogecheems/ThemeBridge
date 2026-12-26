@@ -47,6 +47,10 @@ def import_theme(path):
     return first
 
 
+def reload_themes():
+    CATALOG.refresh(load_themes(BUILTINS, theme_folder()))
+
+
 def supports_imports(bundle):
     marker = bundle / IMPORT_MARKER
     return marker.is_file() and marker.read_bytes() == b"ThemeBridge\n"

@@ -3,7 +3,7 @@
 
 from gi.repository import Adw, Gtk, Pango
 
-from .appearance import Sample
+from .appearance import Sample, card_radius
 from .thumbnails import Thumbnails
 from .core import CATALOG, STYLES
 
@@ -68,6 +68,9 @@ class ThemeLibrary(Gtk.Box):
         if self.gallery is not None:
             self.thumbnails.close()
             self.collection.remove(self.gallery)
+            card_radius.cache_clear()
+            self.memory = {name: key for name, key in self.memory.items()
+                           if key in CATALOG.families.get(name, {})}
         self.thumbnails = Thumbnails(self.show_images)
         self.families = {}
         if len(CATALOG.families) == 1:
@@ -117,6 +120,9 @@ class ThemeLibrary(Gtk.Box):
             self.style_id = key
             self.memory[self.name] = key
             self.on_change()
+        elif len(self.buttons) == 1:
+            # A solitary toggle has no GTK radio group to keep it selected.
+            button.set_active(True)
 
     def update_preview(self, accent, mode, dark, label):
         self.summary.set_label(f'{label}，{mode}')

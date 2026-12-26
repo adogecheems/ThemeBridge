@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise the manager's import and draft workflow in a private desktop."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def run():
+    from themebridge.gui import Manager
+    from themebridge.core import CATALOG, Desktop, theme_folder
+    from gi.repository import Gio, GLib, Gtk
+
+    assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
+    assert theme_folder().is_relative_to(Path.home())
+    desktop = Desktop()
+    desktop.write({"accent-color": "pink"})
+    initial = desktop.explicit()
+    app = Manager()
+    app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
+    app.register()
+    Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
+    app.activate()
+    win = app.get_active_window()
+    library = win.library
+
+    def wait_for(condition):
+        ctx = GLib.MainContext.default()
+        deadline = time.monotonic() + 20
+        while not condition():
+            assert time.monotonic() < deadline, "等待管理器超时"
+            ctx.iteration(False)
+            time.sleep(.01)
+
+    def choose(path=None):
+        # Return the picker's async result without opening a system portal.
+        calls = []
+        with patch.object(Gtk.FileDialog, "open", lambda *args: calls.append(args)):
+            library.import_button.emit("clicked")
+        (dialog, parent, _, callback), = calls
+        assert parent == win and "tbtheme" in dialog.get_default_filter().get_name()
+        with patch.object(Gtk.FileDialog, "open_finish") as finish:
+            if path is None:
+                finish.side_effect = GLib.Error.new_literal(
+                    Gtk.DialogError.quark(), "取消", Gtk.DialogError.DISMISSED)
+            else:
+                finish.return_value = Gio.File.new_for_path(str(path))
+            callback(dialog, None)
+
+    def snapshot():
+        wait_for(lambda: not library.thumbnails.source)
+        images = library.thumbnails.images
+        assert images.keys() == CATALOG.styles.keys()
+        assert library.hero.shot.get_paintable() is images[win.style_id][0]
+        assert library.buttons[win.style_id][1].shot.get_paintable() is images[win.style_id][1]
+        return images[win.style_id][0].save_to_png_bytes().get_data()
+
+    sample = ROOT / "examples/harbor.tbtheme"
+    first, second = "user-harbor-daybreak", "user-harbor-swell"
+    library.select("soft")
+    win.swatches["teal"].set_active(True)
+    win.auto.set_active(False)
+    choose()
+    assert win.get_visible_dialog() is None and not theme_folder().exists()
+    invalid = Path.home() / "invalid.tbtheme"
+    invalid.write_text("{}")
+    choose(invalid)
+    error = win.get_visible_dialog()
+    assert error.get_heading() == "操作未完成"
+    error.close()
+    wait_for(lambda: win.get_visible_dialog() is None)
+    assert win.style_id == "soft" and not theme_folder().exists()
+    previous = library.thumbnails
+    choose(sample)
+    assert not previous.root.exists() and not previous.source
+    assert win.style_id == first and library.name == "海港"
+    assert list(library.buttons) == [first, second]
+    assert win.accent == "teal" and not win.auto.get_active()
+    assert not win.palette.get_visible() and win.fixed_row.get_visible()
+    assert win.color_label.get_label() == "#006d70"
+    assert all(label.get_label() == "就绪" for label in win.files.values())
+    light = snapshot()
+    library.next.emit("activated")
+    assert win.style_label.get_label() == "海港 晨潮"
+    win.modes.set_active_name("prefer-dark")
+    assert win.color_label.get_label() == "#087f81" and snapshot() != light
+    win.go_to(0)
+    library.buttons[second][0].set_active(True)
+    library.families["Adwaita"][0].set_active(True)
+    assert win.style_id == "soft" and win.palette.get_visible() and win.accent == "teal"
+    library.families["海港"][0].set_active(True)
+    assert win.style_id == second and win.dark
+    choose(sample)
+    assert list(library.families) == ["Adwaita", "海港"]
+    conflict = json.loads(sample.read_text())
+    conflict["name"] = "重名"
+    invalid.write_text(json.dumps(conflict))
+    choose(invalid)
+    error = win.get_visible_dialog()
+    assert "已存在" in error.get_body() and win.style_id == first
+    error.close()
+    wait_for(lambda: win.get_visible_dialog() is None)
+    assert initial == desktop.explicit() and not win.store.installed
+    win.apply_button.emit("clicked")
+    dialog = win.get_visible_dialog()
+    assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
+    dialog.set_close_response("ok")
+    dialog.close()
+    wait_for(lambda: win.get_visible_dialog() is None)
+    assert win.store.installed and win.style_id == first and desktop.current()["accent-color"] == "pink"
+    win.commit(True)
+    assert initial == desktop.explicit() and not win.store.installed
+
+    # A second import also drops stale family choices and supports a single variant.
+    (theme_folder() / "harbor.tbtheme").unlink()
+    data = json.loads(sample.read_text())
+    data.update(id="tide", name="潮汐 <&>", variants={"one": {"name": "单色"}})
+    for colors in data["palette"].values():
+        del colors["accent"], colors["ink"]
+    custom = Path.home() / "tide.tbtheme"
+    custom.write_text(json.dumps(data))
+    choose(custom)
+    assert "海港" not in library.memory and win.palette.get_visible()
+    button = library.buttons["user-tide-one"][0]
+    button.emit("clicked")
+    assert button.get_active() and win.style_label.get_label() == "潮汐 <&> 单色"
+    win.reset.emit("clicked")
+    assert win.style_id == "enhanced" and not win.dirty and initial == desktop.explicit()
+    # A second process can import and select a new family while the window is open.
+    subprocess.run([ROOT / "bin/themebridge", "import", ROOT / "examples/paper.tbtheme"], check=True)
+    desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
+    wait_for(lambda: win.style_id == "user-paper-reading")
+    assert library.name == "纸墨" and win.palette.get_visible() and not win.dirty
+    snapshot()
+    desktop.write(initial)
+    wait_for(lambda: win.style_id == "enhanced")
+    win.close()
+    assert not library.thumbnails.root.exists()
+    print("导入检查通过，已验证取消、错误、重复、变体记忆、明暗预览、两类强调色、应用与恢复。")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as home:
+        os.environ.update(HOME=home, GSETTINGS_BACKEND="memory", GTK_A11Y="none",
+                          DBUS_SESSION_BUS_ADDRESS="disabled:", GSK_RENDERER="cairo")
+        for name in ("CONFIG", "DATA", "CACHE", "STATE"):
+            os.environ[f"XDG_{name}_HOME"] = home + "/" + name.lower()
+        for key in ("GTK_MODULES", "GTK_THEME"):
+            os.environ.pop(key, None)
+        run()
