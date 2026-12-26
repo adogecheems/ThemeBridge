@@ -63,7 +63,7 @@ def main():
             print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
             print("ThemeBridge", "已安装" if app.installed else "未安装")
             print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
-            validate(BUNDLE)
+            validate(BUNDLE, entry[0] if entry else None)
             print("主题包检查通过", BUNDLE)
         elif args.command == "preview":
             from .preview import launch

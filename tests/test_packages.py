@@ -105,3 +105,66 @@ class PackageTest(unittest.TestCase):
             catalog = load_themes(self.builtins, self.library)
         self.assertIn("broken.tbtheme", warnings.getvalue())
         self.assertIn(FIRST, catalog.styles)
+
+
+@unittest.skipUnless((ROOT / "build/bundle/styles.json").is_file(), "请先构建主题")
+class InstalledThemeTest(unittest.TestCase):
+    def test_installed_import_apply_sync_switch_and_restore(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        env = dict(os.environ, HOME=str(home), GSETTINGS_BACKEND="keyfile",
+                   DBUS_SESSION_BUS_ADDRESS="disabled:")
+        for name in ("CONFIG", "DATA", "CACHE", "STATE"):
+            env[f"XDG_{name}_HOME"] = str(home / name.lower())
+
+        def run(*args):
+            return subprocess.check_output(args, text=True, env=env, cwd=home, timeout=30).strip()
+
+        def setting(op, name, *value):
+            return run("gsettings", op, "org.gnome.desktop.interface", name, *value)
+
+        setting("set", "gtk-theme", "Original")
+        setting("set", "accent-color", "pink")
+        run(CLI, "apply", "--style", "soft")
+        runtime = home / "data/themebridge"
+        installed = runtime / "bin/themebridge"
+        marker = runtime / ".themebridge-install.json"
+        before = marker.read_bytes()
+        watcher = self.enterContext(subprocess.Popen([installed, "watch"], cwd=home, env=env))
+        self.addCleanup(watcher.terminate)
+        deadline = time.monotonic() + 10
+        while not (home / "cache/themebridge/watch.lock").is_file():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
+        run(installed, "import", SAMPLE)
+        self.assertIn(SECOND, run(CLI, "styles"))
+        self.assertEqual(marker.read_bytes(), before)
+        self.assertEqual(setting("get", "gtk-theme"), "'ThemeBridge-soft-pink'")
+        saved = home / "config/themebridge/themes/harbor.tbtheme"
+        self.assertTrue(saved.is_file())
+        links = home / "data/themes"
+        for style in (FIRST, FIRST, SECOND):
+            run(installed, "apply", "--style", style, "--scheme", "prefer-dark")
+            current = f"ThemeBridge-{style}-pink-dark"
+            self.assertEqual(setting("get", "gtk-theme"), repr(current))
+            self.assertEqual(setting("get", "accent-color"), "'pink'")
+            self.assertEqual(len(list(links.glob("ThemeBridge-user-*"))), 18)
+            folder = links / current
+            self.assertEqual(json.loads((folder / "themebridge.json").read_text())["style"], style)
+            self.assertIn("#10272e", (folder / "gtk-4.0/tokens.css").read_text())
+            self.assertIn("#10272e", (folder / "gtk-3.0/gtk.css").read_text())
+        setting("set", "color-scheme", "prefer-light")
+        deadline = time.monotonic() + 10
+        while setting("get", "gtk-theme") != f"'ThemeBridge-{SECOND}-pink'":
+            self.assertLess(time.monotonic(), deadline, "导入前启动的监听服务未跟随明暗设置")
+            time.sleep(.1)
+        run(installed, "apply", "--style", "standard")
+        self.assertFalse(list(links.glob("ThemeBridge-user-*")))
+        run(installed, "apply", "--style", FIRST)
+        run(installed, "restore")
+        self.assertEqual(watcher.wait(timeout=10), 0)
+        self.assertFalse(runtime.exists())
+        self.assertEqual(setting("get", "gtk-theme"), "'Original'")
+        self.assertEqual(setting("get", "accent-color"), "'pink'")
+        self.assertFalse(list(links.iterdir()))
+        self.assertTrue(saved.is_file())
+        self.assertIn(FIRST, run(CLI, "styles"))

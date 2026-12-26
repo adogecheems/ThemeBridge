@@ -10,6 +10,7 @@ ACCENTS = "blue teal green yellow orange red pink purple slate".split()
 COLORS = ("fill", "light", "dark")
 METRICS = ("radius", "cardRadius", "controlHeight", "barHeight")
 MIX = ("surface", "hover", "selected", "selectedHover", "selectedText")
+IMPORT_MARKER = ".themebridge-import-v1"
 
 
 def keys(data, names, section):

@@ -7,7 +7,7 @@ import tempfile
 
 from gi.repository import Gio
 
-from .catalog import load_catalog
+from .catalog import IMPORT_MARKER, load_catalog
 from .packages import load_themes, save_theme
 
 
@@ -45,6 +45,16 @@ def import_theme(path):
     catalog, first = save_theme(BUILTINS, theme_folder(), path)
     CATALOG.refresh(catalog)
     return first
+
+
+def supports_imports(bundle):
+    marker = bundle / IMPORT_MARKER
+    return marker.is_file() and marker.read_bytes() == b"ThemeBridge\n"
+
+
+def check_engine(bundle, style):
+    if style in CATALOG.profiles and not supports_imports(bundle):
+        raise RuntimeError("当前引擎不支持导入主题。请在项目根目录运行 python3 tools/build.py 并使用新版管理器。")
 
 
 def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
@@ -89,13 +99,14 @@ def components(bundle, accent, dark, style=CATALOG.default):
     }
 
 
-def validate(bundle):
+def validate(bundle, style=None):
     message = "请在项目根目录运行 python3 tools/build.py"
     if not all((bundle / f).is_file() for f in ("tokens.json", "styles.json")):
         raise RuntimeError(f"尚未构建主题。{message}")
     built = load_catalog(bundle)
     if built.tokens != BUILTINS.tokens or built.styles != BUILTINS.styles:
         raise RuntimeError(f"设计参数已经更新。{message}")
+    check_engine(bundle, style)
     required = [bundle / "qt/qml/QtAdwaita" / file
                 for file in ("qmldir", "Theme/qmldir", "Button.qml")]
     for theme in THEMES:

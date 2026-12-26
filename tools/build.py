@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from themebridge.catalog import load_catalog
+from themebridge.catalog import IMPORT_MARKER, load_catalog
 from tools import tokens
 
 GTK = ROOT / "engines/adw-gtk3"
@@ -111,7 +111,7 @@ def verify(out):
         if (out / filename).read_bytes() != (ROOT / filename).read_bytes():
             raise SystemExit(f"{filename} 已修改，请重新运行 python3 tools/build.py。")
     catalog = load_catalog(out)
-    required = ["qt/qt5/styles/libqtadwaita5.so", "qt/qt6/styles/libqtadwaita6.so",
+    required = [IMPORT_MARKER, "qt/qt5/styles/libqtadwaita5.so", "qt/qt6/styles/libqtadwaita6.so",
                 "qt/qml/QtAdwaita/Theme/libqtadwaitatheme.so", "samples/qt5", "samples/qt6"]
     required.extend("qt/" + str(p.relative_to(QT / "quick"))
                     for p in (QT / "quick/qml").rglob("*") if p.is_file())
@@ -152,6 +152,8 @@ def build(work):
         shutil.copyfile(ROOT / filename, out / filename)
     build_gtk(work, out, load_catalog(out))
     build_qt(work, out)
+    # Old, built-in-only engines can share the same tokens.json and styles.json.
+    (out / IMPORT_MARKER).write_text("ThemeBridge\n")
     verify(out)
     (out / MARKER).write_text("ThemeBridge\n")
     previous = work / "previous"

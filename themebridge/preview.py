@@ -10,7 +10,7 @@ import tempfile
 
 import gi
 
-from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, components, theme_name
+from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -72,6 +72,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     if accent not in ACCENTS:
         raise RuntimeError(f"无效的强调色：{accent}")
     name = theme_name(accent, dark, style)
+    check_engine(bundle, style)
     cmd = _command(bundle, framework, components(bundle, accent, dark, style)[framework])
     font = Desktop().ui.get_value("font-name").print_(False)
     # Use the same file-backed GSettings in all processes. Keep XDG_RUNTIME_DIR
@@ -79,6 +80,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     sandbox = tempfile.TemporaryDirectory(prefix="themebridge-preview-")
     root = Path(sandbox.name)
     try:
+        prepare_theme(bundle, root / "data", accent, dark, style)
         keyfile = root / "config/glib-2.0/settings/keyfile"
         keyfile.parent.mkdir(parents=True)
         scheme = "prefer-dark" if dark else "prefer-light"
