@@ -47,21 +47,30 @@ $sidebar_shade_color: gtkcolor(sidebar_shade_color);
 
 // Extra colors not defined in _defaults.scss
 $caret_color: if(sass($variant == 'light'): gtkshade($view_fg_color, 1.05); else: gtkshade($view_fg_color, 0.97));
-$border_color: gtkalpha(currentColor, .15);
-$borders_color: gtkmix(currentColor, $window_bg_color, 15%);
+// Keep compiled defaults, but let data-only themes override interaction colors
+// at load time without rebuilding Sass or matching literal percentages.
+@define-color tb_border #{gtkalpha(currentColor, .15)};
+@define-color tb_borders #{gtkmix(currentColor, $window_bg_color, 15%)};
+$border_color: gtkcolor(tb_border);
+$borders_color: gtkcolor(tb_borders);
 $selected_borders_color: if(sass($variant == 'light'): gtkmix(black, $accent_bg_color, 15%); else: gtkmix(black, $accent_bg_color, 30%));
 
 // Use the standalone accent for text. Mix in more foreground on tinted
 // selections, where the background is closer to the accent itself.
 $heading_ink: gtkmix($accent_color, $window_fg_color, 78%);
-$selected_ink: gtkmix($accent_color, $window_fg_color, accent.$selected-text * 1%);
-$toolbar_color: gtkmix($accent_bg_color, $window_bg_color, accent.$surface * 1%);
+@define-color tb_selected_ink #{gtkmix($accent_color, $window_fg_color, accent.$selected-text * 1%)};
+@define-color tb_toolbar #{gtkmix($accent_bg_color, $window_bg_color, accent.$surface * 1%)};
+$selected_ink: gtkcolor(tb_selected_ink);
+$toolbar_color: gtkcolor(tb_toolbar);
 
 // View selection colors (for most rows and icons etc)
-$view_hover_color: gtkalpha($accent_bg_color, accent.$hover * .01);
+@define-color tb_hover #{gtkalpha($accent_bg_color, accent.$hover * .01)};
+@define-color tb_selected #{gtkalpha($accent_bg_color, accent.$selected * .01)};
+@define-color tb_selected_hover #{gtkalpha($accent_bg_color, accent.$selected-hover * .01)};
+$view_hover_color: gtkcolor(tb_hover);
 $view_active_color: gtkalpha($accent_bg_color, .17);
-$view_selected_color: gtkalpha($accent_bg_color, accent.$selected * .01);
-$view_selected_hover_color: gtkalpha($accent_bg_color, accent.$selected-hover * .01);
+$view_selected_color: gtkcolor(tb_selected);
+$view_selected_hover_color: gtkcolor(tb_selected_hover);
 $view_selected_active_color: gtkalpha($accent_bg_color, .32);
 
 // libadwaita button colors (only used on a few selected elements)
@@ -147,7 +156,8 @@ $alt_borders_color: if(sass($variant == 'light'): gtkmix(black, $window_bg_color
     }
   }
 }
-$suggested_button_color: gtkmix(black, $accent_bg_color, suggested_shade());
+@define-color tb_suggested #{gtkmix(black, $accent_bg_color, suggested_shade())};
+$suggested_button_color: gtkcolor(tb_suggested);
 $suggested_bg_color: $accent_bg_color;
 $suggested_border_color: $selected_borders_color;
 $drop_target_color: $accent_bg_color;

@@ -10,7 +10,7 @@ from gi.repository import Adw, Gtk, Gio, GLib, GObject, Pango
 from . import __version__
 from .appearance import card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   Desktop, components, validate, selected_style)
+                   Desktop, components, import_theme, reload_themes, supports_imports, validate, selected_style)
 from .engines import ENGINES
 from .install import APP_ID, Installation
 from .sync import start_watcher
@@ -180,7 +180,6 @@ class Window(Adw.ApplicationWindow):
         dialog.open(self, None, self.theme_chosen)
 
     def theme_chosen(self, dialog, result):
-        from .core import import_theme
         try:
             path = dialog.open_finish(result).get_path()
             if not path:
@@ -196,7 +195,7 @@ class Window(Adw.ApplicationWindow):
             return
         self.library.rebuild(style)
         self.library.families[self.library.name][0].grab_focus()
-        self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，尚未应用", use_markup=False))
+        self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，桌面设置未更改", use_markup=False))
 
     def _appearance(self):
         page = column(21)
@@ -289,7 +288,12 @@ class Window(Adw.ApplicationWindow):
     def reload(self):
         current = self.store.desktop.current()
         self.loading = True
-        self.library.select(selected_style(current["gtk-theme"]))
+        name = current["gtk-theme"]
+        if name.startswith("ThemeBridge-user-") and CATALOG.identify(name) is None:
+            reload_themes()
+            self.library.rebuild(selected_style(name))
+        else:
+            self.library.select(selected_style(name))
         self.swatches[current["accent-color"]].set_active(True)
         self.modes.set_active_name(current["color-scheme"])
         self.auto.set_active(not self.store.installed or self.store.autostart.is_file())
@@ -306,15 +310,15 @@ class Window(Adw.ApplicationWindow):
 
     def update_status(self):
         current = self.store.desktop.current()
-        self.gnome.set_subtitle(GLib.markup_escape_text(" · ".join(
+        self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
             (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
         installed = self.store.installed
         high_contrast = self.store.desktop.high_contrast
         status = "已安装" if installed else "尚未应用"
         if high_contrast:
-            status += " · 高对比度下暂停应用与同步"
+            status += "，高对比度下暂停应用与同步"
         elif installed:
-            status += " · " + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+            status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
         self.active.set_subtitle(status)
         self.restore_button.set_visible(installed)
         self.apply_button.set_sensitive(not high_contrast)
@@ -330,7 +334,7 @@ class Window(Adw.ApplicationWindow):
             return
         self.accent = active
         self.style_id = self.library.style_id
-        title = f"{self.library.name} · {CATALOG.families[self.library.name][self.style_id]}"
+        title = f"{self.library.name} {CATALOG.families[self.library.name][self.style_id]}"
         self.style_label.set_label(title)
         self.scheme = self.modes.get_active_name()
         self.dark = self.scheme == "prefer-dark"
@@ -358,13 +362,15 @@ class Window(Adw.ApplicationWindow):
         }}
         """)
         self.color_label.set_label(self.fixed or label)
-        self.badge.set_label(f'{title} · {label} · {SCHEMES[self.scheme]}')
+        self.badge.set_label(f'{title}，{label}，{SCHEMES[self.scheme]}')
         current = self.store.desktop.current()
         self.dirty = (self.accent != current["accent-color"] or self.scheme != current["color-scheme"]
                       or self.style_id != selected_style(current["gtk-theme"])
                       or self.auto.get_active() != (not self.store.installed or self.store.autostart.is_file()))
         self.reset.set_visible(self.dirty)
-        ready = "就绪" if self.style_id in CATALOG.profiles else "已构建"
+        ready = "已构建"
+        if self.style_id in CATALOG.profiles:
+            ready = "就绪" if supports_imports(BUNDLE) else "需更新引擎"
         for key, path in components(BUNDLE, self.accent, self.dark, self.style_id).items():
             self.files[key].set_label(ready if path.is_file() else "缺少文件")
 
@@ -402,7 +408,7 @@ class Window(Adw.ApplicationWindow):
 
     def confirm_apply(self):
         try:
-            validate(BUNDLE)
+            validate(BUNDLE, self.style_id)
         except (OSError, RuntimeError, ValueError) as exc:
             self.error(str(exc))
             return

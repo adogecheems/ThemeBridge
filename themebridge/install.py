@@ -10,8 +10,10 @@ import stat
 import tempfile
 from contextlib import contextmanager, ExitStack
 
-from .core import ROOT, BUNDLE, THEMES, SCHEMES, CATALOG, selected_style, theme_name, validate, xdg
+from .core import (ROOT, BUNDLE, BUILTINS, THEMES, SCHEMES, CATALOG, ACCENTS, prepare_theme,
+                   selected_style, theme_folder, theme_name, validate, xdg)
 from .engines import QT_STYLE
+from .packages import load_themes
 
 MARKER = ".themebridge-install.json"
 INSTALL_VERSION = 2
@@ -158,6 +160,9 @@ class Installation:
         # Only the recorded links belong to this installation.
         previous_names = self.managed_names(old)
         desired = set() if remove else set(THEMES)
+        if not remove and style in CATALOG.profiles:
+            desired.update(theme_name(accent, dark, style)
+                           for accent in ACCENTS for dark in (False, True))
         for name in sorted(previous_names | desired):
             path = self.data / "themes" / name
             target = self.runtime / "themes" / name
@@ -218,7 +223,7 @@ class Installation:
             for key, value in (("accent-color", accent), ("color-scheme", scheme)):
                 if value != current[key]:
                     values[key] = value
-            validate(BUNDLE)
+            validate(BUNDLE, style)
             changes, links, css_existed = self.plan(old, auto, style)
             if old and manifest(self.runtime) != old["files"]:
                 raise RuntimeError("已安装的文件有本地修改，停止更新以保留改动")
@@ -227,7 +232,10 @@ class Installation:
             last.update(values)
             data = dict(version=INSTALL_VERSION, config=str(self.config), before=original, last=last,
                         auto=auto, css_existed=css_existed, block=self.css_block(style), style=style)
-            if old and BUNDLE == self.runtime:
+            profile = CATALOG.profiles.get(style)
+            if profile:
+                data["profile"] = profile
+            if old and BUNDLE == self.runtime and not links and profile == old.get("profile"):
                 # Installed switches only update settings and managed configuration.
                 data["files"] = old["files"]
                 changes.append((self.marker, read(self.marker), json.dumps(data, indent=2)))
@@ -236,11 +244,17 @@ class Installation:
             self.data.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-install-") as tmp:
                 stage = Path(tmp) / "release"
-                ignore = shutil.ignore_patterns("__pycache__", "*.pyc", MARKER)
+                # Keep only the selected user variant in the managed runtime.
+                # Imported originals stay in the separate user configuration directory.
+                ignore = shutil.ignore_patterns("__pycache__", "*.pyc", MARKER, "ThemeBridge-user-*")
                 shutil.copytree(BUNDLE, stage, ignore=ignore)
                 if BUNDLE != ROOT:
                     for directory in ("bin", "themebridge", "assets"):
                         shutil.copytree(ROOT / directory, stage / directory, ignore=ignore)
+                if profile:
+                    for tone in ACCENTS:
+                        for dark in (False, True):
+                            prepare_theme(stage, stage, tone, dark, style)
                 data["files"] = manifest(stage)
                 write(stage / MARKER, json.dumps(data, indent=2))
                 self.deploy(stage, changes, links, values)
@@ -262,15 +276,24 @@ class Installation:
 
     def sync(self):
         with self.lock():
-            if not self.state() or self.desktop.high_contrast:
+            old = self.state()
+            if not old or self.desktop.high_contrast:
                 return False
             now = self.desktop.current()
             # A manually chosen GTK theme takes precedence.
-            if now["gtk-theme"] not in THEMES:
+            managed = self.managed_names(old)
+            if now["gtk-theme"] not in managed:
                 return False
-            target = theme_name(now["accent-color"], now["color-scheme"] == "prefer-dark",
-                                selected_style(now["gtk-theme"]))
-            if now["gtk-theme"] == target:
+            catalog = CATALOG
+            entry = catalog.identify(now["gtk-theme"])
+            if entry is None:
+                # A running watcher can predate a newly imported theme.
+                catalog = load_themes(BUILTINS, theme_folder())
+                entry = catalog.identify(now["gtk-theme"])
+            if entry is None:
+                return False
+            target = catalog.theme_name(now["accent-color"], now["color-scheme"] == "prefer-dark", entry[0])
+            if now["gtk-theme"] == target or target not in managed:
                 return False
             link = self.data / "themes" / target
             if not link.is_symlink() or link.readlink() != self.runtime / "themes" / target:

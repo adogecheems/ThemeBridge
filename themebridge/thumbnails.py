@@ -9,7 +9,7 @@ import time
 
 from gi.repository import Gdk, GLib, Gtk
 
-from .core import BUNDLE, STYLES, theme_name
+from .core import BUNDLE, STYLES, prepare_theme
 from .preview import SAMPLES
 
 
@@ -34,15 +34,15 @@ class Thumbnails:
         self.images.clear()
         self.pending.clear()
         for style in dict.fromkeys((selected, *STYLES)):
-            name = theme_name(accent, dark, style)
-            css = BUNDLE / "themes" / name / "gtk-4.0"
             try:
+                folder = prepare_theme(BUNDLE, self.root, accent, dark, style, overlay_only=True)
+                css = folder / "gtk-4.0"
                 available = all(path.is_file() and path.stat().st_size for path in
                                 (css / "accent-widgets.css", css / "tokens.css"))
             except OSError:
                 continue
             if available:
-                self.pending[style] = name
+                self.pending[style] = folder
         self.read_ready()
         if self.pending:
             self.source = GLib.timeout_add(60, self.start)
@@ -60,7 +60,7 @@ class Thumbnails:
                    ADW_DEBUG_ACCENT_COLOR=accent, GDK_SCALE="2")
         font = Gtk.Settings.get_default().get_property("gtk-font-name")
         cmd = [sys.executable, "-B", SAMPLES / "thumbnail.py", self.root, font,
-               "dark" if dark else "light", *(BUNDLE / "themes" / name for name in self.pending.values())]
+               "dark" if dark else "light", *self.pending.values()]
         try:
             self.process = subprocess.Popen(cmd, env=env)
         except OSError:
@@ -73,8 +73,9 @@ class Thumbnails:
         return GLib.SOURCE_REMOVE
 
     def read_ready(self):
-        for style, name in tuple(self.pending.items()):
+        for style, folder in tuple(self.pending.items()):
             # The worker publishes the full size last, once both PNGs are complete.
+            name = folder.name
             full = self.root / f"{name}.png"
             if not full.is_file():
                 continue

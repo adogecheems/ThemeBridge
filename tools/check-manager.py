@@ -119,7 +119,7 @@ def run():
     win.library.next.emit("activated")
     flush("appearance")
     assert win.stack.get_visible_child_name() == "1"
-    assert win.style_label.get_label() == "Adwaita · 标准"
+    assert win.style_label.get_label() == "Adwaita 标准"
     win.modes.set_active_name("prefer-dark")
     flush()
     assert win.accent == "pink" and snapshot("standard") != standard

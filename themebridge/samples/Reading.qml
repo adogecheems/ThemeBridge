@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: window
-    title: "Qt Quick · 主题预览"
+    title: "Qt Quick 主题预览"
     visible: true
     width: 480
     height: 384

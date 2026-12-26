@@ -40,7 +40,7 @@ def show(app):
         scheme = Gtk.InterfaceColorScheme
         dark = ui.get_string("color-scheme") == "prefer-dark"
         settings.set_property("gtk-interface-color-scheme", scheme.DARK if dark else scheme.LIGHT)
-    window = Gtk.ApplicationWindow(application=app, title=f"GTK {version} · 主题预览")
+    window = Gtk.ApplicationWindow(application=app, title=f"GTK {version} 主题预览")
     window.set_default_size(480, 384)
     column = add(window, Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
                                 margin_start=24, margin_end=24, margin_top=22, margin_bottom=24))

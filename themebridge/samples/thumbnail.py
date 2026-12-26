@@ -87,6 +87,7 @@ def render_style(renderer, root, folder):
     # the base stylesheet, including all of the native widget geometry.
     display = Gdk.Display.get_default()
     provider = Gtk.CssProvider()
+    # Keep @media rules in imported styles in sync with the forced Adw scheme.
     if provider.find_property("prefers-color-scheme"):
         interface = Gtk.InterfaceColorScheme
         dark = Adw.StyleManager.get_default().get_dark()
@@ -122,7 +123,7 @@ def main(root, font, dark, themes):
             try:
                 render_style(renderer, root, Path(folder))
             except (GLib.Error, OSError, RuntimeError) as exc:
-                print(f"ThemeBridge · {Path(folder).name} 预览失败，{exc}", file=sys.stderr)
+                print(f"ThemeBridge {Path(folder).name} 预览失败，{exc}", file=sys.stderr)
     finally:
         renderer.unrealize()
 

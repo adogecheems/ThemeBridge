@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -15,7 +16,7 @@ from tools import build
 class BundleTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for name in (*build.INPUTS, "qt", "samples"):
+        for name in (*build.INPUTS, build.IMPORT_MARKER, "qt", "samples"):
             (self.root / name).symlink_to(build.TARGET / name)
         self.themes = self.root / "themes"
         self.themes.mkdir()
@@ -46,4 +47,16 @@ class BundleTests(unittest.TestCase):
         shutil.copytree(original, theme)
         (theme / "gtk-4.0/tokens.css").write_text(":root { --wrong: 1px; }")
         with self.assertRaisesRegex(SystemExit, theme.name):
+            build.verify(self.root)
+
+    def test_old_engine_with_matching_tokens_cannot_apply_import(self):
+        from themebridge import core
+        from themebridge.packages import read_theme, register
+        catalog = build.load_catalog(self.root)
+        style = register(catalog, read_theme(ROOT / "examples/paper.tbtheme"))
+        (self.root / build.IMPORT_MARKER).unlink()
+        with patch.object(core, "CATALOG", catalog):
+            with self.assertRaisesRegex(RuntimeError, "不支持导入"):
+                core.validate(self.root, style)
+        with self.assertRaisesRegex(SystemExit, build.IMPORT_MARKER):
             build.verify(self.root)

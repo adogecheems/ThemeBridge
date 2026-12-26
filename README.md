@@ -1,6 +1,6 @@
 # ThemeBridge　主题桥
 
-在 GNOME 上预览并统一 GTK 3、GTK 4、libadwaita、Qt 5/6 Widgets 和 Qt 6 Quick Controls 的外观。主题库提供三种 **Adwaita** 变体，切换时保留所选强调色和明暗偏好。
+在 GNOME 上预览并统一 GTK 3、GTK 4、libadwaita、Qt 5/6 Widgets 和 Qt 6 Quick Controls 的外观。主题库内置三种 **Adwaita** 变体，还可以[导入自己的主题](docs/theme-format.md)。
 
 ![ThemeBridge 主题库](docs/library.png)
 
@@ -29,6 +29,17 @@ python3 tools/build.py --check
 3. 在[控件预览](docs/engines.png)中选择 ThemeBridge GTK 或 ThemeBridge Qt 下的框架，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
 4. 在“桌面集成”查看 GNOME 外观、安装状态以及 ThemeBridge GTK 和 ThemeBridge Qt 的本地文件状态。文件状态无法判断正在运行的应用加载了哪个插件。
 
+## 导入主题
+
+在“主题库”点击 **导入主题**，选择一个本地 `.tbtheme` 文件。可以直接打开[海港](examples/harbor.tbtheme)体验独立的青绿色板，或打开[纸墨](examples/paper.tbtheme)让强调色跟随 GNOME。导入后立即显示第一个变体，选择“调整外观”可预览深浅色。无需编辑源码或重新编译。
+
+```sh
+./bin/themebridge import examples/harbor.tbtheme
+./bin/themebridge preview gtk4 --style user-harbor-daybreak
+```
+
+导入只保存配置。重复导入同一文件会选中已有主题，重名或格式错误会提示原因。主题作者可参考[文件格式与示例](docs/theme-format.md)定义窗口、列表、按钮和文字颜色，以及每个变体的圆角、尺寸与交互状态。
+
 ## 应用和恢复
 
 只有在管理器中点击“应用”并确认，或执行命令行 `apply`，才会部署主题及更改用户设置。首次应用会添加应用菜单入口，之后可搜索 ThemeBridge。**首次应用或恢复后需要重新登录**，使新启动的 Qt 应用继承正确的插件路径。已运行的应用可能需要重新打开。
@@ -50,7 +61,7 @@ python3 tools/build.py --check
 ./bin/themebridge restore
 ```
 
-用 `styles` 列出变体标识。只指定 `--style` 会保留系统配色和明暗模式，省略 `--style` 会保留当前内置变体。预览目标包括 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`apply` 省略颜色或模式时沿用 GNOME 当前值，传入 `--no-sync` 可关闭 GTK 自动同步。使用 `./bin/themebridge --help` 查看命令。
+用 `styles` 列出变体标识。只指定 `--style` 会保留系统配色和明暗模式，省略 `--style` 会保留当前可用的 ThemeBridge 变体。预览目标包括 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`apply` 省略颜色或模式时沿用 GNOME 当前值，传入 `--no-sync` 可关闭 GTK 自动同步。使用 `./bin/themebridge --help` 查看命令。
 
 ### 默认写入范围
 
@@ -60,6 +71,7 @@ python3 tools/build.py --check
 | --- | --- |
 | `~/.local/share/themebridge/` | 管理器、主题包、预览程序和用于恢复的安装记录 |
 | `~/.local/share/themes/ThemeBridge-*` | 指向各颜色和明暗版本的链接 |
+| `~/.config/themebridge/themes/` | 导入的个人主题配置，恢复桌面设置后仍保留 |
 | `~/.config/gtk-4.0/gtk.css` | 为 libadwaita 应用导入强调色增强规则 |
 | `~/.config/environment.d/99-themebridge.conf` | Qt Widgets 与 Qt Quick 共用的样式键 `ThemeBridgeQt` 和插件搜索路径 |
 | `~/.config/autostart/themebridge-sync.desktop` | 启用同步时在 GNOME 登录后监听设置 |
@@ -80,9 +92,11 @@ python3 tools/build.py --check
 ```sh
 python3 tools/tokens.py --check
 python3 -m unittest discover -s tests -v
+tools/check-import-qt.sh
+python3 tools/check-import-manager.py
 python3 tools/check-thumbnails.py
 python3 tools/check-manager.py
 tools/check-runtime.sh
 ```
 
-先构建完整主题包再运行测试。最后三项需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，覆盖内置变体的全部配色与明暗组合。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。
+先构建完整主题包再运行测试。管理器、缩略图和运行时测试需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，检查内置变体和[海港样例](examples/harbor.tbtheme)在九种强调色和两种明暗模式下的大图与小图。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。

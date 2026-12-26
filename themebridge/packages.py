@@ -68,7 +68,7 @@ def register(catalog, data):
             raise ValueError("每个变体应包含 name，另可填写 description、metrics 和 mix")
         title = label(item["name"])
         style = f"user-{data['id']}-{identifier(key)}"
-        styles[style] = dict(family=family, variant=title, name=f"{family} · {title}",
+        styles[style] = dict(family=family, variant=title, name=f"{family} {title}",
                              description=label(item.get("description", title), 240),
                              metrics=item.get("metrics", {}), mix=item.get("mix", {}))
     catalog.add_styles(styles, data["palette"])
@@ -85,7 +85,7 @@ def load_themes(builtins, folder):
             register(catalog, data)
         except (OSError, ValueError) as exc:
             # A damaged user file must not disable other themes or restore.
-            print(f"ThemeBridge · 已跳过 {path.name}，{exc}", file=sys.stderr)
+            print(f"ThemeBridge 已跳过 {path.name}，{exc}", file=sys.stderr)
     return catalog
 
 

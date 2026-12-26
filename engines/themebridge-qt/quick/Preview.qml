@@ -224,7 +224,7 @@ ApplicationWindow {
                             required property string folder
                             required property string time
                             width: ListView.view.width
-                            text: folder + "    ·    已同步"
+                            text: folder + "    已同步"
                             Label {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 12

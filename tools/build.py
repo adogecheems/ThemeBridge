@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from themebridge.catalog import load_catalog
+from themebridge.catalog import IMPORT_MARKER, load_catalog
 from themebridge.engines import QT_PLUGINS
 from tools import tokens
 
@@ -64,7 +64,7 @@ def build_gtk(work, out, catalog):
 
     def compile_pair(pair):
         key, accent = pair
-        print(f"GTK 3/4 · {key} · {accent}", flush=True)
+        print(f"GTK 3/4 {key} {accent}", flush=True)
         dest = work / catalog.theme_name(accent, False, key)
         dest.mkdir()
         (dest / "_accent.scss").write_text(inputs[key][ACCENT].replace("@ACCENT@", accent))
@@ -112,7 +112,7 @@ def verify(out):
         if (out / filename).read_bytes() != (ROOT / filename).read_bytes():
             raise SystemExit(f"{filename} 已修改，请重新运行 python3 tools/build.py。")
     catalog = load_catalog(out)
-    required = [*QT_PLUGINS.values(), "samples/qt5", "samples/qt6"]
+    required = [IMPORT_MARKER, *QT_PLUGINS.values(), "samples/qt5", "samples/qt6"]
     required.extend("qt/" + str(p.relative_to(QT / "quick"))
                     for p in (QT / "quick/qml").rglob("*") if p.is_file())
     for name in required:
@@ -152,6 +152,8 @@ def build(work):
         shutil.copyfile(ROOT / filename, out / filename)
     build_gtk(work, out, load_catalog(out))
     build_qt(work, out)
+    # Old, built-in-only engines can share the same tokens.json and styles.json.
+    (out / IMPORT_MARKER).write_text("ThemeBridge\n")
     verify(out)
     (out / MARKER).write_text("ThemeBridge\n")
     previous = work / "previous"

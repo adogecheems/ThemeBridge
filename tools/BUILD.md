@@ -28,10 +28,13 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增风格时，在注册表中声明并重新构建即可。无需逐个修改构建命令或复制 Qt 插件。
 4. 构建器核对所有注册主题的索引、强调色、GTK 4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
 
+[用户导入的主题](../docs/theme-format.md)在预览和应用时由已构建的引擎加载。构建脚本只读取项目内置定义，不打包个人主题。旧版引擎可能使用相同的内置定义，更新源码后需重新构建一次。
+
 ## 产物
 
 | 相对路径 | 内容 |
 | --- | --- |
+| `build/bundle/.themebridge-import-v1` | 标识引擎支持第 1 版主题配置 |
 | `build/bundle/themes/` | Adwaita 三种变体各有九种强调色，每种颜色含浅色与深色 GTK 3/4 主题，共 54 份 |
 | `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
 | `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
@@ -49,3 +52,14 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 测试分别用 GTK 3 与 GTK 4 解析所有注册主题入口，再用 GTK 3 离屏窗口检查每个主题在 1 倍和 2 倍缩放下的表格选区。可通过 `JOBS` 限制窗口测试并行度。Qt 5、Qt 6 Widgets 和 Qt 6 Quick 测试在临时用户目录中切换 GNOME 设置，检查每个风格的运行时配色、动画和高对比度响应。
 
 构建完成后，可用 `python3 -m unittest discover -s tests -p test_build.py -v` 在临时目录中测试缺少风格文件、GTK 参数不匹配等情况。
+
+### 导入主题的验证
+
+```sh
+python3 -m unittest discover -s tests -p test_packages.py -v
+python3 -m unittest discover -s tests -p test_custom_gtk.py -v
+tools/check-import-qt.sh
+python3 tools/check-import-manager.py
+```
+
+前两项验证导入校验、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，比较实际控件的色板与尺寸。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。所有测试都使用隔离目录。

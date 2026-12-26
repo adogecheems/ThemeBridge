@@ -3,6 +3,10 @@
 @use 'accent';
 @forward 'views';
 
+@define-color tb_tree_hover #{gtkmix($accent_bg_color, $view_bg_color, accent.$hover * 1%)};
+@define-color tb_tree_selected #{gtkmix($accent_bg_color, $view_bg_color, accent.$selected * 1%)};
+@define-color tb_tree_selected_hover #{gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%)};
+
 // GTK 3 paints .cell backgrounds one column at a time. Keep the box
 // square so its shadows stay outside it. Only the fill has rounded ends.
 // Neighbouring shadows fill the internal corners within the cell padding.
@@ -31,13 +35,13 @@
   // Pre-mix the fill so overlapping layers never darken a column boundary.
   &.cell:not(.trough):not(.progressbar):not(.check):not(.radio):not(.expander):not(.separator):not(:drop(active)) {
     &:selected {
-      @include _tree-row-fill(gtkmix($accent_bg_color, $view_bg_color, accent.$selected * 1%), $padding);
+      @include _tree-row-fill(gtkcolor(tb_tree_selected), $padding);
       &:backdrop { @include _tree-row-fill(gtkmix($view_fg_color, $view_bg_color, 12%), $padding); }
     }
 
     &:not(:backdrop):not(:disabled):hover {
-      &:not(:selected) { @include _tree-row-fill(gtkmix($accent_bg_color, $view_bg_color, accent.$hover * 1%), $padding); }
-      &:selected { @include _tree-row-fill(gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%), $padding); }
+      &:not(:selected) { @include _tree-row-fill(gtkcolor(tb_tree_hover), $padding); }
+      &:selected { @include _tree-row-fill(gtkcolor(tb_tree_selected_hover), $padding); }
     }
   }
 }
@@ -147,9 +151,9 @@ treeview.view {
 
     &:hover {
       color: $view_fg_color;
-      background-color: gtkmix($accent_bg_color, $view_bg_color, accent.$hover * 1%);
+      background-color: gtkcolor(tb_tree_hover);
     }
-    &:active { background-color: gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%); }
+    &:active { background-color: gtkcolor(tb_tree_selected_hover); }
     &:disabled { color: gtkmix($view_fg_color, $window_bg_color, 65%); }
   }
 

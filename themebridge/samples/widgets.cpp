@@ -10,7 +10,7 @@ int main(int argc, char **argv)
         return 1;
     }
     QWidget window;
-    window.setWindowTitle(QString("Qt %1 Widgets · 主题预览").arg(QT_VERSION_MAJOR));
+    window.setWindowTitle(QString("Qt %1 Widgets 主题预览").arg(QT_VERSION_MAJOR));
     auto *column = new QVBoxLayout(&window);
     column->setContentsMargins(24, 22, 24, 24);
     column->setSpacing(14);

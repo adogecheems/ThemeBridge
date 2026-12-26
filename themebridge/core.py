@@ -7,7 +7,7 @@ import tempfile
 
 from gi.repository import Gio
 
-from .catalog import load_catalog
+from .catalog import IMPORT_MARKER, load_catalog
 from .engines import ENGINES, QT_PLUGINS, QT_QML
 from .packages import load_themes, save_theme
 
@@ -18,7 +18,13 @@ def xdg(env, default):
 
 
 def theme_folder():
-    return xdg("XDG_CONFIG_HOME", ".config") / "themebridge/themes"
+    config = xdg("XDG_CONFIG_HOME", ".config")
+    data = xdg("XDG_DATA_HOME", ".local/share")
+    # A portable installation can share an XDG root. Keep user files outside
+    # the managed tree which is replaced on upgrade and deleted on restore.
+    if config.resolve() == data.resolve():
+        return config / "themebridge-themes"
+    return config / "themebridge/themes"
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,21 +47,39 @@ def import_theme(path):
     return first
 
 
-def prepare_theme(bundle, root, accent, dark, style):
+def reload_themes():
+    CATALOG.refresh(load_themes(BUILTINS, theme_folder()))
+
+
+def supports_imports(bundle):
+    marker = bundle / IMPORT_MARKER
+    return marker.is_file() and marker.read_bytes() == b"ThemeBridge\n"
+
+
+def check_engine(bundle, style):
+    if style in CATALOG.profiles and not supports_imports(bundle):
+        raise RuntimeError("当前引擎不支持导入主题。请在项目根目录运行 python3 tools/build.py 并使用新版管理器。")
+
+
+def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
     """Resolve a built-in or generate a user theme inside a private staging tree."""
     name = theme_name(accent, dark, style)
     profile = CATALOG.profiles.get(style)
     if profile is None:
         return bundle / "themes" / name
-    from .custom_gtk import render_gtk
-    target = root / "themes" / name
+    from .custom_gtk import render_gtk, render_overlay
+    target = root / ("overlays" if overlay_only else "themes") / name
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             folder = Path(tmp) / name
             folder.mkdir()
-            render_gtk(bundle, folder, accent, dark, profile)
-            (folder / "themebridge.json").write_text(json.dumps(profile))
+            if overlay_only:
+                source = bundle / "themes" / theme_name(accent, dark)
+                render_overlay(source, folder, profile)
+            else:
+                render_gtk(bundle, folder, accent, dark, profile)
+                (folder / "themebridge.json").write_text(json.dumps(profile))
             folder.rename(target)
     return target
 
@@ -77,13 +101,14 @@ def components(bundle, accent, dark, style=CATALOG.default):
     }
 
 
-def validate(bundle):
+def validate(bundle, style=None):
     message = "请在项目根目录运行 python3 tools/build.py"
     if not all((bundle / f).is_file() for f in ("tokens.json", "styles.json")):
         raise RuntimeError(f"尚未构建主题。{message}")
     built = load_catalog(bundle)
     if built.tokens != BUILTINS.tokens or built.styles != BUILTINS.styles:
         raise RuntimeError(f"设计参数已经更新。{message}")
+    check_engine(bundle, style)
     required = [bundle / QT_QML / file
                 for file in ("qmldir", "Theme/qmldir", "Button.qml")]
     for theme in THEMES:
