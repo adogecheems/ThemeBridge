@@ -13,7 +13,7 @@ from .sync import start_watcher, watch
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="themebridge", description="ThemeBridge · GNOME 桌面主题管理器")
+    p = argparse.ArgumentParser(prog="themebridge", description="ThemeBridge GNOME 桌面主题管理器")
     p.add_argument("--version", action="version", version=__version__)
     commands = p.add_subparsers(dest="command")
     commands.add_parser("gui", help="打开图形管理器（默认）")
@@ -50,7 +50,7 @@ def main():
                 print(family)
                 for key, name in variants.items():
                     metrics = CATALOG.resolve(key)["metrics"]
-                    print(f"  {key:14} {name} · 控件 {metrics['controlHeight']} px · 圆角 {metrics['radius']} px")
+                    print(f"  {key:14} {name}，控件 {metrics['controlHeight']} px，圆角 {metrics['radius']} px")
             return 0
         app = Installation(Desktop())
         current = app.desktop.current()
@@ -84,7 +84,7 @@ def main():
             watch(app)
         return 0
     except (RuntimeError, ValueError, OSError, GLib.Error, ImportError) as exc:
-        print(f"ThemeBridge · {exc}", file=sys.stderr)
+        print(f"ThemeBridge {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

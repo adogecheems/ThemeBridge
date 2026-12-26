@@ -48,7 +48,7 @@ def check(root):
                         assert ((rgb >> 16) < 128) == dark, (theme, suffix, hex(rgb))
                         if suffix == ".png":
                             assert data.count(pixel) > 100, theme
-                print(f"{accent} {'深色' if dark else '浅色'} · {len(cards.images)} 个变体通过")
+                print(f"{accent} {'深色' if dark else '浅色'} {len(cards.images)} 个变体通过")
         finally:
             cards.close()
         assert not cards.root.exists()

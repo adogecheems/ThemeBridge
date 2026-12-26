@@ -122,7 +122,7 @@ def main(root, font, dark, themes):
             try:
                 render_style(renderer, root, Path(folder))
             except (GLib.Error, OSError, RuntimeError) as exc:
-                print(f"ThemeBridge · {Path(folder).name} 预览失败，{exc}", file=sys.stderr)
+                print(f"ThemeBridge {Path(folder).name} 预览失败，{exc}", file=sys.stderr)
     finally:
         renderer.unrealize()
 

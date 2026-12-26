@@ -63,7 +63,7 @@ def build_gtk(work, out, catalog):
 
     def compile_pair(pair):
         key, accent = pair
-        print(f"GTK 3/4 · {key} · {accent}", flush=True)
+        print(f"GTK 3/4 {key} {accent}", flush=True)
         dest = work / catalog.theme_name(accent, False, key)
         dest.mkdir()
         (dest / "_accent.scss").write_text(inputs[key][ACCENT].replace("@ACCENT@", accent))

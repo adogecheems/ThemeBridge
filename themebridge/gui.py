@@ -303,15 +303,15 @@ class Window(Adw.ApplicationWindow):
 
     def update_status(self):
         current = self.store.desktop.current()
-        self.gnome.set_subtitle(GLib.markup_escape_text(" · ".join(
+        self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
             (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
         installed = self.store.installed
         high_contrast = self.store.desktop.high_contrast
         status = "已安装" if installed else "尚未应用"
         if high_contrast:
-            status += " · 高对比度下暂停应用与同步"
+            status += "，高对比度下暂停应用与同步"
         elif installed:
-            status += " · " + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+            status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
         self.active.set_subtitle(status)
         self.restore_button.set_visible(installed)
         self.apply_button.set_sensitive(not high_contrast)
@@ -327,7 +327,7 @@ class Window(Adw.ApplicationWindow):
             return
         self.accent = active
         self.style_id = self.library.style_id
-        title = f"{self.library.name} · {CATALOG.families[self.library.name][self.style_id]}"
+        title = f"{self.library.name} {CATALOG.families[self.library.name][self.style_id]}"
         self.style_label.set_label(title)
         self.scheme = self.modes.get_active_name()
         self.dark = self.scheme == "prefer-dark"
@@ -355,7 +355,7 @@ class Window(Adw.ApplicationWindow):
         }}
         """)
         self.color_label.set_label(self.fixed or label)
-        self.badge.set_label(f'{title} · {label} · {SCHEMES[self.scheme]}')
+        self.badge.set_label(f'{title}，{label}，{SCHEMES[self.scheme]}')
         current = self.store.desktop.current()
         self.dirty = (self.accent != current["accent-color"] or self.scheme != current["color-scheme"]
                       or self.style_id != selected_style(current["gtk-theme"])

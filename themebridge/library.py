@@ -119,7 +119,7 @@ class ThemeLibrary(Gtk.Box):
             self.on_change()
 
     def update_preview(self, accent, mode, dark, label):
-        self.summary.set_label(f'{label} · {mode}')
+        self.summary.set_label(f'{label}，{mode}')
         self.thumbnails.request(accent, dark, self.style_id)
         self.show_images()
 
