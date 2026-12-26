@@ -14,7 +14,7 @@ _LIBRARIES = {
     b"libQt5Widgets": "qt5", b"libQt6Widgets": "qt6", b"libQt6QuickControls2": "quick",
 }
 _LIBRARY = re.compile(rb"(lib.+)\.so(?:\.[0-9]+)*")
-_PLUGINS = {os.fsencode(Path(path).stem): key for key, path in QT_PLUGINS.items()}
+_PLUGINS = {os.fsencode(Path(path).name): key for key, path in QT_PLUGINS.items()}
 _MAPPING = re.compile(rb"[0-9a-f]+-[0-9a-f]+ ([-r][-w][-x][ps]) [0-9a-f]+ "
                       rb"([0-9a-f]+):([0-9a-f]+) ([0-9]+) *(.*)\n")
 
@@ -83,19 +83,23 @@ def _mappings(stream, plugins):
         # 不打开映射中出现的路径，也不保留地址和无关文件名。
         name = path.rsplit(b"/", 1)[-1].removesuffix(b" (deleted)")
         library = _LIBRARY.fullmatch(name)
-        if not library:
-            continue
-        stem = library[1]
-        if stem in _LIBRARIES:
-            frameworks.add(_LIBRARIES[stem])
-        elif stem in _PLUGINS:
-            key = _PLUGINS[stem]
-            identity = os.makedev(int(major, 16), int(minor, 16)), int(inode)
-            # 名称相同但文件不同，或多个插件共用同一文件时都不能确认。
-            if plugins.get(identity) == {key}:
-                loaded.add(key)
+        framework = _LIBRARIES.get(library[1]) if library else None
+        if framework:
+            frameworks.add(framework)
+        # 硬链接可能使用任意名称。多个插件或控件库共用同一文件时无法归属。
+        identity = os.makedev(int(major, 16), int(minor, 16)), int(inode)
+        keys = plugins.get(identity)
+        if keys:
+            if len(keys) == 1 and not framework:
+                loaded.update(keys)
             else:
-                uncertain.add(key)
+                uncertain.update(keys)
+        elif not framework:
+            # 更新后旧映射可能保留原名，也可能带有 .old 等备份后缀。
+            for filename, key in _PLUGINS.items():
+                if name == filename or name.startswith(filename + b"."):
+                    uncertain.add(key)
+                    break
     return frameworks, loaded, uncertain
 
 
@@ -107,10 +111,10 @@ def _results(frameworks, loaded, uncertain):
         label = "GTK 4 / libadwaita" if "adw" in frameworks else "GTK 4"
         results.append(f"{label}　未知（无法从映射确认 CSS）")
     for key in QT_PLUGINS:
-        if key in loaded:
+        if key in uncertain:
+            status = "未知（无法核实插件文件身份）"
+        elif key in loaded:
             status = "已加载（匹配插件的可执行映射）"
-        elif key in uncertain:
-            status = "未知（同名插件与本地文件无法核对）"
         elif key not in frameworks:
             continue
         elif ((key == "qt6" and frameworks.intersection({"quick", "quick6"}))

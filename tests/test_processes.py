@@ -131,6 +131,32 @@ class ProcessTests(unittest.TestCase):
                 self.process(7, mapping("/usr/lib/libQt6Widgets.so.6") + line)
                 self.assertIn("Qt 6 Widgets　未知", self.report(7))
 
+    def test_plugin_hardlink_keeps_its_identity(self):
+        plugin = self.bundle / QT_PLUGINS["qt6"]
+        plugin.parent.mkdir(parents=True)
+        plugin.write_bytes(b"plugin")
+        framework = mapping("/usr/lib/libQt6Widgets.so.6")
+        for name in ("alias.so", "other-name"):
+            with self.subTest(name=name):
+                alias = self.root / name
+                alias.hardlink_to(plugin)
+                self.process(7, framework + mapping(alias, actual=True))
+                self.assertIn("Qt 6 Widgets　已加载", self.report(7))
+
+    def test_renamed_plugin_is_unconfirmed_after_replacement(self):
+        plugin = self.app.runtime / QT_PLUGINS["qt6"]
+        plugin.parent.mkdir(parents=True)
+        plugin.write_bytes(b"original")
+        old = plugin.rename(plugin.with_suffix(".so.old"))
+        framework = mapping("/usr/lib/libQt6Widgets.so.6")
+        previous = framework + mapping(old, actual=True)
+        self.process(7, previous)
+        self.assertIn("Qt 6 Widgets　未知", self.report(7))
+        plugin.write_bytes(b"replacement")
+        self.assertIn("Qt 6 Widgets　未知", self.report(7))
+        self.process(7, previous + mapping(plugin, actual=True))
+        self.assertIn("Qt 6 Widgets　未知", self.report(7))
+
     def test_aliases_cannot_turn_a_library_into_another_plugin(self):
         library = self.root / "libQt6Widgets.so.6"
         library.write_bytes(b"widgets")
@@ -141,6 +167,9 @@ class ProcessTests(unittest.TestCase):
         self.process(7, framework)
         self.assertNotIn("已加载", self.report(7))
 
+        plugin.unlink()
+        plugin.hardlink_to(library)
+        self.assertIn("Qt 6 Widgets　未知", self.report(7))
         plugin.unlink()
         plugin.write_bytes(b"plugin")
         other = self.app.runtime / QT_PLUGINS["qt5"]
