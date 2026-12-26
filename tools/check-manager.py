@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT))
 def run():
     from themebridge.gui import Manager
     from gi.repository import Adw, Gio, Gtk, GLib, Gdk
-    from themebridge.core import Desktop, ACCENTS, CATALOG, SCHEMES, STYLES, FRAMEWORKS, theme_name
+    from themebridge.core import (Desktop, ACCENTS, BUNDLE, CATALOG, SCHEMES, STYLES, FRAMEWORKS,
+                                  components, theme_name)
 
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
     settings = Desktop()
@@ -71,12 +72,12 @@ def run():
     assert import_content.get_icon_name() == "list-add-symbolic"
     previews = win.library.thumbnails
 
-    def group_titles(widget):
-        if isinstance(widget, Adw.PreferencesGroup):
-            yield widget.get_title()
-        else:
-            for child in widget:
-                yield from group_titles(child)
+    def check_width(*widgets):
+        # 页面可纵向滚动，窄窗口中各控件的左右边缘仍应完整显示。
+        for widget in widgets:
+            ok, bounds = widget.compute_bounds(win)
+            assert ok and widget.get_mapped() and bounds.get_width() > 0, widget
+            assert bounds.get_x() >= -1 and bounds.get_x() + bounds.get_width() <= win.get_width() + 1, widget
 
     def snapshot(style):
         family = CATALOG.family_of(style)
@@ -133,6 +134,7 @@ def run():
     assert win.stack.get_visible_child_name() == "1"
     assert not win.import_button.get_visible()
     assert win.style_label.get_label() == "Adwaita 标准"
+    assert win.library.hero.large and isinstance(win.library.hero.get_child(), Gtk.DrawingArea)
     win.modes.set_active_name("prefer-dark")
     flush()
     assert win.accent == "pink" and snapshot("standard") != standard
@@ -175,19 +177,48 @@ def run():
             win.library.families["Adwaita"][0].set_active(True)
     assert (win.style_id, win.accent, win.dark) == ("soft", "teal", True)
     assert win.library.buttons["soft"][0].grab_focus()
+    details = win.file_details
     for index, name in ((2, "preview"), (3, "integration"), (0, "library-soft")):
         win.nav.select_row(win.nav.get_row_at_index(index))
         win.nav.emit("row-activated", win.nav.get_selected_row())
         flush(name)
         assert win.stack.get_visible_child_name() == str(index)
         assert win.import_button.get_visible() == (index == 0)
-        if name in ("preview", "integration"):
-            assert list(group_titles(win.stack.get_visible_child()))[-2:] == ["ThemeBridge GTK", "ThemeBridge Qt"]
         if name == "preview":
+            assert win.badge.get_xalign() == 0
+            assert all(text in win.badge.get_label() for text in ("Adwaita 柔和", "青色", "深色"))
+            assert win.preview_rows.keys() == FRAMEWORKS.keys()
             with patch.object(win, "launch") as launch:
-                for key in FRAMEWORKS:
-                    win.preview_rows[key].emit("activated")
+                for key, title in FRAMEWORKS.items():
+                    row = win.preview_rows[key]
+                    assert isinstance(row, Adw.ActionRow) and row.get_title() == title
+                    assert row.grab_focus() and win.get_focus() == row
+                    row.emit("activated")
                     launch.assert_called_with(key)
+        if name == "integration":
+            assert not win.restore_button.get_visible()
+            assert isinstance(details, Adw.ExpanderRow) and not details.get_expanded()
+            assert win.file_summary.get_label() == f"{len(FRAMEWORKS)} 项就绪"
+            assert win.files.keys() == FRAMEWORKS.keys()
+            assert all(label.is_ancestor(details) for label in win.files.values())
+            paths = components(BUNDLE, win.accent, win.dark, win.style_id)
+            paths["qt6"] = Path.home() / "missing.so"
+            win.go_to(2)
+            with patch("themebridge.gui.components", return_value=paths):
+                win.go_to(3)
+                assert details.get_expanded()
+                assert win.file_summary.get_label() == "缺少 1 项"
+                assert [key for key, label in win.files.items() if label.get_label() == "缺少文件"] == ["qt6"]
+                details.set_expanded(False)
+                win.refresh()
+                assert not details.get_expanded()
+            win.refresh()
+            assert all(label.get_label() == "已构建" for label in win.files.values())
+            # 正常刷新时保留用户手动选择的展开状态。
+            for expanded in (False, True, False):
+                details.set_expanded(expanded)
+                win.refresh()
+                assert details.get_expanded() == expanded
     win.set_default_size(362, 690)
     flush("narrow")
     assert example.get_width() == win.library.gallery.get_width()
@@ -202,6 +233,21 @@ def run():
     win.nav.emit("row-activated", win.nav.get_selected_row())
     flush()
     assert not win.split.get_show_sidebar()
+    win.set_default_size(340, 690)
+    win.go_to(1)
+    flush("narrow-appearance")
+    assert win.get_width() <= 340
+    check_width(win.library.hero, win.style_label, win.modes, *win.swatches.values(), win.auto)
+    win.go_to(2)
+    flush("narrow-preview")
+    check_width(win.badge, *win.preview_rows.values())
+    win.go_to(3)
+    details.set_expanded(True)
+    flush("narrow-integration")
+    check_width(win.gnome, win.active, details, *win.files.values())
+    details.set_expanded(False)
+    win.go_to(0)
+    flush()
     win.apply_button.emit("clicked")
     flush("dialog")
     dialog = win.get_visible_dialog()
@@ -238,10 +284,15 @@ def run():
     assert win.store.installed and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
     if shutil.which("desktop-file-validate"):
         subprocess.run(["desktop-file-validate", win.store.launcher, win.store.autostart], check=True)
+    win.go_to(3)
+    flush("installed")
+    check_width(win.restore_button)
+    assert win.restore_button.grab_focus()
     win.restore_button.emit("clicked")
     flush("restore")
     confirm()
     assert initial == settings.explicit() and not win.store.installed
+    assert not win.restore_button.get_visible()
     win.close()
     assert not previews.root.exists()
     print("Manager: native thumbnails, cancellation, fallback, cache, draft, keyboard, navigation,"

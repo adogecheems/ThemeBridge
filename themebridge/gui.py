@@ -11,7 +11,6 @@ from . import __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
-from .engines import ENGINES
 from .install import APP_ID, Installation
 from .sync import start_watcher
 from .library import ThemeLibrary
@@ -36,22 +35,19 @@ button.tb-choice:active .tb-scene { background: rgb(from var(--window-fg-color) 
 @media (prefers-contrast: more) {
   button.tb-choice .tb-check { background: var(--window-fg-color); color: var(--window-bg-color); }
 }
-.tb-hero { border-radius: 16px; }
-.tb-hero picture { box-shadow: 0 3px 10px 1px rgba(0,0,0,.24); }
+.tb-hero { border-radius: 10px; }
+.tb-hero picture { box-shadow: 0 2px 6px rgba(0,0,0,.18); }
 .tb-heading {font-size: 1.08em; font-weight: 700;}
 .tb-nav > row {min-height: 40px; padding: 0 13px;}
 .tb-nav {margin: 6px 10px;}
-.tb-swatches {padding: 8px 5px;}
-.tb-swatches flowboxchild {padding: 5px; border-radius: 30px;}
-button.tb-tone {min-width: 30px; min-height: 30px; padding: 0; border-radius: 50%;
-  border: 2px solid var(--card-bg-color); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.tb-swatches flowboxchild {padding: 5px;}
+button.tb-tone {min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%; box-shadow: none;}
 button.tb-tone image {opacity: 0;}
 button.tb-tone:checked image {opacity: 1;}
 button.tb-tone:hover {filter: brightness(1.1);}
-button.tb-tone:focus-visible {outline-offset: 4px;}
+button.tb-tone:focus-visible {outline: 2px solid var(--window-fg-color); outline-offset: 2px;}
 """ + "".join(f"""
 button.tb-{key} {{ background: {tone['fill']}; color: #fff; }}
-button.tb-{key}:checked {{ box-shadow: 0 0 0 2px {tone['fill']}; }}
 """ for key, tone in ACCENTS.items())
 
 
@@ -64,12 +60,6 @@ def preview_css():
 
 def column(spacing=0, **props):
     return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **props)
-
-
-def card(widget):
-    box = column(css_classes=["card"])
-    box.append(widget)
-    return box
 
 
 def action(label, callback, **props):
@@ -185,6 +175,8 @@ class Window(Adw.ApplicationWindow):
         index = row.get_index()
         self.title_bar.set_label(self.tabs[index][1])
         self.import_button.set_visible(index == 0)
+        if index == 3:
+            self.update_files()
         self.stack.set_visible_child_name(str(index))
         if self.split.get_collapsed():
             self.split.set_show_sidebar(False)
@@ -223,12 +215,12 @@ class Window(Adw.ApplicationWindow):
         self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，桌面设置未更改", use_markup=False))
 
     def _appearance(self):
-        page = column(21)
-        self.style_label = Gtk.Label(css_classes=["tb-heading"], wrap=True,
-                                     wrap_mode=Pango.WrapMode.WORD_CHAR, justify=Gtk.Justification.CENTER)
-        hero = column(10)
-        hero.append(self.library.hero)
+        page = column(22)
+        self.style_label = Gtk.Label(css_classes=["heading"], wrap=True, xalign=0,
+                                     wrap_mode=Pango.WrapMode.WORD_CHAR)
+        hero = column(12)
         hero.append(self.style_label)
+        hero.append(self.library.hero)
         page.append(hero)
         mode = Adw.PreferencesGroup(title="明暗模式")
         self.modes = Adw.ToggleGroup(homogeneous=True)
@@ -240,9 +232,9 @@ class Window(Adw.ApplicationWindow):
         page.append(mode)
         self.color_label = Gtk.Label(css_classes=["dim-label"])
         group = Adw.PreferencesGroup(title="强调色", header_suffix=self.color_label)
-        palette = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                              max_children_per_line=9, min_children_per_line=3,
-                              css_classes=["tb-swatches"])
+        self.palette = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                                   max_children_per_line=9, min_children_per_line=3,
+                                   css_classes=["tb-swatches"])
         self.swatches = {}
         first = None
         for key, tone in ACCENTS.items():
@@ -255,10 +247,9 @@ class Window(Adw.ApplicationWindow):
                 button.set_group(first)
             button.connect("toggled", self.changed)
             self.swatches[key] = button
-            palette.insert(button, -1)
-        self.palette = card(palette)
+            self.palette.append(Gtk.FlowBoxChild(child=button, focusable=False))
         group.add(self.palette)
-        self.fixed_row = Adw.ActionRow(title="主题指定的强调色", subtitle="应用时保留 GNOME 的强调色")
+        self.fixed_row = Adw.ActionRow(title="主题配色", subtitle="应用时保留 GNOME 的强调色")
         self.fixed_row.add_prefix(Gtk.Box(css_classes=["tb-fixed-tone"], width_request=28,
                                           height_request=28, valign=Gtk.Align.CENTER))
         group.add(self.fixed_row)
@@ -271,42 +262,50 @@ class Window(Adw.ApplicationWindow):
         return page
 
     def _preview(self):
-        page = column(22)
-        self.badge = Gtk.Label(css_classes=["dim-label"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
-        page.append(self.badge)
+        page = column(12)
+        heading = column(4)
+        heading.append(Gtk.Label(label="阅读清单", css_classes=["heading"], xalign=0))
+        self.badge = Gtk.Label(css_classes=["dim-label"], xalign=0, wrap=True,
+                               wrap_mode=Pango.WrapMode.WORD_CHAR)
+        heading.append(self.badge)
+        page.append(heading)
+        group = Adw.PreferencesGroup()
         self.preview_rows = {}
-        for engine, frameworks in ENGINES.items():
-            group = Adw.PreferencesGroup(title=engine)
-            for key, name in frameworks.items():
-                row = Adw.ActionRow(title=name, activatable=True, tooltip_text="在新窗口中预览")
-                row.update_property([Gtk.AccessibleProperty.LABEL], [f"在新窗口中预览 {name}"])
-                row.add_suffix(picture("window-new-symbolic"))
-                row.connect("activated", lambda _, k=key: self.launch(k))
-                group.add(row)
-                self.preview_rows[key] = row
-            page.append(group)
+        for key, name in FRAMEWORKS.items():
+            row = Adw.ActionRow(title=name, activatable=True, tooltip_text="在新窗口中预览")
+            row.update_property([Gtk.AccessibleProperty.LABEL], [f"在新窗口中预览 {name}"])
+            icon = picture("window-new-symbolic")
+            icon.add_css_class("dim-label")
+            row.add_suffix(icon)
+            row.connect("activated", lambda _, k=key: self.launch(k))
+            group.add(row)
+            self.preview_rows[key] = row
+        page.append(group)
         return page
 
     def _integration(self):
-        page = column(24)
+        page = column(22)
         status = Adw.PreferencesGroup(title="当前桌面")
         self.gnome = Adw.ActionRow(title="GNOME")
         self.active = Adw.ActionRow(title="ThemeBridge")
         status.add(self.gnome)
         status.add(self.active)
         page.append(status)
+        group = Adw.PreferencesGroup()
+        self.file_details = Adw.ExpanderRow(title="本地引擎文件")
+        self.file_summary = Gtk.Label(css_classes=["dim-label"])
+        self.file_details.add_suffix(self.file_summary)
         self.files = {}
-        for engine, frameworks in ENGINES.items():
-            group = Adw.PreferencesGroup(title=engine)
-            for key, name in frameworks.items():
-                row = Adw.ActionRow(title=name)
-                label = Gtk.Label(css_classes=["dim-label"])
-                self.files[key] = label
-                row.add_suffix(label)
-                group.add(row)
-            page.append(group)
+        self.file_issues = {}
+        for key, name in FRAMEWORKS.items():
+            row = Adw.ActionRow(title=name)
+            self.files[key] = Gtk.Label(css_classes=["dim-label"])
+            row.add_suffix(self.files[key])
+            self.file_details.add_row(row)
+        group.add(self.file_details)
+        page.append(group)
         self.restore_button = action("恢复并移除桌面集成", self.confirm_restore,
-                                     css_classes=["destructive-action"], halign=Gtk.Align.CENTER)
+                                     css_classes=["flat", "destructive-action"], halign=Gtk.Align.CENTER)
         page.append(self.restore_button)
         return page
 
@@ -394,11 +393,34 @@ class Window(Adw.ApplicationWindow):
                       or self.style_id != selected_style(current["gtk-theme"])
                       or self.auto.get_active() != (not self.store.installed or self.store.autostart.is_file()))
         self.reset.set_visible(self.dirty)
-        ready = "已构建"
-        if is_imported(self.style_id):
-            ready = "就绪" if supports_imports(BUNDLE) else "需更新引擎"
-        for key, path in components(BUNDLE, self.accent, self.dark, self.style_id).items():
-            self.files[key].set_label(ready if path.is_file() else "缺少文件")
+        self.update_files()
+
+    def update_files(self):
+        imported = is_imported(self.style_id)
+        outdated = imported and not supports_imports(BUNDLE)
+        ready = "就绪" if imported else "已构建"
+        paths = components(BUNDLE, self.accent, self.dark, self.style_id)
+        issues = {}
+        missing = 0
+        for key, path in paths.items():
+            if not path.is_file():
+                missing += 1
+                issues[key] = "缺少文件"
+            elif outdated:
+                issues[key] = "需更新引擎"
+            self.files[key].set_label(issues.get(key, ready))
+            self.files[key].set_css_classes(["error"] if key in issues else ["dim-label"])
+        if missing:
+            summary = f"缺少 {missing} 项"
+        elif outdated:
+            summary = "需更新引擎"
+        else:
+            summary = f"{len(paths)} 项就绪"
+        self.file_summary.set_label(summary)
+        # 仅在异常变化时展开，保留用户选择的展开状态。
+        if issues and issues != self.file_issues:
+            self.file_details.set_expanded(True)
+        self.file_issues = issues
 
     def error(self, text):
         dialog = Adw.AlertDialog(heading="操作未完成", body=text)
@@ -469,9 +491,9 @@ class Window(Adw.ApplicationWindow):
             self.close()
             return
         self.reload()
-        text = "已恢复原有设置" if restore else "已应用外观"
+        text = "已恢复" if restore else "已应用"
         if first or restore:
-            text += "，重新登录后 Qt 环境生效"
+            text += "，重新登录后 Qt 生效"
         self.toast.add_toast(Adw.Toast(title=text))
 
     def about(self):
