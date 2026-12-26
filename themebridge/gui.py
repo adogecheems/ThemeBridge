@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Native manager. The draft belongs to this window until explicitly applied."""
 from pathlib import Path
+import shlex
 from threading import Thread
 
 import gi
@@ -8,12 +9,12 @@ gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, Gtk, Gio, GLib, GObject, Pango
 
-from . import __version__
+from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
 from .custom_gtk import suggested_color
-from .install import APP_ID, Installation
+from .integration import DesktopIntegration
 from .sync import start_watcher
 from .library import ThemeLibrary
 
@@ -82,7 +83,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=application, title="ThemeBridge", default_width=930,
                          default_height=730, width_request=340, height_request=420)
         self.add_css_class("tb-manager")
-        self.store = Installation(Desktop())
+        self.store = DesktopIntegration(Desktop())
         self.css = Gtk.CssProvider()
         if self.css.find_property("prefers-contrast"):
             self.get_settings().bind_property("gtk-interface-contrast", self.css, "prefers-contrast",
@@ -322,6 +323,10 @@ class Window(Adw.ApplicationWindow):
         page.append(self.restore_button)
         return page
 
+    def _sync_preference(self):
+        # 迁移保留原有同步选择，只有从未配置过桌面集成时才默认开启。
+        return self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy)
+
     def reload(self, *, recheck=False):
         current = self.store.desktop.current()
         self.loading = True
@@ -333,7 +338,7 @@ class Window(Adw.ApplicationWindow):
             self.library.select(selected_style(name))
         self.swatches[current["accent-color"]].set_active(True)
         self.modes.set_active_name(current["color-scheme"])
-        self.auto.set_active(not self.store.installed or self.store.autostart.is_file())
+        self.auto.set_active(self._sync_preference())
         self.loading = False
         self.refresh()
         self.update_status(recheck=recheck)
@@ -349,9 +354,10 @@ class Window(Adw.ApplicationWindow):
         current = self.store.desktop.current()
         self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
             (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
-        installed = self.store.installed
+        legacy = self.store.legacy
+        integrated = not legacy and self.store.integrated
         high_contrast = self.store.desktop.high_contrast
-        applied = installed and CATALOG.identify(current["gtk-theme"]) is not None
+        applied = integrated and CATALOG.identify(current["gtk-theme"]) is not None
         target = current if applied and not high_contrast else None
         if recheck or target != self._check_target:
             self._check_target = target
@@ -361,7 +367,9 @@ class Window(Adw.ApplicationWindow):
 
         problem = bool(self._theme_report and self._theme_report.problems)
         self.theme_warning.set_revealed(problem)
-        if high_contrast:
+        if legacy:
+            status = "旧版桌面集成待迁移，请用新版执行 themebridge migrate"
+        elif high_contrast:
             status = "高对比度下暂停应用与同步"
         elif applied:
             status = "加载异常" if problem else "已应用"
@@ -369,7 +377,7 @@ class Window(Adw.ApplicationWindow):
         else:
             status = "未应用"
         self.active.set_subtitle(status)
-        self.restore_button.set_visible(installed)
+        self.restore_button.set_visible(integrated)
         self.apply_button.set_sensitive(not high_contrast)
         self.apply_button.set_tooltip_text("高对比度下无法应用主题" if high_contrast else None)
 
@@ -422,7 +430,7 @@ class Window(Adw.ApplicationWindow):
         current = self.store.desktop.current()
         self.dirty = (self.accent != current["accent-color"] or self.scheme != current["color-scheme"]
                       or self.style_id != selected_style(current["gtk-theme"])
-                      or self.auto.get_active() != (not self.store.installed or self.store.autostart.is_file()))
+                      or self.auto.get_active() != self._sync_preference())
         self.reset.set_visible(self.dirty)
         self.update_files()
 
@@ -527,8 +535,18 @@ class Window(Adw.ApplicationWindow):
         dialog.present(self)
 
     def confirm_apply(self):
+        if self.store.legacy:
+            command = shlex.join([str(self.store.executable), "migrate"])
+            dialog = Adw.AlertDialog(heading="需要迁移旧版桌面集成",
+                                     body="请在终端运行下方命令，移除旧版程序副本和菜单入口，保留桌面设置。")
+            dialog.set_extra_child(Gtk.Label(label=command, selectable=True, wrap=True,
+                                             wrap_mode=Pango.WrapMode.WORD_CHAR))
+            dialog.add_response("close", "关闭")
+            dialog.present(self)
+            return
         try:
             validate(BUNDLE, self.style_id)
+            relogin = self.store.paths_changed
         except (OSError, RuntimeError, ValueError) as exc:
             self.error(str(exc))
             return
@@ -536,37 +554,37 @@ class Window(Adw.ApplicationWindow):
         desc = f"{self.badge.get_label()}\n{sync}"
         if self.fixed:
             desc += "\n保留 GNOME 的强调色"
-        if self.store.installed:
-            self.confirm("切换主题？", f"{desc}\n\n部分应用需重新打开。", "应用", False)
+        if relogin:
+            self.confirm("应用到当前用户？", f"{desc}\n\n将更新 GNOME 外观和 GTK 主题。\n"
+                         "Qt 设置将在重新登录后生效。", "应用", False)
         else:
-            self.confirm("应用到当前用户？", f"{desc}\n\n将安装 ThemeBridge 并更新 GNOME 外观和 GTK 主题。"
-                         "Qt 登录配置将在重新登录后生效。", "应用", False)
+            self.confirm("切换主题？", f"{desc}\n\n部分应用需重新打开。", "应用", False)
 
     def confirm_restore(self):
-        self.confirm("恢复之前的主题？", "将卸载 ThemeBridge 及其主题和登录配置，保留手动更改。"
+        self.confirm("恢复之前的主题？", "将移除桌面集成，保留手动更改和已导入的主题。\n"
                      "Qt 设置将在重新登录后生效。", "恢复", True)
 
     def commit(self, restore):
-        first = not self.store.installed
         try:
+            relogin = restore or self.store.paths_changed
             if restore:
                 self.store.restore()
             else:
                 self.store.apply(None if self.fixed else self.accent, self.scheme,
                                  self.auto.get_active(), self.style_id)
-                if self.auto.get_active():
-                    start_watcher(self.store)
         except (ValueError, RuntimeError, OSError, GLib.Error) as exc:
             self.error(str(exc))
             return
-        if restore and ROOT == self.store.runtime:
-            self.close()
-            return
         self.reload(recheck=True)
         text = "已恢复" if restore else "已应用"
-        if first or restore:
+        if relogin:
             text += "，重新登录后 Qt 生效"
         self.toast.add_toast(Adw.Toast(title=text))
+        if not restore and self.store.autostart.is_file():
+            try:
+                start_watcher(self.store)
+            except OSError:
+                self.toast.add_toast(Adw.Toast(title="自动同步将在重新登录时重试"))
 
     def about(self):
         dialog = Adw.AboutDialog(application_name="ThemeBridge", version=__version__,

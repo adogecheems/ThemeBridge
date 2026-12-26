@@ -4,12 +4,13 @@
 import io
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import shutil
 import sys
 import tempfile
 import time
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import cairo
 
@@ -35,6 +36,18 @@ def run():
     app.activate()
     win = app.get_active_window()
     assert win.store.runtime.is_relative_to(Path.home())
+    # 用户已有的启动器由安装工具或用户维护，应用和恢复都应原样保留。
+    menu = win.store.data / "applications"
+    menu.mkdir(parents=True, exist_ok=True)
+    launcher = menu / f"{app.get_application_id()}.desktop"
+    original = b"[Desktop Entry]\nType=Application\nName=ThemeBridge\nExec=themebridge gui\n"
+    launcher.write_bytes(original)
+    menu_time = launcher.stat().st_ctime_ns
+
+    def check_menu():
+        assert list(menu.iterdir()) == [launcher]
+        assert launcher.read_bytes() == original and launcher.stat().st_ctime_ns == menu_time
+        assert not (win.store.runtime / "bin/themebridge").exists()
 
     def wait_for(condition, timeout=15):
         ctx = GLib.MainContext.default()
@@ -166,7 +179,7 @@ def run():
     win.modes.set_active_name("prefer-dark")
     assert win.swatches["teal"].grab_focus()
     assert win.child_focus(Gtk.DirectionType.TAB_FORWARD)
-    assert win.dirty and not win.store.installed
+    assert win.dirty and not win.store.integrated
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
     flush("dark")
     assert pink != snapshot("soft")
@@ -251,13 +264,28 @@ def run():
     details.set_expanded(False)
     win.go_to(0)
     flush()
+    with patch.object(type(win.store), "legacy", new_callable=PropertyMock, return_value=True):
+        win.update_status()
+        assert not win._sync_preference()
+        assert "themebridge migrate" in win.active.get_subtitle()
+        win.apply_button.emit("clicked")
+        flush("migration")
+        dialog = win.get_visible_dialog()
+        assert "菜单入口" in dialog.get_body() and not win.restore_button.get_visible()
+        command = dialog.get_extra_child()
+        assert command.get_selectable() and shlex.split(command.get_text()) == [str(win.store.executable), "migrate"]
+        dialog.close()
+        flush()
+        check_menu()
+    win.update_status()
     win.apply_button.emit("clicked")
     flush("dialog")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel"
+    assert "GNOME" in dialog.get_body() and "安装" not in dialog.get_body()
     dialog.close()
     flush()
-    assert initial == settings.explicit() and not win.store.installed
+    assert initial == settings.explicit() and not win.store.integrated
     settings.a11y.set_boolean("high-contrast", True)
     if gtk_settings.find_property("gtk-interface-contrast"):
         gtk_settings.set_property("gtk-interface-contrast", Gtk.InterfaceContrast.MORE)
@@ -283,23 +311,46 @@ def run():
 
     win.apply_button.emit("clicked")
     flush()
-    confirm()
-    assert win.store.installed and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
+    # 模拟登录同步无法立即启动。桌面设置仍已生效，恢复操作也应可用。
+    with patch("themebridge.gui.start_watcher", side_effect=OSError("同步暂不可用")) as start:
+        confirm()
+        start.assert_called_once_with(win.store)
+    assert win.store.integrated and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
+    check_menu()
+    assert f'Exec="{win.store.executable}" watch' in win.store.autostart.read_text()
     if shutil.which("desktop-file-validate"):
-        subprocess.run(["desktop-file-validate", win.store.launcher, win.store.autostart], check=True)
+        subprocess.run(["desktop-file-validate", win.store.autostart], check=True)
     win.go_to(3)
-    flush("installed")
+    flush("integrated")
     check_width(win.restore_button)
+    win.apply_button.emit("clicked")
+    flush("switch")
+    dialog = win.get_visible_dialog()
+    assert dialog.get_heading() == "切换主题？" and "重新登录" not in dialog.get_body()
+    dialog.close()
+    flush()
+    with patch.object(type(win.store), "paths_changed", new_callable=PropertyMock, return_value=True):
+        win.apply_button.emit("clicked")
+        flush()
+        dialog = win.get_visible_dialog()
+        assert "重新登录" in dialog.get_body()
+        dialog.close()
+        flush()
     assert win.restore_button.grab_focus()
     win.restore_button.emit("clicked")
     flush("restore")
+    assert "移除桌面集成" in win.get_visible_dialog().get_body()
+    assert "卸载" not in win.get_visible_dialog().get_body()
     confirm()
-    assert initial == settings.explicit() and not win.store.installed
+    assert initial == settings.explicit() and not win.store.integrated
+    check_menu()
     assert not win.restore_button.get_visible()
+    assert app.get_active_window() == win and win.get_visible()
+    win.go_to(0)
+    assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("Manager: native thumbnails, cancellation, fallback, cache, draft, keyboard, navigation,"
-          " narrow window, high contrast, apply and restore OK")
+    print("管理器检查通过，已验证缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
 
 
 if __name__ == "__main__":
