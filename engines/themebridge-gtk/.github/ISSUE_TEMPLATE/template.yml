@@ -1,0 +1,33 @@
+name: ThemeBridge GTK 问题
+description: 反馈 GTK 主题或样式问题。
+body:
+  - type: textarea
+    attributes:
+      label: 复现步骤、预期结果与实际表现
+      description: 请说明所选主题、明暗模式、强调色和显示缩放。可附截图。
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: ThemeBridge 版本或提交
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: GTK 主题来源
+      options:
+        - ThemeBridge 管理器或命令行
+        - 单独构建的 ThemeBridge GTK
+        - 其他
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: 系统、桌面环境与版本
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: 受影响的应用以及 GTK 和 libadwaita 版本
+    validations:
+      required: true

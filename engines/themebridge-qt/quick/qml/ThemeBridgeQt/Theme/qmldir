@@ -1,0 +1,4 @@
+module ThemeBridgeQt.Theme
+plugin themebridgeqttheme
+typeinfo plugins.qmltypes
+depends QtQuick

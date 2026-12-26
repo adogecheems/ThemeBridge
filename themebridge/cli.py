@@ -8,6 +8,7 @@ from gi.repository import GLib
 from . import __version__
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, import_theme, selected_style)
+from .engines import ENGINES
 from .install import Installation
 from .sync import start_watcher, watch
 
@@ -64,6 +65,7 @@ def main():
             print("ThemeBridge", "已安装" if app.installed else "未安装")
             print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
             validate(BUNDLE)
+            print("本地引擎", "、".join(ENGINES))
             print("主题包检查通过", BUNDLE)
         elif args.command == "preview":
             from .preview import launch

@@ -35,7 +35,7 @@ def _gtk4(profile):
     for name in METRICS + MIX:
         css_name = re.sub("[A-Z]", lambda m: "-" + m[0].lower(), name)
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
-        tokens.append(f"  --adw-gtk3-token-{css_name}: {profile[group][name]}{unit};")
+        tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
     css = ":root {\n" + "\n".join(tokens) + "\n}\n"
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
@@ -49,10 +49,10 @@ def _gtk4(profile):
     return css + """
 @media (prefers-contrast: no-preference) {
   box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {
-    min-width: var(--adw-gtk3-token-control-height);
-    min-height: var(--adw-gtk3-token-control-height);
+    min-width: var(--themebridge-gtk-token-control-height);
+    min-height: var(--themebridge-gtk-token-control-height);
     padding: 0;
-    border-radius: var(--adw-gtk3-token-radius);
+    border-radius: var(--themebridge-gtk-token-radius);
   }
   box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active),
   box:not(.linked) > entry:not(.flat):not(.osd) {

@@ -26,14 +26,14 @@ python3 tools/build.py --check
 
 1. 在“主题库”对比变体卡片中的搜索框和选中行。悬停可查看说明，点击后上方播放器会展示对应的标题栏、开关和按钮。主题库、变体和外观页都使用 GTK 4 与 libadwaita 原生控件离屏渲染。
 2. 在“外观”调整强调色和明暗模式。预览图随草稿更新，返回主题库时保留所选变体。点击撤销按钮可重新读取桌面设置。“默认”沿用 GNOME 默认明暗偏好。
-3. 在“控件预览”点击框架名称，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
-4. 在“桌面集成”查看 GNOME 外观、安装状态和本地主题文件。文件状态无法判断正在运行的应用加载了哪个插件。
+3. 在[控件预览](docs/engines.png)中选择 ThemeBridge GTK 或 ThemeBridge Qt 下的框架，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
+4. 在“桌面集成”查看 GNOME 外观、安装状态以及 ThemeBridge GTK 和 ThemeBridge Qt 的本地文件状态。文件状态无法判断正在运行的应用加载了哪个插件。
 
 ## 应用和恢复
 
 只有在管理器中点击“应用”并确认，或执行命令行 `apply`，才会部署主题及更改用户设置。首次应用会添加应用菜单入口，之后可搜索 ThemeBridge。**首次应用或恢复后需要重新登录**，使新启动的 Qt 应用继承正确的插件路径。已运行的应用可能需要重新打开。
 
-**从旧版升级**　从重新构建的项目目录启动管理器并应用一次，即可更新已安装的主题和链接。若之前使用 Adwaita 紧凑变体或 Studio 主题，新版会预选“标准增强”，保留当前强调色和明暗偏好。也可在应用前改选“标准”或“柔和”。重新登录后，已运行的同步服务和 Qt 应用会加载新版。
+**Alpha 版本说明**　本次引擎改名不兼容旧版安装。已通过旧版 ThemeBridge 应用过主题时，请先用原管理器恢复桌面集成，再使用新构建。新版不会迁移或覆盖旧版安装记录。
 
 默认开启自动同步。GNOME 的强调色或明暗偏好改变后，监听进程在所选变体的 18 套 GTK 配色之间切换。Qt 插件自行读取 GNOME 设置。同步进程不会改写手动选择的其他 GTK 主题，高对比度开启时暂停切换。关闭自动同步只影响 GTK 联动，Qt 和原生 libadwaita 仍能响应系统设置。
 
@@ -54,14 +54,14 @@ python3 tools/build.py --check
 
 ### 默认写入范围
 
-所有路径均位于当前用户目录中，遵循 XDG 目录设置。不会替换原有的 adw-gtk3、QtAdwaita 或 Kvantum 安装。
+所有路径均位于当前用户目录中，遵循 XDG 目录设置。已有的独立主题和插件安装保持原样。
 
 | 位置 | 用途 |
 | --- | --- |
 | `~/.local/share/themebridge/` | 管理器、主题包、预览程序和用于恢复的安装记录 |
 | `~/.local/share/themes/ThemeBridge-*` | 指向各颜色和明暗版本的链接 |
 | `~/.config/gtk-4.0/gtk.css` | 为 libadwaita 应用导入强调色增强规则 |
-| `~/.config/environment.d/99-themebridge.conf` | Qt 样式选择和插件搜索路径 |
+| `~/.config/environment.d/99-themebridge.conf` | Qt Widgets 与 Qt Quick 共用的样式键 `ThemeBridgeQt` 和插件搜索路径 |
 | `~/.config/autostart/themebridge-sync.desktop` | 启用同步时在 GNOME 登录后监听设置 |
 | `~/.local/share/applications/io.github.themebridge.Manager.desktop` | 应用菜单入口 |
 | `~/.cache/themebridge/` | 避免并发部署或重复启动的锁文件 |
@@ -73,9 +73,9 @@ python3 tools/build.py --check
 
 开始协作前运行 `python3 tools/check_workflow.py`，核对[项目看板](AGENTS.md)及在制数量。查阅[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)了解如何复现某次提交、验证发布条件和处理升级。
 
-[共享参数](tokens.json) 是九组配色、基础尺寸和强调色比例的来源。生成器输出 [GTK 3 色板](engines/adw-gtk3/src/sass/_accent.scss.in)、[GTK 4 变量](engines/adw-gtk3/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/QtAdwaita/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
+[共享参数](tokens.json) 是九组配色、基础尺寸和强调色比例的来源。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
 
-[图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[部署与恢复](themebridge/install.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [adw-gtk3](engines/adw-gtk3/README.zh-CN.md) 和 [QtAdwaita](engines/QtAdwaita/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
+[图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[部署与恢复](themebridge/install.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [ThemeBridge GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [ThemeBridge Qt](engines/themebridge-qt/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
 
 ```sh
 python3 tools/tokens.py --check

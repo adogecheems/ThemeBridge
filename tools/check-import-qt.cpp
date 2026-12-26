@@ -10,7 +10,7 @@
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    if (argc != 6 || app.style()->objectName().compare("QtAdwaita", Qt::CaseInsensitive))
+    if (argc != 6 || app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive))
         return 1;
     const QColor window(argv[2]), accent(argv[3]);
     const int height = QString(argv[4]).toInt();
@@ -26,13 +26,13 @@ int main(int argc, char **argv)
     engine.loadData(R"(
         import QtQuick
         import QtQuick.Controls
-        import QtAdwaita.Theme
+        import ThemeBridgeQt.Theme
         Button {
             text: "OK"
             font.pixelSize: 10
-            readonly property string styleId: Adw.styleId
-            readonly property color surface: Adw.window
-            readonly property color fill: Adw.accent
+            readonly property string styleId: ThemeBridge.styleId
+            readonly property color surface: ThemeBridge.window
+            readonly property color fill: ThemeBridge.accent
             readonly property real corner: background.radius
         }
     )");

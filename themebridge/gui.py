@@ -11,6 +11,7 @@ from . import __version__
 from .appearance import card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, validate, selected_style)
+from .engines import ENGINES
 from .install import APP_ID, Installation
 from .sync import start_watcher
 from .library import ThemeLibrary
@@ -249,16 +250,17 @@ class Window(Adw.ApplicationWindow):
         page = column(22)
         self.badge = Gtk.Label(css_classes=["dim-label"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         page.append(self.badge)
-        group = Adw.PreferencesGroup()
         self.preview_rows = {}
-        for key, name in FRAMEWORKS.items():
-            row = Adw.ActionRow(title=name, activatable=True, tooltip_text="在新窗口中预览")
-            row.update_property([Gtk.AccessibleProperty.LABEL], [f"在新窗口中预览 {name}"])
-            row.add_suffix(picture("window-new-symbolic"))
-            row.connect("activated", lambda _, k=key: self.launch(k))
-            group.add(row)
-            self.preview_rows[key] = row
-        page.append(group)
+        for engine, frameworks in ENGINES.items():
+            group = Adw.PreferencesGroup(title=engine)
+            for key, name in frameworks.items():
+                row = Adw.ActionRow(title=name, activatable=True, tooltip_text="在新窗口中预览")
+                row.update_property([Gtk.AccessibleProperty.LABEL], [f"在新窗口中预览 {name}"])
+                row.add_suffix(picture("window-new-symbolic"))
+                row.connect("activated", lambda _, k=key: self.launch(k))
+                group.add(row)
+                self.preview_rows[key] = row
+            page.append(group)
         return page
 
     def _integration(self):
@@ -269,15 +271,16 @@ class Window(Adw.ApplicationWindow):
         status.add(self.gnome)
         status.add(self.active)
         page.append(status)
-        self.compiled = Adw.PreferencesGroup(title="本地主题文件")
         self.files = {}
-        for key, name in FRAMEWORKS.items():
-            row = Adw.ActionRow(title=name)
-            label = Gtk.Label(css_classes=["dim-label"])
-            self.files[key] = label
-            row.add_suffix(label)
-            self.compiled.add(row)
-        page.append(self.compiled)
+        for engine, frameworks in ENGINES.items():
+            group = Adw.PreferencesGroup(title=engine)
+            for key, name in frameworks.items():
+                row = Adw.ActionRow(title=name)
+                label = Gtk.Label(css_classes=["dim-label"])
+                self.files[key] = label
+                row.add_suffix(label)
+                group.add(row)
+            page.append(group)
         self.restore_button = action("恢复并移除桌面集成", self.confirm_restore,
                                      css_classes=["destructive-action"], halign=Gtk.Align.CENTER)
         page.append(self.restore_button)

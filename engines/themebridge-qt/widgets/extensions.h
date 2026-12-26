@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QString>
+class QWidget;
+class QStackedWidget;
+
+// Roles are inferred from Qt's public controls and layout relationships.
+// Dynamic properties allow a custom control to opt in or out before polish.
+namespace ThemeBridgeExtension {
+enum class Surface { None, Navigation, GroupedNavigation, Panel, Track, Status, Selection };
+Surface surfaceFor(const QWidget *widget);
+bool navigation(const QWidget *widget);
+bool groupLabel(const QWidget *widget);
+bool sidebarScrollBar(const QWidget *widget);
+bool table(const QWidget *widget);
+bool heading(const QWidget *widget);
+bool editor(const QWidget *widget);
+bool card(const QWidget *widget);
+bool fieldButton(const QWidget *widget);
+bool symbols(const QWidget *widget);
+QStackedWidget *pageStack(const QWidget *widget);
+QString caption(QString text);
+} // namespace ThemeBridgeExtension

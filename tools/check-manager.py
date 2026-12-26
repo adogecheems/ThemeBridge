@@ -63,6 +63,13 @@ def run():
 
     previews = win.library.thumbnails
 
+    def group_titles(widget):
+        if isinstance(widget, Adw.PreferencesGroup):
+            yield widget.get_title()
+        else:
+            for child in widget:
+                yield from group_titles(child)
+
     def snapshot(style):
         family = CATALOG.family_of(style)
         assert win.style_id == style and win.library.name == family
@@ -160,6 +167,8 @@ def run():
         win.nav.emit("row-activated", win.nav.get_selected_row())
         flush(name)
         assert win.stack.get_visible_child_name() == str(index)
+        if name in ("preview", "integration"):
+            assert list(group_titles(win.stack.get_visible_child()))[-2:] == ["ThemeBridge GTK", "ThemeBridge Qt"]
         if name == "preview":
             with patch.object(win, "launch") as launch:
                 for key in FRAMEWORKS:

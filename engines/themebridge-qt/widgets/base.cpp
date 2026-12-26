@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "base.h"
+#include "extensions.h"
+#include <QStackedWidget>
+#include <QStyleOption>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QPainter>
+#include "symbols.h"
+#include <QAction>
+#include <QMenu>
+#include <QMdiArea>
+#include <QPainterPath>
+#include <QApplication>
+#include <QAbstractButton>
+#include <QCheckBox>
+#include <QEvent>
+#include <QListView>
+#include <QTreeView>
+#include <QPushButton>
+#include <QToolButton>
+#include <QVariantAnimation>
+#include <QStyleFactory>
+#include <QWidget>
+
+ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion")))
+{
+    // Repaint in place. Replacing the active style can invalidate an open
+    // combo popup or discard an application's own proxy style.
+    connect(&desktop, &ThemeBridgeTheme::changed, this, [this, previous = colors().styleId]() mutable {
+        if (QCoreApplication::closingDown())
+            return;
+        auto active = QApplication::style();
+        while (active && active != this) {
+            auto outer = qobject_cast<QProxyStyle *>(active);
+            active = outer ? outer->baseStyle() : nullptr;
+        }
+        if (active != this)
+            return;
+        QApplication::setPalette(standardPalette());
+        if (previous != colors().styleId) {
+            previous = colors().styleId;
+            // QPushButton and item views cache their size hints. Queue a style
+            // change to refresh layouts without replacing the active QStyle.
+            for (auto widget : QApplication::allWidgets())
+                QCoreApplication::postEvent(widget, new QEvent(QEvent::StyleChange));
+        }
+        for (auto w : QApplication::topLevelWidgets())
+            w->update();
+    });
+}
+
+void ThemeBridgeBase::polish(QApplication *app)
+{
+    QProxyStyle::polish(app);
+    if (!appliedFont && (appliedFont = desktop.desktopFont())) {
+        originalFont = app->font();
+        app->setFont(*appliedFont);
+    }
+}
+
+void ThemeBridgeBase::unpolish(QApplication *app)
+{
+    if (originalFont && appliedFont && app->font() == *appliedFont)
+        app->setFont(*originalFont);
+    originalFont.reset();
+    appliedFont.reset();
+    QProxyStyle::unpolish(app);
+}
+
+void ThemeBridgeBase::polish(QPalette &p)
+{
+    QProxyStyle::polish(p);
+    p = standardPalette();
+}
+
+namespace {
+// Keep a transition only while a real button changes state. The widget owns
+// the animation and may disappear at any point, including during a popup.
+QVariantAnimation *transition(const QWidget *w)
+{
+    return w ? w->findChild<QVariantAnimation *>(QStringLiteral("_themeBridgeTransition"),
+                                                Qt::FindDirectChildrenOnly) : nullptr;
+}
+
+void fade(QWidget *w, bool to, int duration)
+{
+    auto animation = transition(w);
+    const qreal from = animation ? animation->currentValue().toReal() : !to;
+    if (animation)
+        delete animation;
+    if (!duration || !w->isVisible() || from == to)
+        return;
+    animation = new QVariantAnimation(w);
+    animation->setObjectName(QStringLiteral("_themeBridgeTransition"));
+    animation->setStartValue(from);
+    animation->setEndValue(qreal(to));
+    animation->setDuration(duration);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    QObject::connect(animation, &QVariantAnimation::valueChanged, w, [w] { w->update(); });
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+using ThemeBridgeExtension::Surface;
+
+// Set only the roles the control needs. The application retains ownership
+// of the model, signals, custom drawing and the remaining palette.
+void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
+{
+    auto palette = w->palette();
+    if (role == Surface::Status) {
+        // A margin-only style sheet can freeze the old foreground colour.
+        const auto source = c.palette();
+        for (auto color : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text, QPalette::Window})
+            for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+                palette.setColor(group, color, source.color(group, color));
+    } else if (role == Surface::Selection) {
+        palette.setColor(QPalette::Highlight, c.selected);
+        palette.setColor(QPalette::HighlightedText, c.selectedText);
+    } else if (role == Surface::Track) {
+        palette.setColor(QPalette::Base, c.track);
+        palette.setColor(QPalette::Dark, c.highContrast ? c.text : c.track);
+    } else {
+        palette.setColor(QPalette::Base, c.sidebar);
+        palette.setColor(QPalette::Window, c.sidebar);
+    }
+    w->setPalette(palette);
+}
+
+// A mask on a child widget is quantized to logical pixels, which leaves
+// stair steps on HiDPI screens. Paint only the outside of the rounded shape.
+// The original widget still handles its full input area and every data column.
+class EdgeTrim final : public QWidget
+{
+    const bool track;
+    int cardRadius;
+public:
+    EdgeTrim(QWidget *host, bool strip, ThemeBridgeTheme *theme)
+        : QWidget(host), track(strip), cardRadius(theme->cardRadius())
+    {
+        connect(theme, &ThemeBridgeTheme::changed, this, [this, theme] {
+            cardRadius = theme->cardRadius();
+            update();
+        });
+        setObjectName(QStringLiteral("_themeBridgeEdgeTrim"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+        setGeometry(host->rect());
+        host->installEventFilter(this);
+        show();
+        if (!track) {
+            // QAbstractScrollArea raises its scrollbar containers after
+            // laying out the viewport. Keep the two outer corners above
+            // these containers without changing their hit targets.
+            auto area = static_cast<QScrollArea *>(host);
+            area->verticalScrollBar()->parentWidget()->installEventFilter(this);
+            area->horizontalScrollBar()->parentWidget()->installEventFilter(this);
+            raise();
+        }
+    }
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize && object == parentWidget())
+            setGeometry(parentWidget()->rect());
+        if (!track && object != parentWidget() && event->type() == QEvent::ZOrderChange)
+            raise();
+        return false;
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QRectF bounds(rect());
+        if (track && height() > 12) {
+            bounds.setHeight(10);
+            bounds.moveCenter(QRectF(rect()).center());
+        }
+        const qreal radius = track ? bounds.height()/2 : cardRadius;
+        QPainterPath outside;
+        outside.addRect(rect());
+        outside.addRoundedRect(bounds, radius, radius);
+        auto surround = parentWidget()->parentWidget();
+        painter.fillPath(outside, surround ? surround->palette().window() : QApplication::palette().window());
+    }
+};
+
+void updateFieldIcon(QToolButton *button, const ThemeBridgeColors &c)
+{
+    auto action = button->defaultAction();
+    if (action && !action->icon().isNull())
+        button->setIcon(ThemeBridgeSymbols::fieldIcon(action->icon(), c));
+}
+} // namespace
+
+void ThemeBridgeBase::polishSurface(QWidget *w)
+{
+    if (w->property("_themeBridgePalette").isValid()) return;
+    const auto role = ThemeBridgeExtension::surfaceFor(w);
+    if (role != Surface::None) {
+        if (role == Surface::Panel) {
+            w->setProperty("_themeBridgePanel", true);
+            // Leave explicit size constraints and splitter ratios in control.
+            if (!w->minimumWidth() && w->maximumWidth() == QWIDGETSIZE_MAX) {
+                const int width = qBound(164, w->fontMetrics().height()*10, 192);
+                w->setProperty("_themeBridgeMinWidth", width);
+                w->setMinimumWidth(width);
+            }
+        }
+        if (role == Surface::Navigation || role == Surface::GroupedNavigation)
+            w->setProperty("_themeBridgeNavigation", role == Surface::Navigation ? 1 : 2);
+        w->setProperty("_themeBridgePalette", w->testAttribute(Qt::WA_SetPalette) ? w->palette() : QPalette());
+        adaptSurfaces(w, colors(), role);
+        connect(&desktop, &ThemeBridgeTheme::changed, w, [this, w, role] { adaptSurfaces(w, colors(), role); });
+        if ((role == Surface::Panel || role == Surface::Track)
+            && !w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly))
+            new EdgeTrim(w, role == Surface::Track, &desktop);
+    }
+}
+
+void ThemeBridgeBase::polish(QWidget *w)
+{
+    QProxyStyle::polish(w);
+    polishSurface(w);
+    // QMdiArea normally uses the Dark brush as its desktop. Keep explicit
+    // brushes (including textures) and any later application overrides intact.
+    if (auto area = qobject_cast<QMdiArea *>(w); area && !area->testAttribute(Qt::WA_SetPalette)
+        && !area->testAttribute(Qt::WA_StyleSheetTarget) && area->background() == area->palette().dark()
+        && !area->property("_themeBridgeOriginalWorkspace").isValid()) {
+        area->setProperty("_themeBridgeOriginalWorkspace", area->background());
+        const auto sync = [this, area] {
+            auto prior = area->property("_themeBridgeWorkspace");
+            if (prior.isValid() && area->background() != prior.value<QBrush>()) return;
+            const QBrush brush(colors().workspace);
+            area->setProperty("_themeBridgeWorkspace", brush);
+            area->setBackground(brush);
+        };
+        sync();
+        connect(&desktop, &ThemeBridgeTheme::changed, area, sync);
+    }
+    // A view may be polished while the form is still being constructed,
+    // before its model and sibling panes have been attached.
+    if (qobject_cast<QListView *>(w) || qobject_cast<QTreeView *>(w) || qobject_cast<QScrollArea *>(w))
+        w->installEventFilter(this);
+    if (auto stack = ThemeBridgeExtension::pageStack(w)) {
+        // Repaint both buttons on keyboard page changes, without changing
+        // the button group's checked state or connecting any page actions.
+        pageUpdates.insert(w, connect(stack, &QStackedWidget::currentChanged, w, [w](int) { w->update(); }));
+        connect(w, &QObject::destroyed, this, [this, w] { pageUpdates.remove(w); });
+    }
+    if (ThemeBridgeExtension::fieldButton(w) && ThemeBridgeExtension::symbols(w->parentWidget())) {
+        auto button = static_cast<QToolButton *>(w);
+        if (button->defaultAction()) {
+            updateFieldIcon(button, colors());
+            connect(&desktop, &ThemeBridgeTheme::changed, button,
+                    [this, button] { updateFieldIcon(button, colors()); });
+        }
+    }
+    if (qobject_cast<QPushButton *>(w) || qobject_cast<QToolButton *>(w))
+        w->installEventFilter(this);
+    if (auto box = qobject_cast<QCheckBox *>(w); box && box->property("themeBridgeSwitch").toBool())
+        connect(box, &QCheckBox::toggled, this, [this, box](bool on) { fade(box, on, colors().duration); });
+}
+
+void ThemeBridgeBase::restoreSurface(QWidget *w)
+{
+    if (auto saved = w->property("_themeBridgePalette"); saved.isValid()) {
+        disconnect(&desktop, nullptr, w, nullptr);
+        if (auto edge = w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly)) {
+            w->removeEventFilter(edge);
+            edge->hide();
+            edge->setObjectName(QString());
+            edge->deleteLater();
+        }
+        if (w->property("_themeBridgeMinWidth").isValid() && w->minimumWidth() == w->property("_themeBridgeMinWidth").toInt())
+            w->setMinimumWidth(0);
+        for (auto key : {"_themeBridgeMinWidth", "_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette"})
+            w->setProperty(key, {});
+        w->setPalette(saved.value<QPalette>());
+    }
+}
+
+void ThemeBridgeBase::unpolish(QWidget *w)
+{
+    restoreSurface(w);
+    if (auto area = qobject_cast<QMdiArea *>(w); area && area->property("_themeBridgeOriginalWorkspace").isValid()) {
+        if (area->background() == area->property("_themeBridgeWorkspace").value<QBrush>())
+            area->setBackground(area->property("_themeBridgeOriginalWorkspace").value<QBrush>());
+        area->setProperty("_themeBridgeWorkspace", {});
+        area->setProperty("_themeBridgeOriginalWorkspace", {});
+    }
+    if (auto connection = pageUpdates.take(w)) disconnect(connection);
+    disconnect(&desktop, nullptr, w, nullptr);
+    w->removeEventFilter(this);
+    if (ThemeBridgeExtension::fieldButton(w) && ThemeBridgeExtension::symbols(w->parentWidget())) {
+        auto button = static_cast<QToolButton *>(w);
+        if (button->defaultAction())
+            button->setIcon(button->defaultAction()->icon());
+    }
+    if (auto box = qobject_cast<QCheckBox *>(w); box && box->property("themeBridgeSwitch").toBool())
+        disconnect(box, &QCheckBox::toggled, this, nullptr);
+    QProxyStyle::unpolish(w);
+}
+
+int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWidget *w, QStyleHintReturn *data) const
+{
+    if (hint == SH_Menu_Mask && o && qobject_cast<const QMenu *>(w)
+        && !w->testAttribute(Qt::WA_StyleSheetTarget)) {
+        if (auto mask = qstyleoption_cast<QStyleHintReturnMask *>(data)) {
+            QPainterPath path;
+            path.addRoundedRect(QRectF(o->rect), colors().cardRadius, colors().cardRadius);
+            mask->region = QRegion(path.toFillPolygon().toPolygon());
+        }
+        return 1;
+    }
+    if (hint == SH_Widget_Animation_Duration)
+        return colors().duration;
+    if (hint == SH_Widget_Animate)
+        return colors().duration != 0;
+    return QProxyStyle::styleHint(hint, o, w, data);
+}
+
+bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
+{
+    if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
+        if (auto area = qobject_cast<QAbstractScrollArea *>(obj)) {
+            if (event->type() == QEvent::ParentChange)
+                restoreSurface(area);
+            else if (!area->property("_themeBridgePalette").isValid()) {
+                polishSurface(area);
+                if (ThemeBridgeExtension::navigation(area)) {
+                    auto view = static_cast<QAbstractItemView *>(area);
+                    view->doItemsLayout();
+                    view->updateGeometry();
+                }
+            }
+        }
+    }
+    if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
+        if (auto w = qobject_cast<QAbstractButton *>(obj); w && w->isEnabled())
+            fade(w, event->type() == QEvent::Enter, colors().duration);
+    return QProxyStyle::eventFilter(obj, event);
+}
+
+QColor ThemeBridgeBase::buttonFill(const QWidget *w, QColor normal, QColor hover, bool hovered) const
+{
+    if (const auto a = transition(w); colors().duration && a) {
+        const qreal t = a->currentValue().toReal();
+        if (normal.alpha() == 0) {
+            hover.setAlphaF(t);
+            return hover;
+        }
+        auto blend = [t](int x, int y) { return qRound(x * (1 - t) + y * t); };
+        return QColor(blend(normal.red(), hover.red()), blend(normal.green(), hover.green()),
+                      blend(normal.blue(), hover.blue()), blend(normal.alpha(), hover.alpha()));
+    }
+    return hovered ? hover : normal;
+}
+
+qreal ThemeBridgeBase::switchPosition(const QWidget *w, bool checked) const
+{
+    if (const auto a = transition(w); colors().duration && a)
+        return a->currentValue().toReal();
+    return checked;
+}

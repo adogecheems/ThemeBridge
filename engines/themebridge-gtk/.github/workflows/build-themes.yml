@@ -1,0 +1,28 @@
+name: 构建 ThemeBridge GTK
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: 准备构建工具
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install meson ninja-build
+          npm install -g sass@1.97.3
+      - name: 检查独立主题
+        run: |
+          meson setup build --prefix=/usr --datadir=share
+          meson compile -C build
+          meson install -C build --no-rebuild --destdir "$RUNNER_TEMP/stage"
+          for theme in themebridge-gtk themebridge-gtk-dark; do
+            grep -Fx "GtkTheme=$theme" "$RUNNER_TEMP/stage/usr/share/themes/$theme/index.theme"
+          done

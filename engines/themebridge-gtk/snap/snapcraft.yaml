@@ -1,0 +1,37 @@
+name: themebridge-gtk
+build-base: core24
+base: bare
+version: 'alpha'
+platforms:
+  all:
+    build-on: [amd64]
+    build-for: [all]
+summary: ThemeBridge GTK 明暗主题
+description: |
+  使用 ThemeBridge GTK 源码为 GTK 3 和 GTK 4 构建浅色和深色主题。
+grade: devel
+confinement: strict
+compression: lzo
+
+slots:
+  gtk-3-themes:
+    interface: content
+    source:
+      read:
+        - $SNAP/share/themes/themebridge-gtk
+        - $SNAP/share/themes/themebridge-gtk-dark
+
+parts:
+  gtk-3-themes:
+    plugin: nil
+    source: .
+    build-packages: [meson, ninja-build, nodejs, npm]
+    override-build: |
+      npm install --prefix "$CRAFT_PART_BUILD/.build-tools" --ignore-scripts --no-audit --no-fund --save-exact sass@1.97.3
+      export PATH="$CRAFT_PART_BUILD/.build-tools/node_modules/.bin:$PATH"
+      meson setup build "$CRAFT_PART_SRC" --prefix=/ --datadir=share
+      meson compile -C build
+      meson install -C build --no-rebuild --destdir "$CRAFT_PART_INSTALL"
+    prime:
+      - share/themes/themebridge-gtk
+      - share/themes/themebridge-gtk-dark

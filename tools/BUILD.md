@@ -13,7 +13,7 @@ python3 tools/build.py --check
 - C++17 编译器、GNU Make、pkg-config、GLib/GIO 开发文件，以及 Qt 5.15 和 Qt 6.10 或更新版本的开发文件。构建脚本使用 `qmake-qt5` 与 `qmake6`。安装 Pango 开发文件还可启用界面字体适配。
 - 运行 Qt 预览时需要对应的 Qt 平台插件、Qt SVG 以及 Qt 6 的 Qt Quick Controls。GTK 运行时和管理器依赖见[项目说明](../README.md)。
 
-脚本首先查找 PATH 中的 `sass`，随后查找项目根目录和 `engines/adw-gtk3` 各自的 `.build-tools/node_modules/.bin`。如果系统没有 Dart Sass，可以预先安装一份项目内副本。此步骤需要 npm 和网络。
+脚本首先查找 PATH 中的 `sass`，随后查找项目根目录和 `engines/themebridge-gtk` 各自的 `.build-tools/node_modules/.bin`。如果系统没有 Dart Sass，可以预先安装一份项目内副本。此步骤需要 npm 和网络。
 
 ```sh
 npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-exact sass@1.97.3
@@ -24,8 +24,8 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 ## 从风格定义到主题
 
 1. [风格目录](../themebridge/catalog.py) 解析 [tokens.json](../tokens.json) 的默认参数和 [styles.json](../styles.json) 的局部覆盖，校验风格标识、颜色、混色比例与控件尺寸。构建器和管理器使用同一个目录计算 GTK 主题名。可选的 `family` 和 `variant` 决定管理器中的分组和展示名称。
-2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表。Meson 在临时源码副本中生成一对明暗模板，提供原生主题目录和资源。构建器为每个风格、每种强调色调用一次 Dart Sass，同时生成 GTK 3 的浅色及深色样式和 GTK 4 的调整规则。
-3. Qt 引擎编译一组共享的插件，按当前风格切换参数。新增风格时，在注册表中声明并重新构建即可。无需逐个修改构建命令或复制 Qt 插件。
+2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器为每个风格、每种强调色调用一次 Dart Sass，同时生成 GTK 3 的浅色及深色样式和 GTK 4 的调整规则。
+3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增风格时，在注册表中声明并重新构建即可。无需逐个修改构建命令或复制 Qt 插件。
 4. 构建器核对所有注册主题的索引、强调色、GTK 4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
 
 ## 产物
@@ -33,7 +33,8 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 | 相对路径 | 内容 |
 | --- | --- |
 | `build/bundle/themes/` | Adwaita 三种变体各有九种强调色，每种颜色含浅色与深色 GTK 3/4 主题，共 54 份 |
-| `build/bundle/qt/` | Qt 5/6 Widgets 插件、Qt 6 Quick 样式与插件 |
+| `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
+| `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
 | `build/bundle/samples/` | Qt 5 和 Qt 6 Widgets 的原生预览程序 |
 | `build/bundle/tokens.json`、`build/bundle/styles.json` | 本次构建使用的设计参数与风格注册表 |
 

@@ -2,6 +2,7 @@
 
 ## 未发布
 
-- 内置主题调整为 Adwaita 标准、标准增强和柔和。紧凑和 Studio 用户升级时预选标准增强，保留强调色与明暗偏好。参见[升级与恢复](README.md#应用和恢复)。
+- 引擎更名为 ThemeBridge GTK 和 ThemeBridge Qt。Qt Widgets 与 Quick 统一使用 `ThemeBridgeQt`。本次 Alpha 版本不迁移旧安装，已应用旧版的用户请先用原管理器[恢复桌面集成](README.md#应用和恢复)。
+- 内置主题调整为 Adwaita 标准、标准增强和柔和。
 - 主题库、变体和外观页改用 GTK 4 与 libadwaita 控件生成预览。各框架仍可打开独立预览。
 - 支持从独立的 `.tbtheme` 文件导入主题。导入后可先预览，确认应用才改变桌面设置。

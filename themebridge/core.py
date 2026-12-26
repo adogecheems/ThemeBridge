@@ -8,6 +8,7 @@ import tempfile
 from gi.repository import Gio
 
 from .catalog import load_catalog
+from .engines import ENGINES, QT_PLUGINS, QT_QML
 from .packages import load_themes, save_theme
 
 
@@ -30,8 +31,7 @@ THEMES = BUILTINS.themes
 theme_name = CATALOG.theme_name
 ACCENTS = TOKENS["accents"]
 SCHEMES = {"default": "默认", "prefer-light": "浅色", "prefer-dark": "深色"}
-FRAMEWORKS = {"gtk3": "GTK 3", "gtk4": "GTK 4", "qt5": "Qt 5 Widgets",
-              "qt6": "Qt 6 Widgets", "quick": "Qt Quick 6"}
+FRAMEWORKS = {key: name for group in ENGINES.values() for key, name in group.items()}
 KEYS = ("accent-color", "color-scheme", "gtk-theme")
 
 
@@ -73,9 +73,7 @@ def components(bundle, accent, dark, style=CATALOG.default):
     return {
         "gtk3": theme / "gtk-3.0/gtk.css",
         "gtk4": theme / "gtk-4.0/gtk.css",
-        "qt5": bundle / "qt/qt5/styles/libqtadwaita5.so",
-        "qt6": bundle / "qt/qt6/styles/libqtadwaita6.so",
-        "quick": bundle / "qt/qml/QtAdwaita/Theme/libqtadwaitatheme.so",
+        **{key: bundle / path for key, path in QT_PLUGINS.items()},
     }
 
 
@@ -86,7 +84,7 @@ def validate(bundle):
     built = load_catalog(bundle)
     if built.tokens != BUILTINS.tokens or built.styles != BUILTINS.styles:
         raise RuntimeError(f"设计参数已经更新。{message}")
-    required = [bundle / "qt/qml/QtAdwaita" / file
+    required = [bundle / QT_QML / file
                 for file in ("qmldir", "Theme/qmldir", "Button.qml")]
     for theme in THEMES:
         folder = bundle / "themes" / theme

@@ -1,0 +1,89 @@
+# ThemeBridge Qt
+
+一套面向 GNOME 的 Qt 主题。Qt 5 和 Qt 6 的传统控件使用 Qt Widgets 样式插件，Qt 6 的 Qt Quick Controls 使用 QML 样式。两者共用 `common/theme.cpp` 的颜色、间距相关尺寸和动画设置。原有的 GTK 与 Kvantum 主题可以继续保留。
+
+本页介绍引擎的独立构建与安装，命令均在 `engines/themebridge-qt/` 下执行。需要同时管理 GTK 和 Qt 时，使用[主题桥管理器](../../README.md)即可，无需再运行这里的安装脚本。
+
+## 快速开始
+
+在 Linux 上安装 Qt 5.15、Qt 6.10 以上版本的开发文件、Qt Quick Controls、Qt SVG、GLib/GIO、GNOME 的 GSettings 架构、C++17 编译器、pkg-config、make 和 Python 3。构建脚本使用 `qmake6` 与 `qmake-qt5`。本机验证版本为 Qt 5.15.19 和 Qt 6.12.1。若能通过 pkg-config 找到 Pango 开发文件，构建时还会启用 GNOME 界面字体适配。
+
+```bash
+./build.sh
+./run.sh
+```
+
+不带参数的 `run.sh` 用 `qml6` 打开中文预览。可以切换文件夹、展开菜单、修改选项、模拟同步。预览只在内存中运行，不会读写列出的文件。给脚本传入程序名可以单独启动应用，例如 `./run.sh kdeconnect-app`。这些命令不修改桌面配置。
+
+启动脚本设置 `QT_STYLE_OVERRIDE=ThemeBridgeQt` 和 `QT_QUICK_CONTROLS_STYLE=ThemeBridgeQt`，将 `build/qt6`、`build/qt5` 加入插件搜索路径，将 `build/qml` 加入 QML 搜索路径。
+
+| 目标 | 构建产物 |
+| --- | --- |
+| Qt 5 Widgets | `build/qt5/styles/libthemebridgeqt5.so` |
+| Qt 6 Widgets | `build/qt6/styles/libthemebridgeqt6.so` |
+| Qt 6 Quick Controls | `build/qml/ThemeBridgeQt/` |
+| QML 模块 `ThemeBridgeQt.Theme` | `build/qml/ThemeBridgeQt/Theme/libthemebridgeqttheme.so` |
+
+## 全局应用到当前用户
+
+```bash
+./install.py
+```
+
+安装程序将插件和 QML 放在 `~/.local/share/ThemeBridgeQt`，在 `~/.config/environment.d/98-themebridgeqt.conf` 中配置搜索路径与样式名称，遵守 XDG 自定义目录。已有的插件目录会保留。安装时会更新用户 systemd 和 D-Bus 激活环境的四个 Qt 变量，不会重启应用。将来更新源码后重新构建、安装即可。
+
+已运行的应用需完全退出再启动。已有的终端、桌面启动器及常驻后台进程可能继承旧环境，必要时注销后再登录。登录脚本若自行设置 `QT_STYLE_OVERRIDE=kvantum`，其中启动的传统 Qt 程序仍可能使用旧样式。可直接用 `./run.sh 程序名` 为单个进程指定主题。
+
+```bash
+./install.py --remove
+```
+
+以上命令移除本项目安装的文件，并尽量恢复安装前的用户会话变量。安装器会检查文件是否被手动修改。再次打开应用后即可看到原主题。只想操作文件时，可给安装或卸载命令加上 `--offline`，这不会更改当前用户会话。
+
+## 设计与覆盖
+
+- 引擎通过 GNOME 的 `gtk-theme` 识别主题桥选中的变体。导入主题的尺寸和色板取自主题目录中的 `themebridge.json`，固定强调色优先于系统强调色。开启高对比度时跳过导入配置。
+- 提供 GNOME 的蓝、青、绿、黄、橙、红、粉、紫、灰蓝九种强调色，响应 `accent-color`、`color-scheme`、`enable-animations`、`icon-theme` 与高对比度设置。默认跟随当前桌面，缺少对应设置时使用浅色与蓝色。
+- 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。
+- 常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。主按钮使用适当加深的强调色，让白色文字的常态对比度至少达到 4.5∶1。标题栏区域、侧栏、悬停与选中行使用浅色调。
+- Widgets 将未特别绘制的部分交给 Fusion。按钮、输入框、组合框、数字框、进度条、列表、菜单、表头、工具栏、滑块、滚动条及标签页都使用统一规则。普通复选框保留原语义。开发者可在显示控件之前用 `box->setProperty("themeBridgeSwitch", true)` 将双态 QCheckBox 绘制为开关，用 `list->setProperty("themeBridgeSidebar", true)` 设置 QListView 的侧栏背景。示例见 `tests/Preview.cpp`。
+- Qt Quick 覆盖 49 种公开控件，其余通过 Basic 补齐。使用 `import QtQuick.Controls` 即可按环境变量选取样式。自定义界面可通过 `import ThemeBridgeQt.Theme` 访问 `ThemeBridge.accent`、`ThemeBridge.ink`、`ThemeBridge.primary` 和 `ThemeBridge.duration` 等属性。
+- 窗口装饰、应用自行绘制的区域、明确指定其他样式的应用、部分 Kirigami 组件及隔离运行的应用可能保留原有外观。Qt 5 的支持范围为 Widgets。
+
+## 通用控件扩展
+
+扩展随 ThemeBridge Qt 样式一起加载。对已使用该主题的程序，无需修改启动器或安装单独皮肤。控件识别逻辑在 `widgets/extensions.cpp`，只依据 Qt 控件类型、属性、布局和模型关系，应用程序名、控件名称和翻译文本不参与判断。
+
+- 导航列表根据水平分隔面板、停靠面板或相邻的页面栈识别。展开按钮与无边框列表组成的多组导航可以共用外层滚动条。已有的列表多选、行数据和快捷键由应用处理。
+- 列表、树、多行输入框和普通无网格表格使用圆角边框。整行选择时，从可见行的两头绘制圆角，列之间连续。带网格的表格保留原边距，避免影响紧凑编辑器。
+- 使用旧式 `QItemDelegate` 的单选树和表格会沿用应用的委托绘制逻辑，尽量统一选中项配色。自行绘制的选区可能保留直角。文本编辑器与表格尊重控件显式设置的调色板。
+- 多文档区域的画布和内部标题栏分别使用工作区与标题栏配色，保留应用自定义画布与原有按钮热区。标签页会检查标签栏是否可见、是否已有卡片边框。
+- Qt Quick 表格和树形视图把鼠标选中与键盘焦点分开绘制。默认编辑框支持 Enter 提交和 Esc 取消，保留自定义的编辑代理。输入框焦点边使用 `ThemeBridge.fieldFocus`，其余键盘焦点使用 `ThemeBridge.focus`。
+- 多个按钮与同级页面栈一一对应、编号从零连续时，按钮高亮跟随当前页面。扩展不改动按钮组和页面栈的操作逻辑。
+- 工具栏、菜单、导航和标签页的小型单色图标按状态适配。普通文件列表只处理带 `-symbolic` 后缀的主题图标。多色图、缩略图和自定义图标内容保留。菜单在静止时简化常见的助记键后缀，快捷键仍然可用。
+- 标准进度条由样式直接绘制。对于两侧有标签、替换隐藏占位标签的固定高度只读横条，扩展保留原始绘图和完整鼠标区域，只调整轨道与外缘。其他自绘控件可能保留应用自己的风格。
+- Widgets 与 Qt Quick 使用同一套强调色。按钮和选中行采用 9 像素圆角，卡片和弹出菜单采用 12 像素圆角。标题栏区域和侧栏混合 6% 强调色。普通滚动条静止时宽 4 像素，悬停时宽 8 像素，拖动时宽 10 像素。深色模式中，文档视图与卡片分别使用 `ThemeBridge.view` 和 `ThemeBridge.base`。
+- Qt Quick 的表头、表格和树形委托通过标准 Qt Quick Controls 样式生效。应用提供的自定义委托、编辑器和绘制代码仍由应用负责。
+
+在自行开发的 Widgets 程序里，如需指定控件角色，可在显示之前用 `setProperty` 设置下列布尔属性。普通应用无需填任何属性。
+
+| 属性 | 作用 |
+| --- | --- |
+| `themeBridgeSidebar` | 为单列导航视图启用或禁用侧栏配色和行间距 |
+| `themeBridgeCard` | 为带标准边框的滚动视图启用或禁用卡片外框 |
+| `themeBridgeSymbolic` | 在对应控件上启用或禁用小型单色图标的配色适配 |
+| `themeBridgeProgressTrack` | 为无文字的被动横条启用或禁用轨道与外缘处理 |
+| `themeBridgeSwitch` | 将双态复选框显示为开关 |
+
+## 验证
+
+```bash
+./tests/test-live.sh
+CHECK_EXTENSIONS=1 QT_SCALE_FACTOR=2 ./tests/test-widgets.sh
+./tests/test-live.sh "$HOME/.local/share/ThemeBridgeQt"
+/usr/lib/qt6/bin/qmllint -I build/qml quick/Preview.qml quick/qml/ThemeBridgeQt/*.qml
+```
+
+实时测试使用临时 HOME、临时 XDG 目录和 GSettings 的 keyfile 后端，无需修改桌面的真实偏好。测试在窗口保持打开时检查 3 个内置变体的 54 种配色组合、动画开关、高对比度、主按钮及选区文字对比度与实际渲染的进度条像素。`test-widgets.sh` 需要 Qt Test 和 Adwaita 图标主题，使用普通 Qt 5/6 控件构建文件列表，检查图标对比度、菜单助记键、快捷键、排序、选中状态、导航、网格和标签切换。开启扩展检查后，还会测试长文本行内编辑、双向布局的勾选热区、多文档窗口的最大化与关闭。脚本默认将截图保存到 `build/screenshots`。静态检查命令中的工具路径适用于本机 Arch Linux。
+
+ThemeBridge Qt 源于本仓库原有的 QtAdwaita 引擎。项目采用 GPL-3.0-or-later，详见 [LICENSE](LICENSE)。

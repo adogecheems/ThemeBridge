@@ -7,8 +7,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-GTK = Path("engines/adw-gtk3/src")
-QT = Path("engines/QtAdwaita/common")
+GTK = Path("engines/themebridge-gtk/src")
+QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
 from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, Catalog, load_catalog, validate_tokens
 
@@ -31,7 +31,7 @@ def render(data, styles=None):
                     (catalog.default, *sorted(set(styles) - {catalog.default}))}
         data = profiles[catalog.default]
     sass = [f"// {NOTICE}", "@use 'sass:list';", "@use 'sass:map';", "", "$palette: ("]
-    cpp = [f"// {NOTICE}", "#pragma once", "", "namespace AdwTokens {",
+    cpp = [f"// {NOTICE}", "#pragma once", "", "namespace ThemeBridgeTokens {",
            "struct Accent { const char *name; unsigned int fill, light, dark; };",
            "inline constexpr Accent presets[] = {"]
     for name in ACCENTS:
@@ -62,9 +62,9 @@ def render(data, styles=None):
         is_metric = name in METRICS
         value = data["metrics" if is_metric else "mix"][name]
         sass.append(f"${kebab(name)}: {value}{'px' if is_metric else ''};")
-        css.append(f"  --adw-gtk3-token-{kebab(name)}: {value}{'px' if is_metric else '%'};")
+        css.append(f"  --themebridge-gtk-token-{kebab(name)}: {value}{'px' if is_metric else '%'};")
     css.append("}")
-    cpp.append("} // namespace AdwTokens")
+    cpp.append("} // namespace ThemeBridgeTokens")
     return {
         GTK / "sass/_accent.scss.in": "\n".join(sass) + "\n",
         GTK / "theme-light/gtk4/tokens.css": "\n".join(css) + "\n",

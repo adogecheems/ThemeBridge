@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick.Controls.Basic as Basic
+import ThemeBridgeQt.Theme
+
+Basic.MenuBarItem {
+    id: root
+    padding: 4
+    leftPadding: 11
+    rightPadding: 11
+    icon.width: 16
+    icon.height: 16
+    palette.buttonText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.selectedText : ThemeBridge.text
+    background: ButtonSurface {
+        control: root
+        implicitHeight: ThemeBridge.controlHeight - 4
+        flat: true
+        selected: root.highlighted
+    }
+}

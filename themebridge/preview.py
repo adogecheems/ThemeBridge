@@ -11,6 +11,7 @@ import tempfile
 import gi
 
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, components, theme_name
+from .engines import QT_STYLE
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -95,8 +96,8 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
         if framework.startswith("gtk"):
             env["GTK_THEME"] = name
         else:
-            env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE="QtAdwaita",
-                       QT_QUICK_CONTROLS_STYLE="QtAdwaita",
+            env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
+                       QT_QUICK_CONTROLS_STYLE=QT_STYLE,
                        QT_PLUGIN_PATH=str(bundle / "qt" / ("qt5" if framework == "qt5" else "qt6")),
                        QML_IMPORT_PATH=str(bundle / "qt/qml"))
         return _Window(cmd, env, sandbox)

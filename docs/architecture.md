@@ -13,13 +13,17 @@
 
 同一个变体只需要一份定义。示例中的组合使用 `ThemeBridge-soft-pink-dark` 作为 GTK 主题名。把粉色换为绿色后，名称变为 `ThemeBridge-soft-green-dark`，控件尺寸保持不变。默认的 `enhanced` 继续使用早期的 `ThemeBridge-pink-dark` 命名方式。
 
+## 引擎和主题
+
+[引擎定义](../themebridge/engines.py)将五个预览目标分为两组。ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets 和 Qt 6 Quick 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
+
 ## 数据如何流动
 
 1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础设计参数](../tokens.json)及[变体注册表](../styles.json)。校验标识、尺寸、颜色、重复字段和同一主题下的重名变体。每个变体分别覆盖 `metrics` 与 `mix`，其余字段继承基础值。
 2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时写出 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
 3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。只有一套主题时，整行展示当前变体的预览。存在多套主题时，显示主题选择器并记住各自的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
 4. **应用**　[部署层](../themebridge/install.py) 检查主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径和 GNOME 设置。从已安装的管理器切换时复用已有资源。旧文件发生冲突会停止覆盖。恢复根据原始设置和受管文件记录执行。
-5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 增强样式使用所选变体的参数和应用的实时强调色。Qt Widgets 和 Quick 共用 [Qt 主题核心](../engines/QtAdwaita/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
+5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 增强样式使用所选变体的参数和应用的实时强调色。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
 6. **联动**　[同步服务](../themebridge/sync.py) 按需监听 GNOME 偏好，保留风格标识，只切换 GTK 的配色和明暗版本。手动选择其他 GTK 主题、高对比度开启或移除集成时，不会强制切回来。
 
 ## 预览如何渲染

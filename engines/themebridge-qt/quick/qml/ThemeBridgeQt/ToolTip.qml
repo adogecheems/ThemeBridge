@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import ThemeBridgeQt.Theme
+import QtQuick.Controls.Basic as Basic
+
+Basic.ToolTip {
+    id: tip
+
+    horizontalPadding: 10
+    palette.toolTipBase: "#242426"
+    palette.toolTipText: "#ffffff"
+    background: Rectangle {
+        radius: ThemeBridge.radius
+        color: tip.palette.toolTipBase
+    }
+}

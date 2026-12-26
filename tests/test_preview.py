@@ -28,7 +28,7 @@ class PreviewTests(unittest.TestCase):
         script = """
 import json, os, pathlib, sys
 config = pathlib.Path(os.environ["XDG_CONFIG_HOME"])
-keys = ["GSETTINGS_BACKEND", "GTK_THEME", "QT_STYLE_OVERRIDE", "QML_IMPORT_PATH"]
+keys = ["GSETTINGS_BACKEND", "GTK_THEME", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QML_IMPORT_PATH"]
 pathlib.Path(sys.argv[1]).write_text(json.dumps([
     str(config), (config / "glib-2.0/settings/keyfile").read_text(),
     {key: os.environ.get(key) for key in keys},
@@ -57,7 +57,8 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                         self.assertEqual(env["GTK_THEME"], name)
                     else:
                         self.assertIsNone(env["GTK_THEME"])
-                        self.assertEqual(env["QT_STYLE_OVERRIDE"], "QtAdwaita")
+                        self.assertEqual(env["QT_STYLE_OVERRIDE"], "ThemeBridgeQt")
+                        self.assertEqual(env["QT_QUICK_CONTROLS_STYLE"], "ThemeBridgeQt")
                         self.assertEqual(env["QML_IMPORT_PATH"], str(self.tmp / "qt/qml"))
         self.assertEqual(os.environ["GTK_THEME"], "original")
         self.assertEqual(os.environ["QT_STYLE_OVERRIDE"], "Fusion")

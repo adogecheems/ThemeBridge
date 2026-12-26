@@ -11,10 +11,11 @@ import tempfile
 from contextlib import contextmanager, ExitStack
 
 from .core import ROOT, BUNDLE, THEMES, SCHEMES, CATALOG, selected_style, theme_name, validate, xdg
+from .engines import QT_STYLE
 
 MARKER = ".themebridge-install.json"
+INSTALL_VERSION = 2
 APP_ID = "io.github.themebridge.Manager"
-OLD_IMPORT = '@import url("../../.local/share/themes/adw-gtk3/gtk-4.0/accent-widgets.css");'
 
 
 def manifest(runtime):
@@ -92,8 +93,10 @@ class Installation:
         if not self.installed:
             return None
         state = json.loads(read(self.marker))
-        if state.get("version") != 1 or state.get("config") != str(self.config):
-            raise RuntimeError("安装版本或用户配置路径不匹配，已停止操作")
+        if state.get("version") != INSTALL_VERSION:
+            raise RuntimeError("安装记录版本不匹配，请先用原管理器恢复桌面集成。")
+        if state.get("config") != str(self.config):
+            raise RuntimeError("用户配置路径不匹配，已停止操作")
         return state
 
     def files(self, auto):
@@ -107,7 +110,7 @@ class Installation:
                 "# Managed by ThemeBridge\n"
                 f'QT_PLUGIN_PATH="{qt}/qt6:{qt}/qt5${{QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}}"\n'
                 f'QML_IMPORT_PATH="{qt}/qml${{QML_IMPORT_PATH:+:$QML_IMPORT_PATH}}"\n'
-                "QT_STYLE_OVERRIDE=QtAdwaita\nQT_QUICK_CONTROLS_STYLE=QtAdwaita\n"
+                f"QT_STYLE_OVERRIDE={QT_STYLE}\nQT_QUICK_CONTROLS_STYLE={QT_STYLE}\n"
             ),
             self.launcher: (
                 "[Desktop Entry]\nType=Application\nName=ThemeBridge\nName[zh_CN]=ThemeBridge 主题桥\n"
@@ -132,20 +135,18 @@ class Installation:
         css = read(self.css)
         block = self.css_block(style)
         if old:
-            previous_block = old.get("block", self.css_block())
+            previous_block = old["block"]
             if (css or "").count(previous_block) != 1:
                 raise RuntimeError(f"主题导入规则已被手动修改，已保留 {self.css}")
-            original = old["css"]
-            updated = css.replace(previous_block, original["replaced"] if remove else block, 1)
-            if remove and not updated and not original["existed"]:
+            existed = old["css_existed"]
+            updated = css.replace(previous_block, "" if remove else block, 1)
+            if remove and not updated and not existed:
                 updated = None
         else:
             if "/* ThemeBridge begin */" in (css or ""):
                 raise RuntimeError(f"发现已存在的主题导入规则，请检查 {self.css}")
-            first = ((css or "").splitlines(keepends=True) or [""])[0]
-            prefix = first if first.rstrip("\r\n") == OLD_IMPORT else ""
-            original = {"replaced": prefix, "existed": css is not None}
-            updated = block + (css or "")[len(prefix):]
+            existed = css is not None
+            updated = block + (css or "")
         changes = [(self.css, css, updated)]
         previous = self.files(old["auto"]) if old else {}
         for path, text in self.files(auto).items():
@@ -154,8 +155,7 @@ class Installation:
                 raise RuntimeError(f"存在其他配置或本地改动，已保留 {path}")
             changes.append((path, current, None if remove else text))
         links = {}
-        # Upgrades can add or retire whole families. Derive ownership from the
-        # previous manifest rather than assuming a fixed number of themes.
+        # Only the recorded links belong to this installation.
         previous_names = self.managed_names(old)
         desired = set() if remove else set(THEMES)
         for name in sorted(previous_names | desired):
@@ -168,7 +168,7 @@ class Installation:
                 raise RuntimeError(f"主题路径已被占用，已保留 {path}")
             if name not in previous_names or name not in desired:
                 links[path] = (target, name in desired)
-        return changes, links, original
+        return changes, links, existed
 
     @staticmethod
     def managed_names(old):
@@ -219,14 +219,14 @@ class Installation:
                 if value != current[key]:
                     values[key] = value
             validate(BUNDLE)
-            changes, links, css = self.plan(old, auto, style)
+            changes, links, css_existed = self.plan(old, auto, style)
             if old and manifest(self.runtime) != old["files"]:
                 raise RuntimeError("已安装的文件有本地修改，停止更新以保留改动")
             original = old["before"] if old else self.desktop.explicit()
             last = old["last"] if old else {}
             last.update(values)
-            data = dict(version=1, config=str(self.config), before=original, last=last,
-                        auto=auto, css=css, block=self.css_block(style), style=style)
+            data = dict(version=INSTALL_VERSION, config=str(self.config), before=original, last=last,
+                        auto=auto, css_existed=css_existed, block=self.css_block(style), style=style)
             if old and BUNDLE == self.runtime:
                 # Installed switches only update settings and managed configuration.
                 data["files"] = old["files"]

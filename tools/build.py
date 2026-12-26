@@ -15,10 +15,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge.catalog import load_catalog
+from themebridge.engines import QT_PLUGINS
 from tools import tokens
 
-GTK = ROOT / "engines/adw-gtk3"
-QT = ROOT / "engines/QtAdwaita"
+GTK = ROOT / tokens.GTK.parent
+QT = ROOT / tokens.QT.parent
 BUILD = ROOT / "build"
 TARGET = BUILD / "bundle"
 MARKER = ".themebridge-bundle"
@@ -73,11 +74,11 @@ def build_gtk(work, out, catalog):
             f"{sass}/gtk-dark.scss:{dest}/gtk-dark.css",
             f"{sass}/gtk4/libadwaita-tweaks.scss:{dest}/libadwaita-tweaks.css")
         for dark in (False, True):
-            old = "adw-gtk3-dark" if dark else "adw-gtk3"
+            template = GTK.name + ("-dark" if dark else "")
             name = catalog.theme_name(accent, dark, key)
-            theme = shutil.copytree(stage / "usr/share/themes" / old, themes / name)
+            theme = shutil.copytree(stage / "usr/share/themes" / template, themes / name)
             index = theme / "index.theme"
-            index.write_text(index.read_text().replace(old, name))
+            index.write_text(index.read_text().replace(template, name))
             shutil.copyfile(dest / ("gtk-dark.css" if dark else "gtk.css"), theme / "gtk-3.0/gtk.css")
             shutil.copyfile(dest / "gtk-dark.css", theme / "gtk-3.0/gtk-dark.css")
             shutil.copyfile(dest / "libadwaita-tweaks.css", theme / "gtk-4.0/libadwaita-tweaks.css")
@@ -91,7 +92,7 @@ def build_gtk(work, out, catalog):
 def build_qt(work, out):
     # The upstream build script writes next to its sources. Run in a private
     # copy to leave standalone builds and previously generated plugins intact.
-    src = shutil.copytree(QT, work / "QtAdwaita",
+    src = shutil.copytree(QT, work / QT.name,
                           ignore=shutil.ignore_patterns("build", "__pycache__"))
     run("bash", src / "build.sh")
     (out / "qt").mkdir()
@@ -111,8 +112,7 @@ def verify(out):
         if (out / filename).read_bytes() != (ROOT / filename).read_bytes():
             raise SystemExit(f"{filename} 已修改，请重新运行 python3 tools/build.py。")
     catalog = load_catalog(out)
-    required = ["qt/qt5/styles/libqtadwaita5.so", "qt/qt6/styles/libqtadwaita6.so",
-                "qt/qml/QtAdwaita/Theme/libqtadwaitatheme.so", "samples/qt5", "samples/qt6"]
+    required = [*QT_PLUGINS.values(), "samples/qt5", "samples/qt6"]
     required.extend("qt/" + str(p.relative_to(QT / "quick"))
                     for p in (QT / "quick/qml").rglob("*") if p.is_file())
     for name in required:

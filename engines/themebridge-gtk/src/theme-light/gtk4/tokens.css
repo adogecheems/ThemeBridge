@@ -1,0 +1,12 @@
+/* Generated from tokens.json and styles.json by tools/tokens.py. Do not edit. */
+:root {
+  --themebridge-gtk-token-radius: 9px;
+  --themebridge-gtk-token-card-radius: 12px;
+  --themebridge-gtk-token-control-height: 34px;
+  --themebridge-gtk-token-bar-height: 46px;
+  --themebridge-gtk-token-surface: 6%;
+  --themebridge-gtk-token-hover: 12%;
+  --themebridge-gtk-token-selected: 22%;
+  --themebridge-gtk-token-selected-hover: 28%;
+  --themebridge-gtk-token-selected-text: 58%;
+}

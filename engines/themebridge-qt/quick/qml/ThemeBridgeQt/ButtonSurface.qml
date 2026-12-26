@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Templates as T
+import ThemeBridgeQt.Theme
+
+Rectangle {
+    required property T.AbstractButton control
+    property bool flat: false
+    property bool primary: false
+    property bool selected: control.checked
+    property color selectedFill: ThemeBridge.selected
+
+    implicitHeight: ThemeBridge.controlHeight
+    implicitWidth: ThemeBridge.controlHeight
+    radius: ThemeBridge.radius
+    color: {
+        if (!control.enabled)
+            return flat ? "transparent" : ThemeBridge.button
+        if (primary) {
+            if (control.down)
+                return Qt.darker(ThemeBridge.primary, 1.22)
+            return control.hovered ? Qt.darker(ThemeBridge.primary, 1.10) : ThemeBridge.primary
+        }
+        if (selected)
+            return control.hovered || control.down ? ThemeBridge.selectedHover : selectedFill
+        if (control.down)
+            return ThemeBridge.pressed
+        if (control.hovered)
+            return ThemeBridge.hover
+        return flat ? "transparent" : ThemeBridge.button
+    }
+    opacity: control.enabled ? 1 : 0.55
+    border.width: control.visualFocus ? 2 : ThemeBridge.highContrast ? 1 : 0
+    border.color: !control.visualFocus ? ThemeBridge.text : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : ThemeBridge.focus
+
+    Rectangle {
+        visible: parent.primary && parent.control.visualFocus
+        anchors.fill: parent
+        anchors.margins: 3
+        radius: Math.max(0, parent.radius - 3)
+        color: "transparent"
+        border.width: 2
+        border.color: ThemeBridge.accentText
+    }
+    Behavior on color { ColorAnimation { duration: ThemeBridge.duration; easing.type: Easing.OutCubic } }
+}

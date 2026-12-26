@@ -5,8 +5,8 @@
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    if (app.style()->objectName().compare("QtAdwaita", Qt::CaseInsensitive)) {
-        qCritical("无法加载 QtAdwaita 样式，请检查 Qt 插件版本。");
+    if (app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive)) {
+        qCritical("无法加载 ThemeBridge Qt 样式，请检查 Qt 插件版本。");
         return 1;
     }
     QWidget window;
@@ -25,13 +25,13 @@ int main(int argc, char **argv)
     header->addWidget(new QLabel("显示序号"));
     auto *numbers = new QCheckBox;
     numbers->setAccessibleName("显示序号");
-    numbers->setProperty("adwaitaSwitch", true);
+    numbers->setProperty("themeBridgeSwitch", true);
     header->addWidget(numbers);
     column->addLayout(header);
 
     const QStringList titles = {"设计中的留白", "色彩与构图", "版式的节奏"};
     auto *list = new QListWidget;
-    list->setProperty("adwaitaCard", true);
+    list->setProperty("themeBridgeCard", true);
     list->setAccessibleName("阅读清单");
     list->addItems(titles);
     const int height = qMax(42, list->fontMetrics().height() + 12);

@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls.Basic as Basic
+import ThemeBridgeQt.Theme
+
+Basic.TextArea {
+    id: area
+
+    padding: 10
+    palette.text: enabled ? ThemeBridge.text : ThemeBridge.disabled
+    palette.placeholderText: ThemeBridge.muted
+    palette.highlight: ThemeBridge.selected
+    palette.highlightedText: ThemeBridge.selectedText
+
+    background: FieldSurface {
+        focused: area.activeFocus
+        color: ThemeBridge.view
+        border.width: focused ? 2 : 1
+        border.color: focused ? ThemeBridge.fieldFocus : highContrast ? ThemeBridge.text : ThemeBridge.border
+    }
+}

@@ -48,11 +48,11 @@ catalog = load_catalog("build/bundle")
 def check(pair):
     theme, scale = pair
     env = dict(os.environ, GTK_THEME=theme, GDK_SCALE=scale)
-    subprocess.run([sys.executable, "engines/adw-gtk3/scripts/check-tree-rows.py", "--check"],
+    subprocess.run([sys.executable, "engines/themebridge-gtk/scripts/check-tree-rows.py", "--check"],
                    check=True, env=env)
 
 with ThreadPoolExecutor(max_workers=max(1, int(os.environ.get("JOBS") or "4"))) as pool:
     list(pool.map(check, product(catalog.themes, ("1", "2"))))
 print(f"GTK 3 的 {len(catalog.themes)} 个主题均已通过 1× 与 2× 选区测试。")
 PY
-bash engines/QtAdwaita/tests/test-live.sh build/bundle/qt
+bash engines/themebridge-qt/tests/test-live.sh build/bundle/qt

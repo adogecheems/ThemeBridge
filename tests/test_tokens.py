@@ -41,10 +41,10 @@ class TokenTests(unittest.TestCase):
         self.assertIn("$selected: 23;", sass)
         self.assertIn("$control-height: 36px;", sass)
         self.assertIn(f'{{"{Catalog.default}", 8, 11, 36, 48, 6, 12, 23,', cpp)
-        self.assertIn("--adw-gtk3-token-control-height: 36px;", css)
-        self.assertIn("--adw-gtk3-token-bar-height: 48px;", css)
-        self.assertIn("--adw-gtk3-token-selected: 23%;", css)
-        self.assertIn("--adw-gtk3-token-card-radius: 11px;", css)
+        self.assertIn("--themebridge-gtk-token-control-height: 36px;", css)
+        self.assertIn("--themebridge-gtk-token-bar-height: 48px;", css)
+        self.assertIn("--themebridge-gtk-token-selected: 23%;", css)
+        self.assertIn("--themebridge-gtk-token-card-radius: 11px;", css)
 
     def test_runtime_style_table_matches_gtk_catalog(self):
         # Overlapping, hyphenated names cannot use a prefix match.
@@ -63,8 +63,8 @@ class TokenTests(unittest.TestCase):
                 for dark in (False, True):
                     self.assertIn('"' + catalog.theme_name(accent, dark, style) + '"', table)
             css = tokens.render(profile)[tokens.GTK / "theme-light/gtk4/tokens.css"]
-            self.assertIn(f'--adw-gtk3-token-radius: {profile["metrics"]["radius"]}px;', css)
-            self.assertIn(f'--adw-gtk3-token-hover: {profile["mix"]["hover"]}%;', css)
+            self.assertIn(f'--themebridge-gtk-token-radius: {profile["metrics"]["radius"]}px;', css)
+            self.assertIn(f'--themebridge-gtk-token-hover: {profile["mix"]["hover"]}%;', css)
 
     def test_invalid_data_rejected(self):
         for path, value in [(("accents", "pink", "fill"), "#ffooo0"),

@@ -38,7 +38,7 @@ class InstallTests(unittest.TestCase):
         self.put(self.bundle / "tokens.json", json.dumps(core.TOKENS))
         self.put(self.bundle / "styles.json", json.dumps(core.STYLES))
         for name in ("qmldir", "Theme/qmldir", "Button.qml"):
-            self.put(self.bundle / "qt/qml/QtAdwaita" / name)
+            self.put(self.bundle / "qt/qml/ThemeBridgeQt" / name)
         self.put(self.bundle / "bin/themebridge")
         self.put(self.bundle / "assets" / (install.APP_ID + ".svg"))
         for style, accent, dark in product(core.STYLES, core.ACCENTS, (False, True)):
@@ -78,8 +78,8 @@ class InstallTests(unittest.TestCase):
             link = self.app.data / "themes" / name
             self.assertEqual(link.readlink(), self.app.runtime / "themes" / name)
             self.assertTrue((link / "gtk-3.0/gtk.css").is_file())
-        self.assertIn("QT_STYLE_OVERRIDE=QtAdwaita", self.app.environment.read_text())
-        self.assertIn("QT_QUICK_CONTROLS_STYLE=QtAdwaita", self.app.environment.read_text())
+        self.assertIn("QT_STYLE_OVERRIDE=ThemeBridgeQt", self.app.environment.read_text())
+        self.assertIn("QT_QUICK_CONTROLS_STYLE=ThemeBridgeQt", self.app.environment.read_text())
         self.assertIn(str(self.app.executable), self.app.launcher.read_text())
         self.assertIn("watch", self.app.autostart.read_text())
         self.assertEqual(self.app.apply("teal", "prefer-light", auto=False), "ThemeBridge-teal")
@@ -108,42 +108,24 @@ class InstallTests(unittest.TestCase):
             self.app.restore()
         self.assertEqual(self.snapshot(), before)
 
-    def test_upgrade_from_retired_variants(self):
-        self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})
+    def test_incompatible_install_is_left_untouched(self):
+        self.app.apply("pink", "prefer-dark")
+        state = self.app.state()
+        state["version"] = 1
+        self.put(self.app.marker, json.dumps(state))
         before = self.snapshot()
-        for style in ("compact", "studio-clean", "studio-ink"):
-            with self.subTest(style=style):
-                self.app.apply("pink", "prefer-dark")
-                # Recreate the previous release's managed links and GTK 4 import.
-                old = self.app.state()
-                name = f"ThemeBridge-{style}-pink-dark"
-                blue = f"ThemeBridge-{style}-blue"
-                for theme in (name, blue):
-                    target = self.app.runtime / "themes" / theme
-                    self.put(target / "gtk-3.0/gtk.css")
-                    self.put(target / "gtk-4.0/accent-widgets.css")
-                    (self.app.data / "themes" / theme).symlink_to(target)
-                old.update(style=style, files=self.install.manifest(self.app.runtime))
-                old["last"]["gtk-theme"] = name
-                old["block"] = old["block"].replace("ThemeBridge-blue", blue)
-                self.put(self.app.css, old["block"])
-                self.put(self.app.marker, json.dumps(old))
-                self.desktop.write({"gtk-theme": name})
-
-                self.assertEqual(self.app.apply(), "ThemeBridge-pink-dark")
-                self.assertEqual(self.desktop.current(), {"gtk-theme": "ThemeBridge-pink-dark",
-                                                         "accent-color": "pink", "color-scheme": "prefer-dark"})
-                self.assertEqual(self.app.css.read_text(), self.app.css_block())
-                self.assertEqual({p.name for p in (self.app.data / "themes").iterdir()}, set(self.core.THEMES))
-                self.assertTrue(self.app.restore())
+        for action in (self.app.apply, self.app.sync, self.app.restore):
+            with self.subTest(action=action.__name__):
+                with self.assertRaisesRegex(RuntimeError, "安装记录版本"):
+                    action()
                 self.assertEqual(self.snapshot(), before)
 
-    def test_css_migration_preserves_other_rules_and_later_edits(self):
-        original = self.install.OLD_IMPORT + "\n/* 用户样式 */\r\nbutton { color: blue; }\r\n"
+    def test_css_preserves_user_imports_rules_and_later_edits(self):
+        original = '@import url("personal.css");' + "\n/* 用户样式 */\r\nbutton { color: blue; }\r\n"
         self.put(self.app.css, original)
         self.app.css.chmod(0o640)
         self.app.apply()
-        self.assertNotIn(self.install.OLD_IMPORT, self.app.css.read_text())
+        self.assertTrue(self.app.css.read_bytes().endswith(original.encode()))
         self.assertIn("用户样式", self.app.css.read_text())
         more = "label { color: red; }\n"
         with self.app.css.open("ab") as f:
@@ -174,13 +156,13 @@ class InstallTests(unittest.TestCase):
         self.app.restore()
         self.assertEqual(original, self.snapshot())
 
-    def test_legacy_import_line_endings(self):
+    def test_user_import_line_endings(self):
         for ending in ("", "\n", "\r\n"):
             with self.subTest(ending=ending):
-                original = self.install.OLD_IMPORT + ending
+                original = '@import url("personal.css");' + ending
                 self.put(self.app.css, original)
                 self.app.apply()
-                self.assertNotIn(self.install.OLD_IMPORT, self.app.css.read_text())
+                self.assertTrue(self.app.css.read_bytes().endswith(original.encode()))
                 self.app.restore()
                 self.assertEqual(self.app.css.read_bytes(), original.encode())
 
@@ -291,8 +273,9 @@ class InstallTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.app.apply(accent, scheme)
         last = self.core.components(self.bundle, "slate", True)
-        quick = self.bundle / "qt/qml/QtAdwaita"
+        quick = self.bundle / "qt/qml/ThemeBridgeQt"
         for path in (last["gtk3"], last["gtk3"].parent / "gtk-dark.css",
+                     last["qt5"], last["qt6"], last["quick"],
                      last["gtk4"].parent / "gtk-dark.css", quick / "Button.qml", quick / "Theme/qmldir"):
             with self.subTest(path=path):
                 path.unlink()
