@@ -8,7 +8,7 @@
 | `iteration/NN` | 本轮目标验收通过、证据归档后，在对应提交加附注标签 | 查看标签说明、关联任务和未覆盖范围 |
 | `vX.Y.Z` | 对应版本通过发布检查并决定发布后 | 对照版本号、变更记录和实际测试的提交 |
 
-首次基线为 `3f7a0f2`。迭代 01、02 只有历史验收记录，不能从当前代码补打旧标签。保留已有标签，发现问题用新提交修复。
+首次基线为 `3f7a0f2`。迭代 01、02 只有历史验收记录，迭代 03 的检查跨越多个工作区快照。没有覆盖全部验收项的对应提交时只归档证据，避免补打指向其他版本的标签。保留已有标签，发现问题用新提交修复。
 
 ## 日常协作
 
@@ -23,18 +23,27 @@
 1. 把本次交付内容从“未发布”移到变更记录最上方的数字版本标题，如 `## 0.1.0`，保留空的“未发布”区。写明升级影响、恢复方法和已知限制，连同版本号一起提交。
 2. 在准备发布的同一提交完成构建、单元测试及对应的图形、引擎和部署验收。核对发行范围内的任务和阻塞项。真实登录等未覆盖场景须明确披露。
 3. 在干净的 `main` 上运行 `python3 tools/check_workflow.py --release`。它检查任务表、未完成的 P0、版本标题、分支、未提交改动及本地重复标签。运行时结果和发布范围由维护者复核。检查命令只读，不创建标签或上传文件。
-4. 确定发布后用 `git tag -a "v$(./bin/themebridge --version)" -m "主题桥发布说明摘要"` 标记实测提交，用 `git show --no-patch <标签>` 复核。摘要写实际变化与验收记录位置。推送和对外发布单独执行。
+4. 确定发布后，给通过检查的提交打附注标签。在编辑器中填写变化摘要及验收记录位置，再核对标签。推送和对外发布单独执行。
+
+```sh
+commit=$(git rev-parse --verify HEAD) &&
+python3 tools/check_workflow.py --release &&
+version=$(./bin/themebridge --version) &&
+test -n "$version" &&
+git tag -a "v$version" "$commit" &&
+git show --no-patch "v$version"
+```
 
 ## 复现与回退
 
 在临时目录检出基线，保留当前工作区和暂存区。以下命令在仓库根目录执行，临时目录用完后可删除。
 
 ```sh
-mkdir -p build
-snapshot="$(mktemp -d "$PWD/build/review-XXXXXXXX")"
-git clone --local --no-hardlinks --quiet . "$snapshot"
-git -C "$snapshot" switch --detach baseline/iteration-03
-git -C "$snapshot" status --short --branch
+mkdir -p build &&
+snapshot="$(mktemp -d "$PWD/build/review-XXXXXXXX")" &&
+git clone --local --no-hardlinks --quiet . "$snapshot" &&
+git -C "$snapshot" switch --detach baseline/iteration-03 &&
+git -C "$snapshot" status --short --branch &&
 (cd "$snapshot" && python3 tools/tokens.py --check)
 ```
 

@@ -63,6 +63,14 @@ class BoardTests(unittest.TestCase):
         self.board.write_text(HEADER + row(10, "完成", priority="P0", evidence="测试通过"))
         self.assertEqual(check_board(self.root, release=True)[1], [])
 
+    def test_markdown_outer_pipes_are_optional(self):
+        blocked = row(11, "阻塞", priority="P0").strip("| \n")
+        self.board.write_text(HEADER + row(10) + blocked)
+        counts, errors = check_board(self.root)
+        self.assertEqual(errors, [])
+        self.assertEqual(counts["阻塞"], 1)
+        self.assertTrue(check_board(self.root, release=True)[1])
+
     def test_duplicate_ids_and_unfinished_archive(self):
         self.board.write_text(HEADER + row(10) + row(10))
         self.assertTrue(check_board(self.root)[1])

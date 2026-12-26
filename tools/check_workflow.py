@@ -23,10 +23,11 @@ def check_board(root, *, release=False):
         rows = 0
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             line = line.strip()
-            if not line.startswith("|"):
+            if "|" not in line:
                 in_table = False
                 continue
-            fields = [cell.strip() for cell in re.split(r"(?<!\\)\|", line[1:].removesuffix("|"))]
+            content = line.removeprefix("|").removesuffix("|")
+            fields = [cell.strip() for cell in re.split(r"(?<!\\)\|", content)]
             if fields == HEADER:
                 in_table = True
                 continue
