@@ -90,10 +90,13 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
             folder = Path(tmp) / name
             folder.mkdir()
             source = gtk_template(bundle, accent, dark, style)
+            # 只有完整副本才沿用内置搜索框样式。导入标识仍写入 themebridge.json。
+            gtk_profile = next((base for base in BUILTINS.profiles.values()
+                                if dict(base, style=style) == profile), profile)
             if overlay_only:
-                render_overlay(source, folder, profile)
+                render_overlay(source, folder, gtk_profile)
             else:
-                render_gtk(source, folder, dark, profile)
+                render_gtk(source, folder, dark, gtk_profile)
                 (folder / "themebridge.json").write_text(json.dumps(profile))
             folder.rename(target)
     return target

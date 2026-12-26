@@ -69,6 +69,12 @@
   grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled) {
     background-color: var(--tb-button);
   }
+  box:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+  grid:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled) {
+    background-color: var(--tb-search-bg, var(--tb-button));
+    padding-left: var(--tb-search-inset, 9px);
+    padding-right: var(--tb-search-inset, 9px);
+  }
   label.dim-label { color: var(--tb-muted); opacity: 1; }
   headerbar.titlebar:not(.default-decoration),
   toolbarview > .top-bar > headerbar:not(.default-decoration),
