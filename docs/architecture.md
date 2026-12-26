@@ -13,6 +13,18 @@
 
 同一个变体只需要一份定义。示例中的组合使用 `ThemeBridge-soft-pink-dark` 作为 GTK 主题名。把粉色换为绿色后，名称变为 `ThemeBridge-soft-green-dark`，控件尺寸保持不变。默认的 `enhanced` 继续使用早期的 `ThemeBridge-pink-dark` 命名方式。
 
+## Adwaita 变体对照
+
+下表使用逻辑像素。染色比例表示底色中混入的强调色占比。一般控件使用最小高度，字体较大时可继续增高。
+
+| 变体 | 控件圆角 | 卡片圆角 | 按钮高度 | 标题栏高度 | 工具栏染色 | 选中行 | 选中行悬停 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 标准 | 5 | 9 | 34 | 46 | 0% | 11% | 16% |
+| 标准增强 | 9 | 12 | 34 | 46 | 13% | 28% | 34% |
+| 柔和 | 20 | 22 | 44 | 56 | 5% | 18% | 24% |
+
+GTK 和 Qt 先确定控件所在的背景，再叠加强调色。阅读清单中的列表使用卡片底色 `base`，普通数据表使用视图底色 `view`，导航行使用已染色的侧栏。普通按钮在 `button` 底色上计算悬停色。高对比度下，GTK 4 停用增强规则，Qt 使用高对比度选区。
+
 ## 引擎和主题
 
 [引擎定义](../themebridge/engines.py)将五个预览目标分为两组。ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets 和 Qt 6 Quick 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
@@ -61,4 +73,4 @@
 
 运行 `python3 tools/tokens.py`、`python3 tools/build.py` 和 `python3 tools/build.py --check` 后使用 `./bin/themebridge styles` 查看，或用 `./bin/themebridge preview gtk4 --style roomy` 验证。要让已安装的版本更新，请从新构建的源码目录启动管理器并应用一次。
 
-目前可配置的差异包括圆角、标准控件与标题栏高度、背景染色和交互状态混色。例如，标准和标准增强都继承基础尺寸，标准将工具栏染色比例设为 0%，选区背景的强调色比例从 22% 降至 14%。改变控件结构、行为或动画需要进一步调整对应引擎。项目暂不导入第三方 GTK、Kvantum 或其他主题包。
+省略的参数继承自 [tokens.json](../tokens.json)。修改内置变体的混色比例不会改变个人主题继承的基础值。改变控件结构、行为或动画需要进一步调整对应引擎。项目暂不导入第三方 GTK、Kvantum 或其他主题包。
