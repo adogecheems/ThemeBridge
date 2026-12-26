@@ -25,6 +25,14 @@
 
 ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion")))
 {
+    auto publishTheme = [this] {
+        setProperty("themeBridgeRequestedTheme", colors().requestedTheme);
+        setProperty("themeBridgeStyleId", colors().styleId);
+        setProperty("themeBridgeFallbackReason", colors().fallbackReason);
+    };
+    publishTheme();
+    connect(&desktop, &ThemeBridgeTheme::changed, this, publishTheme);
+
     // Repaint in place. Replacing the active style can invalidate an open
     // combo popup or discard an application's own proxy style.
     connect(&desktop, &ThemeBridgeTheme::changed, this, [this, previous = colors().styleId]() mutable {

@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""用独立进程检查当前桌面请求，保留已部署资源，不重新生成导入配置。"""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from gi.repository import GLib
+
+from .core import BUNDLE, CATALOG, STYLES, xdg
+from .engines import QT_STYLE
+
+QT_REASONS = {
+    "missing": "缺少 themebridge.json",
+    "unreadable": "无法读取 themebridge.json 或文件是符号链接",
+    "invalid": "themebridge.json 格式或字段无效",
+    "mismatch": "themebridge.json 的风格标识与请求不符",
+    "unsupported-version": "不支持此版本的 themebridge.json",
+    "unknown": "Qt 引擎未识别此 GTK 主题",
+}
+GTK_RESULTS = {
+    "adwaita": "回退到系统 Adwaita，缺少主题样式表",
+    "missing": "缺少部署的样式表，无法确认实际主题",
+    "invalid": "样式表不完整或解析失败，无法确认实际主题",
+    "mismatch": "按名称加载的样式与部署文件不符",
+    "no-display": "无图形显示，无法实测",
+}
+
+
+def _style(key):
+    return STYLES[key]["name"] if key in STYLES else key
+
+
+def _probe(command, env):
+    try:
+        return subprocess.run(command, env=env, capture_output=True, text=True,
+                              check=True, timeout=15).stdout.strip()
+    except (OSError, subprocess.CalledProcessError, UnicodeError):
+        return None
+
+
+def _report(task):
+    try:
+        return task.result()
+    except subprocess.TimeoutExpired:
+        return "检查超时，请稍后重试"
+
+
+def _qt(name, env, version):
+    # 让随管理器构建的插件实际解析配置，避免在 Python 中复制回退逻辑。
+    env = dict(env, QT_QPA_PLATFORM="offscreen", QT_QPA_PLATFORMTHEME="generic",
+               QT_PLUGIN_PATH=str(BUNDLE / "qt" / version), QT_STYLE_OVERRIDE=QT_STYLE)
+    output = _probe([BUNDLE / "samples" / version, "--diagnose"], env)
+    if not output:
+        return "无法实测，请检查 Qt 运行库和本地引擎版本"
+    try:
+        result = json.loads(output)
+        if result["requestedTheme"] != name:
+            return "检查期间主题请求不一致，请重试"
+        key, reason = result["styleId"], result["fallbackReason"]
+        if not isinstance(key, str) or not key or not isinstance(reason, str):
+            raise ValueError
+    except (ValueError, TypeError, KeyError):
+        return "引擎未返回有效的诊断信息"
+    if reason == "high-contrast":
+        return f"系统高对比度覆盖配色，使用“{_style(key)}”的尺寸"
+    if reason:
+        return f"回退到“{_style(key)}”，{QT_REASONS.get(reason, '引擎未说明原因')}"
+    return f"已加载“{_style(key)}”"
+
+
+def _gtk(version, name, request, data, env):
+    folder = data / "themes" / name
+    try:
+        if folder.is_symlink() and folder.readlink() != data / "themebridge/themes" / name:
+            return "主题链接指向其他目录，无法确认实际主题"
+    except OSError:
+        return "无法读取主题链接"
+    sheet = folder / f"gtk-{version}.0/gtk.css"
+    probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
+    result = _probe([sys.executable, probe, version, name, sheet], env)
+    if result == "ok":
+        return f"已加载“{request}”"
+    return GTK_RESULTS.get(result, "无法实测，请检查 GTK 运行库")
+
+
+def diagnose(current, high_contrast):
+    """只读当前部署。临时设置同时支持内存后端和桌面设置的跨进程复核。"""
+    name = current["gtk-theme"]
+    entry = CATALOG.identify(name)
+    request = _style(entry[0]) if entry else name
+    lines = [f"请求主题　“{request}”"]
+    data = xdg("XDG_DATA_HOME", ".local/share")
+    with tempfile.TemporaryDirectory(prefix="themebridge-diagnose-") as tmp:
+        root = Path(tmp)
+        settings = root / "glib-2.0/settings/keyfile"
+        settings.parent.mkdir(parents=True)
+        settings.write_text("[org/gnome/desktop/interface]\n" + "".join(
+            f"{key}={GLib.Variant('s', value).print_(False)}\n" for key, value in current.items())
+            + "[org/gnome/desktop/a11y/interface]\nhigh-contrast="
+            + ("true\n" if high_contrast else "false\n"))
+        env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_DATA_HOME=str(data),
+                   GSETTINGS_BACKEND="keyfile", GTK_A11Y="none")
+        for key in ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES"):
+            env.pop(key, None)
+        # 相互独立的探测共用同一份设置快照，某个运行库超时不应拖累其他引擎。
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            qt = [pool.submit(_qt, name, env, key) for key in ("qt5", "qt6")]
+            gtk = {}
+            if entry and not high_contrast:
+                for version in ("3", "4"):
+                    gtk[version] = pool.submit(_gtk, version, name, request, data, env)
+            qt5, qt6 = map(_report, qt)
+            if qt5 == qt6:
+                lines.append("Qt 5/6 Widgets　" + qt6)
+            else:
+                lines.extend(("Qt 5 Widgets　" + qt5, "Qt 6 Widgets　" + qt6))
+            if high_contrast:
+                lines.append("GTK　系统高对比度优先，跳过普通主题检查")
+            elif not entry:
+                lines.append("GTK　主题不在当前目录中，无法确认")
+            else:
+                lines.extend(f"GTK {version}　{_report(task)}" for version, task in gtk.items())
+    return "\n".join(lines)

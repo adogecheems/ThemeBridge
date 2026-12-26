@@ -18,14 +18,14 @@
 namespace {
 using ThemeBridgeTokens::presets;
 
-const ThemeBridgeTokens::Style &styleForTheme(const QString &gtkTheme)
+const ThemeBridgeTokens::Style *builtInStyle(const QString &gtkTheme)
 {
     // Share the catalog's exact GTK identities. Prefixes can overlap.
     for (const auto &style : ThemeBridgeTokens::styles)
         for (const auto *name : style.themes)
             if (name && gtkTheme == QLatin1String(name))
-                return style;
-    return ThemeBridgeTokens::styles[0];
+                return &style;
+    return nullptr;
 }
 
 QColor mix(const QColor &base, const QColor &tint, int percent)
@@ -37,56 +37,74 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
 
 // Preview and deployment both place the resolved profile beside the GTK files.
 // Use only the user's exact theme directory, never an arbitrary search path.
-void loadImported(const QString &gtkTheme, ThemeBridgeTokens::Style &style, ThemeBridgeColors &c)
+QString loadImported(const QString &gtkTheme, ThemeBridgeTokens::Style &style, ThemeBridgeColors &c)
 {
     static const QRegularExpression pattern(
         R"(\AThemeBridge-(user-[a-z0-9]+(?:-[a-z0-9]+)+?)-([a-z]+)(?:-dark)?\z)");
     const auto match = pattern.match(gtkTheme);
     if (!match.hasMatch())
-        return;
+        return "unknown";
     bool known = false;
     for (const auto &preset : presets)
         if (match.captured(2) == QLatin1String(preset.name))
             known = true;
+    if (!known)
+        return "unknown";
     const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    if (!known || root.isEmpty())
-        return;
+    if (root.isEmpty())
+        return "unreadable";
     QFile file(root + "/themes/" + gtkTheme + "/themebridge.json");
     const QFileInfo info(file);
     constexpr int limit = 16384;
-    if (!info.isFile() || info.isSymLink() || info.size() > limit || !file.open(QIODevice::ReadOnly))
-        return;
-    const auto obj = QJsonDocument::fromJson(file.read(limit)).object();
+    if (info.isSymLink())
+        return "unreadable";
+    if (!info.exists())
+        return "missing";
+    if (!info.isFile() || !file.open(QIODevice::ReadOnly))
+        return "unreadable";
+    const auto data = file.read(limit + 1);
+    if (file.error() != QFileDevice::NoError)
+        return "unreadable";
+    if (data.size() > limit)
+        return "invalid";
+    auto obj = QJsonDocument::fromJson(data).object();
+    // Version 1 profiles originally omitted the version field.
+    const auto version = obj.take("version");
+    if (!version.isUndefined() && version.toInt() != 1)
+        return "unsupported-version";
     const auto metrics = obj.value("metrics").toObject();
     const auto tint = obj.value("mix").toObject();
     const auto palette = obj.value("palette").toObject();
-    if (obj.size() != 4 || obj.value("style").toString() != match.captured(1)
+    if (obj.size() != 4 || !obj.value("style").isString()
         || metrics.size() != 4 || tint.size() != 5 || palette.size() != 2)
-        return;
+        return "invalid";
+    if (obj.value("style").toString() != match.captured(1))
+        return "mismatch";
     const int radius = metrics.value("radius").toInt();
     const int card = metrics.value("cardRadius").toInt();
     const int control = metrics.value("controlHeight").toInt();
     const int bar = metrics.value("barHeight").toInt();
     if (radius < 4 || radius > card || card > 256 || control < 26 || control > bar
         || bar > 256 || radius * 2 > control)
-        return;
+        return "invalid";
     for (const auto *role : {"surface", "hover", "selected", "selectedHover", "selectedText"}) {
         const int n = tint.value(role).toInt(-1);
         if (n < 0 || n > 100)
-            return;
+            return "invalid";
     }
     static const QRegularExpression rgb(R"(\A#[0-9a-fA-F]{6}\z)");
+    const bool fixed = palette.value("light").toObject().contains("accent");
     for (const auto *mode : {"light", "dark"}) {
         const auto colors = palette.value(mode).toObject();
-        const bool fixed = colors.contains("accent");
-        if (colors.size() != (fixed ? 9 : 7) || fixed != colors.contains("ink"))
-            return;
+        if (colors.size() != (fixed ? 9 : 7) || fixed != colors.contains("accent")
+            || fixed != colors.contains("ink"))
+            return "invalid";
         for (const auto *role : {"window", "base", "view", "text", "muted", "button", "border"})
             if (!colors.contains(role))
-                return;
+                return "invalid";
         for (const auto &color : colors)
             if (!rgb.match(color.toString()).hasMatch())
-                return;
+                return "invalid";
     }
     c.styleId = match.captured(1);
     style.radius = radius;
@@ -110,6 +128,7 @@ void loadImported(const QString &gtkTheme, ThemeBridgeTokens::Style &style, Them
         c.accent = colors.value("accent").toString();
         c.ink = colors.value("ink").toString();
     }
+    return {};
 }
 
 double luminance(const QColor &c)
@@ -135,8 +154,10 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         if (name == QLatin1String(p.name))
             choice = &p;
 
-    auto style = styleForTheme(gtkTheme);
+    const auto *builtIn = builtInStyle(gtkTheme);
+    auto style = builtIn ? *builtIn : ThemeBridgeTokens::styles[0];
     ThemeBridgeColors c;
+    c.requestedTheme = gtkTheme;
     c.styleId = QString::fromLatin1(style.id);
     c.variant = QString::fromLatin1(choice->name) + (dark ? "-dark" : "-light");
     c.dark = dark;
@@ -154,13 +175,15 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.muted = QColor::fromRgb(colors.muted);
     c.button = QColor::fromRgb(colors.button);
     c.border = QColor::fromRgb(colors.border);
-    if (!highContrast) {
-        if (gtkTheme.startsWith("ThemeBridge-user-")) {
-            loadImported(gtkTheme, style, c);
-        } else if (colors.fixed) {
-            c.accent = QColor::fromRgb(colors.accent);
-            c.ink = QColor::fromRgb(colors.ink);
-        }
+    if (highContrast) {
+        c.fallbackReason = "high-contrast";
+    } else if (gtkTheme.startsWith("ThemeBridge-user-")) {
+        c.fallbackReason = loadImported(gtkTheme, style, c);
+    } else if (!builtIn) {
+        c.fallbackReason = "unknown";
+    } else if (colors.fixed) {
+        c.accent = QColor::fromRgb(colors.accent);
+        c.ink = QColor::fromRgb(colors.ink);
     }
     c.workspace = mix(c.window, Qt::black, 10);
     c.disabled = mix(c.window, c.text, 50);
@@ -347,6 +370,7 @@ void ThemeBridgeTheme::refresh()
         }
     }
     if (current.variant == next.variant && current.styleId == next.styleId
+        && current.requestedTheme == next.requestedTheme && current.fallbackReason == next.fallbackReason
         && current.duration == next.duration && current.highContrast == next.highContrast)
         return;
     current = next;

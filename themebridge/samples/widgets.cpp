@@ -9,6 +9,20 @@ int main(int argc, char **argv)
         qCritical("无法加载 ThemeBridge Qt 样式，请检查 Qt 插件版本。");
         return 1;
     }
+    if (app.arguments().contains("--diagnose")) {
+        const auto requested = app.style()->property("themeBridgeRequestedTheme");
+        const auto actual = app.style()->property("themeBridgeStyleId");
+        const auto reason = app.style()->property("themeBridgeFallbackReason");
+        if (!requested.isValid() || !actual.isValid() || !reason.isValid()) {
+            qCritical("当前 ThemeBridge Qt 样式未提供主题诊断信息。");
+            return 1;
+        }
+        const QJsonObject report{{"requestedTheme", requested.toString()},
+                                 {"styleId", actual.toString()},
+                                 {"fallbackReason", reason.toString()}};
+        std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
+        return 0;
+    }
     QWidget window;
     window.setWindowTitle(QString("Qt %1 Widgets 主题预览").arg(QT_VERSION_MAJOR));
     auto *column = new QVBoxLayout(&window);

@@ -8,6 +8,7 @@ from gi.repository import GLib
 from . import __version__
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, import_theme, selected_style)
+from .diagnostics import diagnose
 from .engines import ENGINES
 from .install import Installation
 from .sync import start_watcher, watch
@@ -21,7 +22,7 @@ def parser():
     commands.add_parser("styles", help="列出内置和已导入的风格及控件尺寸")
     add = commands.add_parser("import", help="导入主题配置，不更改桌面外观")
     add.add_argument("file", metavar="FILE.tbtheme", help="ThemeBridge 主题文件")
-    commands.add_parser("status", help="查看桌面设置和主题包状态")
+    commands.add_parser("status", help="查看桌面设置、主题诊断和主题包状态")
     preview = commands.add_parser("preview", help="在隔离环境中预览原生控件")
     preview.add_argument("framework", choices=FRAMEWORKS)
     apply = commands.add_parser("apply", help="为当前用户安装或更新主题并应用设置")
@@ -58,7 +59,8 @@ def main():
         if args.command == "status":
             print("GNOME", current["accent-color"], current["color-scheme"])
             entry = CATALOG.identify(current["gtk-theme"])
-            print("风格", STYLES[entry[0]]["name"] if entry else "未选用 ThemeBridge 风格")
+            print("主题诊断（独立进程，按当前桌面设置检查）")
+            print(diagnose(current, app.desktop.high_contrast))
             print("GTK", current["gtk-theme"])
             print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
             print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
