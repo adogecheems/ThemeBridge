@@ -288,8 +288,11 @@ std::optional<QFont> ThemeBridgeTheme::desktopFont() const
         || !qgetenv("XDG_CURRENT_DESKTOP").split(':').contains("GNOME"))
         return {};
     auto font = QGuiApplication::font();
-    if (font != QFontDatabase::systemFont(QFontDatabase::GeneralFont)
-        || (font.family() != "Sans Serif" && font.family() != "DejaVu LGC Sans"))
+    // An isolated preview has an explicit GNOME font in its private settings.
+    // Qt 5 can already have a different platform font when the style loads.
+    if (qgetenv("THEMEBRIDGE_PREVIEW_FONT") != "1"
+        && (font != QFontDatabase::systemFont(QFontDatabase::GeneralFont)
+            || (font.family() != "Sans Serif" && font.family() != "DejaVu LGC Sans")))
         return {};
     // Limit this fallback to the user's own GNOME setting at startup.
     GVariant *setting = g_settings_get_user_value(interfaceSettings, "font-name");
