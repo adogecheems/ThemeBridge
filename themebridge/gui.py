@@ -1,0 +1,455 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Native manager. The draft belongs to this window until explicitly applied."""
+from pathlib import Path
+
+import gi
+gi.require_version("Adw", "1")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Adw, Gtk, Gio, GLib, GObject, Pango
+
+from . import __version__
+from .appearance import card_radius, fixed_accent, picture
+from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
+                   Desktop, components, validate, selected_style)
+from .install import APP_ID, Installation
+from .sync import start_watcher
+from .library import ThemeLibrary
+
+
+CSS = """
+button.tb-variant { padding: 8px 8px 11px; }
+.tb-scene { border-radius: 8px; }
+.tb-hero { border-radius: 16px; }
+.tb-hero picture, button.tb-theme picture { box-shadow: 0 3px 10px 1px rgba(0,0,0,.24); }
+button.tb-variant:checked { outline: 2px solid var(--accent-bg-color); outline-offset: -2px; }
+button.tb-variant:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+button.tb-variant:not(:checked) .tb-check { opacity: 0; }
+.tb-heading {font-size: 1.08em; font-weight: 700;}
+.tb-nav > row {min-height: 40px; padding: 0 13px;}
+.tb-nav {margin: 6px 10px;}
+.tb-swatches {padding: 8px 5px;}
+.tb-swatches flowboxchild {padding: 5px; border-radius: 30px;}
+button.tb-tone {min-width: 30px; min-height: 30px; padding: 0; border-radius: 50%;
+  border: 2px solid var(--card-bg-color); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+button.tb-tone image {opacity: 0;}
+button.tb-tone:checked image {opacity: 1;}
+button.tb-tone:hover {filter: brightness(1.1);}
+button.tb-tone:focus-visible {outline-offset: 4px;}
+""" + "".join(f"""
+button.tb-{key} {{ background: {tone['fill']}; color: #fff; }}
+button.tb-{key}:checked {{ box-shadow: 0 0 0 2px {tone['fill']}; }}
+""" for key, tone in ACCENTS.items())
+
+
+def preview_css():
+    return "".join(f"""
+    .tb-hero .tb-preview-{key} {{ border-radius: {card_radius(key)}px; }}
+    .tb-scene .tb-preview-{key} {{ border-radius: {round(card_radius(key) * .82)}px; }}
+    """ for key in CATALOG.styles)
+
+
+def column(spacing=0, **props):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **props)
+
+
+def card(widget):
+    box = column(css_classes=["card"])
+    box.append(widget)
+    return box
+
+
+def action(label, callback, **props):
+    button = Gtk.Button(label=label, valign=Gtk.Align.CENTER, **props)
+    button.connect("clicked", lambda *_: callback())
+    return button
+
+
+def pair(icon, title):
+    line = Gtk.Box(spacing=12)
+    line.append(picture(icon))
+    line.append(Gtk.Label(label=title))
+    return line
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, application):
+        super().__init__(application=application, title="ThemeBridge", default_width=930,
+                         default_height=730, width_request=340, height_request=420)
+        self.add_css_class("tb-manager")
+        self.store = Installation(Desktop())
+        self.css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css, 670)
+        self.toast = Adw.ToastOverlay()
+        self.set_content(self.toast)
+        self.split = Adw.OverlaySplitView(min_sidebar_width=208, max_sidebar_width=232,
+                                         sidebar_width_fraction=.25)
+        self.toast.set_child(self.split)
+        self.dirty = False
+        self.loading = True
+        self._sidebar()
+        body = Adw.ToolbarView()
+        self.split.set_content(body)
+        self.title_bar = Adw.WindowTitle()
+        header = Adw.HeaderBar(title_widget=self.title_bar)
+        self.menu = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", tooltip_text="显示侧栏",
+                                     visible=False)
+        self.split.bind_property("show-sidebar", self.menu, "active",
+                                 GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE)
+        header.pack_start(self.menu)
+        self.reset = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="放弃更改")
+        self.reset.connect("clicked", lambda *_: self.reload())
+        header.pack_start(self.reset)
+        self.apply_button = action("应用", self.confirm_apply, css_classes=["suggested-action"])
+        header.pack_end(self.apply_button)
+        body.add_top_bar(header)
+        fold = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 735px"))
+        fold.add_setter(self.split, "collapsed", True)
+        fold.add_setter(self.split, "show-sidebar", False)
+        fold.add_setter(self.menu, "visible", True)
+        self.add_breakpoint(fold)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
+                               transition_duration=140)
+        body.set_content(self.stack)
+        for index, make_page in enumerate((self._themes, self._appearance, self._preview, self._integration)):
+            clamp = Adw.Clamp(maximum_size=610, tightening_threshold=500,
+                              margin_top=18, margin_bottom=24, margin_start=19, margin_end=19)
+            clamp.set_child(make_page())
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=clamp)
+            self.stack.add_named(scroller, str(index))
+        self.nav.connect("row-activated", self._navigate)
+        self.go_to(0)
+        self.reload()
+        self.store.desktop.listen(lambda *_: GLib.idle_add(self.external_change))
+        self.connect("close-request", self.cleanup)
+
+    def cleanup(self, *_):
+        self.library.thumbnails.close()
+        Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
+        return False
+
+    def _sidebar(self):
+        self.tabs = (("view-grid-symbolic", "主题库"),
+                     ("applications-graphics-symbolic", "外观"),
+                     ("view-dual-symbolic", "控件预览"),
+                     ("preferences-system-symbolic", "桌面集成"))
+        panel = Adw.ToolbarView()
+        self.split.set_sidebar(panel)
+        logo = Gtk.Image.new_from_file(str(ROOT / "assets" / f"{APP_ID}.svg"))
+        logo.set_pixel_size(28)
+        brand = Gtk.Box(spacing=9)
+        brand.append(logo)
+        brand.append(Gtk.Label(label="ThemeBridge", css_classes=["tb-heading"]))
+        panel.add_top_bar(Adw.HeaderBar(title_widget=brand))
+        box = column()
+        panel.set_content(box)
+        self.nav = Gtk.ListBox(css_classes=["navigation-sidebar", "tb-nav"], vexpand=True)
+        for icon, name in self.tabs:
+            self.nav.append(pair(icon, name))
+        box.append(self.nav)
+        about = action("关于主题桥", self.about, css_classes=["flat"], margin_bottom=12,
+                       margin_start=12, margin_end=12)
+        about.set_child(pair("help-about-symbolic", "关于主题桥"))
+        box.append(about)
+
+    def go_to(self, index):
+        row = self.nav.get_row_at_index(index)
+        self.nav.select_row(row)
+        self._navigate(self.nav, row)
+
+    def _navigate(self, _nav, row):
+        if row is None:
+            return
+        index = row.get_index()
+        self.title_bar.set_title(self.tabs[index][1])
+        self.stack.set_visible_child_name(str(index))
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
+
+    def _themes(self):
+        self.library = ThemeLibrary(self.changed, lambda: self.go_to(1), self.choose_theme)
+        return self.library
+
+    def choose_theme(self):
+        theme = Gtk.FileFilter(name="ThemeBridge 主题文件（*.tbtheme）")
+        theme.add_suffix("tbtheme")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(theme)
+        dialog = Gtk.FileDialog(title="导入主题", accept_label="导入",
+                                filters=filters, default_filter=theme)
+        dialog.open(self, None, self.theme_chosen)
+
+    def theme_chosen(self, dialog, result):
+        from .core import import_theme
+        try:
+            path = dialog.open_finish(result).get_path()
+            if not path:
+                raise ValueError("请选择本地的 .tbtheme 主题文件。")
+            style = import_theme(Path(path))
+        except GLib.Error as exc:
+            if not any(exc.matches(Gtk.DialogError.quark(), code) for code in
+                       (Gtk.DialogError.CANCELLED, Gtk.DialogError.DISMISSED)):
+                self.error(exc.message)
+            return
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.error(str(exc))
+            return
+        self.library.rebuild(style)
+        self.library.families[self.library.name][0].grab_focus()
+        self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，尚未应用", use_markup=False))
+
+    def _appearance(self):
+        page = column(21)
+        self.style_label = Gtk.Label(css_classes=["tb-heading"], wrap=True,
+                                     wrap_mode=Pango.WrapMode.WORD_CHAR, justify=Gtk.Justification.CENTER)
+        hero = column(10)
+        hero.append(self.library.hero)
+        hero.append(self.style_label)
+        page.append(hero)
+        mode = Adw.PreferencesGroup(title="明暗模式")
+        self.modes = Adw.ToggleGroup(homogeneous=True)
+        for key, name in SCHEMES.items():
+            self.modes.add(Adw.Toggle(name=key, label=name,
+                                      tooltip="使用 GNOME 默认外观" if key == "default" else None))
+        self.modes.connect("notify::active-name", self.changed)
+        mode.add(self.modes)
+        page.append(mode)
+        self.color_label = Gtk.Label(css_classes=["dim-label"])
+        group = Adw.PreferencesGroup(title="强调色", header_suffix=self.color_label)
+        palette = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                              max_children_per_line=9, min_children_per_line=3,
+                              css_classes=["tb-swatches"])
+        self.swatches = {}
+        first = None
+        for key, tone in ACCENTS.items():
+            button = Gtk.ToggleButton(tooltip_text=tone["label"], icon_name="object-select-symbolic",
+                                      css_classes=["tb-tone", "tb-" + key], halign=Gtk.Align.CENTER)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [tone["label"]])
+            if first is None:
+                first = button
+            else:
+                button.set_group(first)
+            button.connect("toggled", self.changed)
+            self.swatches[key] = button
+            palette.insert(button, -1)
+        self.palette = card(palette)
+        group.add(self.palette)
+        self.fixed_row = Adw.ActionRow(title="主题指定的强调色", subtitle="应用时保留 GNOME 的强调色")
+        self.fixed_row.add_prefix(Gtk.Box(css_classes=["tb-fixed-tone"], width_request=28,
+                                          height_request=28, valign=Gtk.Align.CENTER))
+        group.add(self.fixed_row)
+        page.append(group)
+        following = Adw.PreferencesGroup()
+        self.auto = Adw.SwitchRow(title="自动同步 GTK 主题", tooltip_text="跟随 GNOME 的强调色和明暗模式")
+        self.auto.connect("notify::active", self.changed)
+        following.add(self.auto)
+        page.append(following)
+        return page
+
+    def _preview(self):
+        page = column(22)
+        self.badge = Gtk.Label(css_classes=["dim-label"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+        page.append(self.badge)
+        group = Adw.PreferencesGroup()
+        self.preview_rows = {}
+        for key, name in FRAMEWORKS.items():
+            row = Adw.ActionRow(title=name, activatable=True, tooltip_text="在新窗口中预览")
+            row.update_property([Gtk.AccessibleProperty.LABEL], [f"在新窗口中预览 {name}"])
+            row.add_suffix(picture("window-new-symbolic"))
+            row.connect("activated", lambda _, k=key: self.launch(k))
+            group.add(row)
+            self.preview_rows[key] = row
+        page.append(group)
+        return page
+
+    def _integration(self):
+        page = column(24)
+        status = Adw.PreferencesGroup(title="当前桌面")
+        self.gnome = Adw.ActionRow(title="GNOME")
+        self.active = Adw.ActionRow(title="ThemeBridge")
+        status.add(self.gnome)
+        status.add(self.active)
+        page.append(status)
+        self.compiled = Adw.PreferencesGroup(title="本地主题文件")
+        self.files = {}
+        for key, name in FRAMEWORKS.items():
+            row = Adw.ActionRow(title=name)
+            label = Gtk.Label(css_classes=["dim-label"])
+            self.files[key] = label
+            row.add_suffix(label)
+            self.compiled.add(row)
+        page.append(self.compiled)
+        self.restore_button = action("恢复并移除桌面集成", self.confirm_restore,
+                                     css_classes=["destructive-action"], halign=Gtk.Align.CENTER)
+        page.append(self.restore_button)
+        return page
+
+    def reload(self):
+        current = self.store.desktop.current()
+        self.loading = True
+        self.library.select(selected_style(current["gtk-theme"]))
+        self.swatches[current["accent-color"]].set_active(True)
+        self.modes.set_active_name(current["color-scheme"])
+        self.auto.set_active(not self.store.installed or self.store.autostart.is_file())
+        self.loading = False
+        self.refresh()
+        self.update_status()
+
+    def external_change(self):
+        if not self.dirty:
+            self.reload()
+        else:
+            self.update_status()
+        return GLib.SOURCE_REMOVE
+
+    def update_status(self):
+        current = self.store.desktop.current()
+        self.gnome.set_subtitle(GLib.markup_escape_text(" · ".join(
+            (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
+        installed = self.store.installed
+        high_contrast = self.store.desktop.high_contrast
+        status = "已安装" if installed else "尚未应用"
+        if high_contrast:
+            status += " · 高对比度下暂停应用与同步"
+        elif installed:
+            status += " · " + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+        self.active.set_subtitle(status)
+        self.restore_button.set_visible(installed)
+        self.apply_button.set_sensitive(not high_contrast)
+        self.apply_button.set_tooltip_text("高对比度下无法应用主题" if high_contrast else None)
+
+    def changed(self, *_args):
+        if not self.loading:
+            self.refresh()
+
+    def refresh(self):
+        active = next((key for key, button in self.swatches.items() if button.get_active()), None)
+        if not active:
+            return
+        self.accent = active
+        self.style_id = self.library.style_id
+        title = f"{self.library.name} · {CATALOG.families[self.library.name][self.style_id]}"
+        self.style_label.set_label(title)
+        self.scheme = self.modes.get_active_name()
+        self.dark = self.scheme == "prefer-dark"
+        self.fixed = fixed_accent(self.style_id, self.dark)
+        self.palette.set_visible(not self.fixed)
+        self.fixed_row.set_visible(bool(self.fixed))
+        self.auto.set_tooltip_text("跟随 GNOME 的明暗模式" if self.fixed else "跟随 GNOME 的强调色和明暗模式")
+        label = "固定配色" if self.fixed else ACCENTS[self.accent]["label"]
+        self.library.update_preview(self.accent, SCHEMES[self.scheme], self.dark, label)
+        fill = self.fixed or ACCENTS[self.accent]["fill"]
+        selected = CATALOG.resolve(self.style_id)["mix"]["selected"]
+        self.css.load_from_string(CSS + preview_css() + f"""
+        .tb-fixed-tone {{ background-color: {fill}; border-radius: 50%; }}
+        @media (prefers-contrast: no-preference) {{
+          window.tb-manager {{
+            --accent-bg-color: {fill};
+            --accent-fg-color: white;
+          }}
+          window.tb-manager button.suggested-action:not(:disabled) {{
+            background-color: oklab(from {fill} min(l, 0.565 + a * 0.11) a b);
+          }}
+          window.tb-manager .tb-nav > row:selected {{
+            background-color: color-mix(in srgb, {fill} {selected}%, transparent);
+          }}
+        }}
+        """)
+        self.color_label.set_label(self.fixed or label)
+        self.badge.set_label(f'{title} · {label} · {SCHEMES[self.scheme]}')
+        current = self.store.desktop.current()
+        self.dirty = (self.accent != current["accent-color"] or self.scheme != current["color-scheme"]
+                      or self.style_id != selected_style(current["gtk-theme"])
+                      or self.auto.get_active() != (not self.store.installed or self.store.autostart.is_file()))
+        self.reset.set_visible(self.dirty)
+        ready = "就绪" if self.style_id in CATALOG.profiles else "已构建"
+        for key, path in components(BUNDLE, self.accent, self.dark, self.style_id).items():
+            self.files[key].set_label(ready if path.is_file() else "缺少文件")
+
+    def error(self, text):
+        dialog = Adw.AlertDialog(heading="操作未完成", body=text)
+        dialog.add_response("close", "关闭")
+        dialog.present(self)
+
+    def launch(self, key):
+        from .preview import launch
+        try:
+            proc = launch(BUNDLE, key, self.accent, self.dark, self.style_id)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.error(str(exc))
+            return
+        def poll():
+            code = proc.poll()
+            if code is None:
+                return GLib.SOURCE_CONTINUE
+            if code and self.get_visible():
+                self.error(f"{FRAMEWORKS[key]} 预览退出（{code}），请检查对应运行库。")
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add(500, poll)
+
+    def confirm(self, heading, body, label, restore):
+        dialog = Adw.AlertDialog(heading=heading, body=body)
+        dialog.add_response("cancel", "取消")
+        dialog.add_response("ok", label)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        dialog.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE if restore
+                                       else Adw.ResponseAppearance.SUGGESTED)
+        dialog.connect("response", lambda _d, r: self.commit(restore) if r == "ok" else None)
+        dialog.present(self)
+
+    def confirm_apply(self):
+        try:
+            validate(BUNDLE)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.error(str(exc))
+            return
+        sync = "开启 GTK 自动同步" if self.auto.get_active() else "关闭 GTK 自动同步"
+        desc = f"{self.badge.get_label()}\n{sync}"
+        if self.fixed:
+            desc += "\n保留 GNOME 的强调色"
+        if self.store.installed:
+            self.confirm("切换主题？", f"{desc}\n\n部分应用需重新打开。", "应用", False)
+        else:
+            self.confirm("应用到当前用户？", f"{desc}\n\n将安装 ThemeBridge 并更新 GNOME 外观和 GTK 主题。"
+                         "Qt 登录配置将在重新登录后生效。", "应用", False)
+
+    def confirm_restore(self):
+        self.confirm("恢复之前的主题？", "将卸载 ThemeBridge 及其主题和登录配置，保留手动更改。"
+                     "Qt 设置将在重新登录后生效。", "恢复", True)
+
+    def commit(self, restore):
+        first = not self.store.installed
+        try:
+            if restore:
+                self.store.restore()
+            else:
+                self.store.apply(None if self.fixed else self.accent, self.scheme,
+                                 self.auto.get_active(), self.style_id)
+                if self.auto.get_active():
+                    start_watcher(self.store)
+        except (ValueError, RuntimeError, OSError, GLib.Error) as exc:
+            self.error(str(exc))
+            return
+        if restore and ROOT == self.store.runtime:
+            self.close()
+            return
+        self.reload()
+        text = "已恢复原有设置" if restore else "已应用外观"
+        if first or restore:
+            text += "，重新登录后 Qt 环境生效"
+        self.toast.add_toast(Adw.Toast(title=text))
+
+    def about(self):
+        dialog = Adw.AboutDialog(application_name="ThemeBridge", version=__version__,
+            comments="在 GNOME 上统一 GTK 与 Qt 应用的外观。", developer_name="ThemeBridge",
+            application_icon="applications-graphics-symbolic")
+        dialog.present(self)
+
+
+class Manager(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_activate(self):
+        win = self.get_active_window() or Window(self)
+        win.present()

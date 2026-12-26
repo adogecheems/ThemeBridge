@@ -1,0 +1,254 @@
+@import url("tokens.css");
+
+/* Shared with libadwaita. Use its live accent and scheme, leaving high
+ * contrast, status colors and application content backgrounds alone. */
+@media (prefers-contrast: no-preference) {
+  :root {
+    --adw-gtk3-inner-radius: calc(var(--adw-gtk3-token-card-radius) - 1px);
+    --adw-gtk3-bar: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-surface), var(--headerbar-bg-color));
+    --adw-gtk3-strip: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-surface), var(--window-bg-color));
+    --adw-gtk3-hover: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-hover), transparent);
+    --adw-gtk3-selected: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-selected), transparent);
+    --adw-gtk3-pressed: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-selected-hover), transparent);
+    --adw-gtk3-ink: color-mix(in srgb, var(--accent-color) var(--adw-gtk3-token-selected-text), var(--window-fg-color));
+  }
+
+  headerbar.titlebar:not(.flat):not(:backdrop),
+  toolbarview > .top-bar.raised:not(:backdrop),
+  toolbarview > .bottom-bar.raised:not(:backdrop) {
+    background-color: var(--adw-gtk3-bar);
+  }
+  toolbarview > .top-bar:not(.raised):not(:backdrop) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-surface), transparent);
+  }
+  box.primary-toolbar:not(:backdrop),
+  menubar:not(:backdrop),
+  notebook > header:not(:backdrop) {
+    background-color: var(--adw-gtk3-strip);
+  }
+  .sidebar-pane:not(:backdrop) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-surface), var(--sidebar-bg-color));
+  }
+  .navigation-sidebar:not(:backdrop) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--adw-gtk3-token-surface), transparent);
+  }
+  .sidebar-pane .navigation-sidebar:not(:backdrop) { background-color: transparent; }
+
+  /* Both plain GTK 4 and libadwaita use this layer. Keep the geometry of
+   * connected, circular, pill and window-control buttons under toolkit control. */
+  box:not(.linked) > button.text-button:not(.circular):not(.pill):not(.card):not(.osd),
+  grid:not(.linked) > button.text-button:not(.circular):not(.pill):not(.card):not(.osd) {
+    min-height: max(24px, calc(var(--adw-gtk3-token-control-height) - 10px));
+    padding-top: min(5px, calc((var(--adw-gtk3-token-control-height) - 24px) / 2));
+    padding-bottom: min(5px, calc((var(--adw-gtk3-token-control-height) - 24px) / 2));
+    border-radius: var(--adw-gtk3-token-radius);
+  }
+  box:not(.linked) > entry:not(.flat):not(.osd),
+  grid:not(.linked) > entry:not(.flat):not(.osd) {
+    min-height: var(--adw-gtk3-token-control-height);
+    border-radius: var(--adw-gtk3-token-radius);
+  }
+  headerbar.titlebar:not(.default-decoration) {
+    min-height: var(--adw-gtk3-token-bar-height);
+  }
+  popover.menu modelbutton {
+    min-height: calc(var(--adw-gtk3-token-control-height) - 2px);
+    border-radius: var(--adw-gtk3-token-radius);
+  }
+  list.boxed-list, list.content,
+  popover.menu > contents,
+  menubar > item popover.menu popover.menu > contents,
+  notebook.frame,
+  scrolledwindow.frame { border-radius: var(--adw-gtk3-token-card-radius); }
+  list.boxed-list > row:first-child:not(.expander),
+  list.content > row:first-child:not(.expander) {
+    border-top-left-radius: var(--adw-gtk3-token-card-radius);
+    border-top-right-radius: var(--adw-gtk3-token-card-radius);
+  }
+  list.boxed-list > row:last-child:not(.expander),
+  list.content > row:last-child:not(.expander) {
+    border-bottom-left-radius: var(--adw-gtk3-token-card-radius);
+    border-bottom-right-radius: var(--adw-gtk3-token-card-radius);
+  }
+
+  notebook.frame > header.top { border-radius: var(--adw-gtk3-inner-radius) var(--adw-gtk3-inner-radius) 0 0; }
+  notebook.frame > header.bottom { border-radius: 0 0 var(--adw-gtk3-inner-radius) var(--adw-gtk3-inner-radius); }
+  notebook.frame > header.left { border-radius: var(--adw-gtk3-inner-radius) 0 0 var(--adw-gtk3-inner-radius); }
+  notebook.frame > header.right { border-radius: 0 var(--adw-gtk3-inner-radius) var(--adw-gtk3-inner-radius) 0; }
+  notebook.frame > stack {
+    border-radius: var(--adw-gtk3-inner-radius);
+    padding: 3px;
+  }
+  notebook.frame > header.top + stack { border-radius: 0 0 var(--adw-gtk3-inner-radius) var(--adw-gtk3-inner-radius); }
+  notebook.frame > header.left + stack { border-radius: 0 var(--adw-gtk3-inner-radius) var(--adw-gtk3-inner-radius) 0; }
+  notebook > header > tabs > tab:not(.reorderable-page) {
+    margin: 4px 2px;
+    min-height: calc(var(--adw-gtk3-token-control-height) - 6px);
+    padding: 2px 12px;
+    border-radius: var(--adw-gtk3-token-radius);
+  }
+  /* Override the four directional underlines, retaining keyboard focus. */
+  notebook > header > tabs > tab:not(.reorderable-page):hover,
+  notebook > header > tabs > tab:not(.reorderable-page):checked {
+    box-shadow: none;
+  }
+
+  /* Keep column boundaries square. Avoid changing compact data tables. */
+  columnview:not(.data-table) > header > button,
+  treeview.view > header > button {
+    background-color: var(--view-bg-color);
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    min-height: calc(var(--adw-gtk3-token-control-height) - 8px);
+  }
+  columnview > header > button > box,
+  treeview.view > header > button > box {
+    color: color-mix(in srgb, currentColor 90%, transparent);
+    font-size: 0.95rem;
+  }
+  columnview:not(.data-table) > header > button:hover > box,
+  treeview.view > header > button:hover > box { color: currentColor; }
+  columnview:not(.data-table) > header > button:active,
+  treeview.view > header > button:active {
+    background-color: var(--adw-gtk3-pressed);
+  }
+  columnview:not(.data-table) > listview > row > cell {
+    padding-top: calc((var(--adw-gtk3-token-control-height) - 26px) / 2);
+    padding-bottom: calc((var(--adw-gtk3-token-control-height) - 26px) / 2);
+  }
+  /* GTK 4 exposes the complete row, so round it once, outside its cells. */
+  columnview:not(.data-table) > listview > row:not(.separator) {
+    border-radius: var(--adw-gtk3-token-radius);
+  }
+  columnview > listview > row.activatable:hover:not(:selected):not(:disabled) {
+    background-color: var(--adw-gtk3-hover);
+  }
+  columnview > listview > row:selected:not(:disabled),
+  list.content > row:selected:not(.expander):not(:disabled),
+  list.boxed-list > row:selected:not(.expander):not(:disabled) {
+    background-color: var(--adw-gtk3-selected);
+    color: var(--adw-gtk3-ink);
+  }
+  list.content > row:selected:not(.expander):not(:first-child),
+  list.boxed-list > row:selected:not(.expander):not(:first-child) {
+    border-top-left-radius: var(--adw-gtk3-token-radius);
+    border-top-right-radius: var(--adw-gtk3-token-radius);
+  }
+  list.content > row:selected:not(.expander):not(:last-child),
+  list.boxed-list > row:selected:not(.expander):not(:last-child) {
+    border-bottom-left-radius: var(--adw-gtk3-token-radius);
+    border-bottom-right-radius: var(--adw-gtk3-token-radius);
+  }
+  columnview > listview > row:selected:hover:not(:disabled),
+  list.content > row:selected:hover:not(:disabled),
+  list.boxed-list > row:selected:hover:not(:disabled) {
+    background-color: var(--adw-gtk3-pressed);
+  }
+
+  box.vertical > label.heading:not(.error):not(.warning):not(.success):not(:disabled) {
+    color: color-mix(in srgb, var(--accent-color) 78%, var(--window-fg-color));
+  }
+
+  .navigation-sidebar > row.activatable:hover,
+  .navigation-sidebar > child.activatable:hover,
+  .navigation-sidebar > flowboxchild:hover,
+  list.boxed-list > row.activatable:not(:selected):hover,
+  list.content > row.activatable:not(:selected):hover,
+  notebook > header > tabs > tab:hover,
+  tabbar tabbox:not(.single-tab) tab:hover,
+  popover.menu modelbutton:hover,
+  popover.menu modelbutton:selected,
+  menubar > item:selected,
+  columnview:not(.data-table) > header > button:hover:not(:active),
+  treeview.view > header > button:hover:not(:active) {
+    background-color: var(--adw-gtk3-hover);
+  }
+
+  .navigation-sidebar > row:selected:not(:disabled),
+  .navigation-sidebar > child:selected:not(:disabled),
+  .navigation-sidebar > flowboxchild:selected:not(:disabled),
+  notebook > header > tabs > tab:checked:not(:disabled),
+  tabbar tabbox:not(.single-tab) tab:selected {
+    background-color: var(--adw-gtk3-selected);
+    color: var(--adw-gtk3-ink);
+  }
+  .navigation-sidebar > row.activatable:active,
+  .navigation-sidebar > child.activatable:active,
+  .navigation-sidebar > flowboxchild:active,
+  list.boxed-list > row.activatable:not(:selected):active,
+  list.content > row.activatable:not(:selected):active,
+  .navigation-sidebar > row.activatable:selected:hover,
+  .navigation-sidebar > child.activatable:selected:hover,
+  .navigation-sidebar > flowboxchild:selected:hover,
+  notebook > header > tabs > tab:checked:hover,
+  tabbar tabbox:not(.single-tab) tab:selected:hover,
+  popover.menu modelbutton:active {
+    background-color: var(--adw-gtk3-pressed);
+  }
+
+  /* Cap OKLab lightness for white text, allowing for the difference in
+   * luminance between red and green hues. Keep darker accents unchanged. */
+  button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled),
+  menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button {
+    background-color: oklab(from var(--accent-bg-color) min(l, 0.565 + a * 0.11) a b);
+  }
+  button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover,
+  menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button:hover {
+    background-image: image(rgb(0 0 0 / 9%));
+  }
+  button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active,
+  menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button:active {
+    background-image: image(rgb(0 0 0 / 18%));
+  }
+
+  :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
+    button:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, color-mix(in srgb, currentColor 8%, transparent));
+  }
+  :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked {
+    background-color: var(--adw-gtk3-selected);
+  }
+  :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked:hover,
+  :not(header):not(.suggested-action):not(.destructive-action):not(.osd) >
+    button:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active {
+    background-color: var(--adw-gtk3-pressed);
+  }
+
+  scale:not(.osd):not(:disabled) > trough,
+  progressbar:not(.osd):not(:disabled) > trough {
+    background-color: color-mix(in srgb, var(--accent-color) 16%, transparent);
+  }
+  /* Use the same 14px gutter as GTK 3 for permanent scrollbars. */
+  scrollbar.vertical:not(.overlay-indicator) > range > trough {
+    margin-left: 3px;
+    margin-right: 3px;
+  }
+  scrollbar.horizontal:not(.overlay-indicator) > range > trough {
+    margin-top: 3px;
+    margin-bottom: 3px;
+  }
+  /* Paint a 4px thumb at rest without changing the cross-axis allocation. */
+  scrollbar.vertical:not(.overlay-indicator):not(:hover) > range > trough > slider:not(:hover):not(:active) {
+    min-width: 4px;
+    border-left-width: 10px;
+    border-right-width: 10px;
+  }
+  scrollbar.horizontal:not(.overlay-indicator):not(:hover) > range > trough > slider:not(:hover):not(:active) {
+    min-height: 4px;
+    border-top-width: 10px;
+    border-bottom-width: 10px;
+  }
+  scrollbar.overlay-indicator.vertical:not(.hovering) > range > trough > slider { min-width: 4px; }
+  scrollbar.overlay-indicator.horizontal:not(.hovering) > range > trough > slider { min-height: 4px; }
+  scrollbar > range > trough > slider:not(:disabled) {
+    background-color: color-mix(in srgb, var(--window-fg-color) 42%, transparent);
+  }
+  scrollbar:hover > range > trough > slider:not(:disabled),
+  scrollbar > range > trough > slider:not(:disabled):hover {
+    background-color: color-mix(in srgb, var(--accent-color) 55%, transparent);
+  }
+  scrollbar > range > trough > slider:not(:disabled):active {
+    background-color: color-mix(in srgb, var(--accent-color) 78%, transparent);
+  }
+}

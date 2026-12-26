@@ -1,0 +1,29 @@
+// Generated from tokens.json and styles.json by tools/tokens.py. Do not edit.
+@use 'sass:list';
+@use 'sass:map';
+
+$palette: (
+  'blue': (#3584e4, #0461be, #81d0ff),
+  'teal': (#2190a4, #007184, #7bdff4),
+  'green': (#3a944a, #15772e, #8de698),
+  'yellow': (#c88800, #905300, #ffc057),
+  'orange': (#ed5b00, #b62200, #ff9c5b),
+  'red': (#e62d42, #c00023, #ff888c),
+  'pink': (#d56199, #a2326c, #ffa0d8),
+  'purple': (#9141ac, #8939a4, #fba7ff),
+  'slate': (#6f8396, #526678, #bbd1e5),
+);
+$colors: map.get($palette, '@ACCENT@');
+$fill: list.nth($colors, 1);
+$light: list.nth($colors, 2);
+$dark: list.nth($colors, 3);
+
+$radius: 9px;
+$card-radius: 12px;
+$control-height: 34px;
+$bar-height: 46px;
+$surface: 6;
+$hover: 12;
+$selected: 22;
+$selected-hover: 28;
+$selected-text: 58;

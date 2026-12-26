@@ -1,0 +1,85 @@
+@use '../modules' as *;
+
+@forward 'views';
+
+label {
+  caret-color: currentColor; // this shouldn't be needed.
+
+  &.separator {
+    @extend .dim-label;
+  }
+
+  &:selected { @extend %nobg_selected_items; }
+
+  selection { @extend %text_selection; }
+
+  &:disabled {
+    color: $disabled_fg_color;
+
+    button & { color: inherit; }
+
+    &:backdrop {
+      color: $disabled_fg_color;
+
+      button & { color: inherit; }
+    }
+
+    selection { color: $disabled_fg_color; }
+  }
+
+  &.error {
+    color: $error_color;
+    &:disabled { color: gtkalpha($error_color, $disabled_opacity); }
+    &:disabled:backdrop { color: gtkalpha($error_color, 0.4); }
+  }
+}
+
+assistant {
+  &.csd .sidebar { border-top-style: none; }
+  .sidebar label { padding: 6px 12px; }
+  .sidebar label.highlight { background-color: $selected_color; }
+}
+
+.dim-label {
+  opacity: 0.55;
+  text-shadow: none;
+}
+
+.large-title {
+  font-weight: 300;
+  font-size: 24pt;
+}
+.title-1 {
+  font-weight: 800;
+  font-size: 1.81em;
+}
+.title-2 {
+  font-weight: 800;
+  font-size: 1.36em;
+}
+.title-3 {
+  font-weight: 700;
+  font-size: 1.36em;
+}
+.title-4 {
+  font-weight: 700;
+  font-size: 1.18em;
+}
+.heading {
+  font-weight: 700;
+}
+
+box.vertical > label.heading:not(.error):not(.warning):not(.success):not(:disabled) {
+  color: $heading_ink;
+}
+.body {
+  font-weight: 400;
+}
+.caption-heading {
+  font-weight: 700;
+  font-size: .82em;
+}
+.caption {
+  font-weight: 400;
+  font-size: .82em;
+}

@@ -1,0 +1,157 @@
+@use 'sass:color';
+@use 'accent';
+@use 'settings' as *;
+@use 'functions' as *;
+@use 'palette' as *;
+@use 'defaults' as *;
+
+// Some named colors from _defaults.scss
+$window_bg_color: gtkcolor(window_bg_color);
+$window_fg_color: gtkcolor(window_fg_color);
+$view_bg_color: gtkcolor(view_bg_color);
+$view_fg_color: gtkcolor(view_fg_color);
+$accent_bg_color: gtkcolor(accent_bg_color);
+$accent_fg_color: gtkcolor(accent_fg_color);
+$accent_color: gtkcolor(accent_color);
+$headerbar_bg_color: gtkcolor(headerbar_bg_color);
+$headerbar_fg_color: gtkcolor(headerbar_fg_color);
+$headerbar_border_color: gtkcolor(headerbar_border_color);
+$headerbar_backdrop_color: gtkcolor(headerbar_backdrop_color);
+$headerbar_shade_color: gtkcolor(headerbar_shade_color);
+$headerbar_darker_shade_color: gtkcolor(headerbar_darker_shade_color);
+$card_bg_color: gtkcolor(card_bg_color);
+$card_fg_color: gtkcolor(card_fg_color);
+$card_shade_color: gtkcolor(card_shade_color);
+$popover_bg_color: gtkcolor(popover_bg_color);
+$popover_fg_color: gtkcolor(popover_fg_color);
+$popover_shade_color: gtkcolor(popover_shade_color);
+$dialog_bg_color: gtkcolor(dialog_bg_color);
+$dialog_fg_color: gtkcolor(dialog_fg_color);
+$warning_bg_color: gtkcolor(warning_bg_color);
+$warning_fg_color: gtkcolor(warning_fg_color);
+$warning_color: gtkcolor(warning_color);
+$error_bg_color: gtkcolor(error_bg_color);
+$error_fg_color: gtkcolor(error_fg_color);
+$error_color: gtkcolor(error_color);
+$success_bg_color: gtkcolor(success_bg_color);
+$success_fg_color: gtkcolor(success_fg_color);
+$success_color: gtkcolor(success_color);
+$destructive_bg_color: gtkcolor(destructive_bg_color);
+$destructive_fg_color: gtkcolor(destructive_fg_color);
+$destructive_color: gtkcolor(destructive_color);
+$sidebar_bg_color: gtkcolor(sidebar_bg_color);
+$sidebar_fg_color: gtkcolor(sidebar_fg_color);
+$sidebar_backdrop_color: gtkcolor(sidebar_backdrop_color);
+$sidebar_border_color: gtkcolor(sidebar_border_color);
+$sidebar_shade_color: gtkcolor(sidebar_shade_color);
+
+// Extra colors not defined in _defaults.scss
+$caret_color: if(sass($variant == 'light'): gtkshade($view_fg_color, 1.05); else: gtkshade($view_fg_color, 0.97));
+$border_color: gtkalpha(currentColor, .15);
+$borders_color: gtkmix(currentColor, $window_bg_color, 15%);
+$selected_borders_color: if(sass($variant == 'light'): gtkmix(black, $accent_bg_color, 15%); else: gtkmix(black, $accent_bg_color, 30%));
+
+// Use the standalone accent for text. Mix in more foreground on tinted
+// selections, where the background is closer to the accent itself.
+$heading_ink: gtkmix($accent_color, $window_fg_color, 78%);
+$selected_ink: gtkmix($accent_color, $window_fg_color, accent.$selected-text * 1%);
+$toolbar_color: gtkmix($accent_bg_color, $window_bg_color, accent.$surface * 1%);
+
+// View selection colors (for most rows and icons etc)
+$view_hover_color: gtkalpha($accent_bg_color, accent.$hover * .01);
+$view_active_color: gtkalpha($accent_bg_color, .17);
+$view_selected_color: gtkalpha($accent_bg_color, accent.$selected * .01);
+$view_selected_hover_color: gtkalpha($accent_bg_color, accent.$selected-hover * .01);
+$view_selected_active_color: gtkalpha($accent_bg_color, .32);
+
+// libadwaita button colors (only used on a few selected elements)
+$adw_button: gtkalpha(currentColor, .1);
+$adw_button_hover: gtkalpha($accent_bg_color, .16);
+$adw_button_active: gtkalpha($accent_bg_color, .30);
+$adw_button_checked: gtkalpha($accent_bg_color, .23);
+$adw_button_checked_hover: gtkalpha($accent_bg_color, .29);
+$adw_button_checked_active: gtkalpha($accent_bg_color, .35);
+
+// These are mostly used for tabs and lists
+$hover_color: $view_hover_color;
+$active_color: gtkalpha($accent_bg_color, .26);
+$selected_color: $view_selected_color;
+$selected_hover_color: $view_selected_hover_color;
+$selected_active_color: $view_selected_active_color;
+
+// For scales and progressbars
+$trough_color: gtkalpha($accent_color, .16);
+$progress_bg_color: $accent_bg_color;
+$progress_border_color: $selected_borders_color;
+$slider_color: gtkmix(white, $view_bg_color, 80%);
+$slider_hover_color: white;
+
+// Switches & check/radio buttons
+$switch_color: gtkalpha(currentColor, .15);
+$switch_hover_color: gtkalpha(currentColor, .2);
+$checkradio_bg_color: $accent_bg_color;
+$checkradio_fg_color: $accent_fg_color;
+$checkradio_borders_color: if(sass($variant == 'light'): gtkmix(black, $checkradio_bg_color, 20%); else: gtkmix(black, $checkradio_bg_color, 40%));
+
+// OSD
+$osd_fg_color: rgba(255,255,255,0.9);
+$osd_text_color: white;
+$osd_bg_color: rgba(0,0,0,0.7);
+$osd_disabled_bg_color: rgba(0,0,0,0.5);
+$osd_disabled_fg_color: rgba(255,255,255,0.5);
+$osd_borders_color: rgba(0,0,0,0.9);
+
+// disabled state derived colors
+$disabled_fg_color: gtkalpha($window_fg_color, $disabled_opacity);
+$disabled_bg_color: gtkmix($window_bg_color, $view_bg_color, 60%);
+$disabled_borders_color: $border_color;
+
+// Backdrop colors
+$backdrop_base_color: $window_bg_color;
+$backdrop_text_color: gtkmix($view_fg_color, $backdrop_base_color, 50%);
+$backdrop_bg_color: $window_bg_color;
+$backdrop_fg_color: gtkmix($window_fg_color, $backdrop_bg_color, 50%);
+$backdrop_disabled_color: gtkmix($backdrop_fg_color, $backdrop_bg_color, 50%);
+$backdrop_selected_fg_color: if(sass($variant == 'light'): $backdrop_base_color; else: $backdrop_text_color);
+$backdrop_borders_color: if(sass($variant == 'light'): gtkmix(currentColor, $window_bg_color, 19%); else: gtkmix(currentColor, $window_bg_color, 27%));
+$backdrop_dark_fill: gtkmix($backdrop_borders_color, $backdrop_bg_color, 70%);
+
+// scrollbar
+$scrollbar_bg_color: $view_bg_color;
+$scrollbar_slider_color: gtkalpha($window_fg_color, .42);
+$scrollbar_slider_hover_color: gtkalpha($accent_color, .55);
+$scrollbar_slider_active_color: gtkalpha($accent_color, .78);
+
+// titlebuttons
+$titlebutton_color: gtkalpha(currentColor, .1);
+$titlebutton_hover_color: $selected_color;
+$titlebutton_active_color: $selected_active_color;
+$titlebutton_backdrop: $titlebutton_color;
+$titlebutton_backdrop_hover: $titlebutton_hover_color;
+
+// Misc
+$shadow_color: transparentize(black, 0.9);
+$tooltip_border_color: rgba(255,255,255,0.1);
+$link_color: $accent_color;
+$link_visited_color: gtkmix($link_color, $view_fg_color, 80%);
+$borders_edge: if(sass($variant == 'light'): gtkalpha(white, 0.5); else: gtkalpha($window_fg_color, 0.07));
+$top_hilight: $borders_edge;
+$alt_borders_color: if(sass($variant == 'light'): gtkmix(black, $window_bg_color, 24%); else: gtkmix(black, $window_bg_color, 18%));
+// GTK 3 lacks relative colors. Find the least black needed by white text
+// for this preset while keeping the fill tied to the named accent at runtime.
+@function suggested_shade() {
+  @for $step from 0 through 100 {
+    $weight: $step * 1%;
+    @if color.channel(color.mix(black, accent.$fill, $weight), "y", $space: xyz) <= .181 {
+      @return $weight;
+    }
+  }
+}
+$suggested_button_color: gtkmix(black, $accent_bg_color, suggested_shade());
+$suggested_bg_color: $accent_bg_color;
+$suggested_border_color: $selected_borders_color;
+$drop_target_color: $accent_bg_color;
+
+// XFCE
+$panel_bg_color: gtkcolor(panel_bg_color);
+$panel_fg_color: gtkcolor(panel_fg_color);

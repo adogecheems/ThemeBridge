@@ -1,0 +1,52 @@
+# ThemeBridge 的主题与变体
+
+主题库内置 Adwaita 的标准（`standard`）、标准增强（`enhanced`）和柔和（`soft`）三种变体。“外观”页单独编辑强调色和明暗偏好。预览、命令行和应用操作通过相同的变体标识找到引擎参数。
+
+## 四个独立选择
+
+| 选择 | 示例 | 存储和用途 |
+| --- | --- | --- |
+| 主题 | Adwaita | `styles.json` 的 `family`，用于在主题库中分组 |
+| 变体 | 柔和 | `variant` 是显示名，配置键 `soft` 是稳定标识 |
+| 强调色 | 粉色 | GNOME 的 `accent-color`，支持九个枚举值 |
+| 明暗偏好 | 深色 | GNOME 的 `color-scheme`。构建时只有浅色与深色两种资源，默认和偏好浅色共用浅色资源 |
+
+同一个变体只需要一份定义。示例中的组合使用 `ThemeBridge-soft-pink-dark` 作为 GTK 主题名。把粉色换为绿色后，名称变为 `ThemeBridge-soft-green-dark`，控件尺寸保持不变。默认的 `enhanced` 继续使用早期的 `ThemeBridge-pink-dark` 命名方式。
+
+## 数据如何流动
+
+1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础设计参数](../tokens.json)及[变体注册表](../styles.json)。校验标识、尺寸、颜色、重复字段和同一主题下的重名变体。每个变体分别覆盖 `metrics` 与 `mix`，其余字段继承基础值。
+2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时写出 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
+3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。只有一套主题时，整行展示当前变体的预览。存在多套主题时，显示主题选择器并记住各自的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
+4. **应用**　[部署层](../themebridge/install.py) 检查主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径和 GNOME 设置。从已安装的管理器切换时复用已有资源。旧文件发生冲突会停止覆盖。恢复根据原始设置和受管文件记录执行。
+5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 增强样式使用所选变体的参数和应用的实时强调色。Qt Widgets 和 Quick 共用 [Qt 主题核心](../engines/QtAdwaita/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
+6. **联动**　[同步服务](../themebridge/sync.py) 按需监听 GNOME 偏好，保留风格标识，只切换 GTK 的配色和明暗版本。手动选择其他 GTK 主题、高对比度开启或移除集成时，不会强制切回来。
+
+## 预览如何渲染
+
+[缩略图管理器](../themebridge/thumbnails.py) 为当前配色启动独立的 [GTK 4 与 libadwaita 渲染进程](../themebridge/samples/thumbnail.py)。进程通过 `ADW_DEBUG_ACCENT_COLOR` 指定草稿强调色，用 `Adw.StyleManager` 选择明暗模式，在系统 libadwaita 的基础上逐个加载变体的 `accent-widgets.css` 和 `tokens.css`。每个变体渲染后立即移除其样式，避免不同变体互相影响。
+
+主题库和外观页共用 `Adw.ToolbarView` 与 `Adw.HeaderBar` 组成的播放器快照。变体卡片用 `Gtk.Entry`、按钮和选中的 `Adw.ActionRow` 展示圆角、间距和选区。渲染器只映射子控件，顶层窗口始终隐藏。GTK 将控件写入 `Gtk.Snapshot`，再由 GSK 按两倍分辨率输出。整个过程不截取桌面，也不改动 GNOME 设置。
+
+每次更换强调色或明暗模式，管理器优先渲染当前变体，随后补齐其余变体。快速切换会取消旧请求，已生成的小图缓存在窗口专用的临时目录中，关闭窗口时清理。缺少增强样式或渲染失败时显示缺图图标，仍可选择主题。要比较其他框架的实际效果，可在“控件预览”中分别启动[独立示例](../themebridge/preview.py)。
+
+## 增加一项内置变体
+
+在 `styles.json` 的顶层加入一个唯一条目。以下示例仅用于说明格式。
+
+```json
+{
+  "adwaita-roomy": {
+    "family": "Adwaita",
+    "variant": "宽松",
+    "name": "Adwaita Roomy",
+    "description": "加大按钮高度，保留原来的圆角。",
+    "metrics": {"controlHeight": 38, "barHeight": 50},
+    "mix": {"surface": 8}
+  }
+}
+```
+
+用新的 `family` 值即可创建另一组变体。运行 `python3 tools/build.py` 和 `python3 tools/build.py --check` 后使用 `./bin/themebridge styles` 查看，或用 `./bin/themebridge preview gtk4 --style adwaita-roomy` 验证。要让已安装的版本更新，请从新构建的源码目录启动管理器并应用一次。
+
+目前可配置的差异包括圆角、标准控件与标题栏高度、背景染色和交互状态混色。例如，标准和标准增强都继承基础尺寸，标准将工具栏染色比例设为 0%，选区背景的强调色比例从 22% 降至 14%。改变控件结构、行为或动画需要进一步调整对应引擎。项目暂不导入第三方 GTK、Kvantum 或其他主题包。

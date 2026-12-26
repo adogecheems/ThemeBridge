@@ -1,0 +1,4 @@
+module QtAdwaita.Theme
+plugin qtadwaitatheme
+typeinfo plugins.qmltypes
+depends QtQuick

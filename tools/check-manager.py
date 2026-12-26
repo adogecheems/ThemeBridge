@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Isolated smoke test. Use xvfb-run for a headless session."""
+import io
+import os
+from pathlib import Path
+import subprocess
+import shutil
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+
+import cairo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def run():
+    from themebridge.gui import Manager
+    from gi.repository import Adw, Gio, Gtk, GLib, Gdk
+    from themebridge.core import Desktop, ACCENTS, CATALOG, SCHEMES, STYLES, FRAMEWORKS, theme_name
+
+    assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
+    settings = Desktop()
+    settings.write({"accent-color": "pink", "color-scheme": "default"})
+    initial = settings.explicit()
+    app = Manager()
+    app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
+    app.register()
+    gtk_settings = Gtk.Settings.get_default()
+    gtk_settings.set_property("gtk-enable-animations", False)
+    app.activate()
+    win = app.get_active_window()
+    assert win.store.runtime.is_relative_to(Path.home())
+
+    def wait_for(condition, timeout=15):
+        ctx = GLib.MainContext.default()
+        deadline = time.monotonic() + timeout
+        while not condition():
+            assert time.monotonic() < deadline, "Manager did not settle"
+            while ctx.pending():
+                ctx.iteration(False)
+            time.sleep(.005)
+
+    def flush(label=None):
+        wait_for(lambda: not win.library.thumbnails.source)
+        deadline = time.monotonic() + .18
+        wait_for(lambda: time.monotonic() >= deadline)
+        if label and os.getenv("TB_SCREENSHOTS"):
+            from gi.repository import GdkX11
+            dest = Path(os.environ["TB_SCREENSHOTS"])
+            dest.mkdir(exist_ok=True, parents=True)
+            xid = GdkX11.X11Surface.get_xid(win.get_surface())
+            subprocess.run(["import", "-window", str(xid), str(dest / f"{label}.png")], check=True)
+
+    if gtk_settings.find_property("gtk-accent-color"):
+        tone = Gdk.RGBA()
+        tone.parse(ACCENTS["pink"]["fill"])
+        gtk_settings.set_property("gtk-accent-color", tone)
+    flush("library")
+
+    previews = win.library.thumbnails
+
+    def snapshot(style):
+        family = CATALOG.family_of(style)
+        assert win.style_id == style and win.library.name == family
+        assert win.library.buttons[style][0].get_active()
+        button, example = win.library.families[family]
+        texture = example.shot.get_paintable()
+        assert texture is win.library.hero.shot.get_paintable() is previews.images[style][0]
+        assert win.library.buttons[style][1].shot.get_paintable() is previews.images[style][1]
+        if len(CATALOG.families) == 1:
+            assert button is None and example.get_width() == win.library.get_width()
+        else:
+            assert button.get_active()
+            assert abs(example.get_width() * .6 - example.get_height()) <= 1
+        assert isinstance(texture, Gdk.Texture)
+        png = texture.save_to_png_bytes().get_data()
+        # The real switch and slider must use the requested GTK accent.
+        surface = cairo.ImageSurface.create_from_png(io.BytesIO(png))
+        pixel = int("ff" + ACCENTS[win.accent]["fill"][1:], 16).to_bytes(4, sys.byteorder)
+        assert bytes(surface.get_data()).count(pixel) > 100
+        return png
+
+    assert set(previews.images) == set(STYLES)
+    assert win.library.families.keys() == CATALOG.families.keys()
+    assert win.library.buttons.keys() == CATALOG.families["Adwaita"].keys()
+    # Additional variants can share a visual profile. Compare only the built-ins.
+    builtins = ("standard", "enhanced", "soft")
+    for size in (0, 1):
+        assert len({previews.images[key][size].save_to_png_bytes().get_data()
+                    for key in builtins}) == len(builtins)
+    pink = snapshot("enhanced")
+    # Cancel an active worker, then recover from a missing bundle using the cache.
+    win.swatches["green"].set_active(True)
+    wait_for(lambda: previews.process, timeout=3)
+    worker = previews.process
+    with patch("themebridge.thumbnails.BUNDLE", Path.home() / "missing"):
+        win.swatches["purple"].set_active(True)
+        assert worker.poll() is not None
+        assert win.library.hero.missing.get_visible() and not previews.source
+        assert win.library.hero.shot.get_paintable() is None
+    win.swatches["pink"].set_active(True)
+    assert not previews.source and pink == snapshot("enhanced")
+    assert initial == settings.explicit()
+    win.library.buttons["standard"][0].set_active(True)
+    flush("standard")
+    standard = snapshot("standard")
+    assert standard != pink and not win.library.buttons["enhanced"][0].get_active()
+    win.library.next.emit("activated")
+    flush("appearance")
+    assert win.stack.get_visible_child_name() == "1"
+    assert win.style_label.get_label() == "Adwaita · 标准"
+    win.modes.set_active_name("prefer-dark")
+    flush()
+    assert win.accent == "pink" and snapshot("standard") != standard
+    win.swatches["teal"].set_active(True)
+    flush()
+    win.go_to(0)
+    assert (win.style_id, win.accent, win.dark) == ("standard", "teal", True)
+    snapshot("standard")
+    assert win.dirty and initial == settings.explicit()
+    win.reset.emit("clicked")
+    assert not win.dirty and initial == settings.explicit() and snapshot("enhanced") == pink
+    win.library.next.emit("activated")
+    for accent in ACCENTS:
+        win.swatches[accent].set_active(True)
+        for scheme in SCHEMES:
+            win.modes.set_active_name(scheme)
+            assert win.accent == accent and win.scheme == scheme
+    win.go_to(0)
+    for style in STYLES:
+        win.library.select(style)
+        assert win.style_id == style
+    win.library.select("enhanced")
+    win.library.buttons["soft"][0].set_active(True)
+    win.library.next.emit("activated")
+    assert win.style_id == "soft"
+    win.swatches["teal"].set_active(True)
+    win.modes.set_active_name("prefer-dark")
+    assert win.swatches["teal"].grab_focus()
+    assert win.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    assert win.dirty and not win.store.installed
+    app.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+    flush("dark")
+    assert pink != snapshot("soft")
+    win.go_to(0)
+    for name, (button, _) in win.library.families.items():
+        if name != "Adwaita":
+            remembered = win.library.memory[name]
+            button.set_active(True)
+            assert (win.style_id, win.accent, win.dark) == (remembered, "teal", True)
+            win.library.families["Adwaita"][0].set_active(True)
+    assert (win.style_id, win.accent, win.dark) == ("soft", "teal", True)
+    assert win.library.buttons["soft"][0].grab_focus()
+    for index, name in ((2, "preview"), (3, "integration"), (0, "library-soft")):
+        win.nav.select_row(win.nav.get_row_at_index(index))
+        win.nav.emit("row-activated", win.nav.get_selected_row())
+        flush(name)
+        assert win.stack.get_visible_child_name() == str(index)
+        if name == "preview":
+            with patch.object(win, "launch") as launch:
+                for key in FRAMEWORKS:
+                    win.preview_rows[key].emit("activated")
+                    launch.assert_called_with(key)
+    win.set_default_size(362, 690)
+    flush("narrow")
+    assert win.split.get_collapsed() and win.menu.get_visible()
+    win.menu.set_active(True)
+    flush()
+    assert win.split.get_show_sidebar()
+    win.nav.emit("row-activated", win.nav.get_selected_row())
+    flush()
+    assert not win.split.get_show_sidebar()
+    win.apply_button.emit("clicked")
+    flush("dialog")
+    dialog = win.get_visible_dialog()
+    assert dialog.get_default_response() == "cancel"
+    dialog.close()
+    flush()
+    assert initial == settings.explicit() and not win.store.installed
+    settings.a11y.set_boolean("high-contrast", True)
+    if gtk_settings.find_property("gtk-interface-contrast"):
+        gtk_settings.set_property("gtk-interface-contrast", Gtk.InterfaceContrast.MORE)
+    flush("contrast")
+    assert not win.apply_button.get_sensitive()
+    settings.a11y.set_boolean("high-contrast", False)
+    if gtk_settings.find_property("gtk-interface-contrast"):
+        gtk_settings.reset_property("gtk-interface-contrast")
+    flush()
+
+    def confirm():
+        # Emitting "response" alone would leave the modal dialog on the stack.
+        dialog = win.get_visible_dialog()
+        assert dialog.get_default_response() == dialog.get_close_response() == "cancel"
+        dialog.set_close_response("ok")
+        dialog.close()
+        flush()
+        assert win.get_visible_dialog() is None
+
+    win.apply_button.emit("clicked")
+    flush()
+    confirm()
+    assert win.store.installed and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
+    if shutil.which("desktop-file-validate"):
+        subprocess.run(["desktop-file-validate", win.store.launcher, win.store.autostart], check=True)
+    win.restore_button.emit("clicked")
+    flush("restore")
+    confirm()
+    assert initial == settings.explicit() and not win.store.installed
+    win.close()
+    assert not previews.root.exists()
+    print("Manager: native thumbnails, cancellation, fallback, cache, draft, keyboard, navigation,"
+          " narrow window, high contrast, apply and restore OK")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as home:
+        os.environ.update(HOME=home, GSETTINGS_BACKEND="memory", GTK_A11Y="none",
+                          DBUS_SESSION_BUS_ADDRESS="disabled:", GSK_RENDERER="cairo")
+        for name in ("CONFIG", "DATA", "CACHE", "STATE"):
+            os.environ[f"XDG_{name}_HOME"] = home + "/" + name.lower()
+        for key in ("GTK_MODULES", "GTK_THEME"):
+            os.environ.pop(key, None)
+        run()

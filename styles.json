@@ -1,0 +1,43 @@
+{
+  "standard": {
+    "family": "Adwaita",
+    "variant": "标准",
+    "name": "Adwaita Standard",
+    "description": "保留原生比例，工具栏不染色，选区使用淡色背景和常规文字。",
+    "metrics": {},
+    "mix": {
+      "surface": 0,
+      "hover": 7,
+      "selected": 14,
+      "selectedHover": 19,
+      "selectedText": 0
+    }
+  },
+  "enhanced": {
+    "family": "Adwaita",
+    "variant": "标准增强",
+    "name": "Adwaita Enhanced",
+    "description": "保留原生比例，以强调色突出选区和导航。",
+    "metrics": {},
+    "mix": {}
+  },
+  "soft": {
+    "family": "Adwaita",
+    "variant": "柔和",
+    "name": "Adwaita Soft",
+    "description": "圆润的边角和更宽松的间距，适合阅读与触控。",
+    "metrics": {
+      "radius": 14,
+      "cardRadius": 18,
+      "controlHeight": 40,
+      "barHeight": 52
+    },
+    "mix": {
+      "surface": 13,
+      "hover": 9,
+      "selected": 17,
+      "selectedHover": 23,
+      "selectedText": 50
+    }
+  }
+}

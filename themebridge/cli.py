@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import os
+import sys
+
+from gi.repository import GLib
+
+from . import __version__
+from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
+                   STYLES, import_theme, selected_style)
+from .install import Installation
+from .sync import start_watcher, watch
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="themebridge", description="ThemeBridge · GNOME 桌面主题管理器")
+    p.add_argument("--version", action="version", version=__version__)
+    commands = p.add_subparsers(dest="command")
+    commands.add_parser("gui", help="打开图形管理器（默认）")
+    commands.add_parser("styles", help="列出内置和已导入的风格及控件尺寸")
+    add = commands.add_parser("import", help="导入主题配置，不更改桌面外观")
+    add.add_argument("file", metavar="FILE.tbtheme", help="ThemeBridge 主题文件")
+    commands.add_parser("status", help="查看桌面设置和主题包状态")
+    preview = commands.add_parser("preview", help="在隔离环境中预览原生控件")
+    preview.add_argument("framework", choices=FRAMEWORKS)
+    apply = commands.add_parser("apply", help="为当前用户安装或更新主题并应用设置")
+    for command in (preview, apply):
+        command.add_argument("--style", choices=STYLES, help="风格，省略时保留当前风格")
+        command.add_argument("--accent", choices=ACCENTS, help="强调色，省略时保留 GNOME 设置")
+        command.add_argument("--scheme", choices=SCHEMES, help="外观模式，省略时保留 GNOME 设置")
+    apply.add_argument("--no-sync", action="store_true", help="关闭自动切换 GTK 主题")
+    commands.add_parser("restore", help="恢复之前的设置并移除本程序部署的文件")
+    commands.add_parser("sync", help="根据 GNOME 当前设置切换一次 GTK 主题")
+    commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
+    return p
+
+
+def main():
+    args = parser().parse_args()
+    try:
+        if args.command in (None, "gui"):
+            from .gui import Manager
+            return Manager().run([sys.argv[0]])
+        if args.command == "import":
+            style = import_theme(args.file)
+            print(f"主题库已包含“{CATALOG.family_of(style)}”。预览可使用 --style {style}")
+            return 0
+        if args.command == "styles":
+            for family, variants in CATALOG.families.items():
+                print(family)
+                for key, name in variants.items():
+                    metrics = CATALOG.resolve(key)["metrics"]
+                    print(f"  {key:14} {name} · 控件 {metrics['controlHeight']} px · 圆角 {metrics['radius']} px")
+            return 0
+        app = Installation(Desktop())
+        current = app.desktop.current()
+        if args.command == "status":
+            print("GNOME", current["accent-color"], current["color-scheme"])
+            entry = CATALOG.identify(current["gtk-theme"])
+            print("风格", STYLES[entry[0]]["name"] if entry else "未选用 ThemeBridge 风格")
+            print("GTK", current["gtk-theme"])
+            print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
+            print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
+            print("ThemeBridge", "已安装" if app.installed else "未安装")
+            print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
+            validate(BUNDLE)
+            print("主题包检查通过", BUNDLE)
+        elif args.command == "preview":
+            from .preview import launch
+            return launch(BUNDLE, args.framework,
+                          args.accent or current["accent-color"],
+                          (args.scheme or current["color-scheme"]) == "prefer-dark",
+                          args.style or selected_style(current["gtk-theme"])).wait()
+        elif args.command == "apply":
+            target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
+            if not args.no_sync:
+                start_watcher(app)
+            print(f"已应用 {target}。首次安装后请重新登录，让 Qt 应用加载新插件。")
+        elif args.command == "restore":
+            print("已恢复。重新登录后 Qt 将使用原有设置。" if app.restore() else "没有需要恢复的安装。")
+        elif args.command == "sync":
+            print("已切换 GTK 主题" if app.sync() else "未更改 GTK 主题")
+        elif args.command == "watch":
+            watch(app)
+        return 0
+    except (RuntimeError, ValueError, OSError, GLib.Error, ImportError) as exc:
+        print(f"ThemeBridge · {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130

@@ -1,0 +1,44 @@
+{
+  "format": "ThemeBridge",
+  "version": 1,
+  "id": "harbor",
+  "name": "海港",
+  "palette": {
+    "light": {
+      "window": "#e4f1ef",
+      "base": "#f6fcf9",
+      "view": "#ffffff",
+      "text": "#123539",
+      "muted": "#486668",
+      "button": "#c9e4df",
+      "border": "#88aaa8",
+      "accent": "#006d70",
+      "ink": "#00575b"
+    },
+    "dark": {
+      "window": "#10272e",
+      "base": "#1d3a40",
+      "view": "#0a1d24",
+      "text": "#e2faf6",
+      "muted": "#aacbc9",
+      "button": "#315158",
+      "border": "#53777a",
+      "accent": "#087f81",
+      "ink": "#7ee1d4"
+    }
+  },
+  "variants": {
+    "daybreak": {
+      "name": "晨潮",
+      "description": "海玻璃色的窗口、青绿按钮和利落的小圆角。",
+      "metrics": {"radius": 5, "cardRadius": 8, "controlHeight": 32, "barHeight": 42},
+      "mix": {"surface": 8, "hover": 12, "selected": 20, "selectedHover": 27, "selectedText": 48}
+    },
+    "swell": {
+      "name": "涌浪",
+      "description": "加大控件与圆角，让标题栏带上更深的海水色。",
+      "metrics": {"radius": 16, "cardRadius": 20, "controlHeight": 42, "barHeight": 54},
+      "mix": {"surface": 20, "hover": 15, "selected": 28, "selectedHover": 36, "selectedText": 64}
+    }
+  }
+}

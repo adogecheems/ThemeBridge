@@ -1,0 +1,178 @@
+@use 'sass:math';
+@use '../modules' as *;
+@use 'accent';
+@forward 'views';
+
+// GTK 3 paints .cell backgrounds one column at a time. Keep the box
+// square so its shadows stay outside it. Only the fill has rounded ends.
+// Neighbouring shadows fill the internal corners within the cell padding.
+@mixin _tree-row-fill($fill, $padding) {
+  $corner: radial-gradient(circle closest-side, $fill 92%, gtkalpha($fill, 0) 100%);
+  $diameter: 2 * $padding;
+  $disc: $diameter $diameter;
+  $span: calc(100% - $diameter);
+
+  border-radius: 0;
+  background-color: transparent;
+  background-image: $corner, $corner, $corner, $corner, image($fill), image($fill);
+  background-size: $disc, $disc, $disc, $disc, $span 100%, 100% $span;
+  background-position: top left, top right, bottom left, bottom right, center, center;
+  background-repeat: no-repeat;
+  box-shadow: (-$padding) 0 $fill, $padding 0 $fill;
+}
+
+// The legacy separator property is a unitless integer. Each cell keeps
+// half of it on either side. Compact layouts can reduce both together.
+@mixin row-spacing($inset) {
+  -GtkTreeView-horizontal-separator: 2 * $inset;
+  $padding: $inset * 1px;
+
+  // Leave embedded indicators, meters and drag feedback to their renderers.
+  // Pre-mix the fill so overlapping layers never darken a column boundary.
+  &.cell:not(.trough):not(.progressbar):not(.check):not(.radio):not(.expander):not(.separator):not(:drop(active)) {
+    &:selected {
+      @include _tree-row-fill(gtkmix($accent_bg_color, $view_bg_color, accent.$selected * 1%), $padding);
+      &:backdrop { @include _tree-row-fill(gtkmix($view_fg_color, $view_bg_color, 12%), $padding); }
+    }
+
+    &:not(:backdrop):not(:disabled):hover {
+      &:not(:selected) { @include _tree-row-fill(gtkmix($accent_bg_color, $view_bg_color, accent.$hover * 1%), $padding); }
+      &:selected { @include _tree-row-fill(gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%), $padding); }
+    }
+  }
+}
+
+treeview.view {
+  // Keep the joining shadows inside each cell's padding at all densities.
+  $inset: math.clamp(3, math.round(math.div($button_radius * 2, 3px)), 9);
+  &:not(.source-list) { @include row-spacing($inset); }
+
+  @at-root * {
+    -GtkTreeView-vertical-separator: math.max(2, math.div($control_height - 30px, 1px));
+    -GtkTreeView-grid-line-width: 1;
+    -GtkTreeView-grid-line-pattern: '';
+    -GtkTreeView-tree-line-width: 1;
+    -GtkTreeView-tree-line-pattern: '';
+    -GtkTreeView-expander-size: 16;
+  }
+
+  border-left-color: gtkmix($window_fg_color, $view_bg_color, 50%); // this is actually the tree lines color,
+  border-top-color: gtkmix($view_fg_color, $view_bg_color, 12%);
+  -gtk-outline-radius: 3px;
+
+  rubberband { @extend rubberband; } // to avoid borders being overridden by the previously set props
+
+  &:selected {
+    &:focus, & {
+      border-radius: 0;
+
+      @extend %selected_items;
+      &:not(:backdrop):not(:disabled) { color: $selected_ink; }
+    }
+
+    &:backdrop, & {
+      border-left-color: $accent_color;
+      border-top-color: gtkalpha($window_fg_color, 0.1); // doesn't work unfortunatelly
+    }
+  }
+
+  &:disabled {
+    color: $disabled_fg_color;
+
+    &:selected {
+      color: $disabled_fg_color;
+    }
+  }
+
+  &.separator {
+    min-height: 2px;
+    color: $window_bg_color;
+  }
+
+  &:drop(active) {
+    border-style: solid none;
+    border-width: 1px;
+    border-color: $selected_borders_color;
+
+    &.after { border-top-style: none; }
+
+    &.before { border-bottom-style: none; }
+  }
+
+  &.expander {
+    -gtk-icon-source: -gtk-icontheme('pan-end-symbolic');
+
+    &:dir(rtl) { -gtk-icon-source: -gtk-icontheme('pan-end-symbolic-rtl'); }
+
+    color: gtkmix($view_fg_color, $view_bg_color, 70%);
+
+    &:hover { color: $view_fg_color; }
+
+    &:checked { -gtk-icon-source: -gtk-icontheme('pan-down-symbolic'); }
+  }
+
+  // CellRendererProgress draws its label across both halves of the cell.
+  // Keep the same high contrast ink on the track and the tinted fill.
+  &.trough, &.progressbar {
+    color: $view_fg_color;
+    background-image: none;
+    border-radius: 6px;
+    box-shadow: none;
+    font-feature-settings: "tnum";
+  }
+
+  &.trough {
+    background-color: gtkalpha($view_fg_color, .08);
+    &:selected { background-color: gtkalpha($view_bg_color, .65); }
+  }
+
+  &.progressbar {
+    background-color: gtkmix($accent_bg_color, $view_bg_color, 42%);
+    &:selected { background-color: gtkmix($accent_bg_color, $view_bg_color, 52%); }
+  }
+
+  header button {
+    min-height: $control_height - 10px;
+    padding: 4px 6px;
+    color: gtkmix($view_fg_color, $view_bg_color, 90%);
+    background-image: none;
+    background-color: $view_bg_color;
+    border: none;
+    border-bottom: 1px solid $borders_color;
+    border-radius: 0;
+    box-shadow: none;
+    text-shadow: none;
+    font-size: 0.95em;
+    font-weight: bold;
+
+    &:hover {
+      color: $view_fg_color;
+      background-color: gtkmix($accent_bg_color, $view_bg_color, accent.$hover * 1%);
+    }
+    &:active { background-color: gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%); }
+    &:disabled { color: gtkmix($view_fg_color, $window_bg_color, 65%); }
+  }
+
+  button.dnd,
+  header.button.dnd { // for treeview-like derive widgets
+    &:active, &:selected, &:hover, & {
+      padding: 3px 6px;
+      color: $accent_fg_color;
+      background-image: none;
+      background-color: $accent_bg_color;
+      border-style: none;
+      border-radius: 0;
+      box-shadow: none;
+      text-shadow: none;
+      transition: none;
+      font-size: smaller;
+    }
+  }
+
+  acceleditor > label { background-color: $accent_bg_color; } // see tests/testaccel to test
+}
+
+treeview.view:not(:backdrop):not(:disabled):hover {
+  &:not(:selected) { background-color: $view_hover_color; }
+  &:selected { background-color: $view_selected_hover_color; }
+}

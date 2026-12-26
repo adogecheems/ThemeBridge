@@ -1,0 +1,86 @@
+# ThemeBridge · 主题桥
+
+在 GNOME 上预览并统一 GTK 3、GTK 4、libadwaita、Qt 5/6 Widgets 和 Qt 6 Quick Controls 的外观。主题库提供三种 **Adwaita** 变体，切换时保留所选强调色和明暗偏好。
+
+![ThemeBridge 主题库](docs/library.png)
+
+| Adwaita 变体 | 命令行标识 | 外观特点 |
+| --- | --- | --- |
+| 标准 | `standard` | 保留原生比例，工具栏不染色，选区使用淡色背景 |
+| 标准增强（默认） | `enhanced` | 保留原生比例，用强调色突出工具栏、选区和导航 |
+| 柔和 | `soft` | 加大圆角和控件间距，方便阅读和触控 |
+
+[外观页](docs/manager.png) · [标准变体](docs/standard.png) · [架构和扩展方法](docs/architecture.md) · [深色主题库](docs/library-dark.png) · [深色预览](docs/manager-dark.png) · [项目看板和开发流程](AGENTS.md) · [构建依赖与运行时测试](tools/BUILD.md)
+
+## 先预览
+
+在项目根目录执行以下命令。本机已构建时，直接运行最后一行即可。
+
+```sh
+python3 tools/build.py
+python3 tools/build.py --check
+./bin/themebridge
+```
+
+管理器基于 Python、PyGObject、PyCairo、GTK 4 和 libadwaita。需要支持九种强调色的 GNOME 设置架构、GTK 3/4 类型库及对应的 Qt 运行库。Qt Quick 预览还需要 `qml6`。已验证环境为 Arch Linux x86-64、Python 3.14、GTK 3.24/4.24、libadwaita 1.10、Qt 5.15/6.12。其他版本尚未全面验证。
+
+1. 在“主题库”对比变体卡片中的搜索框和选中行。悬停可查看说明，点击后上方播放器会展示对应的标题栏、开关和按钮。主题库、变体和外观页都使用 GTK 4 与 libadwaita 原生控件离屏渲染。
+2. 在“外观”调整强调色和明暗模式。预览图随草稿更新，返回主题库时保留所选变体。点击撤销按钮可重新读取桌面设置。“默认”沿用 GNOME 默认明暗偏好。
+3. 在“控件预览”点击框架名称，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
+4. 在“桌面集成”查看 GNOME 外观、安装状态和本地主题文件。文件状态无法判断正在运行的应用加载了哪个插件。
+
+## 应用和恢复
+
+只有在管理器中点击“应用”并确认，或执行命令行 `apply`，才会部署主题及更改用户设置。首次应用会添加应用菜单入口，之后可搜索 ThemeBridge。**首次应用或恢复后需要重新登录**，使新启动的 Qt 应用继承正确的插件路径。已运行的应用可能需要重新打开。
+
+**从旧版升级**　从重新构建的项目目录启动管理器并应用一次，即可更新已安装的主题和链接。若之前使用 Adwaita 紧凑变体或 Studio 主题，新版会预选“标准增强”，保留当前强调色和明暗偏好。也可在应用前改选“标准”或“柔和”。重新登录后，已运行的同步服务和 Qt 应用会加载新版。
+
+默认开启自动同步。GNOME 的强调色或明暗偏好改变后，监听进程在所选变体的 18 套 GTK 配色之间切换。Qt 插件自行读取 GNOME 设置。同步进程不会改写手动选择的其他 GTK 主题，高对比度开启时暂停切换。关闭自动同步只影响 GTK 联动，Qt 和原生 libadwaita 仍能响应系统设置。
+
+要退出集成，在“桌面集成”中选择“恢复并移除桌面集成”。恢复会撤销本工具写入且仍生效的设置，移除本工具部署的文件，保留项目源码。若管理器文件、主题链接或受管配置被修改，工具会指出冲突并停止覆盖。GTK 4 用户 CSS 只替换受管导入段，保留其他规则。
+
+以下命令可以单独使用。前三行只查看状态或预览。后三行分别执行应用、手动同步、恢复。
+
+```sh
+./bin/themebridge styles
+./bin/themebridge status
+./bin/themebridge preview qt6 --style soft --accent teal --scheme prefer-dark
+./bin/themebridge apply --style standard --accent pink --scheme default
+./bin/themebridge sync
+./bin/themebridge restore
+```
+
+用 `styles` 列出变体标识。只指定 `--style` 会保留系统配色和明暗模式，省略 `--style` 会保留当前内置变体。预览目标包括 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`apply` 省略颜色或模式时沿用 GNOME 当前值，传入 `--no-sync` 可关闭 GTK 自动同步。使用 `./bin/themebridge --help` 查看命令。
+
+### 默认写入范围
+
+所有路径均位于当前用户目录中，遵循 XDG 目录设置。不会替换原有的 adw-gtk3、QtAdwaita 或 Kvantum 安装。
+
+| 位置 | 用途 |
+| --- | --- |
+| `~/.local/share/themebridge/` | 管理器、主题包、预览程序和用于恢复的安装记录 |
+| `~/.local/share/themes/ThemeBridge-*` | 指向各颜色和明暗版本的链接 |
+| `~/.config/gtk-4.0/gtk.css` | 为 libadwaita 应用导入强调色增强规则 |
+| `~/.config/environment.d/99-themebridge.conf` | Qt 样式选择和插件搜索路径 |
+| `~/.config/autostart/themebridge-sync.desktop` | 启用同步时在 GNOME 登录后监听设置 |
+| `~/.local/share/applications/io.github.themebridge.Manager.desktop` | 应用菜单入口 |
+| `~/.cache/themebridge/` | 避免并发部署或重复启动的锁文件 |
+| `org.gnome.desktop.interface` | 按需设置 gtk-theme、accent-color、color-scheme |
+
+显式指定其他样式的应用、自绘控件、部分沙箱程序和 Qt 5 Quick 可能保留各自的外观。当前版本未接管系统登录脚本或覆盖应用自定义启动参数。
+
+## 开发与验证
+
+[共享参数](tokens.json) 是九组配色、基础尺寸和强调色比例的来源。生成器输出 [GTK 3 色板](engines/adw-gtk3/src/sass/_accent.scss.in)、[GTK 4 变量](engines/adw-gtk3/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/QtAdwaita/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
+
+[图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[部署与恢复](themebridge/install.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [adw-gtk3](engines/adw-gtk3/README.zh-CN.md) 和 [QtAdwaita](engines/QtAdwaita/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
+
+```sh
+python3 tools/tokens.py --check
+python3 -m unittest discover -s tests -v
+python3 tools/check-thumbnails.py
+python3 tools/check-manager.py
+tools/check-runtime.sh
+```
+
+先构建完整主题包再运行测试。最后三项需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，覆盖内置变体的全部配色与明暗组合。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。

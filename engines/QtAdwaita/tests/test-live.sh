@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run after ./build.sh. Optionally pass another directory containing qt5/, qt6/ and qml/.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+build=$(cd -- "${1:-$here/../build}" && pwd)
+for file in qt5/styles/libqtadwaita5.so qt6/styles/libqtadwaita6.so qml/QtAdwaita/Theme/libqtadwaitatheme.so; do
+    [[ -f "$build/$file" ]] || { echo "Missing $build/$file" >&2; exit 1; }
+done
+
+tmp=$(mktemp -d "$(cd -- "${TMPDIR:-/tmp}" && pwd)/qtadwaita-test.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+export XDG_DATA_HOME="$tmp/share" XDG_RUNTIME_DIR="$tmp/run"
+mkdir -m 700 "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+export GSETTINGS_BACKEND=keyfile QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+export QT_PLUGIN_PATH="$build/qt6:$build/qt5" QML_IMPORT_PATH="$build/qml"
+export QT_STYLE_OVERRIDE=QtAdwaita QT_QUICK_CONTROLS_STYLE=QtAdwaita
+export QT_SCALE_FACTOR="${QT_SCALE_FACTOR:-1}" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1
+unset XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_SCREEN_SCALE_FACTORS QML2_IMPORT_PATH QT_QUICK_CONTROLS_CONF
+
+cd "$tmp"
+for version in 5 6; do
+    modules=("Qt${version}Widgets")
+    if [[ "$version" == 6 ]]; then
+        modules+=(Qt6Quick Qt6Qml Qt6QuickControls2)
+    fi
+    "${CXX:-c++}" -std=c++17 -fPIC "$here/Live.cpp" -o "$tmp/live$version" \
+        $(pkg-config --cflags --libs "${modules[@]}")
+    # Both applications must also pick up a non-default accent at startup.
+    gsettings set org.gnome.desktop.interface accent-color pink
+    gsettings set org.gnome.desktop.interface color-scheme prefer-light
+    gsettings set org.gnome.desktop.interface enable-animations true
+    gsettings set org.gnome.desktop.a11y.interface high-contrast false
+    "$tmp/live$version"
+    if [[ "$version" == 6 ]]; then
+        gsettings set org.gnome.desktop.interface accent-color pink
+        "$tmp/live6" quick
+    fi
+done

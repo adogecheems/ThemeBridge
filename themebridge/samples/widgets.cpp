@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// All changes to this reading list are in-memory.
+#include <QtWidgets>
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    if (app.style()->objectName().compare("QtAdwaita", Qt::CaseInsensitive)) {
+        qCritical("无法加载 QtAdwaita 样式，请检查 Qt 插件版本。");
+        return 1;
+    }
+    QWidget window;
+    window.setWindowTitle(QString("Qt %1 Widgets · 主题预览").arg(QT_VERSION_MAJOR));
+    auto *column = new QVBoxLayout(&window);
+    column->setContentsMargins(24, 22, 24, 24);
+    column->setSpacing(14);
+
+    auto *header = new QHBoxLayout;
+    auto *heading = new QLabel("阅读清单");
+    auto titleFont = heading->font();
+    titleFont.setBold(true);
+    titleFont.setPixelSize(20);
+    heading->setFont(titleFont);
+    header->addWidget(heading, 1);
+    header->addWidget(new QLabel("显示序号"));
+    auto *numbers = new QCheckBox;
+    numbers->setAccessibleName("显示序号");
+    numbers->setProperty("adwaitaSwitch", true);
+    header->addWidget(numbers);
+    column->addLayout(header);
+
+    const QStringList titles = {"设计中的留白", "色彩与构图", "版式的节奏"};
+    auto *list = new QListWidget;
+    list->setProperty("adwaitaCard", true);
+    list->setAccessibleName("阅读清单");
+    list->addItems(titles);
+    const int height = qMax(42, list->fontMetrics().height() + 12);
+    for (int i = 0; i < list->count(); ++i)
+        list->item(i)->setSizeHint(QSize(0, height));
+    list->setFixedHeight(height * list->count() + 16);
+    column->addWidget(list);
+    column->addStretch();
+    QObject::connect(numbers, &QCheckBox::toggled, [&](bool enabled) {
+        for (int i = 0; i < titles.size(); ++i)
+            list->item(i)->setText((enabled ? QString("0%1      ").arg(i + 1) : QString()) + titles[i]);
+    });
+    numbers->setChecked(true);
+
+    auto *line = new QHBoxLayout;
+    line->addWidget(new QLabel("阅读进度"), 1);
+    auto *value = new QLabel;
+    line->addWidget(value);
+    column->addLayout(line);
+    auto *slider = new QSlider(Qt::Horizontal);
+    slider->setAccessibleName("阅读进度");
+    slider->setRange(0, 100);
+    auto *track = new QHBoxLayout;
+    track->setContentsMargins(12, 0, 12, 0);
+    track->addWidget(slider);
+    column->addLayout(track);
+
+    auto *actions = new QHBoxLayout;
+    actions->setSpacing(10);
+    auto *reset = new QPushButton("重置");
+    auto *finish = new QPushButton("标为已读");
+    finish->setDefault(true);
+    actions->addStretch();
+    actions->addWidget(reset);
+    actions->addWidget(finish);
+    column->addLayout(actions);
+
+    const QVector<int> initial = {24, 68, 45};
+    auto progress = initial;
+    QObject::connect(slider, &QSlider::valueChanged, [&](int n) {
+        value->setText(QString::number(n) + "%");
+        finish->setEnabled(n != 100);
+        if (list->currentRow() >= 0)
+            progress[list->currentRow()] = n;
+    });
+    QObject::connect(list, &QListWidget::currentRowChanged, [&](int i) {
+        if (i >= 0)
+            slider->setValue(progress[i]);
+    });
+    QObject::connect(reset, &QPushButton::clicked, [&] {
+        progress = initial;
+        list->setCurrentRow(1);
+        slider->setValue(progress[1]);
+        numbers->setChecked(true);
+    });
+    QObject::connect(finish, &QPushButton::clicked, [=] { slider->setValue(100); });
+    list->setCurrentRow(1);
+    window.resize(480, 384);
+    window.show();
+    return app.exec();
+}

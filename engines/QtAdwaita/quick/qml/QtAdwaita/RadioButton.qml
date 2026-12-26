@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls.Basic as Basic
+import QtAdwaita.Theme
+
+Basic.RadioButton {
+    id: root
+    padding: 5
+    spacing: text ? 6 : 0
+    palette.windowText: enabled ? Adw.text : Adw.disabled
+
+    indicator: ChoiceMark {
+        control: root
+        radio: true
+    }
+}

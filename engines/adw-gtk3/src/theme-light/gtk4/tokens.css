@@ -1,0 +1,12 @@
+/* Generated from tokens.json and styles.json by tools/tokens.py. Do not edit. */
+:root {
+  --adw-gtk3-token-radius: 9px;
+  --adw-gtk3-token-card-radius: 12px;
+  --adw-gtk3-token-control-height: 34px;
+  --adw-gtk3-token-bar-height: 46px;
+  --adw-gtk3-token-surface: 6%;
+  --adw-gtk3-token-hover: 12%;
+  --adw-gtk3-token-selected: 22%;
+  --adw-gtk3-token-selected-hover: 28%;
+  --adw-gtk3-token-selected-text: 58%;
+}

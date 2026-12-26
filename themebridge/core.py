@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One source of GNOME preferences for the CLI, desktop app and sync process."""
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from gi.repository import Gio
+
+from .catalog import load_catalog
+from .packages import load_themes, save_theme
+
+
+def xdg(env, default):
+    value = Path(os.environ.get(env, ""))
+    return value if value.is_absolute() else Path.home() / default
+
+
+def theme_folder():
+    return xdg("XDG_CONFIG_HOME", ".config") / "themebridge/themes"
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = ROOT / "build/bundle" if (ROOT / "engines").is_dir() else ROOT
+BUILTINS = load_catalog(ROOT)
+CATALOG = load_themes(BUILTINS, theme_folder())
+TOKENS = CATALOG.tokens
+STYLES = CATALOG.styles
+THEMES = BUILTINS.themes
+theme_name = CATALOG.theme_name
+ACCENTS = TOKENS["accents"]
+SCHEMES = {"default": "默认", "prefer-light": "浅色", "prefer-dark": "深色"}
+FRAMEWORKS = {"gtk3": "GTK 3", "gtk4": "GTK 4", "qt5": "Qt 5 Widgets",
+              "qt6": "Qt 6 Widgets", "quick": "Qt Quick 6"}
+KEYS = ("accent-color", "color-scheme", "gtk-theme")
+
+
+def import_theme(path):
+    catalog, first = save_theme(BUILTINS, theme_folder(), path)
+    CATALOG.refresh(catalog)
+    return first
+
+
+def prepare_theme(bundle, root, accent, dark, style):
+    """Resolve a built-in or generate a user theme inside a private staging tree."""
+    name = theme_name(accent, dark, style)
+    profile = CATALOG.profiles.get(style)
+    if profile is None:
+        return bundle / "themes" / name
+    from .custom_gtk import render_gtk
+    target = root / "themes" / name
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            folder = Path(tmp) / name
+            folder.mkdir()
+            render_gtk(bundle, folder, accent, dark, profile)
+            (folder / "themebridge.json").write_text(json.dumps(profile))
+            folder.rename(target)
+    return target
+
+
+def selected_style(gtk_theme):
+    entry = CATALOG.identify(gtk_theme)
+    return entry[0] if entry else CATALOG.default
+
+
+def components(bundle, accent, dark, style=CATALOG.default):
+    # Imported themes require the standard GTK templates and the same Qt plugins.
+    if style in CATALOG.profiles:
+        style = CATALOG.default
+    theme = bundle / "themes" / theme_name(accent, dark, style)
+    return {
+        "gtk3": theme / "gtk-3.0/gtk.css",
+        "gtk4": theme / "gtk-4.0/gtk.css",
+        "qt5": bundle / "qt/qt5/styles/libqtadwaita5.so",
+        "qt6": bundle / "qt/qt6/styles/libqtadwaita6.so",
+        "quick": bundle / "qt/qml/QtAdwaita/Theme/libqtadwaitatheme.so",
+    }
+
+
+def validate(bundle):
+    message = "请在项目根目录运行 python3 tools/build.py"
+    if not all((bundle / f).is_file() for f in ("tokens.json", "styles.json")):
+        raise RuntimeError(f"尚未构建主题。{message}")
+    built = load_catalog(bundle)
+    if built.tokens != BUILTINS.tokens or built.styles != BUILTINS.styles:
+        raise RuntimeError(f"设计参数已经更新。{message}")
+    required = [bundle / "qt/qml/QtAdwaita" / file
+                for file in ("qmldir", "Theme/qmldir", "Button.qml")]
+    for theme in THEMES:
+        folder = bundle / "themes" / theme
+        for toolkit in ("gtk-3.0", "gtk-4.0"):
+            required.extend(folder / toolkit / name for name in ("gtk.css", "gtk-dark.css"))
+        required.extend(folder / "gtk-4.0" / name for name in
+                        ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css"))
+    required.extend(p for key, p in components(bundle, "blue", False).items()
+                    if key not in ("gtk3", "gtk4"))
+    for path in required:
+        if not path.is_file() or not path.stat().st_size:
+            raise RuntimeError(f"缺少 {path.relative_to(bundle)}。{message}")
+
+
+def settings(schema, keys):
+    source = Gio.SettingsSchemaSource.get_default()
+    obj = source.lookup(schema, True) if source else None
+    if obj is None or any(not obj.has_key(k) for k in keys):
+        raise RuntimeError(f"需要支持强调色的 GNOME 桌面设置（{schema}）")
+    return Gio.Settings.new_full(obj, None, None)
+
+
+class Desktop:
+    def __init__(self):
+        self.ui = settings("org.gnome.desktop.interface", KEYS)
+        self.a11y = settings("org.gnome.desktop.a11y.interface", ["high-contrast"])
+
+    @property
+    def high_contrast(self):
+        return self.a11y.get_boolean("high-contrast")
+
+    def current(self):
+        return {key: self.ui.get_string(key) for key in KEYS}
+
+    def explicit(self):
+        values = {}
+        for key in KEYS:
+            user_value = self.ui.get_user_value(key)
+            values[key] = user_value.unpack() if user_value is not None else None
+        return values
+
+    def write(self, values):
+        # A fresh delayed object avoids leaking partially staged updates to observers.
+        target = settings("org.gnome.desktop.interface", KEYS)
+        target.delay()
+        for key, value in values.items():
+            if not target.is_writable(key):
+                raise RuntimeError(f"系统已锁定 {key}")
+            if value is None:
+                target.reset(key)
+            elif not target.set_string(key, value):
+                raise RuntimeError(f"无法设置 {key}")
+        target.apply()
+        Gio.Settings.sync()
+
+    def listen(self, callback):
+        for key in KEYS:
+            self.ui.connect(f"changed::{key}", callback)
+        self.a11y.connect("changed::high-contrast", callback)
+        # Establish subscriptions by reading after connecting.
+        self.current()
+        self.a11y.get_boolean("high-contrast")

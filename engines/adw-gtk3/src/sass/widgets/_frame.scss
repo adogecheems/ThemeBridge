@@ -1,0 +1,108 @@
+@use '../modules' as *;
+
+frame > border,
+.frame {
+  box-shadow: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid $borders_color;
+
+  &.flat { border-style: none; }
+}
+
+actionbar > revealer > box {
+  padding: 6px 9px;
+  border-top: 1px solid $borders_color;
+}
+
+scrolledwindow {
+  viewport.frame { // avoid double borders when viewport inside scrolled window
+    border-style: none;
+  }
+
+  // This is used when content is touch-dragged past boundaries.
+  // draws a box on top of the content, the size changes programmatically.
+  overshoot {
+    &.top {
+      @include overshoot(top);
+
+      &:backdrop { @include overshoot(top, backdrop); }
+    }
+
+    &.bottom {
+      @include overshoot(bottom);
+
+      &:backdrop { @include overshoot(bottom, backdrop); }
+    }
+
+    &.left {
+      @include overshoot(left);
+
+      &:backdrop { @include overshoot(left, backdrop); }
+    }
+
+    &.right {
+      @include overshoot(right);
+
+      &:backdrop { @include overshoot(right, backdrop); }
+    }
+  }
+
+
+  junction { // the small square between two scrollbars
+    border-color: transparent;
+    // the border image is used to add the missing dot between the borders, details, details, details...
+    border-image: linear-gradient(to bottom, $borders_color 1px, transparent 1px) 0 0 0 1 / 0 1px stretch;
+    background-color: $scrollbar_bg_color;
+
+    &:dir(rtl) { border-image-slice: 0 1 0 0; }
+  }
+}
+
+//vbox and hbox separators
+separator {
+  background: $borders_color;
+  min-width: 1px;
+  min-height: 1px;
+}
+
+// GtkScrolledWindow does not clip native child windows to its border.
+// Use the same surface behind the child and carry the inner radius through.
+scrolledwindow.frame {
+  border-radius: $card_radius;
+  background-color: $view_bg_color;
+  padding: 5px 6px 7px;
+
+  > viewport, > textview, > textview > text, > treeview.view, > iconview,
+  > viewport > list {
+    border-radius: calc($card_radius - 1px);
+  }
+  > treeview.view header button:not(:active):not(:hover) {
+    background-color: $view_bg_color;
+  }
+
+  > viewport > list > row {
+    &:first-child { border-top-left-radius: calc($card_radius - 1px); border-top-right-radius: calc($card_radius - 1px); }
+    &:last-child { border-bottom-left-radius: calc($card_radius - 1px); border-bottom-right-radius: calc($card_radius - 1px); }
+  }
+
+  > scrollbar { border-radius: $button_radius; }
+}
+
+// Native child windows ignore the frame curve. Use the border node's margin
+// for clearance even when an app clears the border, and draw a 1px stroke.
+frame > border:not(.flat) {
+  $_inset: 4px;
+  $_inner: calc($card_radius - $_inset);
+  margin: $_inset;
+  border: none;
+  border-radius: $_inner;
+  box-shadow: 0 0 0 $_inset $borders_color,
+              0 0 0 calc($_inset - 1px) $window_bg_color;
+
+  ~ scrolledwindow:not(.frame), ~ textview, ~ textview > text, ~ list {
+    border-radius: $_inner;
+  }
+  ~ list > row:first-child { border-top-left-radius: $_inner; border-top-right-radius: $_inner; }
+  ~ list > row:last-child { border-bottom-left-radius: $_inner; border-bottom-right-radius: $_inner; }
+}

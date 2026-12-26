@@ -1,0 +1,178 @@
+@use '../modules' as *;
+@forward 'header-bar';
+@forward 'views';
+
+decoration {
+  border-radius: $window_radius;
+  // lamefun trick to get rounded borders regardless of CSD use
+  border-width: 0px;
+
+  // Keep shadow extents stable as focus moves between windows.
+  $_wm_border: rgba(0, 0, 0, .05);
+  $_wm_border_backdrop: rgba(0, 0, 0, .05);
+  margin: 10px;
+  box-shadow: 0 0 9px 2px rgba(0,0,0,.15),
+              0 0 4px 1px rgba(0,0,0,.10),
+              0 0 0 1px $_wm_border;
+
+  &:backdrop {
+    box-shadow: 0 0 9px 2px transparent,
+                0 0 7px 2px rgba(0,0,0,.08),
+                0 0 0 1px $_wm_border_backdrop;
+    transition: $backdrop_transition;
+  }
+
+  .maximized &,
+  .fullscreen & { border-radius: 0; box-shadow: none; }
+
+  .tiled &,
+  .tiled-top &,
+  .tiled-right &,
+  .tiled-bottom &,
+  .tiled-left & {
+    border-radius: 0;
+    box-shadow: 0 0 0 1px $_wm_border,
+                0 0 0 20px transparent; //transparent control workaround -- #3670
+
+    &:backdrop { box-shadow: 0 0 0 1px $_wm_border_backdrop,
+                             0 0 0 20px transparent; // #3670
+    }
+  }
+
+  .popup & { box-shadow: none; }
+
+  // server-side decorations as used by mutter
+  // just doing borders, wm draws actual shadows
+  $_ssd_wm_border: if(sass($variant == 'light'): rgba(0, 0, 0, 0.3); else: gtkshade($borders_color, 0.86));
+  $_ssd_wm_border_backdrop: if(sass($variant == 'light'): rgba(0, 0, 0, 0.2); else: gtkshade($borders_color, 0.7));
+  .ssd & { border-radius: $window_radius $window_radius 0 0; box-shadow: 0 0 0 1px $_ssd_wm_border; }
+  .ssd &:backdrop { box-shadow: 0 0 0 1px $_ssd_wm_border_backdrop; }
+  .ssd.maximized &,
+  .ssd.maximized &:backdrop { box-shadow: none; }
+
+  .csd.popup & {
+    border-radius: $popover_radius;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2),
+                0 0 0 1px gtkalpha($_wm_border, 0.9);
+  }
+
+  tooltip.csd & {
+    border-radius: 5px;
+    box-shadow: none;
+  }
+
+  messagedialog.csd & {
+    border-radius: $window_radius;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2),
+                0 0 0 1px gtkalpha($_wm_border, 0.9);
+  }
+
+  .solid-csd & {
+    margin: 0;
+    padding: 4px;
+    background-color: $borders_color;
+    border: solid 1px $borders_color;
+    border-radius: 0;
+    box-shadow: inset 0 0 0 5px $borders_color,
+                inset 0 0 0 4px $headerbar_bg_color,
+                inset 0 0 0 1px $borders_color;
+
+    &:backdrop { box-shadow: inset 0 0 0 3px $backdrop_bg_color; }
+  }
+}
+
+// Window Close button
+button.titlebutton {
+  padding: 2px;
+  margin: 0;
+  box-shadow: none;
+  border: none;
+  background: none;
+  text-shadow: none;
+
+  &:not(.appmenu) {
+    border-radius: 9999px;
+    @extend %titlebutton;
+  }
+
+  .selection-mode & {
+    @extend %nobg_selected_items;
+  }
+
+  &:backdrop { -gtk-icon-shadow: none; }
+}
+
+.selection-mode headerbar button.titlebutton,
+.selection-mode .titlebar button.titlebutton,
+headerbar.selection-mode button.titlebutton,
+.titlebar.selection-mode button.titlebutton {
+  &:backdrop { -gtk-icon-shadow: none; }
+}
+
+.monospace { font-family: monospace; }
+
+// GTK 3 paints the window surface separately from its shadow. Round only
+// floating client-decorated toplevels and the child surfaces at their edges.
+.background.csd:not(.popup):not(tooltip):not(menu):not(.solid-csd):not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-left):not(.tiled-right):not(.tiled-bottom) {
+  // Some applications (including GIMP) paint the window's content box.
+  &, > box.vertical,
+  > box.vertical > box.vertical:last-child,
+  > box.vertical > actionbar:last-child,
+  > box.vertical > actionbar:last-child > revealer > box,
+  > box.vertical > statusbar:last-child,
+  > box.vertical > toolbar:last-child,
+  > box.vertical > .inline-toolbar:last-child,
+  > .dialog-vbox > filechooser,
+  > .dialog-vbox > filechooser > box.vertical {
+    border-bottom-left-radius: $window_radius;
+    border-bottom-right-radius: $window_radius;
+  }
+
+  &, > box.vertical {
+    > list:last-child, > list:last-child > row:last-child,
+    > textview:last-child, > textview:last-child > text {
+      border-bottom-left-radius: $window_radius;
+      border-bottom-right-radius: $window_radius;
+    }
+
+    // Scrolling rows paint right up to the rectangular viewport edge.
+    > scrolledwindow:not(.frame):last-child { margin: 0 5px 5px; }
+  }
+
+  // In GtkFileChooserDialog both panes are full-height child windows.
+  // Paint the sidebar on its list, leaving the viewport transparent.
+  > .dialog-vbox > filechooser {
+    placessidebar.sidebar {
+      border-radius: 0;
+      background-color: transparent;
+
+      list {
+        background-color: $sidebar_bg_color;
+        &:backdrop { background-color: $sidebar_backdrop_color; }
+      }
+    }
+
+    @each $dir, $side, $page in (ltr, left, right), (rtl, right, left) {
+      &:dir(#{$dir}) {
+        placessidebar.sidebar > viewport, placessidebar.sidebar list {
+          border-bottom-#{$side}-radius: $window_radius;
+        }
+        paned.horizontal > box.vertical, stack.view, stack.view > box.vertical {
+          border-bottom-#{$page}-radius: $window_radius;
+        }
+      }
+    }
+  }
+
+  > box.horizontal, > paned.horizontal,
+  > box.vertical > box.horizontal:last-child, > box.vertical > paned.horizontal:last-child {
+    @each $pos, $edge in (first, left), (last, right) {
+      > .sidebar:#{$pos}-child,
+      > .sidebar:#{$pos}-child viewport,
+      > .sidebar:#{$pos}-child list,
+      > list.navigation-sidebar:#{$pos}-child {
+        border-bottom-#{$edge}-radius: $window_radius;
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+option('accent', type: 'combo', value: 'blue',
+       choices: ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'slate'],
+       description: 'GNOME accent for GTK 3 and plain GTK 4')

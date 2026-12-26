@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A stock Widgets UI. All content lives in memory and all styling comes from the plugin.
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QDebug>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QItemDelegate>
+#include <QMdiArea>
+#include <QMouseEvent>
+#include <QMdiSubWindow>
+#include <QPointer>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QStyleOption>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QProgressBar>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QStyle>
+#include <QTabBar>
+#include <QTableWidget>
+#include <QToolBar>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <QtTest/QTest>
+#include <cstdlib>
+
+static void check(bool ok, const QString &message)
+{
+    if (!ok) {
+        qCritical().noquote() << message;
+        std::exit(1);
+    }
+}
+
+static QIcon icon(const QString &name)
+{
+    auto result = QIcon::fromTheme(name + "-symbolic", QIcon::fromTheme(name));
+    check(!result.pixmap(16, 16).isNull(), "Missing icon: " + name);
+    return result;
+}
+
+// Check geometry with the real event handlers. A painted icon must still
+// coincide with the hit target, even after padding, mirroring and elision.
+static void checkDetails(QApplication &app, bool dark)
+{
+    const auto palette = app.palette();
+    check(palette.dark().color().lightness() < 116, "Dark headings lost contrast");
+    QPushButton brief("应用"), full("新建文件夹");
+    check(brief.sizeHint().width() < full.sizeHint().width()
+          && brief.sizeHint().height() == full.sizeHint().height(), "Button label padding");
+    QProgressBar meter;
+    meter.setTextVisible(false);
+    check(meter.sizeHint().height() == 8, "Horizontal unlabeled meter is too tall");
+    meter.setOrientation(Qt::Vertical);
+    check(meter.sizeHint().width() == 8, "Vertical unlabeled meter is too wide");
+
+    QWidget host;
+    auto layout = new QVBoxLayout(&host);
+    QTreeWidget legacy;
+    QItemDelegate delegate;
+    legacy.setItemDelegate(&delegate);
+    legacy.addTopLevelItem(new QTreeWidgetItem(QStringList{"Legacy"}));
+    layout->addWidget(&legacy);
+    QLineEdit field, custom;
+    auto customColors = custom.palette();
+    customColors.setColor(QPalette::Highlight, QColor("#247266"));
+    custom.setPalette(customColors);
+    layout->addWidget(&field);
+    layout->addWidget(&custom);
+    QTreeWidget view;
+    view.setHeaderLabels({"A", "B", "C"});
+    view.header()->setStretchLastSection(false);
+    view.setRootIsDecorated(false);
+    view.setSelectionBehavior(QAbstractItemView::SelectRows);
+    view.setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    auto row = new QTreeWidgetItem(QStringList{"A very long label that needs elision", "2", "3"});
+    row->setCheckState(0, Qt::Unchecked);
+    row->setFlags(row->flags() | Qt::ItemIsEditable);
+    view.addTopLevelItem(row);
+    layout->addWidget(&view);
+    host.resize(350, 300);
+    host.show();
+    app.processEvents();
+    check(legacy.itemDelegate() == &delegate && legacy.palette().highlight() == field.palette().highlight()
+          && legacy.palette().highlight() != palette.highlight(), "Delegate or selection colors lost");
+    check(custom.palette().highlight() == customColors.highlight(), "Explicit selection changed");
+    for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+        view.setLayoutDirection(direction);
+        view.setColumnWidth(0, 110);
+        view.setColumnWidth(1, 28);
+        view.setColumnWidth(2, 420);
+        view.horizontalScrollBar()->setValue(0);
+        app.processEvents();
+        auto index = view.model()->index(0, 0);
+        QStyleOptionViewItem opt;
+        opt.initFrom(&view);
+        opt.widget = &view;
+        opt.index = index;
+        opt.rect = view.visualRect(index);
+        opt.features = QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay;
+        opt.text = row->text(0);
+        const auto box = view.style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &opt, &view);
+        check(!box.isEmpty() && opt.rect.contains(box), "Checkmark outside cell");
+        const auto prior = row->checkState(0);
+        QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, box.center());
+        check(row->checkState(0) != prior, "Mirrored checkbox missed");
+        view.editItem(row);
+        app.processEvents();
+        QLineEdit *editor = nullptr;
+        for (auto candidate : view.viewport()->findChildren<QLineEdit *>())
+            if (candidate->isVisible()) editor = candidate;
+        check(editor && opt.rect.contains(direction == Qt::LeftToRight
+                    ? editor->geometry().topLeft() : editor->geometry().topRight()), "Inline editor outside cell");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        view.horizontalScrollBar()->setValue(view.horizontalScrollBar()->maximum());
+        check(!view.grab().isNull() && row->text(0) == opt.text, "Scrolled long label changed");
+    }
+
+    QMdiArea area;
+    area.resize(520, 280);
+    auto child = area.addSubWindow(new QLabel("Document"), Qt::SubWindow | Qt::WindowTitleHint
+        | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+    child->setWindowTitle(QString("Document ").repeated(28));
+    child->resize(340, 170);
+    child->show();
+    area.show();
+    app.processEvents();
+    const auto workspace = area.background().color();
+    check(dark ? workspace.lightness() < 80 : workspace.lightness() > 175,
+          "Incorrect MDI workspace");
+    QMdiArea customArea;
+    customArea.setBackground(QColor("#475566"));
+    customArea.ensurePolished();
+    check(customArea.background().color() == QColor("#475566"), "Custom workspace changed");
+    auto style = child->style();
+    QStyleOptionTitleBar title;
+    title.initFrom(child);
+    title.titleBarFlags = child->windowFlags();
+    title.titleBarState = child->windowState();
+    title.rect.setHeight(style->pixelMetric(QStyle::PM_TitleBarHeight, &title, child));
+    const auto clickTitle = [&](QStyle::SubControl sc) {
+        const auto button = style->subControlRect(QStyle::CC_TitleBar, &title, sc, child);
+        check(!button.isEmpty() && title.rect.contains(button.center()), "MDI caption geometry");
+        // Several offscreen windows overlap. Send the hover event to the
+        // document itself, as QMdiSubWindow caches its hovered subcontrol.
+        QMouseEvent move(QEvent::MouseMove, button.center(), child->mapToGlobal(button.center()),
+                         Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(child, &move);
+        QTest::mouseClick(child, Qt::LeftButton, Qt::NoModifier, button.center());
+        app.processEvents();
+    };
+    clickTitle(QStyle::SC_TitleBarMaxButton);
+    check(child->isMaximized(), "MDI maximize missed");
+    child->showNormal();
+    app.processEvents();
+    QPointer<QMdiSubWindow> guard(child);
+    clickTitle(QStyle::SC_TitleBarCloseButton);
+    check(!guard || !guard->isVisible(), "MDI close missed");
+}
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    check(argc == 3 && app.platformName() == "offscreen", "Use test-widgets.sh");
+    check(!app.style()->objectName().compare("QtAdwaita", Qt::CaseInsensitive),
+          "Wrong style: " + app.style()->objectName());
+    const bool dark = QString(argv[1]) == "dark";
+    check((app.palette().window().color().lightness() < 128) == dark, "Incorrect scheme");
+
+    QMainWindow window;
+    window.setWindowTitle("文件中心");
+    window.resize(940, 566);
+    auto files = window.menuBar()->addMenu("文件(&F)");
+    auto edit = window.menuBar()->addMenu("编辑(&E)");
+    auto view = window.menuBar()->addMenu("查看(&V)");
+    auto help = window.menuBar()->addMenu("帮助(&H)");
+    help->addAction(icon("help-about"), "关于文件中心(&A)");
+
+    auto toolbar = window.addToolBar("文件");
+    toolbar->setMovable(false);
+    auto create = files->addAction(icon("folder-new"), "新建文件夹(&N)");
+    auto createKey = create->icon().cacheKey();
+    toolbar->addAction(create);
+    toolbar->addAction(files->addAction(icon("document-open"), "打开(&O)"));
+    toolbar->addSeparator();
+    toolbar->addAction(edit->addAction(icon("edit-copy"), "复制(&C)"));
+    toolbar->addAction(edit->addAction(icon("edit-delete"), "移到回收站(&D)"));
+    toolbar->addSeparator();
+    toolbar->addAction(view->addAction(icon("view-refresh"), "刷新(&R)"));
+    auto spacer = new QWidget;
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(spacer);
+    auto search = new QLineEdit;
+    search->setPlaceholderText("搜索文档");
+    search->setMinimumWidth(220);
+    auto searchAction = search->addAction(icon("edit-find"), QLineEdit::LeadingPosition);
+    auto searchKey = searchAction->icon().cacheKey();
+    toolbar->addWidget(search);
+    edit->addSeparator();
+    auto find = edit->addAction(icon("edit-find"), "查找(&F)");
+    find->setShortcut(QKeySequence("Ctrl+F"));
+    QObject::connect(find, &QAction::triggered, search, [search] { search->setFocus(); });
+    auto scope = new QComboBox;
+    scope->addItems({"所有类型", "文本文档", "电子表格", "图片"});
+    toolbar->addWidget(scope);
+
+    auto body = new QWidget;
+    window.setCentralWidget(body);
+    auto layout = new QVBoxLayout(body);
+    auto splitter = new QSplitter(Qt::Horizontal);
+    layout->addWidget(splitter);
+    auto nav = new QListWidget;
+    nav->setSelectionMode(QAbstractItemView::SingleSelection);
+    for (const auto &entry : QStringList{"user-home 个人空间", "document-open-recent 最近使用",
+             "starred 星标", "folder-documents 文档", "folder-pictures 图片", "folder-videos 视频",
+             "folder-music 音乐", "folder-download 下载", "folder-publicshare 共享", "user-trash 回收站"}) {
+        auto parts = entry.split(' ');
+        new QListWidgetItem(icon(parts[0]), parts[1], nav);
+    }
+    nav->setCurrentRow(3);
+    splitter->addWidget(nav);
+
+    auto page = new QWidget;
+    splitter->addWidget(page);
+    splitter->setSizes({180, 740});
+    auto content = new QVBoxLayout(page);
+    content->setContentsMargins(0, 0, 0, 0);
+    auto tabs = new QTabBar;
+    tabs->setExpanding(false);
+    tabs->addTab(icon("view-list"), "全部文件");
+    tabs->addTab(icon("folder-remote"), "云端文件");
+    tabs->addTab(icon("folder"), "离线可用");
+    content->addWidget(tabs);
+
+    auto table = new QTreeWidget;
+    table->setRootIsDecorated(false);
+    table->setHeaderLabels({"名称", "修改时间", "类型", "大小"});
+    table->header()->setStretchLastSection(false);
+    table->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->setColumnWidth(1, 174);
+    table->setColumnWidth(2, 116);
+    table->setColumnWidth(3, 96);
+    const QStringList rows{
+        "项目简报.pdf 12月26日 15:32 PDF 1.8MB", "展览策划.odt 12月26日 14:05 文本文档 128KB",
+        "宣传海报.png 12月26日 11:36 图片 3.1MB", "场地预算.ods 12月25日 17:10 电子表格 96KB",
+        "嘉宾名单.ods 12月25日 16:25 电子表格 42KB", "活动流程.odt 12月25日 10:12 文本文档 84KB",
+        "展厅平面图.pdf 12月24日 16:08 PDF 5.6MB", "参观指南.pdf 12月24日 15:42 PDF 720KB",
+        "展品目录.ods 12月24日 14:15 电子表格 256KB", "邀请函.png 12月24日 13:26 图片 2.9MB",
+        "场地照片.jpg 12月23日 12:40 图片 4.5MB", "日程安排.odt 12月23日 09:16 文本文档 64KB",
+        "志愿者排班.ods 12月22日 15:45 电子表格 48KB", "设计规范.pdf 12月22日 11:20 PDF 2.8MB",
+        "交通指南.pdf 12月21日 09:47 PDF 840KB", "会议记录.odt 12月20日 12:00 文本文档 57KB"
+    };
+    for (const auto &row : rows) {
+        const auto parts = row.split(' ');
+        auto item = new QTreeWidgetItem(table, {parts[0], parts[1] + "  " + parts[2], parts[3],
+                                               parts[4].chopped(2) + " " + parts[4].right(2)});
+        const auto type = parts[3];
+        item->setIcon(0, icon(type == "图片" ? "image-x-generic" : type == "电子表格"
+                             ? "x-office-spreadsheet" : type == "PDF" ? "text-x-generic" : "x-office-document"));
+    }
+    table->setSortingEnabled(true);
+    table->sortItems(1, Qt::DescendingOrder);
+    table->setCurrentItem(table->topLevelItem(2));
+    content->addWidget(table);
+    auto progress = new QProgressBar;
+    progress->setTextVisible(false);
+    progress->setValue(75);
+    auto footer = new QHBoxLayout;
+    footer->addWidget(new QLabel("同步进度"));
+    footer->addWidget(progress, 1);
+    footer->addWidget(new QLabel("75%"));
+    content->addLayout(footer);
+    window.statusBar()->showMessage(QString("文档中有 %1 个文件").arg(rows.size()));
+    window.statusBar()->addPermanentWidget(new QLabel("已同步 12 个文件"));
+
+    window.show();
+    window.activateWindow();
+    QTest::qWait(60);
+    if (auto focus = app.focusWidget()) focus->clearFocus();
+    const auto shot = window.grab();
+    check(shot.save(QString::fromLocal8Bit(argv[2])), "Screenshot failed");
+
+    // Old builds can render the very same fixture with these extra checks off.
+    if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS")) {
+        check(nav->viewport()->palette().base() != app.palette().base(),
+              "Plain splitter navigation did not receive a sidebar background");
+        check(table->header()->height() >= 32, "Compact table header");
+        check(table->frameWidth() > 1, "Missing table card inset");
+        // The icon-only button uses a dark Adwaita SVG. It needs visible ink
+        // in both schemes, without modifying the underlying QAction.
+        const auto image = toolbar->widgetForAction(create)->grab().toImage();
+        int visible = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const QColor pixel = image.pixelColor(x, y);
+                if (pixel.alpha() > 127 && (dark ? pixel.lightness() > 150 : pixel.lightness() < 105))
+                    ++visible;
+            }
+        check(visible >= 10, "Low contrast toolbar symbol");
+    }
+
+    // Exercise normal input after the capture so keyboard focus outlines do
+    // not depend on the test sequence.
+    check(create->icon().cacheKey() == createKey && searchAction->icon().cacheKey() == searchKey,
+          "Theme replaced a source icon");
+    check(QKeySequence::mnemonic(files->title()) == QKeySequence("Alt+F"), "Mnemonic lost");
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_F, Qt::ControlModifier);
+    check(search->hasFocus(), "Ctrl+F did not activate the search field");
+    auto header = table->header();
+    auto first = table->topLevelItem(0);
+    QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      QPoint(header->sectionViewportPosition(1) + 20, header->height() / 2));
+    check(header->sortIndicatorOrder() == Qt::AscendingOrder
+          && first == table->topLevelItem(table->topLevelItemCount()-1), "Header sorting failed");
+    QTest::mouseClick(nav->viewport(), Qt::LeftButton, Qt::NoModifier, nav->visualItemRect(nav->item(1)).center());
+    check(nav->currentRow() == 1 && nav->selectedItems().size() == 1, "Navigation click missed");
+    QTest::mouseClick(tabs, Qt::LeftButton, Qt::NoModifier, tabs->tabRect(2).center());
+    check(tabs->currentIndex() == 2, "Tab click missed");
+
+    // A multi-select list beside a spreadsheet is a data pane, even in
+    // the same splitter position. Neither part should be restyled as navigation.
+    QSplitter editor;
+    auto records = new QListWidget;
+    records->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    editor.addWidget(records);
+    auto grid = new QTableWidget(3, 2);
+    editor.addWidget(grid);
+    editor.show();
+    app.processEvents();
+    check(records->viewport()->palette().base() == app.palette().base(),
+          "A multi-select list looks like navigation");
+    check(grid->showGrid() && grid->frameWidth() <= 1, "Grid editor acquired card margins");
+    if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS"))
+        checkDetails(app, dark);
+    qInfo().nospace() << "PASS Qt " << qVersion() << " " << argv[1] << " " << shot.size()
+                      << " icons, mnemonic, Ctrl+F, sort, selection, tab, grid";
+}

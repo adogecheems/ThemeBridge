@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "../common/theme.h"
+#include <QProxyStyle>
+#include <QHash>
+
+class AdwaitaBase : public QProxyStyle
+{
+    AdwaitaTheme desktop;
+    std::optional<QFont> originalFont, appliedFont;
+    QHash<QWidget *, QMetaObject::Connection> pageUpdates;
+    void polishSurface(QWidget *widget);
+    void restoreSurface(QWidget *widget);
+protected:
+    bool eventFilter(QObject *obj, QEvent *event) override;
+    QColor buttonFill(const QWidget *widget, QColor normal, QColor hover, bool hovered) const;
+    qreal switchPosition(const QWidget *widget, bool checked) const;
+    const AdwColors &colors() const { return desktop.colors(); }
+public:
+    AdwaitaBase();
+    QPalette standardPalette() const override { return colors().palette(); }
+    void polish(QApplication *app) override;
+    void unpolish(QApplication *app) override;
+    void polish(QPalette &palette) override;
+    void polish(QWidget *widget) override;
+    void unpolish(QWidget *widget) override;
+    int styleHint(StyleHint hint, const QStyleOption *option = nullptr,
+                  const QWidget *widget = nullptr, QStyleHintReturn *data = nullptr) const override;
+    using QProxyStyle::polish;
+    using QProxyStyle::unpolish;
+};

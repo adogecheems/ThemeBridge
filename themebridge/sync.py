@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Watch GNOME settings and switch between prebuilt GTK themes."""
+import os
+import signal
+import subprocess
+import sys
+
+from gi.repository import GLib, Gio
+
+
+def start_watcher(app):
+    # Memory/keyfile test environments launch their watcher explicitly.
+    if os.environ.get("GSETTINGS_BACKEND", "dconf") != "dconf":
+        return
+    subprocess.Popen([app.executable, "watch"], cwd="/", start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+
+
+def watch(app):
+    try:
+        with app.lock("watch"):
+            run_loop(app)
+    except BlockingIOError:
+        return  # Already running in this user's session.
+
+
+def run_loop(app):
+    loop = GLib.MainLoop()
+    timer = None
+
+    def update():
+        nonlocal timer
+        timer = None
+        try:
+            if not app.autostart.is_file() or not app.installed:
+                loop.quit()
+            else:
+                app.sync()
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(exc, file=sys.stderr)
+        return GLib.SOURCE_REMOVE
+
+    def queue(*_args):
+        nonlocal timer
+        if timer is None:
+            timer = GLib.timeout_add(120, update)
+
+    def stop():
+        loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    if not app.autostart.is_file() or not app.installed:
+        return
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+    monitor = Gio.File.new_for_path(str(app.autostart)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+    monitor.connect("changed", queue)
+    app.desktop.listen(queue)
+    queue()
+    loop.run()
+    monitor.cancel()
