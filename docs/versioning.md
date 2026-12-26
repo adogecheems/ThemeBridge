@@ -12,9 +12,22 @@
 
 ## 日常协作
 
-1. 拉取任务前运行 `git status --short --branch` 和 `python3 tools/check_workflow.py`，核对当前分支、在制数量及同一文件的负责人。协作者并行改动时可在各自工作树中使用短期分支，如 `tb-24/import-preview`。不要在公共工作区切换别人的分支。
+每个任务有独立的 Git 工作树、分支、暂存区和 `build/` 目录。主工作树保留在 `main`，由主维护者统一更新看板和归档，合入已验收的改动。不要在其他人的工作树中切换分支。
+
+在主工作树运行 `git status --short --branch`、`python3 tools/check_workflow.py` 和 `git worktree list`，核对在制数量、负责人和任务目录。已有工作树就进入对应目录，先检查未提交改动和分支。已有分支但未检出时，用 `git worktree add <路径> <分支>` 接续。
+
+新任务默认使用同级目录 `../ThemeBridge-worktrees/TB-编号` 和分支 `tb-编号/简述`。首次创建时从主工作树执行以下命令，将示例编号和简述换成当前任务的值。
+
+```sh
+git worktree add -b tb-24/import-preview ../ThemeBridge-worktrees/TB-24 main &&
+cd ../ThemeBridge-worktrees/TB-24 &&
+git status --short --branch
+```
+
+1. 在对应工作树内编辑、构建和测试。不同任务涉及同一文件时，先约定各自负责的差异块和合入顺序。交接时提供任务号、工作树路径、分支和未提交范围。
 2. 每次提交描述一个可复核的改动，主题使用任务号、类型和中文结果，如 `TB-24 test: 覆盖导入后取消预览`。把相应测试与生成源码一同纳入。用 `git add -- <文件>` 或 `git add -p` 精确暂存，检查 `git diff --cached` 和 `git diff --cached --check`。只提交本人负责的内容。
-3. 合入 `main` 前复核差异，运行[相关检查](../AGENTS.md#验收标准与检查清单)，在任务行写下结果。可用 `git log --oneline --grep=TB-24` 追溯实现。归档时记录实测提交、环境、剩余风险和回退方式。看板随交接更新，避免在变更记录中重复维护进度。
+3. 合入 `main` 前复核差异，运行[相关检查](../AGENTS.md#验收标准与检查清单)，由主维护者在主工作树的任务行写下结果。可用 `git log --oneline --grep=TB-24` 追溯实现。归档时记录实测提交、环境、剩余风险和回退方式。进度只记在看板，避免在变更记录中重复维护。
+4. 确认分支已合入、工作树干净且本地测试产物无需保留后，可从主工作树运行 `git worktree remove <路径>`。遇到未提交改动先交接，保留其他人的工作树和分支。
 
 ## 准备发布
 

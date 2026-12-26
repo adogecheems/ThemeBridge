@@ -25,7 +25,8 @@
 
 ## 版本管理
 
-- 开工与交接时运行 `git status --short --branch` 和 `python3 tools/check_workflow.py`。后者根据看板统计在制数量，检查六列字段、编号冲突和归档。验收证据的内容由维护者复核。
+- **每个任务使用独立的 Git 工作树和分支。** 改动前用 `git worktree list` 核对任务号、路径和分支。继续同一任务时复用已有工作树，新任务按[协作步骤](docs/versioning.md#日常协作)创建。在对应工作树内编辑、构建、测试和提交。
+- 主工作树 `main` 用于维护看板、归档和集成。各分支的看板是历史快照，进度以主工作树的 `AGENTS.md` 为准。开工与交接时在当前工作树和主工作树运行 `git status --short --branch`，在主工作树运行 `python3 tools/check_workflow.py`，核对在制数量、六列字段、编号冲突和归档。验收证据由维护者复核。
 - 按任务拆分提交，标题带 `TB-数字`。只暂存本人负责的文件或差异块，检查 `git diff --cached` 和 `git diff --cached --check`。生成源码随源参数提交。保留他人的修改和暂存内容。
 - 交接时注明实测提交和未提交范围。开发快照、已验收迭代和正式发布分别使用附注标签 `baseline/…`、`iteration/NN` 和 `vX.Y.Z`。发布前核对[变更记录](CHANGELOG.md)并运行 `python3 tools/check_workflow.py --release`。详见[版本管理和回退](docs/versioning.md)。
 
