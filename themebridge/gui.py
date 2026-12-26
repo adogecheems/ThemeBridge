@@ -12,6 +12,7 @@ from . import __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
+from .custom_gtk import suggested_color
 from .engines import ENGINES
 from .install import APP_ID, Installation
 from .sync import start_watcher
@@ -386,7 +387,13 @@ class Window(Adw.ApplicationWindow):
           }}
           window.tb-manager button.tb-choice .tb-check,
           window.tb-manager button.suggested-action:not(:disabled) {{
-            background-color: oklab(from {fill} min(l, 0.565 + a * 0.11) a b);
+            background-color: {suggested_color(fill)};
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):hover {{
+            background-image: image(rgb(0 0 6 / 9%));
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):active {{
+            background-image: image(rgb(0 0 6 / 20%));
           }}
           window.tb-manager .tb-nav > row:selected {{
             background-color: color-mix(in srgb, {fill} {selected}%, transparent);

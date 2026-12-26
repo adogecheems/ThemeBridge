@@ -23,13 +23,13 @@
     "enhanced": {
       "name": "标准增强",
       "description": "保留原生比例，用更鲜明的强调色突出工具栏、导航和选中项。",
-      "mix": {"surface": 13, "hover": 13, "selected": 28, "selectedHover": 34, "selectedText": 54}
+      "mix": {"surface": 10, "hover": 11, "selected": 25, "selectedHover": 31, "selectedText": 54}
     },
     "soft": {
       "name": "柔和",
       "description": "大圆角、淡彩工具栏和更高的控件，适合阅读与触控。",
       "metrics": {"radius": 20, "cardRadius": 22, "controlHeight": 44, "barHeight": 56},
-      "mix": {"surface": 5, "hover": 9, "selected": 18, "selectedHover": 24, "selectedText": 28}
+      "mix": {"surface": 5, "hover": 8, "selected": 16, "selectedHover": 21, "selectedText": 23}
     }
   }
 }

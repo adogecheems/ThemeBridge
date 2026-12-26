@@ -38,19 +38,28 @@ Module {
         Property { name: "sidebar"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "hover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonHover"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "buttonPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectionOverlay"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "pressed"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selected"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectedHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectedText"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accent"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "accentHover"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "accentPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accentText"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "primary"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "primaryHover"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "primaryPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "ink"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "fieldFocus"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "focus"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "thumb"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "track"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "trough"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "troughHover"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "troughPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "knob"; type: "QColor"; isReadonly: true; notify: "changed" }
         Signal { name: "changed" }
     }
 }

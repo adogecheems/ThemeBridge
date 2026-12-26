@@ -17,15 +17,27 @@ Rectangle {
     x: control.leftPadding + (horizontal ? position : 0.5) * (control.availableWidth - width)
     y: control.topPadding + (horizontal ? 0.5 : position) * (control.availableHeight - height)
     radius: width / 2
-    color: pressed ? ThemeBridge.selected : "white"
-    border.width: 1
-    border.color: hovered || pressed ? ThemeBridge.focus : "#40000000"
-    opacity: control.enabled ? 1 : 0.65
+    // Keep the disabled knob opaque so the two track colors cannot show through it.
+    color: !control.enabled ? Qt.tint(control.palette.window, ThemeBridge.knob.alpha(ThemeBridge.highContrast ? 0.4 : 0.5))
+           : pressed || hovered ? ThemeBridge.accentText : ThemeBridge.knob
+
+    HandleShadow { visible: knob.control.enabled && !ThemeBridge.highContrast }
+
+    // Draw the outline outside the handle so the full 20px remain visible.
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -1
+        radius: width / 2
+        color: "transparent"
+        opacity: knob.control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
+        border.width: 1
+        border.color: Qt.rgba(0, 0, 6 / 255, ThemeBridge.highContrast ? 0.35 : 0.1)
+    }
 
     Rectangle {
         visible: knob.focused
         anchors.fill: parent
-        anchors.margins: -4
+        anchors.margins: -2
         radius: width / 2
         color: "transparent"
         border.width: 2

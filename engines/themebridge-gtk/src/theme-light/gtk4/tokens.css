@@ -4,10 +4,10 @@
   --themebridge-gtk-token-card-radius: 12px;
   --themebridge-gtk-token-control-height: 34px;
   --themebridge-gtk-token-bar-height: 46px;
-  --themebridge-gtk-token-surface: 13%;
-  --themebridge-gtk-token-hover: 13%;
-  --themebridge-gtk-token-selected: 28%;
-  --themebridge-gtk-token-selected-hover: 34%;
+  --themebridge-gtk-token-surface: 10%;
+  --themebridge-gtk-token-hover: 11%;
+  --themebridge-gtk-token-selected: 25%;
+  --themebridge-gtk-token-selected-hover: 31%;
   --themebridge-gtk-token-selected-text: 54%;
   --tb-search-bg: color-mix(in srgb, currentColor 10%, transparent);
   --tb-search-inset: 9px;

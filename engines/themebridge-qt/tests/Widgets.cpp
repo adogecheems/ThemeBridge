@@ -2,6 +2,7 @@
 // A stock Widgets UI. All content lives in memory and all styling comes from the plugin.
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDebug>
 #include <QHeaderView>
@@ -19,6 +20,7 @@
 #include <QMainWindow>
 #include <QMenuBar>
 #include <QProgressBar>
+#include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
@@ -45,11 +47,47 @@ static QIcon icon(const QString &name)
     return result;
 }
 
+static void checkControls(const QPalette &palette, bool dark)
+{
+    QSlider slider(Qt::Horizontal);
+    slider.setRange(0, 100);
+    slider.setValue(50);
+    check(slider.sizeHint().height() == 34, "Slider height");
+    slider.resize(120, 34);
+    QCheckBox toggle;
+    toggle.setProperty("themeBridgeSwitch", true);
+    toggle.resize(46, 26);
+    QPushButton primary;
+    primary.setDefault(true);
+    primary.resize(80, 34);
+    const auto pixel = [](const QImage &image, int x, int dy = 0) {
+        const qreal scale = image.devicePixelRatio();
+        return image.pixelColor(qRound(x * scale), image.height() / 2 + qRound(dy * scale));
+    };
+    const auto normal = slider.grab().toImage();
+    const auto off = toggle.grab().toImage();
+    check(pixel(normal, 100) == pixel(off, 36), "Slider and switch troughs differ");
+    check(pixel(normal, 60) == pixel(off, 13)
+          && (pixel(normal, 60) == Qt::white) != dark, "Incorrect resting knob");
+    check(pixel(normal, 60, 12).lightness() < palette.window().color().lightness(),
+          "Missing slider shadow");
+    toggle.setChecked(true);
+    check(pixel(normal, 20) == palette.highlight().color()
+          && pixel(normal, 20) == pixel(toggle.grab().toImage(), 10), "Active track color");
+    slider.setEnabled(false);
+    toggle.setEnabled(false);
+    primary.setEnabled(false);
+    const auto faded = pixel(slider.grab().toImage(), 20);
+    check(faded != pixel(normal, 20) && faded == pixel(toggle.grab().toImage(), 10)
+          && faded == pixel(primary.grab().toImage(), 10), "Disabled accent layered twice");
+}
+
 // Check geometry with the real event handlers. A painted icon must still
 // coincide with the hit target, even after padding, mirroring and elision.
 static void checkDetails(QApplication &app, bool dark)
 {
     const auto palette = app.palette();
+    checkControls(palette, dark);
     check(palette.dark().color().lightness() < 116, "Dark headings lost contrast");
     QPushButton brief("应用"), full("新建文件夹");
     check(brief.sizeHint().width() < full.sizeHint().width()

@@ -19,6 +19,7 @@ gi.require_version("Gdk", "4.0")
 
 def check_card(surface, profile, palette, fill):
     """实测工具栏、搜索框和卡片选中行的底色。"""
+    from themebridge.custom_gtk import suggested_color
     accent = bytes.fromhex(fill[1:])
     pixels = surface.get_data().cast("I")
     width, height = surface.get_width(), surface.get_height()
@@ -41,6 +42,9 @@ def check_card(surface, profile, palette, fill):
     # 在搜索框中间的空白处取样，避开放大镜和圆角。
     search = color("button") if profile["style"] == "standard" else mix(toolbar, color("text"), 10)
     check_pixel(width // 2, height // 5, "search", search)
+    # 2× 缩略图中取加号右侧的底色，验证原生 libadwaita 的动态强调色。
+    center_y = 18 + profile["metrics"]["controlHeight"]
+    check_pixel(width - 30, center_y, "primary", bytes.fromhex(suggested_color(fill)[1:]))
     # The unlabelled end of the selected row, clear of its rounded edges.
     selected = mix(color("base"), accent, profile["mix"]["selected"])
     check_pixel(width * 4 // 5, height * 3 // 4, "selected", selected)

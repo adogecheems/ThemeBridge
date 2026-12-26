@@ -73,6 +73,7 @@ button {
     }
     &:active:not(.suggested-action):not(.destructive-action):not(.osd):not(:disabled) {
       background-color: $active_color;
+      &:not(.flat):not(.toggle) { background-color: gtkcolor(tb_button_pressed); }
     }
     &.toggle:checked:not(.suggested-action):not(.destructive-action):not(.osd):not(:disabled) {
       color: $selected_ink;
@@ -606,9 +607,9 @@ button.toggle:not(.image-button) {
     background-color: $suggested_button_color;
   }
   background-image: none;
-  &:hover { background-image: image(rgba(0,0,0,.09)); }
+  &:hover { background-image: image(rgba(0,0,6,.09)); }
   &:checked { background-image: image(rgba(0,0,6,.15)); }
-  &:active { background-image: image(rgba(0,0,0,.18)); }
+  &:active { background-image: image(rgba(0,0,6,.20)); }
   &:focus { outline-color: $focus_border_color; outline-offset: 1px; }
   &:disabled {
     color: gtkalpha($accent_fg_color, .85);

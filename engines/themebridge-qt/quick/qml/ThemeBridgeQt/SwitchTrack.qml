@@ -15,15 +15,21 @@ Rectangle {
        : control.mirrored !== trailing ? control.width - control.rightPadding - width : control.leftPadding
     y: control.topPadding + (control.availableHeight - height) / 2
     radius: height / 2
-    color: control.checked ? (ThemeBridge.highContrast ? ThemeBridge.primary : ThemeBridge.accent)
-           : control.hovered ? ThemeBridge.hover : ThemeBridge.highContrast ? ThemeBridge.button : ThemeBridge.border
-    border.width: control.hovered || ThemeBridge.highContrast ? 1 : 0
-    border.color: control.hovered ? ThemeBridge.focus : ThemeBridge.text
-    opacity: control.enabled ? 1 : 0.48
+    readonly property real strength: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
+    readonly property color fill: {
+        if (ThemeBridge.highContrast)
+            return control.checked ? ThemeBridge.primary : ThemeBridge.trough
+        if (control.checked)
+            return control.down ? ThemeBridge.accentPressed : control.hovered ? ThemeBridge.accentHover : ThemeBridge.accent
+        return control.down ? ThemeBridge.troughPressed : control.hovered ? ThemeBridge.troughHover : ThemeBridge.trough
+    }
+    color: fill.alpha(fill.a * strength)
+    border.width: ThemeBridge.highContrast ? 1 : 0
+    border.color: ThemeBridge.text.alpha(strength)
 
     Rectangle {
         anchors.fill: parent
-        anchors.margins: -4
+        anchors.margins: -3
         visible: track.control.visualFocus && !track.trailing
         radius: height / 2
         color: "transparent"
@@ -32,15 +38,16 @@ Rectangle {
     }
 
     Rectangle {
-        width: track.control.down ? height + 4 : height
-        height: ThemeBridge.indicatorSize
+        width: ThemeBridge.indicatorSize
+        height: width
         radius: height / 2
-        x: 3 + track.position * (track.width - width - 6)
-        y: 3
-        color: !track.control.checked && ThemeBridge.dark && !ThemeBridge.highContrast
-               ? Qt.rgba(1, 1, 1, 0.78) : ThemeBridge.accentText
-        border.color: "#18000000"
-        border.width: 1
+        x: y + track.position * (track.width - track.height)
+        y: (track.height - height) / 2
+        readonly property color fill: track.control.checked || track.control.hovered || track.control.down
+                                      ? ThemeBridge.accentText : ThemeBridge.knob
+        color: track.control.enabled ? fill : Qt.tint(track.control.palette.window, fill.alpha(track.strength))
+
+        HandleShadow { visible: track.control.enabled && !ThemeBridge.highContrast }
 
         Behavior on x {
             enabled: !track.control.down
