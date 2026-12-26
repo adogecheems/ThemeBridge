@@ -245,6 +245,7 @@ def run():
     details.set_expanded(True)
     flush("narrow-integration")
     check_width(win.gnome, win.active, details, *win.files.values())
+    assert details.grab_focus()
     details.set_expanded(False)
     win.go_to(0)
     flush()
