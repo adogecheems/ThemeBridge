@@ -7,6 +7,7 @@ import stat
 
 from .core import BUNDLE, CATALOG, FRAMEWORKS, components
 from .engines import QT_PLUGINS
+from .integration import source_bundle
 
 _LIBRARIES = {
     b"libgtk-3": "gtk3", b"libgtk-4": "gtk4", b"libadwaita-1": "adw",
@@ -25,14 +26,14 @@ def _qt_config(app):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         with os.fdopen(os.open(app.environment, flags), "rb") as stream:
             info = os.fstat(stream.fileno())
-            expected = app.files(False)[app.environment].encode()
+            expected = app.files(False, app.state())[app.environment].encode()
             if (stat.S_ISREG(info.st_mode) and info.st_size == len(expected)
                     and stream.read(len(expected) + 1) == expected):
                 return "已配置"
         return "未知（与受管文件不符）"
     except FileNotFoundError:
         return "未配置"
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return "未知（无法核对登录文件）"
 
 
@@ -54,11 +55,15 @@ def _local(app, current):
     files = components(BUNDLE, accent, dark, style)
     lines = ["本地构建（检查入口文件）"]
     plugins = {}
+    try:
+        active = source_bundle(app.data)
+    except (OSError, RuntimeError, ValueError):
+        active = BUNDLE
     for key, path in files.items():
         built, local = _artifact(path)
         lines.append(f"  {FRAMEWORKS[key]}　{built}")
         if key in QT_PLUGINS:
-            _, deployed = _artifact(app.runtime / QT_PLUGINS[key])
+            _, deployed = _artifact(active / QT_PLUGINS[key])
             for identity in (local, deployed):
                 if identity:
                     plugins.setdefault(identity, set()).add(key)

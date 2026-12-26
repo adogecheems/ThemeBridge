@@ -14,7 +14,7 @@ from unittest.mock import patch
 from themebridge import cli, processes
 from themebridge.core import BUNDLE, FRAMEWORKS
 from themebridge.engines import QT_PLUGINS
-from themebridge.install import Installation
+from themebridge.integration import DesktopIntegration
 
 
 def mapping(path, permissions="r-xp", *, actual=False):
@@ -35,8 +35,10 @@ class ProcessTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=str(self.root), GSETTINGS_BACKEND="memory",
                                      XDG_CONFIG_HOME=str(self.root / "config"),
                                      XDG_DATA_HOME=str(self.root / "data")))
-        self.app = Installation(SimpleNamespace(high_contrast=False))
+        self.app = DesktopIntegration(SimpleNamespace(high_contrast=False))
         self.current = {"gtk-theme": "Adwaita"}
+        self.active = self.root / "另一个版本"
+        self.enterContext(patch.object(processes, "source_bundle", return_value=self.active))
 
     def process(self, pid, maps, name="示例"):
         directory = self.proc / str(pid)
@@ -62,7 +64,7 @@ class ProcessTests(unittest.TestCase):
                 self.assertIn(f"{name}　已构建", result)
                 self.assertIn("登录文件　未配置", result)
                 self.assertIn(f"{name}　已加载", result)
-                deployed = self.app.runtime / QT_PLUGINS[key]
+                deployed = self.active / QT_PLUGINS[key]
                 deployed.parent.mkdir(parents=True)
                 plugin.rename(deployed)
                 self.process(1, framework + mapping(deployed, actual=True))
@@ -71,7 +73,7 @@ class ProcessTests(unittest.TestCase):
 
     def test_configuration_is_not_evidence_of_loading(self):
         framework = mapping("/usr/lib/libQt6Widgets.so.6")
-        deployed = self.app.runtime / QT_PLUGINS["qt6"]
+        deployed = self.active / QT_PLUGINS["qt6"]
         deployed.parent.mkdir(parents=True)
         deployed.write_bytes(b"test")
         self.current["gtk-theme"] = "ThemeBridge-blue"
@@ -144,7 +146,7 @@ class ProcessTests(unittest.TestCase):
                 self.assertIn("Qt 6 Widgets　已加载", self.report(7))
 
     def test_renamed_plugin_is_unconfirmed_after_replacement(self):
-        plugin = self.app.runtime / QT_PLUGINS["qt6"]
+        plugin = self.active / QT_PLUGINS["qt6"]
         plugin.parent.mkdir(parents=True)
         plugin.write_bytes(b"original")
         old = plugin.rename(plugin.with_suffix(".so.old"))
@@ -160,7 +162,7 @@ class ProcessTests(unittest.TestCase):
     def test_aliases_cannot_turn_a_library_into_another_plugin(self):
         library = self.root / "libQt6Widgets.so.6"
         library.write_bytes(b"widgets")
-        plugin = self.app.runtime / QT_PLUGINS["qt6"]
+        plugin = self.active / QT_PLUGINS["qt6"]
         plugin.parent.mkdir(parents=True)
         plugin.symlink_to(library)
         framework = mapping(library, actual=True)
@@ -172,7 +174,7 @@ class ProcessTests(unittest.TestCase):
         self.assertIn("Qt 6 Widgets　未知", self.report(7))
         plugin.unlink()
         plugin.write_bytes(b"plugin")
-        other = self.app.runtime / QT_PLUGINS["qt5"]
+        other = self.active / QT_PLUGINS["qt5"]
         other.parent.mkdir(parents=True)
         other.hardlink_to(plugin)
         self.process(7, framework + mapping(plugin, actual=True))

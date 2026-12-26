@@ -13,6 +13,7 @@ from gi.repository import GLib
 
 from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import QT_STYLE
+from .integration import source_bundle, theme_path
 from .rules import field_path, valid_id
 
 QT_REASONS = {
@@ -97,12 +98,15 @@ def _qt(name, env, version):
     return ThemeCheck(f"已加载“{_style(key)}”")
 
 
-def _gtk(version, name, request, data, env):
+def _gtk(version, name, request, data, env, source=None):
     folder = data / "themes" / name
     try:
-        if folder.is_symlink() and folder.readlink() != data / "themebridge/themes" / name:
-            return ThemeCheck("主题链接指向其他目录，无法确认实际主题", has_problem=True)
-    except OSError:
+        if folder.is_symlink():
+            if source is None:
+                source = source_bundle(data)
+            if folder.readlink() != theme_path(source, data / "themebridge", name):
+                return ThemeCheck("主题链接指向其他目录，无法确认实际主题", has_problem=True)
+    except (OSError, ValueError, RuntimeError):
         return ThemeCheck("无法读取主题链接")
     sheet = folder / f"gtk-{version}.0/gtk.css"
     probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
@@ -124,6 +128,12 @@ def check_theme(current, high_contrast):
     request = _style(entry[0]) if entry else name
     lines = [f"请求主题　“{request}”"]
     data = xdg("XDG_DATA_HOME", ".local/share")
+    try:
+        source = source_bundle(data)
+    except (OSError, ValueError, RuntimeError):
+        source = None
+    if source != BUNDLE:
+        lines.append("无法确认桌面使用当前程序的引擎。Qt 仅检查当前程序自带的插件。")
     with tempfile.TemporaryDirectory(prefix="themebridge-diagnose-") as tmp:
         root = Path(tmp)
         settings = root / "glib-2.0/settings/keyfile"
@@ -142,7 +152,7 @@ def check_theme(current, high_contrast):
             gtk = {}
             if check_loading:
                 for version in ("3", "4"):
-                    gtk[version] = pool.submit(_gtk, version, name, request, data, env)
+                    gtk[version] = pool.submit(_gtk, version, name, request, data, env, source)
             qt5, qt6 = map(_report, qt)
             if qt5 == qt6:
                 reports = {"Qt 5/6 Widgets": qt6}

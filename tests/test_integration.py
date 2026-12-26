@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Exercise deployment and GNOME preference changes inside disposable user homes."""
+"""在临时用户目录中测试桌面集成、迁移和 GNOME 设置。"""
 import json
 from itertools import product
 import os
@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 
-class InstallTests(unittest.TestCase):
+class IntegrationTests(unittest.TestCase):
     def setUp(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {
@@ -19,29 +19,31 @@ class InstallTests(unittest.TestCase):
             **{f"XDG_{k}_HOME": str(home / k.lower()) for k in ("DATA", "CONFIG", "STATE", "CACHE")},
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
-        from themebridge import core, install
+        from themebridge import APP_ID, core, integration
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
         self.assertEqual(core.Gio.SettingsBackend.get_default().__gtype__.name,
                          "GMemorySettingsBackend")
-        self.install = install
+        self.integration = integration
         self.core = core
         self.desktop = core.Desktop()
         self.addCleanup(self.desktop.write, self.desktop.explicit())
         self.addCleanup(self.desktop.a11y.reset, "high-contrast")
-        self.app = install.Installation(self.desktop)
+        self.app = integration.DesktopIntegration(self.desktop)
+        self.launcher = self.app.data / "applications" / (APP_ID + ".desktop")
         self.assertEqual(self.app.data, home / "data")
         self.assertEqual(self.app.config, home / "config")
         self.bundle = home / "fixture"
-        self.enterContext(patch.object(install, "BUNDLE", self.bundle))
-        self.enterContext(patch.object(install, "ROOT", self.bundle))
+        self.enterContext(patch.object(integration, "BUNDLE", self.bundle))
+        self.enterContext(patch.object(integration, "ROOT", self.bundle))
         self.put(self.bundle / "tokens.json", json.dumps(core.TOKENS))
         shutil.copytree(core.ROOT / "builtins", self.bundle / "builtins")
         for name in ("qmldir", "Theme/qmldir", "Button.qml"):
             self.put(self.bundle / "qt/qml/ThemeBridgeQt" / name)
         self.put(self.bundle / "bin/themebridge")
-        self.put(self.bundle / "assets" / (install.APP_ID + ".svg"))
+        (self.bundle / "bin/themebridge").chmod(0o755)
+        self.put(self.bundle / "assets" / (APP_ID + ".svg"))
         for style, accent, dark in product(core.STYLES, core.ACCENTS, (False, True)):
             files = core.components(self.bundle, accent, dark, style)
             for path in files.values():
@@ -78,8 +80,8 @@ class InstallTests(unittest.TestCase):
         self.put(self.bundle / self.core.IMPORT_MARKER, "ThemeBridge\n")
         before = self.snapshot()
         # 模拟导入后内存中的配置受损，两条路径均须在启动或写入前拦截。
-        with patch.object(self.core, "CATALOG", catalog), patch.object(self.install, "CATALOG", catalog), \
-                patch.object(self.install, "theme_name", catalog.theme_name), \
+        with patch.object(self.core, "CATALOG", catalog), patch.object(self.integration, "CATALOG", catalog), \
+                patch.object(self.integration, "theme_name", catalog.theme_name), \
                 patch.object(preview, "theme_name", catalog.theme_name):
             with self.assertRaisesRegex(ValueError, r"mix\.hover"):
                 preview.launch(self.bundle, "qt6", "blue", False, style)
@@ -87,57 +89,86 @@ class InstallTests(unittest.TestCase):
                 self.app.apply(style=style)
         self.assertEqual(self.snapshot(), before)
 
-    def test_install_reapply_restore(self):
+    def test_apply_reapply_restore(self):
         self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})
         before = self.snapshot()
         self.assertEqual(self.app.apply("pink", "prefer-dark"), "ThemeBridge-pink-dark")
-        self.assertTrue(self.app.installed)
+        self.assertTrue(self.app.integrated)
         self.assertEqual(self.desktop.current(), {"accent-color": "pink", "color-scheme": "prefer-dark",
                                                  "gtk-theme": "ThemeBridge-pink-dark"})
         self.assertEqual(len(self.core.THEMES), 18 * len(self.core.STYLES))
         for name in self.core.THEMES:
             link = self.app.data / "themes" / name
-            self.assertEqual(link.readlink(), self.app.runtime / "themes" / name)
+            self.assertEqual(link.readlink(), self.bundle / "themes" / name)
             self.assertTrue((link / "gtk-3.0/gtk.css").is_file())
         self.assertIn("QT_STYLE_OVERRIDE=ThemeBridgeQt", self.app.environment.read_text())
         self.assertIn("QT_QUICK_CONTROLS_STYLE=ThemeBridgeQt", self.app.environment.read_text())
-        self.assertIn(str(self.app.executable), self.app.launcher.read_text())
+        self.assertFalse(self.launcher.parent.exists())
+        self.assertEqual(list(self.app.runtime.iterdir()), [self.app.marker])
+        self.assertIn(str(self.app.executable), self.app.autostart.read_text())
+        self.assertIn(str(self.bundle / "qt/qt6"), self.app.environment.read_text())
         self.assertIn("watch", self.app.autostart.read_text())
         self.assertEqual(self.app.apply("teal", "prefer-light", auto=False), "ThemeBridge-teal")
         self.assertFalse(self.app.autostart.exists())
         self.assertEqual(self.app.css.read_text().count(self.app.css_block()), 1)
         self.assertTrue(self.app.restore())
-        self.assertFalse(self.app.installed)
+        self.assertFalse(self.app.integrated)
         self.assertFalse(self.app.restore())
         self.assertEqual(self.snapshot(), before)
 
-    def test_source_install_and_reapply_from_installed_manager(self):
-        # A source build has the launcher outside the bundle. Subsequent edits
-        # through the installed app read the tree which is about to be replaced.
-        source = self.bundle.parent / "source"
-        self.put(source / "themebridge/__init__.py")
-        for directory in ("assets", "bin"):
-            (self.bundle / directory).rename(source / directory)
+    def test_program_menu_and_unrelated_launchers_are_never_managed(self):
+        self.put(self.launcher, "个人启动项")
+        other = self.launcher.with_suffix(".Devel.desktop")
+        other.symlink_to(self.launcher)
         before = self.snapshot()
-        with patch.object(self.install, "ROOT", source):
-            self.app.apply("teal")
-        with patch.object(self.install, "ROOT", self.app.runtime), \
-                patch.object(self.install, "BUNDLE", self.app.runtime):
-            self.app.apply("purple", "prefer-dark")
-            self.assertTrue(self.app.executable.exists())
-            self.assertTrue((self.app.runtime / "themebridge/__init__.py").is_file())
-            self.app.restore()
+        self.app.apply("teal")
+        self.assertEqual(self.launcher.read_text(), "个人启动项")
+        self.assertTrue(other.is_symlink())
+        self.put(self.launcher, "用户修改")
+        self.put(self.app.executable, "由软件包更新")
+        self.app.apply("purple", "prefer-dark")
+        self.app.restore()
+        self.assertEqual(self.app.executable.read_text(), "由软件包更新")
+        self.assertEqual(self.launcher.read_text(), "用户修改")
+        self.put(self.launcher, "个人启动项")
         self.assertEqual(self.snapshot(), before)
 
-    def test_incompatible_install_is_left_untouched(self):
+    def test_path_change_and_restore_without_original_program(self):
+        before = self.snapshot()
+        self.assertTrue(self.app.paths_changed)
+        self.app.apply("teal")
+        self.assertFalse(self.app.paths_changed)
+        other = self.bundle.rename(self.bundle.with_name("新的安装目录"))
+        with patch.object(self.integration, "BUNDLE", other), patch.object(self.integration, "ROOT", other):
+            self.assertTrue(self.app.paths_changed)
+            self.app.apply("pink")
+            self.assertIn(other.as_uri(), self.app.css.read_text())
+            self.assertIn(str(other), self.app.autostart.read_text())
+            self.assertIn(str(other), self.app.environment.read_text())
+            self.assertFalse(self.app.paths_changed)
+        # 原路径已消失，仍能从其他来源恢复设置。
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unsafe_program_path_and_missing_sync_executable(self):
+        before = self.snapshot()
+        with patch.object(self.integration, "BUNDLE", self.bundle.with_name('bad$path')):
+            with self.assertRaisesRegex(RuntimeError, "程序路径"):
+                self.app.files(True)
+        self.app.executable.unlink()
+        with self.assertRaisesRegex(RuntimeError, "同步程序"):
+            self.app.apply()
+        self.assertEqual(before, self.snapshot())
+
+    def test_incompatible_integration_is_left_untouched(self):
         self.app.apply("pink", "prefer-dark")
         state = self.app.state()
-        state["version"] = 1
+        state["version"] = 999
         self.put(self.app.marker, json.dumps(state))
         before = self.snapshot()
         for action in (self.app.apply, self.app.sync, self.app.restore):
             with self.subTest(action=action.__name__):
-                with self.assertRaisesRegex(RuntimeError, "安装记录版本"):
+                with self.assertRaisesRegex(RuntimeError, "集成记录版本"):
                     action()
                 self.assertEqual(self.snapshot(), before)
 
@@ -160,9 +191,7 @@ class InstallTests(unittest.TestCase):
         self.put(self.app.css, "/* existing */")
         original = self.snapshot()
         self.app.apply("pink", "prefer-dark")
-        with patch.object(self.install, "BUNDLE", self.app.runtime), \
-                patch.object(self.install, "ROOT", self.app.runtime), \
-                patch("shutil.copytree", side_effect=AssertionError("unnecessary copy")):
+        with patch("shutil.copytree", side_effect=AssertionError("unnecessary copy")):
             for style in self.core.STYLES:
                 self.app.apply(style=style)
                 self.assertIn(self.app.css_block(style), self.app.css.read_text())
@@ -247,10 +276,10 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(self.app.sync())
         self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-teal")
 
-    def test_external_files_and_symlinks_block_first_install(self):
+    def test_external_files_and_symlinks_block_first_apply(self):
         target = self.bundle / "private"
         self.put(target, "private")
-        for path in (self.app.environment, self.app.launcher, self.app.autostart,
+        for path in (self.app.environment, self.app.autostart,
                      self.app.data / "themes" / self.core.THEMES[-1], self.app.css, self.app.runtime):
             with self.subTest(path=path):
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,8 +296,8 @@ class InstallTests(unittest.TestCase):
 
     def test_local_changes_prevent_overwrite_and_restore(self):
         self.app.apply("slate")
-        for path in (self.app.css, self.app.environment, self.app.executable, self.app.autostart,
-                     self.app.launcher, self.app.data / "themes" / self.core.THEMES[-1]):
+        for path in (self.app.css, self.app.environment, self.app.autostart,
+                     self.app.data / "themes" / self.core.THEMES[-1]):
             with self.subTest(path=path):
                 link = path.readlink() if path.is_symlink() else None
                 if link:
@@ -305,7 +334,7 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), before)
                 self.put(path)
 
-    def test_settings_failure_rolls_back_install_update_and_remove(self):
+    def test_settings_failure_rolls_back_apply_update_and_restore(self):
         self.put(self.app.css, "/* user */")
         for stage in ("install", "update", "remove"):
             with self.subTest(stage=stage):
@@ -324,17 +353,120 @@ class InstallTests(unittest.TestCase):
     def test_partial_file_failure_restores_earlier_writes(self):
         self.put(self.app.css, "/* original */\n")
         before = self.snapshot()
-        write = self.install.write
+        write = self.integration.write
 
-        def fail_launcher(path, text):
-            if path == self.app.launcher:
+        def fail_autostart(path, text):
+            if path == self.app.autostart:
                 raise OSError("no space")
             write(path, text)
 
-        with patch.object(self.install, "write", fail_launcher):
+        with patch.object(self.integration, "write", fail_autostart):
             with self.assertRaisesRegex(OSError, "no space"):
                 self.app.apply()
         self.assertEqual(self.snapshot(), before)
+
+    def create_legacy(self, auto=True):
+        from themebridge import APP_ID
+        app = self.app
+        runtime = app.runtime
+        self.put(runtime / "bin/themebridge", "旧版管理器")
+        for name in self.core.THEMES:
+            theme = runtime / "themes" / name
+            self.put(theme / "gtk-3.0/gtk.css")
+            link = app.data / "themes" / name
+            link.parent.mkdir(exist_ok=True)
+            link.symlink_to(theme)
+        self.put(self.launcher, (
+            "[Desktop Entry]\nType=Application\nName=ThemeBridge\nName[zh_CN]=ThemeBridge 主题桥\n"
+            f'Exec="{runtime}/bin/themebridge" gui\nIcon={runtime}/assets/{APP_ID}.svg\n'
+            "Categories=Settings;DesktopSettings;\n"
+        ))
+        for path, text in app.files(auto, dict(root=runtime, bundle=runtime)).items():
+            if text:
+                self.put(path, text)
+        with patch.object(self.integration, "BUNDLE", runtime):
+            block = app.css_block("soft")
+        self.put(app.css, block + "/* 我的样式 */\n")
+        last = {"gtk-theme": "ThemeBridge-soft-pink-dark", "accent-color": "pink",
+                "color-scheme": "prefer-dark"}
+        record = dict(version=2, config=str(app.config), before=self.desktop.explicit(), last=last,
+                      auto=auto, css_existed=True, block=block, style="soft",
+                      files=self.integration.manifest(runtime))
+        self.put(runtime / self.integration.LEGACY_MARKER, json.dumps(record))
+        self.desktop.write(last)
+        return record
+
+    def test_explicit_migration_preserves_choices_and_restore_point(self):
+        self.desktop.write({"gtk-theme": "之前的主题", "accent-color": "green"})
+        dev = self.launcher.with_suffix(".Devel.desktop")
+        self.put(dev, "开发版入口")
+        record = self.create_legacy()
+        self.desktop.write({"accent-color": "teal"})
+        before = self.snapshot()
+        for action in (self.app.apply, self.app.restore, self.app.sync):
+            with self.assertRaisesRegex(RuntimeError, "migrate"):
+                action()
+            self.assertEqual(self.snapshot(), before)
+        with patch.object(self.desktop, "write", side_effect=AssertionError):
+            self.assertTrue(self.app.migrate())
+            self.assertFalse(self.app.migrate())
+        self.assertEqual(self.desktop.explicit(), before[0])
+        self.assertEqual(self.app.state()["before"], record["before"])
+        self.assertEqual(self.app.state()["last"], record["last"])
+        self.assertEqual(list(self.app.runtime.iterdir()), [self.app.marker])
+        self.assertFalse(self.launcher.exists())
+        self.assertEqual(dev.read_text(), "开发版入口")
+        self.assertIn(str(self.app.executable), self.app.autostart.read_text())
+        self.assertIn(str(self.bundle / "qt"), self.app.environment.read_text())
+        self.assertTrue(self.app.sync())
+        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-soft-teal-dark")
+        self.app.restore()
+        self.assertEqual(self.desktop.explicit(), record["before"] | {"accent-color": "teal"})
+        self.assertEqual(self.app.css.read_text(), "/* 我的样式 */\n")
+        self.assertFalse(self.app.runtime.exists())
+
+    def test_migration_refuses_modified_files_and_rolls_back_on_failure(self):
+        self.create_legacy(auto=False)
+        for path in (self.launcher, self.app.environment, self.app.runtime / "bin/themebridge"):
+            original = path.read_text()
+            self.put(path, "用户修改")
+            before = self.snapshot()
+            with self.assertRaises(RuntimeError):
+                self.app.migrate()
+            self.assertEqual(self.snapshot(), before)
+            self.put(path, original)
+        before = self.snapshot()
+        write = self.integration.write
+
+        def fail_cleanup(path, text):
+            if path == self.launcher:
+                raise OSError("无法移除旧版入口")
+            write(path, text)
+
+        with patch.object(self.integration, "write", fail_cleanup):
+            with self.assertRaisesRegex(OSError, "无法移除"):
+                self.app.migrate()
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(self.app.migrate())
+        self.assertFalse(self.app.autostart.exists())
+
+    def test_damaged_restore_data_prevents_migration(self):
+        record = self.create_legacy()
+        del record["before"]["gtk-theme"]
+        self.put(self.app.runtime / self.integration.LEGACY_MARKER, json.dumps(record))
+        before = self.snapshot()
+        with self.assertRaisesRegex(RuntimeError, "恢复记录"):
+            self.app.migrate()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_added_file_is_never_removed_with_integration_data(self):
+        self.app.apply()
+        self.put(self.app.runtime / "notes", "个人文件")
+        before = self.snapshot()
+        for action in self.app.apply, self.app.restore:
+            with self.assertRaisesRegex(RuntimeError, "本地修改"):
+                action()
+            self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == "__main__":
