@@ -463,6 +463,8 @@ public:
             break;
         case CT_MenuBarItem: s += QSize(6, 6); break;
         case CT_CheckBox:
+            // Leave paint space for the offset shadow without enlarging the track.
+            if (isSwitch(w)) s.setHeight(qMax(c.switchHeight + 6, s.height()));
             if (ThemeBridgeExtension::groupLabel(w)) s.setHeight(qMax(29, s.height()));
             break;
         case CT_HeaderSection:

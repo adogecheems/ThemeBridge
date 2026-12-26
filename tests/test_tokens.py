@@ -45,13 +45,15 @@ class TokenTests(unittest.TestCase):
 
         self.assertEqual(suggested_color("#000000"), "#000000")
         self.assertEqual(suggested_color("#9141ac"), "#9141ac")
-        self.assertEqual(suggested_color("#2190a4"), "#1c8193")
+        self.assertEqual(suggested_color("#2190a4"), "#187080")
         sass = tokens.render_sass(self.data)
         for name, preset in self.data["accents"].items():
             self.assertIn(f"'{name}': {suggested_color(preset['fill'])},", sass)
         for fill in ["#ffffff", "#ffff00", *(p["fill"] for p in self.data["accents"].values())]:
             rgb = bytes.fromhex(suggested_color(fill)[1:])
-            y = sum(w * channel(c) for c, w in zip(rgb, (.2126, .7152, .0722)))
+            # Check the lightest state, including rounding of the white overlay.
+            hover = [(9 * c + 255 + 5) // 10 for c in rgb]
+            y = sum(w * channel(c) for c, w in zip(hover, (.2126, .7152, .0722)))
             self.assertGreaterEqual(1.05 / (y + .05), 4.5, fill)
 
     def test_custom_values_reach_all_backends(self):

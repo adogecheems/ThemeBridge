@@ -6,5 +6,5 @@ packagesExist(pango) {
     PKGCONFIG += pango
     DEFINES += THEMEBRIDGE_PANGO
 }
-HEADERS += $$PWD/theme.h $$PWD/tokens.h
+HEADERS += $$PWD/theme.h $$PWD/knobshadow.h $$PWD/tokens.h
 SOURCES += $$PWD/theme.cpp

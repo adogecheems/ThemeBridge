@@ -271,6 +271,9 @@ int main(int argc, char **argv)
                 const QColor fill = quick->property(role).value<QColor>();
                 check(role, contrastRatio(fill, Qt::white) >= (contrast ? 7.0 : 4.5), true);
             }
+            if (!contrast)
+                check("primary hover", closeColor(quick->property("primaryHover").value<QColor>(),
+                      tint(primary, Qt::white, 10)), true);
             check("switch hover", closeColor(quick->property("accentHover").value<QColor>(),
                   tint(accent, Qt::white, 10)), true);
             check("switch press", closeColor(quick->property("accentPressed").value<QColor>(),

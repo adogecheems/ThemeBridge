@@ -27,6 +27,7 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -1
+        z: -0.5
         radius: width / 2
         color: "transparent"
         opacity: knob.control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5

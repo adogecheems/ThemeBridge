@@ -607,7 +607,7 @@ button.toggle:not(.image-button) {
     background-color: $suggested_button_color;
   }
   background-image: none;
-  &:hover { background-image: image(rgba(0,0,6,.09)); }
+  &:hover { background-image: image(rgba(white, .10)); }
   &:checked { background-image: image(rgba(0,0,6,.15)); }
   &:active { background-image: image(rgba(0,0,6,.20)); }
   &:focus { outline-color: $focus_border_color; outline-offset: 1px; }

@@ -14,6 +14,7 @@
 #include <QMouseEvent>
 #include <QMdiSubWindow>
 #include <QPointer>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyleOption>
@@ -56,7 +57,8 @@ static void checkControls(const QPalette &palette, bool dark)
     slider.resize(120, 34);
     QCheckBox toggle;
     toggle.setProperty("themeBridgeSwitch", true);
-    toggle.resize(46, 26);
+    toggle.resize(toggle.sizeHint());
+    check(toggle.width() == 46 && toggle.height() >= 32, "Switch shadow clipped by size hint");
     QPushButton primary;
     primary.setDefault(true);
     primary.resize(80, 34);
@@ -71,6 +73,42 @@ static void checkControls(const QPalette &palette, bool dark)
           && (pixel(normal, 60) == Qt::white) != dark, "Incorrect resting knob");
     check(pixel(normal, 60, 12).lightness() < palette.window().color().lightness(),
           "Missing slider shadow");
+    // Beyond the 26px track the same shadow should be visible on both controls.
+    check(pixel(normal, 60, 13) == pixel(off, 13, 13)
+          && pixel(off, 13, 13) != palette.window().color(), "Clipped switch shadow");
+    // Sample the falloff against the light Adwaita window, allowing for
+    // 8-bit rounding. At 2x the first pixel in each row is closer to the disc.
+    if (!dark && (normal.devicePixelRatio() == 1 || normal.devicePixelRatio() == 2)) {
+        const bool doubled = normal.devicePixelRatio() == 2;
+        check(qAbs(pixel(normal, 60, 12).red() - (doubled ? 229 : 233)) <= 1
+              && qAbs(pixel(normal, 60, 13).red() - (doubled ? 239 : 243)) <= 1
+              && qAbs(pixel(normal, 60, 15).red() - (doubled ? 249 : 250)) <= 1,
+              "Slider shadow differs from Adwaita");
+    }
+    for (int end : {0, 100}) {
+        slider.setValue(end);
+        const auto edge = slider.grab().toImage();
+        check(pixel(edge, end ? 106 : 14, 12) == pixel(normal, 60, 12),
+              "Slider shadow missing at endpoint");
+        check(pixel(edge, end ? 119 : 0, -4) == palette.window().color(),
+              "Slider knob touches widget edge");
+    }
+    slider.setValue(50);
+    auto buttonFill = [&](QStyle::State extra) {
+        QStyleOptionButton option;
+        option.initFrom(&primary);
+        option.features = QStyleOptionButton::DefaultButton;
+        option.state = QStyle::State_Enabled | extra;
+        QImage image(primary.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        primary.style()->drawControl(QStyle::CE_PushButton, &option, &painter, &primary);
+        return pixel(image, 10);
+    };
+    const auto base = buttonFill(QStyle::State_None);
+    check(buttonFill(QStyle::State_MouseOver).lightness() > base.lightness()
+          && buttonFill(QStyle::State_MouseOver | QStyle::State_Sunken).lightness() < base.lightness(),
+          "Default button should brighten on hover and darken on press");
     toggle.setChecked(true);
     check(pixel(normal, 20) == palette.highlight().color()
           && pixel(normal, 20) == pixel(toggle.grab().toImage(), 10), "Active track color");
