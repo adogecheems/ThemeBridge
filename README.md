@@ -24,7 +24,7 @@ python3 tools/build.py --check
 
 管理器基于 Python、PyGObject、PyCairo、GTK 4 和 libadwaita。需要支持九种强调色的 GNOME 设置架构、GTK 3/4 类型库及对应的 Qt 运行库。Qt Quick 预览还需要 `qml6`。已验证环境为 Arch Linux x86-64、Python 3.14、GTK 3.24/4.24、libadwaita 1.10、Qt 5.15/6.12。其他版本尚未全面验证。
 
-1. 在“主题库”对比变体卡片中的搜索框和选中行。悬停可查看说明，点击后上方播放器会展示对应的标题栏、开关和按钮。主题库、变体和外观页都使用 GTK 4 与 libadwaita 原生控件离屏渲染。
+1. 在“主题库”先选主题，再选变体。只有 Adwaita 时也使用同样的卡片布局。[导入更多主题](docs/library-multiple.png)后，可以并排比较播放器。下方的搜索框和选中行展示各变体的差别。名称旁的勾表示当前预览，使用键盘时描边指示焦点。
 2. 在“外观”调整强调色和明暗模式。预览图随草稿更新，返回主题库时保留所选变体。点击撤销按钮可重新读取桌面设置。“默认”沿用 GNOME 默认明暗偏好。
 3. 在[控件预览](docs/engines.png)中选择 ThemeBridge GTK 或 ThemeBridge Qt 下的框架，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
 4. 在“桌面集成”查看 GNOME 外观、安装状态以及 ThemeBridge GTK 和 ThemeBridge Qt 的本地文件状态。文件状态无法判断正在运行的应用加载了哪个插件。

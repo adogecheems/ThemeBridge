@@ -33,7 +33,7 @@ GTK 和 Qt 先确定控件所在的背景，再叠加强调色。阅读清单中
 
 1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础设计参数](../tokens.json)和 [builtins/](../builtins/) 中的每份 `.tbtheme` 文件。内置和个人主题经过同一套[读取与注册逻辑](../themebridge/packages.py)。校验标识、尺寸、颜色、重复字段和同一主题下的重名变体。每个变体分别覆盖 `metrics` 与 `mix`，其余字段继承基础值。
 2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、尺寸、混色比例和 GTK 名称写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
-3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。只有一套主题时，整行展示当前变体的预览。存在多套主题时，显示主题选择器并记住各自的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
+3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。两组卡片分别按最多两列和三列排列，随窗口变窄换行。单张卡片和末行卡片保持相同列宽。窗口记住每个主题最后选择的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
 4. **应用**　[部署层](../themebridge/install.py) 检查主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径和 GNOME 设置。从已安装的管理器切换时复用已有资源。旧文件发生冲突会停止覆盖。恢复根据原始设置和受管文件记录执行。
 5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 增强样式使用所选变体的参数和应用的实时强调色。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
 6. **联动**　[同步服务](../themebridge/sync.py) 按需监听 GNOME 偏好，保留风格标识，只切换 GTK 的配色和明暗版本。手动选择其他 GTK 主题、高对比度开启或移除集成时，不会强制切回来。
@@ -42,7 +42,7 @@ GTK 和 Qt 先确定控件所在的背景，再叠加强调色。阅读清单中
 
 [缩略图管理器](../themebridge/thumbnails.py) 为当前配色启动独立的 [GTK 4 与 libadwaita 渲染进程](../themebridge/samples/thumbnail.py)。进程通过 `ADW_DEBUG_ACCENT_COLOR` 指定草稿强调色，用 `Adw.StyleManager` 选择明暗模式，在系统 libadwaita 的基础上逐个加载变体的 `accent-widgets.css` 和 `tokens.css`。每个变体渲染后立即移除其样式，避免不同变体互相影响。
 
-主题库和外观页共用 `Adw.ToolbarView` 与 `Adw.HeaderBar` 组成的播放器快照。变体卡片用 `Gtk.Entry`、按钮和选中的 `Adw.ActionRow` 展示圆角、间距和选区。渲染器只映射子控件，顶层窗口始终隐藏。GTK 将控件写入 `Gtk.Snapshot`，再由 GSK 按两倍分辨率输出。整个过程不截取桌面，也不改动 GNOME 设置。
+主题库和外观页共用 `Adw.ToolbarView` 与 `Adw.HeaderBar` 组成的播放器快照。主题库使用中性背景，外观页的大预览保留壁纸。变体卡片用 `Gtk.Entry`、按钮和选中的 `Adw.ActionRow` 展示圆角、间距和选区。渲染器只映射子控件，顶层窗口始终隐藏。GTK 将控件写入 `Gtk.Snapshot`，再由 GSK 按两倍分辨率输出。整个过程不截取桌面，也不改动 GNOME 设置。
 
 每次更换强调色或明暗模式，管理器优先渲染当前变体，随后补齐其余变体。快速切换会取消旧请求，已生成的小图缓存在窗口专用的临时目录中，关闭窗口时清理。缺少增强样式或渲染失败时显示缺图图标，仍可选择主题。要比较其他框架的实际效果，可在“控件预览”中分别启动[独立示例](../themebridge/preview.py)。
 

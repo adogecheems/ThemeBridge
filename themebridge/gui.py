@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, Gtk, Gio, GLib, GObject, Pango
 
 from . import __version__
-from .appearance import card_radius, fixed_accent, picture
+from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
 from .engines import ENGINES
@@ -18,13 +18,26 @@ from .library import ThemeLibrary
 
 
 CSS = """
-button.tb-variant { padding: 8px 8px 11px; }
-.tb-scene { border-radius: 8px; }
+.tb-grid > flowboxchild { padding: 0; }
+button.tb-choice, button.tb-choice:checked {
+  padding: 0; border-radius: 10px; background: transparent; box-shadow: none; font-weight: 400;
+}
+button.tb-choice:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+button.tb-choice:checked label { font-weight: 650; }
+button.tb-choice .tb-check {
+  min-width: 18px; min-height: 18px; border-radius: 50%;
+  background: var(--accent-bg-color); color: var(--accent-fg-color);
+}
+button.tb-choice:not(:checked) .tb-check { opacity: 0; }
+.tb-scene { border-radius: 10px; background: rgb(from var(--window-fg-color) r g b / 5%); }
+button.tb-choice:hover .tb-scene { background: rgb(from var(--window-fg-color) r g b / 9%); }
+button.tb-choice:active .tb-scene { background: rgb(from var(--window-fg-color) r g b / 13%); }
+.tb-scene picture { box-shadow: 0 0 0 1px var(--border-color), 0 2px 4px rgba(0,0,0,.05); }
+@media (prefers-contrast: more) {
+  button.tb-choice .tb-check { background: var(--window-fg-color); color: var(--window-bg-color); }
+}
 .tb-hero { border-radius: 16px; }
-.tb-hero picture, button.tb-theme picture { box-shadow: 0 3px 10px 1px rgba(0,0,0,.24); }
-button.tb-variant:checked { outline: 2px solid var(--accent-bg-color); outline-offset: -2px; }
-button.tb-variant:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-button.tb-variant:not(:checked) .tb-check { opacity: 0; }
+.tb-hero picture { box-shadow: 0 3px 10px 1px rgba(0,0,0,.24); }
 .tb-heading {font-size: 1.08em; font-weight: 700;}
 .tb-nav > row {min-height: 40px; padding: 0 13px;}
 .tb-nav {margin: 6px 10px;}
@@ -45,7 +58,7 @@ button.tb-{key}:checked {{ box-shadow: 0 0 0 2px {tone['fill']}; }}
 def preview_css():
     return "".join(f"""
     .tb-hero .tb-preview-{key} {{ border-radius: {card_radius(key)}px; }}
-    .tb-scene .tb-preview-{key} {{ border-radius: {round(card_radius(key) * .82)}px; }}
+    .tb-scene .tb-preview-{key} {{ border-radius: {round(card_radius(key) * CARD_SCALE)}px; }}
     """ for key in CATALOG.styles)
 
 
@@ -79,6 +92,9 @@ class Window(Adw.ApplicationWindow):
         self.add_css_class("tb-manager")
         self.store = Installation(Desktop())
         self.css = Gtk.CssProvider()
+        if self.css.find_property("prefers-contrast"):
+            self.get_settings().bind_property("gtk-interface-contrast", self.css, "prefers-contrast",
+                                              GObject.BindingFlags.SYNC_CREATE)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css, 670)
         self.toast = Adw.ToastOverlay()
         self.set_content(self.toast)
@@ -201,7 +217,9 @@ class Window(Adw.ApplicationWindow):
             self.error(str(exc))
             return
         self.library.rebuild(style)
-        self.library.families[self.library.name][0].grab_focus()
+        # Enter through FlowBoxChild so arrow navigation starts on the imported theme.
+        button, _ = self.library.families[self.library.name]
+        button.get_parent().child_focus(Gtk.DirectionType.TAB_FORWARD)
         self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，桌面设置未更改", use_markup=False))
 
     def _appearance(self):
@@ -360,6 +378,7 @@ class Window(Adw.ApplicationWindow):
             --accent-bg-color: {fill};
             --accent-fg-color: white;
           }}
+          window.tb-manager button.tb-choice .tb-check,
           window.tb-manager button.suggested-action:not(:disabled) {{
             background-color: oklab(from {fill} min(l, 0.565 + a * 0.11) a b);
           }}

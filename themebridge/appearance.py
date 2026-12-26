@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Compose native snapshots over a decorative backdrop."""
+"""Native snapshots for the library and the appearance page."""
 from functools import cache
 from math import pi
 import cairo
 from gi.repository import Adw, Gtk
 
 from .core import ACCENTS, CATALOG
+
+
+CARD_SCALE = .78
 
 
 @cache
@@ -97,33 +100,20 @@ def geometric(cr, accent, dark):
         cr.fill()
 
 
-class Wallpaper(Gtk.DrawingArea):
-    """Keep the card at 5:3 even when the page is short enough to scroll."""
-
-    def do_get_request_mode(self):
-        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
-
-    def do_measure(self, orientation, for_size):
-        size = 110 if orientation == Gtk.Orientation.HORIZONTAL else round(max(110, for_size) * .6)
-        return size, size, -1, -1
-
-
 class Sample(Gtk.Overlay):
-    """Only the wallpaper is drawn here. The pictures are actual GTK renders."""
+    """Only the full-size preview on the appearance page includes wallpaper."""
 
     def __init__(self, *, compact=False, large=False):
         super().__init__(overflow=Gtk.Overflow.HIDDEN, can_target=False)
         self.compact, self.large = compact, large
         self.add_css_class("tb-hero" if large else "tb-scene")
-        if large or compact:
-            # Leave room for the taller controls without shrinking the entire
-            # soft variant relative to the other two previews.
-            sky = Gtk.DrawingArea(content_height=238 if large else 108)
-        else:
-            sky = Wallpaper()
-        if not compact:
+        if large:
+            sky = Gtk.DrawingArea(content_height=238)
             sky.set_draw_func(self.backdrop)
-        self.set_child(sky)
+            self.set_child(sky)
+        else:
+            # Let FlowBox wrap by available width, independent of the number of cards.
+            self.set_size_request(138 if compact else 222, 124 if compact else 164)
         self.shot = Gtk.Picture(can_shrink=True, overflow=Gtk.Overflow.HIDDEN)
         self.add_overlay(self.shot)
         self.connect("get-child-position", self.position)
@@ -150,20 +140,23 @@ class Sample(Gtk.Overlay):
         w, h = texture.get_width(), texture.get_height()
         width, height = self.get_width(), self.get_height()
         # Keep logical button sizes comparable, even when one variant is taller.
-        inset = 1 if self.compact else .82
-        factor = min(.5 if self.large else .41, width * inset / w, height * inset / h)
+        inset = .82 if self.large else .86 if self.compact else .84
+        # The renderer produces two pixels per logical pixel.
+        scale = 1 if self.large else CARD_SCALE
+        factor = min(scale / 2, width * inset / w, height * inset / h)
         rect.width, rect.height = round(w * factor), round(h * factor)
         rect.x = (width - rect.width) // 2
         rect.y = (height - rect.height) // 2
         return True
 
     def update(self, style, accent, dark, texture, pending):
-        self.tone = rgb(fixed_accent(style, dark) or ACCENTS[accent]["fill"]), dark
-        family = CATALOG.families[CATALOG.family_of(style)]
-        self.angular = card_radius(next(iter(family))) <= 8
+        if self.large:
+            self.tone = rgb(fixed_accent(style, dark) or ACCENTS[accent]["fill"]), dark
+            family = CATALOG.families[CATALOG.family_of(style)]
+            self.angular = card_radius(next(iter(family))) <= 8
+            self.get_child().queue_draw()
         self.shot.set_css_classes(["tb-preview-" + style])
         self.shot.set_paintable(texture)
         self.shot.set_visible(texture is not None)
         self.spinner.set_visible(pending)
         self.missing.set_visible(texture is None and not pending)
-        self.get_child().queue_draw()
