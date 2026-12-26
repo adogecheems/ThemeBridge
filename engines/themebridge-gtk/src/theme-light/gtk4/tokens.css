@@ -9,6 +9,8 @@
   --themebridge-gtk-token-selected: 28%;
   --themebridge-gtk-token-selected-hover: 34%;
   --themebridge-gtk-token-selected-text: 54%;
+  --tb-search-bg: color-mix(in srgb, currentColor 10%, transparent);
+  --tb-search-inset: 9px;
 }
 @media (prefers-contrast: no-preference) and (prefers-color-scheme: light) {
 @define-color window_bg_color #fafafb;

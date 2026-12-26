@@ -15,7 +15,7 @@ def playlist():
     toolbar = Gtk.Box(css_classes=["primary-toolbar"])
     line = Gtk.Box(spacing=8, hexpand=True, margin_start=9, margin_end=9,
                    margin_top=9, margin_bottom=9)
-    line.append(Gtk.Entry(primary_icon_name="system-search-symbolic", width_chars=4, hexpand=True))
+    line.append(Gtk.SearchEntry(placeholder_text="", width_chars=4, hexpand=True))
     add = Gtk.Button(icon_name="list-add-symbolic")
     add.add_css_class("suggested-action")
     line.append(add)
@@ -23,9 +23,12 @@ def playlist():
     panel.append(toolbar)
 
     listing = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE, css_classes=["boxed-list"],
-                          margin_start=8, margin_end=8, margin_top=6, margin_bottom=8)
-    row = Adw.ActionRow(title="收藏", selectable=True)
-    row.add_prefix(Gtk.Image(icon_name="starred-symbolic"))
+                          margin_start=9, margin_end=9, margin_top=8, margin_bottom=9)
+    # 使用普通列表行，让预览能展示变体的行高。
+    content = Gtk.Box(spacing=9)
+    content.append(Gtk.Image(icon_name="starred-symbolic"))
+    content.append(Gtk.Label(label="收藏"))
+    row = Gtk.ListBoxRow(child=content, css_classes=["tb-favorite"])
     listing.append(row)
     listing.select_row(row)
     panel.append(listing)
@@ -84,18 +87,23 @@ def render(renderer, child, width, path):
         window.destroy()
 
 
-def render_style(renderer, root, folder):
-    # Match the manager's installed libadwaita overlay. The system supplies
-    # the base stylesheet, including all of the native widget geometry.
-    display = Gdk.Display.get_default()
+def preview_provider():
+    # 预览布局与主题必须使用相同的明暗模式和对比度。
     provider = Gtk.CssProvider()
-    # Keep @media rules in imported styles in sync with the forced Adw scheme.
     if provider.find_property("prefers-color-scheme"):
         interface = Gtk.InterfaceColorScheme
         dark = Adw.StyleManager.get_default().get_dark()
         provider.set_property("prefers-color-scheme", interface.DARK if dark else interface.LIGHT)
     if provider.find_property("prefers-contrast"):
         provider.set_property("prefers-contrast", Gtk.Settings.get_default().get_property("gtk-interface-contrast"))
+    return provider
+
+
+def render_style(renderer, root, folder):
+    # Match the manager's installed libadwaita overlay. The system supplies
+    # the base stylesheet, including all of the native widget geometry.
+    display = Gdk.Display.get_default()
+    provider = preview_provider()
     errors = []
     provider.connect("parsing-error", lambda _, section, error: errors.append(error.message))
     provider.load_from_path(str(folder / "gtk-4.0/accent-widgets.css"))
@@ -118,6 +126,16 @@ def main(root, font, dark, themes):
     settings.set_property("gtk-decoration-layout", ":close")
     scheme = Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT
     Adw.StyleManager.get_default().set_color_scheme(scheme)
+    # 仅在小图中对齐星标与放大镜。高对比度下沿用原生搜索框的内边距。
+    layout = preview_provider()
+    layout.load_from_string("""
+        row.tb-favorite { min-height: 40px; padding: 2px 9px; }
+        @media (prefers-contrast: no-preference) {
+          row.tb-favorite { padding: 2px var(--tb-search-inset, 9px); }
+        }
+    """)
+    display = Gdk.Display.get_default()
+    Gtk.StyleContext.add_provider_for_display(display, layout, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     renderer = Gsk.CairoRenderer.new()
     renderer.realize(None)
     try:
@@ -128,6 +146,7 @@ def main(root, font, dark, themes):
                 print(f"ThemeBridge {Path(folder).name} 预览失败，{exc}", file=sys.stderr)
     finally:
         renderer.unrealize()
+        Gtk.StyleContext.remove_provider_for_display(display, layout)
 
 
 if __name__ == "__main__":

@@ -70,6 +70,15 @@ def check(catalog, style, dark):
         column.add_css_class("background")
     append = column.append if gtk4 else column.add
     append(Gtk.Entry())
+    toolbar = Gtk.Box()
+    search = Gtk.SearchEntry(hexpand=True, placeholder_text="")
+    if gtk4:
+        toolbar.add_css_class("primary-toolbar")
+        toolbar.append(search)
+    else:
+        toolbar.get_style_context().add_class("primary-toolbar")
+        toolbar.add(search)
+    append(toolbar)
     hover = Gtk.Button(label="A")
     append(hover)
     hover.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
@@ -101,7 +110,12 @@ def check(catalog, style, dark):
     h = profile["metrics"]["controlHeight"]
     # 导航行及行距共 h + 4，列表的上下内边距沿用各框架默认值。
     navigation = h + 4 + (12 if gtk4 else 10)
-    expected = [(h, button), (h, mix(button, "hover")), (h, mix(window, "selected")),
+    # 有色工具栏应透过搜索框，普通输入框仍使用按钮底色。
+    search_bg = button
+    if style != "standard":
+        ink = bytes.fromhex(palette["text"][1:])
+        search_bg = [0.9 * a + 0.1 * b for a, b in zip(mix(window, "surface"), ink)]
+    expected = [(h, button), (h, search_bg), (h, mix(button, "hover")), (h, mix(window, "selected")),
                 (h, mix(window, "selectedHover")),
                 (navigation, mix(mix(window, "surface"), "selected")), (h + 10, mix(card, "selected"))]
     y = 0

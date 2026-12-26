@@ -73,6 +73,21 @@ class ImportedGtkTests(unittest.TestCase):
                         for sheet in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/tokens.css"):
                             self.assertEqual((original / sheet).read_bytes(), (copy / sheet).read_bytes(), sheet)
 
+    def test_changed_palette_keeps_its_own_entry_color(self):
+        from themebridge import core
+        catalog = load_catalog(ROOT)
+        data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+        data["palette"]["light"]["button"] = "#ffeedd"
+        register(catalog, {**data, "id": "custom", "name": "自定义色板"})
+        self.enterContext(patch.object(core, "CATALOG", catalog))
+        self.enterContext(patch.object(core, "theme_name", catalog.theme_name))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = core.prepare_theme(BUNDLE, Path(tmp), "blue", False, "user-custom-soft")
+            tokens = (path / "gtk-4.0/tokens.css").read_text()
+            self.assertIn("--tb-button: #ffeedd;", tokens)
+            self.assertNotIn("--tb-search-bg:", tokens)
+            self.assertNotIn("entry.search:not(.flat)", (path / "gtk-3.0/gtk.css").read_text())
+
     def test_standalone_and_thumbnail_use_the_same_palette(self):
         self.render("harbor.tbtheme")
         self.assertIn(f"GtkTheme={self.name}", (self.theme / "index.theme").read_text().splitlines())

@@ -7,6 +7,7 @@ import shutil
 from .catalog import METRICS, MIX
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
+_SEARCH_INSET = {"enhanced": 9, "soft": 13}
 
 
 def _colors(palette):
@@ -38,6 +39,9 @@ def render_tokens(profile: dict) -> str:
         css_name = re.sub("[A-Z]", lambda m: "-" + m[0].lower(), name)
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
         tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
+    if profile["style"] in _SEARCH_INSET:
+        tokens.append("  --tb-search-bg: color-mix(in srgb, currentColor 10%, transparent);")
+        tokens.append(f"  --tb-search-inset: {_SEARCH_INSET[profile['style']]}px;")
     css = ":root {\n" + "\n".join(tokens) + "\n}\n"
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
@@ -93,6 +97,18 @@ def gtk3_overrides(profile: dict, dark: bool) -> str:
         ratio = mix[role] / 100
         colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
         colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
+    search = ""
+    if profile["style"] in _SEARCH_INSET:
+        # GTK 3 的边框占用一像素。
+        inset = _SEARCH_INSET[profile["style"]] - 1
+        search = f"""
+box:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+grid:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled) {{
+  background-color: alpha(@window_fg_color, 0.1);
+  padding-left: {inset}px;
+  padding-right: {inset}px;
+}}
+"""
     return _GTK3_MARKER + _named(colors) + f"""
 headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decoration) {{ min-height: {size['barHeight']}px; }}
 box:not(.linked) > button.text-button:not(.circular):not(.pill):not(.osd),
@@ -117,7 +133,7 @@ grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.su
 box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
 grid:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled) {{
   background-color: {palette['button']};
-}}
+}}{search}
 label.dim-label {{ color: {palette['muted']}; opacity: 1; }}
 list.navigation-sidebar > row, stacksidebar row {{
   min-height: {size['controlHeight'] + 2}px;

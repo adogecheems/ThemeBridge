@@ -18,24 +18,52 @@ gi.require_version("Gdk", "4.0")
 
 
 def check_card(surface, profile, palette, fill):
-    """实测工具栏与卡片选中行。两种底色在深色模式下尤其容易混淆。"""
+    """实测工具栏、搜索框和卡片选中行的底色。"""
     accent = bytes.fromhex(fill[1:])
     pixels = surface.get_data().cast("I")
     width, height = surface.get_width(), surface.get_height()
 
-    def check_pixel(x, y, background, role):
-        base = bytes.fromhex(palette[background][1:])
-        ratio = profile["mix"][role] / 100
-        expected = [round(a + (b - a) * ratio) for a, b in zip(base, accent)]
+    def color(name):
+        return bytes.fromhex(palette[name][1:])
+
+    def mix(base, foreground, percent):
+        return [round(a + (b - a) * percent / 100) for a, b in zip(base, foreground)]
+
+    def check_pixel(x, y, role, expected):
         rgb = pixels[y * surface.get_stride() // 4 + x]
         actual = [(rgb >> shift) & 255 for shift in (16, 8, 0)]
         # Allow for rounding in premultiplied alpha and Cairo compositing.
         assert max(abs(a - b) for a, b in zip(actual, expected)) <= 2, (
             profile["style"], role, fill, actual, expected)
 
-    check_pixel(0, 0, "window", "surface")
+    toolbar = mix(color("window"), accent, profile["mix"]["surface"])
+    check_pixel(0, 0, "surface", toolbar)
+    # 在搜索框中间的空白处取样，避开放大镜和圆角。
+    search = color("button") if profile["style"] == "standard" else mix(toolbar, color("text"), 10)
+    check_pixel(width // 2, height // 5, "search", search)
     # The unlabelled end of the selected row, clear of its rounded edges.
-    check_pixel(width * 4 // 5, height * 3 // 4, "base", "selected")
+    selected = mix(color("base"), accent, profile["mix"]["selected"])
+    check_pixel(width * 4 // 5, height * 3 // 4, "selected", selected)
+
+
+def check_contrast(root, variants):
+    """高对比度下搜索框和星标都应恢复原生间距。"""
+    from themebridge.samples import thumbnail
+    from themebridge.core import theme_name
+
+    thumbnail.Adw.init()
+    settings = thumbnail.Gtk.Settings.get_default()
+    if not settings.find_property("gtk-interface-contrast"):
+        return
+    settings.set_property("gtk-interface-contrast", thumbnail.Gtk.InterfaceContrast.MORE)
+    try:
+        for dark in (False, True):
+            themes = [root / "themes" / theme_name("blue", dark, key) for key in variants]
+            thumbnail.main(root, settings.get_property("gtk-font-name"), dark, themes)
+            images = [(root / f"{path.name}-small.png").read_bytes() for path in themes]
+            assert len(set(images)) == 1, ("高对比度下仍残留变体样式", dark)
+    finally:
+        settings.reset_property("gtk-interface-contrast")
 
 
 def check(root):
@@ -95,6 +123,7 @@ def check(root):
         finally:
             cards.close()
         assert not cards.root.exists()
+    check_contrast(root, adwaita["variants"])
 
 
 if __name__ == "__main__":
