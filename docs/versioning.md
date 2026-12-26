@@ -27,8 +27,8 @@ git status --short --branch
 1. 在对应工作树内编辑、构建和测试。不同任务涉及同一文件时，先约定各自负责的差异块和合入顺序。交接时提供任务号、工作树路径、分支和未提交范围。
 2. 每次提交描述一个可复核的改动，主题使用任务号、类型和中文结果，如 `TB-24 test: 覆盖导入后取消预览`。把相应测试与生成源码一同纳入。用 `git add -- <文件>` 或 `git add -p` 精确暂存，检查 `git diff --cached` 和 `git diff --cached --check`。只提交本人负责的内容。
 3. 合入 `main` 前复核差异，运行[相关检查](../AGENTS.md#验收标准与检查清单)，由主维护者在主工作树的任务行写下结果。可用 `git log --oneline --grep=TB-24` 追溯实现。归档时记录实测提交、环境、剩余风险和回退方式。进度只记在看板，避免在变更记录中重复维护。
-4. 验收通过并合入 `main` 后，主维护者在交接前及时回收工作树。用 `git merge-base --is-ancestor <分支> main` 确认合入，用 `git -C <路径> status --short --branch --untracked-files=all` 检查改动，再核对是否仍有人使用。将需要保留的截图、日志和补丁从被忽略的 `build/` 目录转存到主工作树的 `build/` 下。
-5. 确认工作树干净且无人使用后，从主工作树运行 `git worktree remove <路径>`，用 `git worktree list` 复核，保留分支。检查未通过时保留现场，在看板记录原因和跟进人，不使用 `--force`。
+4. 验收通过并合入 `main` 后，主维护者在交接前一并回收工作树和本地任务分支。用 `git worktree list` 核对任务路径与分支名，用 `git merge-base --is-ancestor <任务分支> main` 确认全部提交已合入。用 `git -C <路径> status --short --branch --untracked-files=all` 检查未提交改动，确认无人使用后，将需要保留的截图、日志和补丁转存到主工作树的 `build/` 下。
+5. 确认工作树干净后，在主工作树的 `main` 分支上执行 `git worktree remove <路径> && git branch -d <任务分支>`。若工作树已回收，确认该分支已合入且未被其他工作树使用后，单独执行 `git branch -d <任务分支>`。用 `git worktree list` 和 `git branch --list` 复核结果。检查或清理失败时保留现场，在看板记录原因和跟进人，不使用 `--force` 或 `-D`。
 
 ## 准备发布
 
