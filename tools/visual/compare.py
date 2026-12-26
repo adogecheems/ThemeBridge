@@ -24,6 +24,18 @@ def read_image(path, scale):
     return image
 
 
+def search_inset(image, scale):
+    # GTK 搜索框左沿在 16px，跳过边线，在中央一行查找明显偏离底色的图标。
+    width = image.get_width()
+    start = 36 * scale * width
+    row = image.get_data().cast("I")[start:start + width]
+    fill = row[width // 2] & 255
+    for x in range(20 * scale, 64 * scale):
+        if abs((row[x] & 255) - fill) > 32:
+            return x / scale - 16
+    return None
+
+
 def difference(actual, reference, output, tolerance):
     """以最大通道差计数。小差异也提高亮度，便于在黑底上辨认阴影轮廓。"""
     width, height = actual.get_width(), actual.get_height()

@@ -16,6 +16,7 @@ if os.environ.get("GDK_BACKEND") != "x11" or os.environ.get("GSETTINGS_BACKEND")
 
 WIDTH, HEIGHT = 256, 72
 framework, destination, accent = sys.argv[1:]
+search = os.environ.get("TB_VISUAL_SEARCH")
 gtk4 = framework != "gtk3"
 version = "4.0" if gtk4 else "3.0"
 gi.require_version("Gtk", version)
@@ -43,6 +44,17 @@ def configure():
         if expected.to_string() != actual:
             raise RuntimeError(f"libadwaita 强调色不符，实测 {actual}")
         result = dict(highContrast=manager.get_high_contrast(), dark=manager.get_dark(), accent=actual)
+        if search:
+            overlay = Gtk.CssProvider()
+            overlay.set_property("prefers-color-scheme", Gtk.InterfaceColorScheme.DARK if dark
+                                 else Gtk.InterfaceColorScheme.LIGHT)
+            errors = []
+            overlay.connect("parsing-error", lambda _, section, error: errors.append(error.message))
+            overlay.load_from_path(search)
+            if errors:
+                raise RuntimeError(errors[0])
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), overlay,
+                                                       Gtk.STYLE_PROVIDER_PRIORITY_USER)
     elif gtk4:
         scheme, policy = Gtk.InterfaceColorScheme, Gtk.InterfaceContrast
         settings.set_property("gtk-interface-color-scheme", scheme.DARK if dark else scheme.LIGHT)
@@ -74,39 +86,48 @@ def connect():
     return x11, display, c.CDLL("libXtst.so.6")
 
 
-def sample():
-    win = Gtk.Window(decorated=False)
-    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+def sample_controls():
+    if search:
+        return dict(search=Gtk.SearchEntry(margin_start=16, margin_end=16,
+                                            width_chars=4, placeholder_text=""))
     slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
     slider.set_draw_value(False)
     slider.set_value(50)
     slider.set_size_request(224, -1)
     suggested = Gtk.Button(label="标为已读", width_request=112)
-    switch = Gtk.Switch(active=True)
-    controls = dict(button=Gtk.Button(label="重置", width_request=112), suggested=suggested,
-                    slider=slider, switch=switch)
     if gtk4:
         suggested.add_css_class("suggested-action")
-        win.set_child(column)
     else:
         suggested.get_style_context().add_class("suggested-action")
+    return dict(button=Gtk.Button(label="重置", width_request=112), suggested=suggested,
+                slider=slider, switch=Gtk.Switch(active=True))
+
+
+def sample():
+    win = Gtk.Window(decorated=False)
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    controls = sample_controls()
+    if gtk4:
+        win.set_child(column)
+    else:
         win.add(column)
     add = Gtk.Box.append if gtk4 else Gtk.Box.add
     for widget in controls.values():
         row = Gtk.Box(width_request=WIDTH, height_request=HEIGHT, orientation=Gtk.Orientation.VERTICAL)
-        widget.set_halign(Gtk.Align.CENTER)
+        widget.set_halign(Gtk.Align.FILL if search else Gtk.Align.CENTER)
         widget.set_valign(Gtk.Align.CENTER)
         widget.set_vexpand(True)
         add(row, widget)
         add(column, row)
-    if not gtk4:
+    if not gtk4 and not search:
         # 与阅读清单示例相同，采用 GTK 4 的小数像素字体度量。
         options = cairo.FontOptions()
         options.set_hint_metrics(cairo.HINT_METRICS_OFF)
-        for button in (controls["button"], suggested):
+        for button in (controls["button"], controls["suggested"]):
             label = button.get_child()
             label.set_font_options(options)
             label.get_pango_context().set_round_glyph_positions(False)
+    if not gtk4:
         win.show_all()
     win.present()
     return win, controls
@@ -132,10 +153,7 @@ def capture(win, index, key, scale):
         image.write_to_png(target)
 
 
-def main():
-    x11, display, xtest = connect()
-    info = configure()
-    win, controls = sample()
+def capture_states(win, controls, x11, display, xtest):
     loop = GLib.MainLoop()
 
     def settle():
@@ -165,6 +183,8 @@ def main():
         if widget.has_visible_focus() or widget.get_state_flags() & Gtk.StateFlags.PRELIGHT:
             raise RuntimeError(f"{key} 常态受到焦点或指针干扰")
         capture(win, i, key + "-normal", scale)
+    if search:
+        return
 
     pointer = win.get_display().get_default_seat().get_pointer()
     for i, (key, widget) in enumerate(controls.items()):
@@ -205,8 +225,17 @@ def main():
     settle()
     for i, key in enumerate(controls):
         capture(win, i, key + "-disabled", scale)
-    win.destroy()
-    x11.XCloseDisplay(display)
+
+
+def main():
+    x11, display, xtest = connect()
+    info = configure()
+    win, controls = sample()
+    try:
+        capture_states(win, controls, x11, display, xtest)
+    finally:
+        win.destroy()
+        x11.XCloseDisplay(display)
     print(json.dumps(info))
 
 

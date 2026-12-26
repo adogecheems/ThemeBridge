@@ -6,7 +6,8 @@ import json
 
 VARIANTS = ("standard", "enhanced", "soft")
 DEFAULT = (*VARIANTS, "contrast", "fallback")
-GROUPS = (*DEFAULT, "copies", "profiles")
+GROUPS = (*DEFAULT, "copies", "profiles", "drawings")
+DRAWINGS = (*VARIANTS, "future")
 HARBOR = "user-harbor-daybreak"
 
 
@@ -17,6 +18,21 @@ class Case:
     contrast: bool = False
     fault: str = ""
     equivalent: str = ""
+    drawing: str = ""
+
+    def drawing_info(self):
+        unknown = self.drawing == "future"
+        return dict(apiVersion=1, styleId=self.style, requestedDrawingStyle=self.drawing,
+                    drawingStyle="enhanced" if unknown else self.drawing,
+                    drawingFallbackReason="unknown-drawing-style" if unknown else "")
+
+    def drawing_reference(self, framework):
+        if self.drawing == "standard":
+            return None
+        if self.drawing == "enhanced":
+            return "distinct", "drawing-standard"
+        inset = self.drawing == "soft" and framework in ("gtk3", "gtk4", "adw")
+        return ("distinct" if inset else "equivalent"), "drawing-enhanced"
 
     def expected(self, framework, theme, dark, *, fields=False):
         if framework.startswith("qt") or framework == "quick":
@@ -25,6 +41,8 @@ class Case:
                 reason = "high-contrast"
             result = dict(requestedTheme=theme, highContrast=self.contrast, fallbackReason=reason,
                           styleId="enhanced" if reason else self.style)
+            if self.drawing:
+                result.update(self.drawing_info())
             if fields:
                 paths = {"unsupported-version": "version", "mismatch": "style", "invalid-field": "palette.dark.ink"}
                 result["validationField"] = "" if self.contrast else paths.get(self.fault, "")
@@ -61,6 +79,18 @@ def scenarios(groups):
                 yield Case(reason, HARBOR, fault=reason)
             yield Case("covered", HARBOR, contrast=True, fault="invalid")
         yield Case("recovered", HARBOR, equivalent="harbor")
+    if "drawings" in groups:
+        for i, drawing in enumerate(DRAWINGS):
+            yield Case("drawing-" + drawing, f"user-drawings-v{i}", drawing=drawing)
+
+
+def drawing_theme(source):
+    # 普通按钮底色与半透明叠色至少相差数十级，避免浅色下相差一档被容差抵消。
+    colors = {"light": "#c8d2e8", "dark": "#475775"}
+    palette = {mode: dict(scheme, button=colors[mode]) for mode, scheme in source["palette"].items()}
+    variants = {f"v{i}": dict(source["variants"]["soft"], name=str(i), drawingStyle=key)
+                for i, key in enumerate(DRAWINGS)}
+    return dict(source, id="drawings", name="绘制标识对照", palette=palette, variants=variants)
 
 
 @contextmanager

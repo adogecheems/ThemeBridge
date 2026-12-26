@@ -10,9 +10,9 @@ import unittest
 
 import cairo
 
-from tools.visual.cases import HARBOR, Case, inject, scenarios
+from tools.visual.cases import HARBOR, Case, drawing_theme, inject, scenarios
 from tools.visual.check import baseline_commit, compare_frame
-from tools.visual.compare import FRAMES, difference, read_image
+from tools.visual.compare import FRAMES, difference, read_image, search_inset
 
 
 class VisualTests(unittest.TestCase):
@@ -97,6 +97,48 @@ class VisualTests(unittest.TestCase):
         covered = next(c for c in cases if c.name == "covered")
         self.assertEqual(covered.expected("quick", "theme", False)["fallbackReason"], "high-contrast")
         self.assertEqual(covered.expected("gtk3", "theme", False), {"highContrast": True, "dark": False})
+
+    def test_drawings_use_identical_parameters_and_preserve_variant_on_fallback(self):
+        source = Path(__file__).resolve().parents[1] / "builtins/adwaita.tbtheme"
+        theme = drawing_theme(json.loads(source.read_text()))
+        cases = list(scenarios(["drawings"]))
+        self.assertEqual([case.drawing for case in cases], ["standard", "enhanced", "soft", "future"])
+        for case in cases:
+            variant = theme["variants"][case.style.removeprefix("user-drawings-")]
+            self.assertEqual(variant["drawingStyle"], case.drawing)
+            for key in ("metrics", "mix"):
+                self.assertEqual(variant[key], theme["variants"]["v0"][key])
+        standard, enhanced, soft, future = cases
+        self.assertIsNone(standard.drawing_reference("adw"))
+        self.assertEqual(enhanced.drawing_reference("quick"), ("distinct", standard.name))
+        self.assertEqual(soft.drawing_reference("gtk3"), ("distinct", enhanced.name))
+        self.assertEqual(soft.drawing_reference("quick"), ("equivalent", enhanced.name))
+        self.assertEqual(future.drawing_reference("adw"), ("equivalent", enhanced.name))
+        expected = future.expected("qt6", "theme", False)
+        self.assertEqual(expected["styleId"], future.style)
+        self.assertEqual(expected["fallbackReason"], "")
+        self.assertEqual(expected["drawingStyle"], "enhanced")
+        self.assertEqual(expected["drawingFallbackReason"], "unknown-drawing-style")
+
+    def test_search_icon_inset_measures_logical_pixels(self):
+        for scale in (1, 2):
+            width = 256 * scale
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, width, 72 * scale)
+            self.assertIsNone(search_inset(image, scale))
+            for inset in (13, 9):
+                image.get_data().cast("I")[(36 * width + 16 + inset) * scale] = 0xffffff
+                self.assertEqual(search_inset(image, scale), inset)
+
+    def test_identical_search_frames_fail_when_a_difference_is_expected(self):
+        args = Namespace(output=self.root, baseline=None, tolerance=1, native_limit=None)
+        actual, ref = Path("actual.png"), Path("ref.png")
+        self.draw(self.root / ref, 0xff0000)
+        data = {"comparisons": []}
+        for color in (0xff0000, 0x00ff00):
+            self.draw(self.root / actual, color)
+            with redirect_stderr(io.StringIO()):
+                compare_frame(args, data, actual, "test", "gtk4", "search", "normal", 1, {"distinct": ref})
+        self.assertEqual([row["failed"] for row in data["comparisons"]], [True, False])
 
     def test_temporary_faults_restored_even_on_failure(self):
         folder = self.root / "themes/harbor"

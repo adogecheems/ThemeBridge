@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSlider>
 #include <QStyle>
@@ -20,6 +21,7 @@
 
 static const QStringList names{"button", "suggested", "slider", "switch"};
 static constexpr int width = 256, height = 72;
+static const bool search = qEnvironmentVariableIsSet("TB_VISUAL_SEARCH");
 
 static void require(bool ok, const QString &message)
 {
@@ -43,6 +45,14 @@ static void report(QObject *plugin, bool quick)
     const auto field = plugin->property(quick ? "validationField" : "themeBridgeValidationField");
     if (field.isValid())
         result.insert("validationField", field.toString());
+    if (search) {
+        for (QByteArray key : {"apiVersion", "requestedDrawingStyle", "drawingStyle", "drawingFallbackReason"}) {
+            const auto name = "themeBridge" + key.left(1).toUpper() + key.mid(1);
+            const auto value = plugin->property(quick ? key.constData() : name.constData());
+            require(value.isValid(), "缺少绘制诊断 " + QString::fromLatin1(key));
+            result.insert(QString::fromLatin1(key), QJsonValue::fromVariant(value));
+        }
+    }
     std::puts(QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
 }
 
@@ -61,6 +71,11 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
     };
 
     QTest::mouseMove(window, {1, 1});
+    if (search) {
+        QCoreApplication::processEvents();
+        require(grab().save(out.filePath("search-normal.png")), "保存搜索框失败");
+        return;
+    }
     for (int i = 0; i < controls.size(); ++i) {
         auto *control = controls[i];
         auto *widget = qobject_cast<QWidget *>(control);
@@ -108,7 +123,18 @@ int main(int argc, char **argv)
         qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
         QGuiApplication app(argc, argv);
         QQmlApplicationEngine engine;
-        engine.loadData(R"(
+        engine.loadData(search ? R"(
+            import QtQuick
+            import QtQuick.Controls
+            import ThemeBridgeQt.Theme
+            ApplicationWindow {
+                visible: true
+                width: 256
+                height: 72
+                readonly property QtObject inspectedTheme: ThemeBridge
+                SearchField { objectName: "search"; anchors.centerIn: parent; width: 200 }
+            }
+        )" : R"(
             import QtQuick
             import QtQuick.Controls
             import ThemeBridgeQt.Theme
@@ -135,7 +161,7 @@ int main(int argc, char **argv)
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         require(window && QQuickStyle::name() == "ThemeBridgeQt", "无法加载 ThemeBridgeQt Quick 样式");
         QList<QObject *> controls;
-        for (const auto &name : names) {
+        for (const auto &name : search ? QStringList{"search"} : names) {
             auto *control = window->findChild<QObject *>(name);
             require(control, "Quick 窗口缺少控件 " + name);
             controls << control;
@@ -148,6 +174,18 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     require(!app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive), "Qt 样式加载失败");
     QWidget window;
+    if (search) {
+        window.resize(width, height);
+        QLineEdit field(&window);
+        field.setProperty("themeBridgeSearch", true);
+        field.setFixedSize(200, field.sizeHint().height());
+        field.move((width - field.width()) / 2, (height - field.height()) / 2);
+        window.setFocus();
+        window.show();
+        capture(window.windowHandle(), {}, out, [&] { return window.grab().toImage(); });
+        report(app.style(), false);
+        return 0;
+    }
     window.resize(width, height * names.size());
     QPushButton reset("重置", &window), finish("标为已读", &window);
     finish.setDefault(true);
