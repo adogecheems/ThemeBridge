@@ -10,72 +10,88 @@ ROOT = Path(__file__).resolve().parents[1]
 GTK = Path("engines/themebridge-gtk/src")
 QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
-from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, Catalog, load_catalog, validate_tokens
+from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, load_catalog, validate_tokens
+from themebridge.custom_gtk import render_tokens
+from themebridge.packages import ROLES
 
-NOTICE = "Generated from tokens.json and styles.json by tools/tokens.py. Do not edit."
+NOTICE = "Generated from tokens.json and built-in .tbtheme files by tools/tokens.py. Do not edit."
 
 
 def kebab(name):
     return re.sub("[A-Z]", lambda match: "-" + match[0].lower(), name)
 
 
-def render(data, styles=None):
-    """Emit a single GTK variant and, for a catalog build, every Qt style."""
-    if styles is None:
-        validate_tokens(data)
-        catalog = None
-        profiles = {Catalog.default: data}
-    else:
-        catalog = Catalog(data, styles)
-        profiles = {key: catalog.resolve(key) for key in
-                    (catalog.default, *sorted(set(styles) - {catalog.default}))}
-        data = profiles[catalog.default]
-    sass = [f"// {NOTICE}", "@use 'sass:list';", "@use 'sass:map';", "", "$palette: ("]
+def rgb_values(colors, roles):
+    return ", ".join("0x" + colors[role][1:] for role in roles)
+
+
+def render_qt(catalog):
     cpp = [f"// {NOTICE}", "#pragma once", "", "namespace ThemeBridgeTokens {",
            "struct Accent { const char *name; unsigned int fill, light, dark; };",
            "inline constexpr Accent presets[] = {"]
     for name in ACCENTS:
-        colors = [data["accents"][name][k] for k in COLORS]
-        sass.append(f"  '{name}': ({', '.join(colors)}),")
-        rgb = ", ".join("0x" + c[1:] for c in colors)
+        rgb = rgb_values(catalog.tokens["accents"][name], COLORS)
         cpp.append(f'    {{"{name}", {rgb}}},')
-    sass.extend([");", "$colors: map.get($palette, '@ACCENT@');",
-                 "$fill: list.nth($colors, 1);", "$light: list.nth($colors, 2);",
-                 "$dark: list.nth($colors, 3);", ""])
-    cpp.extend(["};", "", "struct Style {", "    const char *id;",
+    cpp.extend(["};", "", "struct Palette {",
+                "    unsigned int " + ", ".join(ROLES) + ";",
+                "    bool fixed = false;",
+                "    unsigned int accent = 0, ink = 0;",
+                "};", "", "struct Style {", "    const char *id;",
                 "    int " + ", ".join(METRICS) + ";",
                 "    int " + ", ".join(MIX) + ";",
                 f"    const char *themes[{2 * len(ACCENTS)}];",
+                "    Palette light, dark;",
                 "};", "inline constexpr Style styles[] = {"])
-    for key, profile in profiles.items():
+    # Qt falls back to the first style for unknown GTK theme names.
+    for key in (catalog.default, *sorted(set(catalog.styles) - {catalog.default})):
+        profile = catalog.profiles[key]
         values = [profile["metrics"][k] for k in METRICS] + [profile["mix"][k] for k in MIX]
         cpp.append('    {"' + key + '", ' + ", ".join(map(str, values)) + ", {")
-        if catalog:
-            for accent in ACCENTS:
-                names = (catalog.theme_name(accent, dark, key) for dark in (False, True))
-                cpp.append("        " + ", ".join(f'"{name}"' for name in names) + ",")
-        cpp.append("    }},")
-    cpp.append("};")
-    # GTK 4 apps retain their own live accent and scheme.
-    css = [f"/* {NOTICE} */", ":root {"]
+        for accent in ACCENTS:
+            names = (catalog.theme_name(accent, dark, key) for dark in (False, True))
+            cpp.append("        " + ", ".join(f'"{name}"' for name in names) + ",")
+        cpp.append("    },")
+        for mode in ("light", "dark"):
+            colors = profile["palette"][mode]
+            values = rgb_values(colors, ROLES)
+            if "accent" in colors:
+                values += ", true, " + rgb_values(colors, ("accent", "ink"))
+            cpp.append(f"        {{{values}}},")
+        cpp.append("    },")
+    cpp.extend(["};", "} // namespace ThemeBridgeTokens"])
+    return "\n".join(cpp) + "\n"
+
+
+def render_sass(data):
+    """Compile the resolved sizes, mixing ratios and system accent presets."""
+    validate_tokens(data)
+    sass = [f"// {NOTICE}", "@use 'sass:list';", "@use 'sass:map';", "", "$palette: ("]
+    for name in ACCENTS:
+        colors = [data["accents"][name][k] for k in COLORS]
+        sass.append(f"  '{name}': ({', '.join(colors)}),")
+    sass.extend([");", "$colors: map.get($palette, '@ACCENT@');",
+                 "$fill: list.nth($colors, 1);", "$light: list.nth($colors, 2);",
+                 "$dark: list.nth($colors, 3);", ""])
     for name in METRICS + MIX:
         is_metric = name in METRICS
         value = data["metrics" if is_metric else "mix"][name]
         sass.append(f"${kebab(name)}: {value}{'px' if is_metric else ''};")
-        css.append(f"  --themebridge-gtk-token-{kebab(name)}: {value}{'px' if is_metric else '%'};")
-    css.append("}")
-    cpp.append("} // namespace ThemeBridgeTokens")
+    return "\n".join(sass) + "\n"
+
+
+def render(catalog):
+    profile = catalog.profiles[catalog.default]
     return {
-        GTK / "sass/_accent.scss.in": "\n".join(sass) + "\n",
-        GTK / "theme-light/gtk4/tokens.css": "\n".join(css) + "\n",
-        QT / "tokens.h": "\n".join(cpp) + "\n",
+        GTK / "sass/_accent.scss.in": render_sass(catalog.resolve()),
+        GTK / "theme-light/gtk4/tokens.css": f"/* {NOTICE} */\n" + render_tokens(profile),
+        QT / "tokens.h": render_qt(catalog),
     }
 
 
 def generate(root, check=False):
     catalog = load_catalog(root)
     changed = []
-    for relative, content in render(catalog.tokens, catalog.styles).items():
+    for relative, content in render(catalog).items():
         target = root / relative
         if target.is_file() and target.read_bytes() == content.encode():
             continue

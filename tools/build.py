@@ -14,7 +14,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from themebridge.catalog import IMPORT_MARKER, load_catalog
+from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
+from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
 from themebridge.engines import QT_PLUGINS
 from tools import tokens
 
@@ -23,9 +24,10 @@ QT = ROOT / tokens.QT.parent
 BUILD = ROOT / "build"
 TARGET = BUILD / "bundle"
 MARKER = ".themebridge-bundle"
-INPUTS = ("tokens.json", "styles.json")
-ACCENT = tokens.GTK / "sass/_accent.scss.in"
-CSS = tokens.GTK / "theme-light/gtk4/tokens.css"
+
+
+def inputs(root):
+    return [Path("tokens.json"), *(path.relative_to(root) for path in builtin_files(root))]
 
 
 def run(*cmd):
@@ -59,7 +61,7 @@ def build_gtk(work, out, catalog):
     run("meson", "compile", "-C", obj, "-j", str(jobs))
     run("meson", "install", "-C", obj, "--quiet", "--no-rebuild", "--destdir", stage)
 
-    inputs = {key: tokens.render(catalog.resolve(key)) for key in catalog.styles}
+    templates = {key: tokens.render_sass(catalog.resolve(key)) for key in catalog.styles}
     sass = source / "src/sass"
 
     def compile_pair(pair):
@@ -67,7 +69,7 @@ def build_gtk(work, out, catalog):
         print(f"GTK 3/4 {key} {accent}", flush=True)
         dest = work / catalog.theme_name(accent, False, key)
         dest.mkdir()
-        (dest / "_accent.scss").write_text(inputs[key][ACCENT].replace("@ACCENT@", accent))
+        (dest / "_accent.scss").write_text(templates[key].replace("@ACCENT@", accent))
         # One Dart Sass process compiles all unique entry points for a pair.
         run("sass", "--no-source-map", "--load-path", dest,
             f"{sass}/gtk.scss:{dest}/gtk.css",
@@ -79,10 +81,13 @@ def build_gtk(work, out, catalog):
             theme = shutil.copytree(stage / "usr/share/themes" / template, themes / name)
             index = theme / "index.theme"
             index.write_text(index.read_text().replace(template, name))
-            shutil.copyfile(dest / ("gtk-dark.css" if dark else "gtk.css"), theme / "gtk-3.0/gtk.css")
-            shutil.copyfile(dest / "gtk-dark.css", theme / "gtk-3.0/gtk-dark.css")
+            profile = catalog.profiles[key]
+            for sheet in ("gtk.css", "gtk-dark.css"):
+                is_dark = dark or sheet == "gtk-dark.css"
+                template_css = (dest / ("gtk-dark.css" if is_dark else "gtk.css")).read_text()
+                (theme / "gtk-3.0" / sheet).write_text(render_gtk3(template_css, profile, is_dark))
             shutil.copyfile(dest / "libadwaita-tweaks.css", theme / "gtk-4.0/libadwaita-tweaks.css")
-            (theme / "gtk-4.0/tokens.css").write_text(inputs[key][CSS])
+            (theme / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
 
     pairs = [(style, accent) for style in catalog.styles for accent in catalog.tokens["accents"]]
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -108,7 +113,10 @@ def build_qt(work, out):
 
 
 def verify(out):
-    for filename in INPUTS:
+    files = inputs(ROOT)
+    if inputs(out) != files:
+        raise SystemExit("内置主题文件有增减，请重新运行 python3 tools/build.py。")
+    for filename in files:
         if (out / filename).read_bytes() != (ROOT / filename).read_bytes():
             raise SystemExit(f"{filename} 已修改，请重新运行 python3 tools/build.py。")
     catalog = load_catalog(out)
@@ -120,9 +128,9 @@ def verify(out):
         if not path.is_file() or not path.stat().st_size:
             raise SystemExit(f"缺失或为空的文件 {path}")
     for style in catalog.styles:
-        effective = catalog.resolve(style)
-        css = tokens.render(effective)[CSS]
-        for accent, colors in effective["accents"].items():
+        profile = catalog.profiles[style]
+        css = render_tokens(profile)
+        for accent, colors in catalog.tokens["accents"].items():
             expected = f'@define-color accent_bg_color {colors["fill"]};'.lower()
             for dark in (False, True):
                 theme = out / "themes" / catalog.theme_name(accent, dark, style)
@@ -132,8 +140,12 @@ def verify(out):
                 if (theme / "gtk-4.0/tokens.css").read_text() != css:
                     raise SystemExit(f"GTK 4 风格参数不符 {theme}")
                 for name in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/libadwaita-tweaks.css"):
-                    if expected not in (theme / name).read_text().lower():
+                    content = (theme / name).read_text()
+                    if expected not in content.lower():
                         raise SystemExit(f"强调色不符 {theme / name}")
+                    if name.startswith("gtk-3.0/") and not content.endswith(
+                            gtk3_overrides(profile, dark or name.endswith("gtk-dark.css"))):
+                        raise SystemExit(f"GTK 3 风格参数不符 {theme / name}")
                 for name in ("gtk.css", "gtk-dark.css", "libadwaita.css", "accent-widgets.css"):
                     if not (theme / "gtk-4.0" / name).stat().st_size:
                         raise SystemExit(f"GTK 4 样式表为空 {theme / 'gtk-4.0' / name}")
@@ -148,11 +160,11 @@ def build(work):
     prepare()
     out = work / "new"
     out.mkdir()
-    for filename in INPUTS:
-        shutil.copyfile(ROOT / filename, out / filename)
+    (out / "builtins").mkdir()
+    for filename in inputs(ROOT):
+        shutil.copyfile(ROOT / filename, out / filename, follow_symlinks=False)
     build_gtk(work, out, load_catalog(out))
     build_qt(work, out)
-    # Old, built-in-only engines can share the same tokens.json and styles.json.
     (out / IMPORT_MARKER).write_text("ThemeBridge\n")
     verify(out)
     (out / MARKER).write_text("ThemeBridge\n")

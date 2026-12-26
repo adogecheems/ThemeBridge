@@ -1,4 +1,4 @@
-// Generated from tokens.json and styles.json by tools/tokens.py. Do not edit.
+// Generated from tokens.json and built-in .tbtheme files by tools/tokens.py. Do not edit.
 #pragma once
 
 namespace ThemeBridgeTokens {
@@ -15,11 +15,18 @@ inline constexpr Accent presets[] = {
     {"slate", 0x6f8396, 0x526678, 0xbbd1e5},
 };
 
+struct Palette {
+    unsigned int window, base, view, text, muted, button, border;
+    bool fixed = false;
+    unsigned int accent = 0, ink = 0;
+};
+
 struct Style {
     const char *id;
     int radius, cardRadius, controlHeight, barHeight;
     int surface, hover, selected, selectedHover, selectedText;
     const char *themes[18];
+    Palette light, dark;
 };
 inline constexpr Style styles[] = {
     {"enhanced", 9, 12, 34, 46, 6, 12, 22, 28, 58, {
@@ -32,7 +39,10 @@ inline constexpr Style styles[] = {
         "ThemeBridge-pink", "ThemeBridge-pink-dark",
         "ThemeBridge-purple", "ThemeBridge-purple-dark",
         "ThemeBridge-slate", "ThemeBridge-slate-dark",
-    }},
+    },
+        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
+        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+    },
     {"soft", 14, 18, 40, 52, 13, 9, 17, 23, 50, {
         "ThemeBridge-soft-blue", "ThemeBridge-soft-blue-dark",
         "ThemeBridge-soft-teal", "ThemeBridge-soft-teal-dark",
@@ -43,7 +53,10 @@ inline constexpr Style styles[] = {
         "ThemeBridge-soft-pink", "ThemeBridge-soft-pink-dark",
         "ThemeBridge-soft-purple", "ThemeBridge-soft-purple-dark",
         "ThemeBridge-soft-slate", "ThemeBridge-soft-slate-dark",
-    }},
+    },
+        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
+        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+    },
     {"standard", 9, 12, 34, 46, 0, 7, 14, 19, 0, {
         "ThemeBridge-standard-blue", "ThemeBridge-standard-blue-dark",
         "ThemeBridge-standard-teal", "ThemeBridge-standard-teal-dark",
@@ -54,6 +67,9 @@ inline constexpr Style styles[] = {
         "ThemeBridge-standard-pink", "ThemeBridge-standard-pink-dark",
         "ThemeBridge-standard-purple", "ThemeBridge-standard-purple-dark",
         "ThemeBridge-standard-slate", "ThemeBridge-standard-slate-dark",
-    }},
+    },
+        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
+        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+    },
 };
 } // namespace ThemeBridgeTokens

@@ -10,19 +10,26 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge.catalog import Catalog
+from themebridge.packages import read_theme, register
+from themebridge.custom_gtk import render_tokens
 from tools import tokens
 
 
 class TokenTests(unittest.TestCase):
     def setUp(self):
-        self.styles = json.loads((ROOT / "styles.json").read_text(encoding="utf-8"))
+        self.adwaita = read_theme(ROOT / "builtins/adwaita.tbtheme")
         self.data = json.loads((ROOT / "tokens.json").read_text(encoding="utf-8"))
+
+    def catalog(self):
+        catalog = Catalog(self.data)
+        register(catalog, self.adwaita, builtin=True)
+        return catalog
 
     def test_engine_inputs_are_current(self):
         self.assertEqual(tokens.generate(ROOT, check=True), [])
 
     def test_every_accent_has_light_and_dark_ink(self):
-        rendered = tokens.render(self.data)
+        rendered = tokens.render(self.catalog())
         sass = rendered[tokens.GTK / "sass/_accent.scss.in"]
         cpp = rendered[tokens.QT / "tokens.h"]
         for name, color in self.data["accents"].items():
@@ -34,7 +41,7 @@ class TokenTests(unittest.TestCase):
     def test_custom_values_reach_all_backends(self):
         self.data["metrics"].update(radius=8, cardRadius=11, controlHeight=36, barHeight=48)
         self.data["mix"].update(surface=6, hover=12, selected=23)
-        rendered = tokens.render(self.data)
+        rendered = tokens.render(self.catalog())
         sass = rendered[tokens.GTK / "sass/_accent.scss.in"]
         cpp = rendered[tokens.QT / "tokens.h"]
         css = rendered[tokens.GTK / "theme-light/gtk4/tokens.css"]
@@ -49,22 +56,45 @@ class TokenTests(unittest.TestCase):
     def test_runtime_style_table_matches_gtk_catalog(self):
         # Overlapping, hyphenated names cannot use a prefix match.
         for key, radius in (("sample", 7), ("sample-dense", 5)):
-            self.styles[key] = {"name": key, "description": key,
-                                "metrics": {"radius": radius}, "mix": {"hover": 19}}
-        catalog = Catalog(self.data, self.styles)
-        cpp = tokens.render(self.data, self.styles)[tokens.QT / "tokens.h"]
+            self.adwaita["variants"][key] = dict(name=key, metrics={"radius": radius}, mix={"hover": 19})
+        catalog = self.catalog()
+        cpp = tokens.render(catalog)[tokens.QT / "tokens.h"]
+        self.assertTrue(cpp.split("Style styles[] = {")[1].lstrip().startswith('{"enhanced",'))
         for style in catalog.styles:
             profile = catalog.resolve(style)
             values = [profile[group][role] for group, roles in
                       (("metrics", tokens.METRICS), ("mix", tokens.MIX)) for role in roles]
             marker = '{"' + style + '", ' + ", ".join(map(str, values)) + ", {"
-            table = cpp.split(marker, 1)[1].split("}}", 1)[0]
+            table = cpp.split(marker, 1)[1].split("},", 1)[0]
             for accent in tokens.ACCENTS:
                 for dark in (False, True):
                     self.assertIn('"' + catalog.theme_name(accent, dark, style) + '"', table)
-            css = tokens.render(profile)[tokens.GTK / "theme-light/gtk4/tokens.css"]
+            css = render_tokens(catalog.profiles[style])
             self.assertIn(f'--themebridge-gtk-token-radius: {profile["metrics"]["radius"]}px;', css)
             self.assertIn(f'--themebridge-gtk-token-hover: {profile["mix"]["hover"]}%;', css)
+
+    def test_both_palettes_reach_the_engines_and_fixed_accents_are_optional(self):
+        self.adwaita["palette"]["light"]["window"] = "#abcdef"
+        self.adwaita["palette"]["dark"]["window"] = "#123456"
+        catalog = self.catalog()
+        harbor = read_theme(ROOT / "examples/harbor.tbtheme")
+        harbor["palette"]["light"]["accent"] = "#000000"
+        style = register(catalog, harbor, builtin=True)
+        rendered = tokens.render(catalog)
+        css = rendered[tokens.GTK / "theme-light/gtk4/tokens.css"]
+        cpp = rendered[tokens.QT / "tokens.h"]
+        for color in ("#abcdef", "#123456"):
+            self.assertIn(f"--window-bg-color: {color};", css)
+        self.assertNotIn("--accent-bg-color:", css)
+        for key in (catalog.default, style):
+            entry = cpp.split('{"' + key + '", ', 1)[1].split('\n    {"', 1)[0]
+            for mode in ("light", "dark"):
+                palette = catalog.profiles[key]["palette"][mode]
+                roles = ("window", "base", "view", "text", "muted", "button", "border")
+                values = ["0x" + palette[role][1:] for role in roles]
+                if key == style:
+                    values.extend(("true", "0x" + palette["accent"][1:], "0x" + palette["ink"][1:]))
+                self.assertIn("{" + ", ".join(values) + "}", entry)
 
     def test_invalid_data_rejected(self):
         for path, value in [(("accents", "pink", "fill"), "#ffooo0"),
@@ -78,14 +108,15 @@ class TokenTests(unittest.TestCase):
                     node = node[key]
                 node[path[-1]] = value
                 with self.assertRaises(ValueError):
-                    tokens.render(data)
+                    tokens.render_sass(data)
 
     def test_check_detects_stale_inputs_without_overwriting(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "tokens.json").write_text(json.dumps(self.data))
-            (root / "styles.json").write_text(json.dumps(self.styles))
-            for relative in tokens.render(self.data):
+            (root / "builtins").mkdir()
+            (root / "builtins/adwaita.tbtheme").write_text(json.dumps(self.adwaita))
+            for relative in tokens.render(self.catalog()):
                 (root / relative).parent.mkdir(parents=True, exist_ok=True)
             tokens.generate(root)
             self.assertEqual(tokens.generate(root), [])

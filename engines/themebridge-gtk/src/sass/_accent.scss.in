@@ -1,4 +1,4 @@
-// Generated from tokens.json and styles.json by tools/tokens.py. Do not edit.
+// Generated from tokens.json and built-in .tbtheme files by tools/tokens.py. Do not edit.
 @use 'sass:list';
 @use 'sass:map';
 

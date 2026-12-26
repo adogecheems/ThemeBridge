@@ -3,6 +3,7 @@
 import json
 from itertools import product
 import os
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -36,7 +37,7 @@ class InstallTests(unittest.TestCase):
         self.enterContext(patch.object(install, "BUNDLE", self.bundle))
         self.enterContext(patch.object(install, "ROOT", self.bundle))
         self.put(self.bundle / "tokens.json", json.dumps(core.TOKENS))
-        self.put(self.bundle / "styles.json", json.dumps(core.STYLES))
+        shutil.copytree(core.ROOT / "builtins", self.bundle / "builtins")
         for name in ("qmldir", "Theme/qmldir", "Button.qml"):
             self.put(self.bundle / "qt/qml/ThemeBridgeQt" / name)
         self.put(self.bundle / "bin/themebridge")

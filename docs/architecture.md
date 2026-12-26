@@ -6,8 +6,8 @@
 
 | 选择 | 示例 | 存储和用途 |
 | --- | --- | --- |
-| 主题 | Adwaita | `styles.json` 的 `family`，用于在主题库中分组 |
-| 变体 | 柔和 | `variant` 是显示名，配置键 `soft` 是稳定标识 |
+| 主题 | Adwaita | [内置文件](../builtins/adwaita.tbtheme) 的顶层 `name`，用于在主题库中分组 |
+| 变体 | 柔和 | `variants.soft.name` 是显示名，配置键 `soft` 是稳定标识 |
 | 强调色 | 粉色 | GNOME 的 `accent-color`，支持九个枚举值 |
 | 明暗偏好 | 深色 | GNOME 的 `color-scheme`。构建时只有浅色与深色两种资源，默认和偏好浅色共用浅色资源 |
 
@@ -19,8 +19,8 @@
 
 ## 数据如何流动
 
-1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础设计参数](../tokens.json)及[变体注册表](../styles.json)。校验标识、尺寸、颜色、重复字段和同一主题下的重名变体。每个变体分别覆盖 `metrics` 与 `mix`，其余字段继承基础值。
-2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时写出 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
+1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础设计参数](../tokens.json)和 [builtins/](../builtins/) 中的每份 `.tbtheme` 文件。内置和个人主题经过同一套[读取与注册逻辑](../themebridge/packages.py)。校验标识、尺寸、颜色、重复字段和同一主题下的重名变体。每个变体分别覆盖 `metrics` 与 `mix`，其余字段继承基础值。
+2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、尺寸、混色比例和 GTK 名称写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
 3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。只有一套主题时，整行展示当前变体的预览。存在多套主题时，显示主题选择器并记住各自的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
 4. **应用**　[部署层](../themebridge/install.py) 检查主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径和 GNOME 设置。从已安装的管理器切换时复用已有资源。旧文件发生冲突会停止覆盖。恢复根据原始设置和受管文件记录执行。
 5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 增强样式使用所选变体的参数和应用的实时强调色。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
@@ -36,22 +36,20 @@
 
 ## 导入独立主题
 
-[导入器](../themebridge/packages.py)校验[版本 1 主题文件](theme-format.md)后，将其保存在用户配置目录。主题库、命令行和监听服务共用 `Catalog`。内置变体和导入变体分别使用原有标识与 `user-主题标识-变体标识`，构建产物校验只比较内置定义。导入配置不能修改内置主题或注入样式代码。
+[导入器](../themebridge/packages.py)校验[版本 1 主题文件](theme-format.md)后，将其保存在用户配置目录。主题库、命令行和监听服务共用 `Catalog`。每个变体都解析为相同结构的色板、尺寸和混色参数。部署时根据变体是否属于内置目录决定复用已构建资源还是生成个人资源。导入配置不能修改内置主题或注入样式代码。
 
-[运行时生成器](../themebridge/custom_gtk.py)复用已构建的 GTK 模板，用命名颜色和 CSS 变量表达导入的色板及变体参数。缩略图只生成增强样式，原生预览在临时目录生成所选组合。应用时在暂存目录中生成所选导入变体的 18 套资源，和内置资源一起发布。Qt 从对应 GTK 主题目录下的 `themebridge.json` 读取解析后的参数。固定强调色优先使用主题色板，其他主题继续跟随 GNOME。
+[GTK 生成器](../themebridge/custom_gtk.py)在构建和导入时共用。尺寸和混色比例与内置变体相同时，导入副本复用对应的 Sass 模板，其余使用标准增强模板。GTK 3 在模板末尾写入当前变体的规则，导入时先移除模板附带的色板，避免继承内置主题的固定强调色。GTK 4 重新生成包含明暗色板的 `tokens.css`。缩略图只生成增强样式，原生预览在临时目录生成所选组合。应用时在暂存目录中生成所选导入变体的 18 套资源，和内置资源一起发布。Qt 从对应 GTK 主题目录下的 `themebridge.json` 读取解析后的参数。固定强调色优先使用主题色板，其他主题继续跟随 GNOME。
 
 切换到另一变体时，部署层通过安装清单移除不再使用的导入资源。文件冲突会中止更新。原始配置独立保存，恢复桌面集成后仍可预览。
 
 ## 增加一项内置变体
 
-在 `styles.json` 的顶层加入一个唯一条目。以下示例仅用于说明格式。
+在 [Adwaita 主题文件](../builtins/adwaita.tbtheme) 的 `variants` 中加入一个新条目。以下示例将控件高度调整到 38 像素。
 
 ```json
 {
-  "adwaita-roomy": {
-    "family": "Adwaita",
-    "variant": "宽松",
-    "name": "Adwaita Roomy",
+  "roomy": {
+    "name": "宽松",
     "description": "加大按钮高度，保留原来的圆角。",
     "metrics": {"controlHeight": 38, "barHeight": 50},
     "mix": {"surface": 8}
@@ -59,6 +57,8 @@
 }
 ```
 
-用新的 `family` 值即可创建另一组变体。运行 `python3 tools/build.py` 和 `python3 tools/build.py --check` 后使用 `./bin/themebridge styles` 查看，或用 `./bin/themebridge preview gtk4 --style adwaita-roomy` 验证。要让已安装的版本更新，请从新构建的源码目录启动管理器并应用一次。
+新增内置主题时，将符合[版本 1 格式](theme-format.md)的文件放入 `builtins/<id>.tbtheme`，文件名应与主题标识一致。Adwaita 直接使用变体键，保留默认的 `enhanced`。其他内置主题使用 `主题标识-变体标识`，个人主题使用 `user-主题标识-变体标识`。标识须全局唯一，内置变体不得占用 `user` 和 `user-` 前缀。
+
+运行 `python3 tools/tokens.py`、`python3 tools/build.py` 和 `python3 tools/build.py --check` 后使用 `./bin/themebridge styles` 查看，或用 `./bin/themebridge preview gtk4 --style roomy` 验证。要让已安装的版本更新，请从新构建的源码目录启动管理器并应用一次。
 
 目前可配置的差异包括圆角、标准控件与标题栏高度、背景染色和交互状态混色。例如，标准和标准增强都继承基础尺寸，标准将工具栏染色比例设为 0%，选区背景的强调色比例从 22% 降至 14%。改变控件结构、行为或动画需要进一步调整对应引擎。项目暂不导入第三方 GTK、Kvantum 或其他主题包。

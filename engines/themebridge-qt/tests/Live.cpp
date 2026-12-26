@@ -136,9 +136,11 @@ int main(int argc, char **argv)
     auto verify = [&](ThemeBridgeTokens::Accent preset, bool dark, bool contrast, bool animate,
                       const ThemeBridgeTokens::Style &profile = styles[0]) {
         const QString variant = QString(preset.name) + (dark ? "-dark" : "-light");
-        const QColor accent = QColor::fromRgb(preset.fill);
-        const QColor window(dark ? "#222226" : "#fafafb");
-        const QColor text(contrast ? (dark ? "#ffffff" : "#000000") : (dark ? "#f5f5f6" : "#2e2e32"));
+        const auto &source = contrast ? styles[0] : profile;
+        const auto &colors = dark ? source.dark : source.light;
+        const QColor accent = QColor::fromRgb(colors.fixed && !contrast ? colors.accent : preset.fill);
+        const QColor window = QColor::fromRgb(colors.window);
+        const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
         const int duration = animate ? 120 : 0;
         QElapsedTimer timer;
         timer.start();
@@ -157,8 +159,15 @@ int main(int argc, char **argv)
             check("dark headings", contrastRatio(p.dark().color(), p.brightText().color()) >= 4.5, true);
             if (!contrast) {
                 check("palette highlight", p.highlight().color(), accent);
+                check("palette view", p.base().color(), QColor::fromRgb(colors.view));
+                check("palette base", p.light().color(), QColor::fromRgb(colors.base));
+                check("palette button", p.button().color(), QColor::fromRgb(colors.button));
+                check("palette border", p.mid().color(), QColor::fromRgb(colors.border));
+                check("palette muted", p.placeholderText().color(), QColor::fromRgb(colors.muted));
+                const auto ink = colors.fixed ? colors.ink : (dark ? preset.dark : preset.light);
+                check("palette link", p.link().color(), QColor::fromRgb(ink));
                 check("selection tint", p.color(QPalette::Disabled, QPalette::Highlight),
-                      tint(dark ? QColor("#1d1d20") : QColor(Qt::white), accent, profile.selected));
+                      tint(QColor::fromRgb(colors.view), accent, profile.selected));
             }
             if (bar) {
                 check("widget button height", button->sizeHint().height(), profile.controlHeight);

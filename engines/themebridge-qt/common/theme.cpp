@@ -106,8 +106,6 @@ void loadImported(const QString &gtkTheme, ThemeBridgeTokens::Style &style, Them
     c.muted = colors.value("muted").toString();
     c.button = colors.value("button").toString();
     c.border = colors.value("border").toString();
-    c.workspace = mix(c.window, Qt::black, 10);
-    c.disabled = mix(c.window, c.text, 50);
     if (colors.contains("accent")) {
         c.accent = colors.value("accent").toString();
         c.ink = colors.value("ink").toString();
@@ -147,20 +145,25 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.accent = QColor::fromRgb(choice->fill);
     c.accentText = Qt::white;
     c.ink = QColor::fromRgb(dark ? choice->dark : choice->light);
-    c.window = dark ? "#222226" : "#fafafb";
-    // Adwaita's dark document views sit below the window surface,
-    // while cards, menus and the header sit above it.
-    c.base = dark ? "#2e2e32" : "#ffffff";
-    c.view = dark ? "#1d1d20" : "#ffffff";
-    // A document workspace is a separate surface from dark group headings.
-    c.workspace = dark ? "#18181b" : "#e3e3e6";
-    c.text = dark ? "#f5f5f6" : "#2e2e32";
-    c.muted = dark ? "#c2c2c6" : "#606066";
-    c.disabled = dark ? "#96969c" : "#77777f";
-    c.button = dark ? "#38383b" : "#e6e6e7";
-    c.border = dark ? "#434346" : "#dddddd";
-    if (!highContrast && gtkTheme.startsWith("ThemeBridge-user-"))
-        loadImported(gtkTheme, style, c);
+    const auto &source = highContrast ? ThemeBridgeTokens::styles[0] : style;
+    const auto &colors = dark ? source.dark : source.light;
+    c.window = QColor::fromRgb(colors.window);
+    c.base = QColor::fromRgb(colors.base);
+    c.view = QColor::fromRgb(colors.view);
+    c.text = QColor::fromRgb(colors.text);
+    c.muted = QColor::fromRgb(colors.muted);
+    c.button = QColor::fromRgb(colors.button);
+    c.border = QColor::fromRgb(colors.border);
+    if (!highContrast) {
+        if (gtkTheme.startsWith("ThemeBridge-user-")) {
+            loadImported(gtkTheme, style, c);
+        } else if (colors.fixed) {
+            c.accent = QColor::fromRgb(colors.accent);
+            c.ink = QColor::fromRgb(colors.ink);
+        }
+    }
+    c.workspace = mix(c.window, Qt::black, 10);
+    c.disabled = mix(c.window, c.text, 50);
     c.radius = style.radius;
     c.cardRadius = style.cardRadius;
     c.controlHeight = style.controlHeight;

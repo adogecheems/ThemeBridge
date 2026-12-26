@@ -34,5 +34,21 @@ verify() (
 )
 verify prefer-light user-harbor-daybreak '#e4f1ef' '#006d70' 32 5
 verify prefer-dark user-harbor-swell '#10272e' '#087f81' 42 16
+
+# A renamed copy takes the runtime path while the original is compiled into Qt.
+python3 - "$tmp/copy.tbtheme" <<'PY'
+import json
+from pathlib import Path
+import sys
+data = json.loads(Path("builtins/adwaita.tbtheme").read_text())
+data.update(id="copy", name="Adwaita 副本")
+Path(sys.argv[1]).write_text(json.dumps(data))
+PY
+./bin/themebridge import "$tmp/copy.tbtheme"
+gsettings set org.gnome.desktop.interface accent-color teal
+for style in soft user-copy-soft; do
+    verify prefer-light "$style" '#fafafb' '#2190a4' 40 14
+    verify prefer-dark "$style" '#222226' '#2190a4' 40 14
+done
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 均已加载海港主题，浅色、深色与两种缩放通过。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 柔和及其副本的明暗配色和两种缩放。'

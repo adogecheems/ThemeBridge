@@ -6,13 +6,41 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from themebridge.catalog import load_catalog
-from themebridge.custom_gtk import render_gtk, render_overlay
+from themebridge.custom_gtk import gtk3_overrides, render_gtk, render_gtk3, render_overlay, render_tokens
 from themebridge.packages import read_theme, register
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "build/bundle"
+
+
+class GtkProfileTests(unittest.TestCase):
+    def test_builtin_palette_follows_system_accent_and_contrast(self):
+        catalog = load_catalog(ROOT)
+        profile = catalog.profiles[catalog.default]
+        css = render_tokens(profile)
+        self.assertNotIn("--accent-bg-color:", css)
+        for mode, palette in profile["palette"].items():
+            self.assertIn(f"(prefers-contrast: no-preference) and (prefers-color-scheme: {mode})", css)
+            self.assertIn(f"--window-bg-color: {palette['window']};", css)
+
+    def test_system_accent_replaces_fixed_profile_without_changing_template(self):
+        catalog = load_catalog(ROOT)
+        fixed = register(catalog, read_theme(ROOT / "examples/harbor.tbtheme"))
+        system = register(catalog, read_theme(ROOT / "examples/paper.tbtheme"))
+        profile = catalog.profiles[system]
+        accent = catalog.tokens["accents"]["blue"]["fill"]
+        template = f"@define-color accent_bg_color {accent};\n"
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                source = render_gtk3(template, catalog.profiles[fixed], dark)
+                result = render_gtk3(source, profile, dark)
+                self.assertEqual(result, template + gtk3_overrides(profile, dark))
+                self.assertEqual(result.count("@define-color accent_bg_color "), 1)
+                self.assertNotIn("@define-color tb_suggested ", result)
+                self.assertEqual(render_gtk3(result, profile, dark), result)
 
 
 @unittest.skipUnless((BUNDLE / "themes").is_dir(), "先构建主题包")
@@ -25,7 +53,25 @@ class ImportedGtkTests(unittest.TestCase):
         self.name = catalog.theme_name("blue", False, style)
         self.theme = self.root / self.name
         self.theme.mkdir()
-        render_gtk(BUNDLE, self.theme, "blue", False, self.profile)
+        render_gtk(BUNDLE / "themes/ThemeBridge-blue", self.theme, False, self.profile)
+
+    def test_renamed_copy_matches_all_prebuilt_variants(self):
+        from themebridge import core
+        catalog = load_catalog(ROOT)
+        data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+        register(catalog, {**data, "id": "copy", "name": "副本"})
+        self.enterContext(patch.object(core, "CATALOG", catalog))
+        self.enterContext(patch.object(core, "theme_name", catalog.theme_name))
+        with tempfile.TemporaryDirectory() as tmp:
+            for style in data["variants"]:
+                for dark in (False, True):
+                    with self.subTest(style=style, dark=dark):
+                        original = core.prepare_theme(BUNDLE, Path(tmp), "purple", dark, style)
+                        copy = core.prepare_theme(BUNDLE, Path(tmp), "purple", dark, "user-copy-" + style)
+                        self.assertTrue(original.is_relative_to(BUNDLE))
+                        self.assertTrue(copy.is_relative_to(tmp))
+                        for sheet in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/tokens.css"):
+                            self.assertEqual((original / sheet).read_bytes(), (copy / sheet).read_bytes(), sheet)
 
     def test_standalone_and_thumbnail_use_the_same_palette(self):
         self.render("harbor.tbtheme")
@@ -49,6 +95,10 @@ class ImportedGtkTests(unittest.TestCase):
     def test_system_accent_and_relocatable_stylesheets(self):
         self.render("paper.tbtheme")
         self.assertNotIn("--accent-bg-color:", (self.theme / "gtk-4.0/tokens.css").read_text())
+        for dark, sheet in ((False, "gtk.css"), (True, "gtk-dark.css")):
+            css = (self.theme / "gtk-3.0" / sheet).read_text()
+            self.assertTrue(css.endswith(gtk3_overrides(self.profile, dark)))
+            self.assertEqual(css, render_gtk3(css, self.profile, dark))
         self.assertFalse(any(p.is_symlink() for p in self.theme.rglob("*")))
         moved = self.theme.rename(self.root / "moved")
         # GTK 3 and GTK 4 must run in separate processes. No display is needed.

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check the real bundle without writing into it or changing desktop settings."""
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -12,11 +13,12 @@ sys.path.insert(0, str(ROOT))
 from tools import build
 
 
-@unittest.skipUnless((build.TARGET / "styles.json").is_file(), "先构建主题包")
+@unittest.skipUnless((build.TARGET / "builtins/adwaita.tbtheme").is_file(), "先构建主题包")
 class BundleTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for name in (*build.INPUTS, build.IMPORT_MARKER, "qt", "samples"):
+        shutil.copytree(build.TARGET / "builtins", self.root / "builtins")
+        for name in ("tokens.json", build.IMPORT_MARKER, "qt", "samples"):
             (self.root / name).symlink_to(build.TARGET / name)
         self.themes = self.root / "themes"
         self.themes.mkdir()
@@ -39,6 +41,29 @@ class BundleTests(unittest.TestCase):
                         validate(self.root)
                 finally:
                     link.symlink_to(build.TARGET / "themes" / name)
+
+    def test_changed_palette_or_set_of_builtins_requires_rebuild(self):
+        from themebridge.core import validate
+        path = self.root / "builtins/adwaita.tbtheme"
+        original = path.read_bytes()
+        data = json.loads(original)
+        data["palette"]["dark"]["window"] = "#010203"
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(SystemExit, "adwaita.tbtheme"):
+            build.verify(self.root)
+        with self.assertRaisesRegex(RuntimeError, "设计参数"):
+            validate(self.root)
+        path.unlink()
+        with self.assertRaisesRegex(SystemExit, "内置主题"):
+            build.verify(self.root)
+        with self.assertRaisesRegex(RuntimeError, "内置主题"):
+            validate(self.root)
+        path.write_bytes(original)
+        shutil.copyfile(ROOT / "examples/paper.tbtheme", path.with_name("paper.tbtheme"))
+        with self.assertRaisesRegex(SystemExit, "内置主题"):
+            build.verify(self.root)
+        with self.assertRaisesRegex(RuntimeError, "设计参数"):
+            validate(self.root)
 
     def test_wrong_style_parameters_rejected(self):
         theme = self.themes / self.catalog.themes[-1]

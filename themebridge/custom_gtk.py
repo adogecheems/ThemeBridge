@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Materialize a validated profile using the bundled GTK assets, without Sass."""
+"""Render built-in and imported profiles over the GTK engine templates."""
 from pathlib import Path
 import re
 import shutil
 
 from .catalog import METRICS, MIX
+
+_GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
 
 
 def _colors(palette):
@@ -28,7 +30,7 @@ def _named(colors):
     return "".join(f"@define-color {name} {value};\n" for name, value in colors.items())
 
 
-def render_tokens(profile):
+def render_tokens(profile: dict) -> str:
     # This file is imported by both plain GTK 4 and the libadwaita overlay.
     # The latter uses one file across scheme and accent changes.
     tokens = []
@@ -73,7 +75,7 @@ def render_overlay(source: Path, target: Path, profile: dict):
 
 def _suggested(accent):
     # Mirror suggested_shade() in the GTK 3 engine. Keep white button labels
-    # legible when the imported accent is brighter than the original preset.
+    # legible when the fixed accent is brighter than the original preset.
     rgb = [int(accent[i:i + 2], 16) / 255 for i in (1, 3, 5)]
 
     def linear(c):
@@ -86,7 +88,7 @@ def _suggested(accent):
             return f"mix(black, @accent_bg_color, {percent / 100})"
 
 
-def _gtk3(profile, dark):
+def gtk3_overrides(profile: dict, dark: bool) -> str:
     # GTK 3 has no CSS variables. Rebind named colors and specialize the
     # common controls without changing linked, circular or status buttons.
     palette = profile["palette"]["dark" if dark else "light"]
@@ -104,7 +106,7 @@ def _gtk3(profile, dark):
         ratio = mix[role] / 100
         colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
         colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
-    return "\n" + _named(colors) + f"""
+    return _GTK3_MARKER + _named(colors) + f"""
 headerbar, .titlebar:not(headerbar) {{ min-height: {size['barHeight']}px; }}
 box:not(.linked) > button.text-button:not(.circular):not(.osd) {{
   min-height: {size['controlHeight'] - 10}px;
@@ -127,14 +129,19 @@ list:not(.osd) > row:selected:not(.expander):not(:disabled) {{
 """
 
 
-def render_gtk(bundle: Path, target: Path, accent: str, dark: bool, profile: dict):
+def render_gtk3(template: str, profile: dict, dark: bool) -> str:
+    # The bundled template already has its own profile. Remove it so a fixed
+    # accent cannot leak into a theme that follows the desktop accent.
+    return template.partition(_GTK3_MARKER)[0] + gtk3_overrides(profile, dark)
+
+
+def render_gtk(source: Path, target: Path, dark: bool, profile: dict):
     """Write one self-contained theme in a private staging directory."""
-    source = bundle / "themes" / (f"ThemeBridge-{accent}" + ("-dark" if dark else ""))
     index = (source / "index.theme").read_text()
     (target / "index.theme").write_text(index.replace(source.name, target.name))
     for subdir in ("gtk-3.0", "gtk-4.0"):
         shutil.copytree(source / subdir, target / subdir)
     (target / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
     for filename in ("gtk.css", "gtk-dark.css"):
-        with (target / "gtk-3.0" / filename).open("a") as stream:
-            stream.write(_gtk3(profile, dark or filename == "gtk-dark.css"))
+        sheet = target / "gtk-3.0" / filename
+        sheet.write_text(render_gtk3(sheet.read_text(), profile, dark or filename == "gtk-dark.css"))

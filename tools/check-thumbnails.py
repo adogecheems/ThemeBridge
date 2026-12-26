@@ -32,6 +32,8 @@ def check(root):
             (root / rel / sheet).symlink_to(BUNDLE / rel / sheet)
 
     register(CATALOG, read_theme(ROOT / "examples/harbor.tbtheme"))
+    adwaita = read_theme(ROOT / "builtins/adwaita.tbtheme")
+    register(CATALOG, {**adwaita, "id": "copy", "name": "Adwaita 副本"})
     with patch.object(thumbnails, "BUNDLE", root):
         cards = thumbnails.Thumbnails(lambda: None)
         variants = {}
@@ -41,10 +43,15 @@ def check(root):
                 while cards.source:
                     GLib.MainContext.default().iteration(True)
                 assert set(cards.images) == set(STYLES), (accent, dark, cards.images.keys())
+                for key in adwaita["variants"]:
+                    builtin = theme_name(accent, dark, key)
+                    copy = theme_name(accent, dark, f"user-copy-{key}")
+                    for suffix in (".png", "-small.png"):
+                        assert (cards.root / (builtin + suffix)).read_bytes() == (
+                            cards.root / (copy + suffix)).read_bytes(), (builtin, "内置主题和副本预览不一致")
                 for style in STYLES:
                     theme = theme_name(accent, dark, style)
-                    palette = CATALOG.profiles.get(style, {}).get("palette", {}).get(
-                        "dark" if dark else "light", {})
+                    palette = CATALOG.profiles[style]["palette"]["dark" if dark else "light"]
                     fill = palette.get("accent", ACCENTS[accent]["fill"])
                     pixel = int("ff" + fill[1:], 16).to_bytes(4, sys.byteorder)
                     for suffix in (".png", "-small.png"):

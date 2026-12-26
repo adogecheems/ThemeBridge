@@ -107,7 +107,7 @@ class PackageTest(unittest.TestCase):
         self.assertIn(FIRST, catalog.styles)
 
 
-@unittest.skipUnless((ROOT / "build/bundle/styles.json").is_file(), "请先构建主题")
+@unittest.skipUnless((ROOT / "build/bundle/builtins/adwaita.tbtheme").is_file(), "请先构建主题")
 class InstalledThemeTest(unittest.TestCase):
     def test_installed_import_apply_sync_switch_and_restore(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -127,6 +127,10 @@ class InstalledThemeTest(unittest.TestCase):
         run(CLI, "apply", "--style", "soft")
         runtime = home / "data/themebridge"
         installed = runtime / "bin/themebridge"
+        definition = Path("builtins/adwaita.tbtheme")
+        self.assertEqual((runtime / definition).read_bytes(), (ROOT / definition).read_bytes())
+        self.assertNotIn("user-adwaita-", run(installed, "styles"))
+        self.assertFalse((home / "config/themebridge/themes").exists())
         marker = runtime / ".themebridge-install.json"
         before = marker.read_bytes()
         watcher = self.enterContext(subprocess.Popen([installed, "watch"], cwd=home, env=env))

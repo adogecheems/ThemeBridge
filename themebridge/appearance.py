@@ -14,9 +14,7 @@ def card_radius(style):
 
 
 def fixed_accent(style, dark):
-    profile = CATALOG.profiles.get(style)
-    if profile:
-        return profile["palette"]["dark" if dark else "light"].get("accent")
+    return CATALOG.profiles[style]["palette"]["dark" if dark else "light"].get("accent")
 
 
 def rgb(hexcode):

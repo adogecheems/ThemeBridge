@@ -38,6 +38,8 @@ python3 tools/build.py --check
 ./bin/themebridge preview gtk4 --style user-harbor-daybreak
 ```
 
+内置 [Adwaita](builtins/adwaita.tbtheme) 与个人主题使用同一种文件格式。可以复制它，修改顶层 `id` 和 `name`，按需调整色板、尺寸或混色比例，再[导入副本](docs/theme-format.md#从内置-adwaita-制作个人主题)。
+
 导入只保存配置。重复导入同一文件会选中已有主题，重名或格式错误会提示原因。主题作者可参考[文件格式与示例](docs/theme-format.md)定义窗口、列表、按钮和文字颜色，以及每个变体的圆角、尺寸与交互状态。
 
 ## 应用和恢复
@@ -85,7 +87,7 @@ python3 tools/build.py --check
 
 开始协作前运行 `python3 tools/check_workflow.py`，核对[项目看板](AGENTS.md)及在制数量。查阅[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)了解如何复现某次提交、验证发布条件和处理升级。
 
-[共享参数](tokens.json) 是九组配色、基础尺寸和强调色比例的来源。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
+[共享参数](tokens.json) 定义九组系统强调色和默认尺寸、混色比例。[内置主题文件](builtins/) 定义明暗色板及各变体的差异。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。原生 libadwaita 保留自己的尺寸和运行时强调色。
 
 [图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[部署与恢复](themebridge/install.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [ThemeBridge GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [ThemeBridge Qt](engines/themebridge-qt/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
 
@@ -99,4 +101,4 @@ python3 tools/check-manager.py
 tools/check-runtime.sh
 ```
 
-先构建完整主题包再运行测试。管理器、缩略图和运行时测试需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，检查内置变体和[海港样例](examples/harbor.tbtheme)在九种强调色和两种明暗模式下的大图与小图。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。
+先构建完整主题包再运行测试。管理器、缩略图和运行时测试需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，检查内置变体和[海港样例](examples/harbor.tbtheme)在九种强调色和两种明暗模式下的大图与小图，并比对 Adwaita 和导入副本的渲染结果。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。

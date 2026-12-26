@@ -11,7 +11,7 @@ import tempfile
 from contextlib import contextmanager, ExitStack
 
 from .core import (ROOT, BUNDLE, BUILTINS, THEMES, SCHEMES, CATALOG, ACCENTS, prepare_theme,
-                   selected_style, theme_folder, theme_name, validate, xdg)
+                   is_imported, selected_style, theme_folder, theme_name, validate, xdg)
 from .engines import QT_STYLE
 from .packages import load_themes
 
@@ -160,7 +160,7 @@ class Installation:
         # Only the recorded links belong to this installation.
         previous_names = self.managed_names(old)
         desired = set() if remove else set(THEMES)
-        if not remove and style in CATALOG.profiles:
+        if not remove and is_imported(style):
             desired.update(theme_name(accent, dark, style)
                            for accent in ACCENTS for dark in (False, True))
         for name in sorted(previous_names | desired):
@@ -232,7 +232,7 @@ class Installation:
             last.update(values)
             data = dict(version=INSTALL_VERSION, config=str(self.config), before=original, last=last,
                         auto=auto, css_existed=css_existed, block=self.css_block(style), style=style)
-            profile = CATALOG.profiles.get(style)
+            profile = CATALOG.profiles[style] if is_imported(style) else None
             if profile:
                 data["profile"] = profile
             if old and BUNDLE == self.runtime and not links and profile == old.get("profile"):

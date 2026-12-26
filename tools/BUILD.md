@@ -23,10 +23,10 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 
 ## 从风格定义到主题
 
-1. [风格目录](../themebridge/catalog.py) 解析 [tokens.json](../tokens.json) 的默认参数和 [styles.json](../styles.json) 的局部覆盖，校验风格标识、颜色、混色比例与控件尺寸。构建器和管理器使用同一个目录计算 GTK 主题名。可选的 `family` 和 `variant` 决定管理器中的分组和展示名称。
+1. [风格目录](../themebridge/catalog.py) 解析 [tokens.json](../tokens.json) 的默认参数和 [内置主题文件](../builtins/adwaita.tbtheme) 的明暗色板及变体参数，校验风格标识、颜色、混色比例与控件尺寸。构建器和管理器使用同一个目录计算 GTK 主题名。每份 `builtins/<id>.tbtheme` 使用与个人主题相同的版本 1 格式。文件损坏、缺少默认变体或标识冲突都会中止构建。
 2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器为每个风格、每种强调色调用一次 Dart Sass，同时生成 GTK 3 的浅色及深色样式和 GTK 4 的调整规则。
-3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增风格时，在注册表中声明并重新构建即可。无需逐个修改构建命令或复制 Qt 插件。
-4. 构建器核对所有注册主题的索引、强调色、GTK 4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
+3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增主题或变体后，重新构建即可更新 Qt 内置色板和尺寸。无需逐个修改构建命令或复制 Qt 插件。
+4. 构建器核对所有注册主题的索引、强调色、GTK 3/4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
 
 [用户导入的主题](../docs/theme-format.md)在预览和应用时由已构建的引擎加载。构建脚本只读取项目内置定义，不打包个人主题。旧版引擎可能使用相同的内置定义，更新源码后需重新构建一次。
 
@@ -39,7 +39,7 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 | `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
 | `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
 | `build/bundle/samples/` | Qt 5 和 Qt 6 Widgets 的原生预览程序 |
-| `build/bundle/tokens.json`、`build/bundle/styles.json` | 本次构建使用的设计参数与风格注册表 |
+| `build/bundle/tokens.json`、`build/bundle/builtins/*.tbtheme` | 本次构建使用的共享参数与内置主题原文件 |
 
 构建先在 `build/` 下的独立临时目录中完成。检查通过后，脚本只替换带有 `.themebridge-bundle` 标记的旧产物。请勿在该目录里存放自己的文件。编译失败时，原有产物仍可使用。
 
@@ -62,4 +62,4 @@ tools/check-import-qt.sh
 python3 tools/check-import-manager.py
 ```
 
-前两项验证导入校验、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，比较实际控件的色板与尺寸。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。所有测试都使用隔离目录。
+前两项验证导入校验、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，比较海港、Adwaita 柔和及其导入副本的实际控件色板与尺寸。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。所有测试都使用隔离目录。

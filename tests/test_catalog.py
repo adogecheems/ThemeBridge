@@ -1,10 +1,12 @@
 """Contract between the build tools and runtime. No display or session required."""
-from copy import deepcopy
+import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
 
-from themebridge.catalog import Catalog, load_catalog
+from themebridge.catalog import load_catalog
+from themebridge.packages import read_theme, save_theme
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,42 +40,91 @@ class CatalogTest(unittest.TestCase):
                 self.assertNotIn(style, self.base.styles)
                 self.assertIsNone(self.base.identify(f"ThemeBridge-{style}-blue"))
 
-    def test_an_unseen_style_only_needs_overrides(self):
-        styles = deepcopy(self.base.styles)
-        styles["demo-2"] = dict(name="Demo", description="Test", metrics={"radius": 6}, mix={})
-        catalog = Catalog(self.base.tokens, styles)
-        name = catalog.theme_name("purple", False, "demo-2")
-        self.assertEqual(catalog.identify(name), ("demo-2", "purple", False))
-        tokens = catalog.resolve("demo-2")
+    def fixture(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copyfile(ROOT / "tokens.json", root / "tokens.json")
+        shutil.copytree(ROOT / "builtins", root / "builtins")
+        return root, root / "builtins/adwaita.tbtheme"
+
+    def test_adwaita_is_a_portable_theme(self):
+        root, adwaita = self.fixture()
+        data = read_theme(adwaita)
+        self.assertEqual(list(data["variants"]), ["standard", "enhanced", "soft"])
+        self.assertEqual(self.base.default, "enhanced")
+        library = root / "personal"
+        with self.assertRaisesRegex(ValueError, "名称已存在"):
+            save_theme(self.base, library, adwaita)
+        self.assertFalse(library.exists())
+        source = root / "copy.tbtheme"
+        source.write_text(json.dumps({**data, "id": "copy", "name": "个人副本"}))
+        catalog, first = save_theme(self.base, library, source)
+        self.assertEqual(first, "user-copy-standard")
+        for key in data["variants"]:
+            imported = "user-copy-" + key
+            self.assertEqual(catalog.resolve(imported), self.base.resolve(key))
+            self.assertEqual(catalog.profiles[imported], {**self.base.profiles[key], "style": imported})
+            self.assertEqual(catalog.profiles[key]["palette"], data["palette"])
+            self.assertNotIn(imported, self.base.styles)
+
+    def test_add_builtin_with_its_own_palette_and_sparse_overrides(self):
+        root, _ = self.fixture()
+        data = read_theme(ROOT / "examples/harbor.tbtheme")
+        data["variants"] = {"standard": {"name": "标准", "metrics": {"radius": 6}}}
+        (root / "builtins/harbor.tbtheme").write_text(json.dumps(data))
+        catalog = load_catalog(root)
+        style = "harbor-standard"
+        self.assertEqual(catalog.families["海港"], {style: "标准"})
+        self.assertEqual(catalog.profiles[style]["palette"], data["palette"])
+        self.assertEqual(catalog.identify("ThemeBridge-harbor-standard-purple"), (style, "purple", False))
+        tokens = catalog.resolve(style)
         self.assertEqual(tokens["metrics"]["radius"], 6)
         self.assertEqual(tokens["mix"], self.base.tokens["mix"])
         tokens["metrics"]["radius"] = 0
-        self.assertEqual(catalog.resolve("demo-2")["metrics"]["radius"], 6)
+        self.assertEqual(catalog.resolve(style)["metrics"]["radius"], 6)
 
-    def test_families_are_not_part_of_the_deployed_identity(self):
-        data = deepcopy(self.base.styles)
-        data["soft"].update(family="Custom", variant="A")
-        catalog = Catalog(self.base.tokens, data)
-        self.assertEqual(catalog.families["Custom"], {"soft": "A"})
+    def test_display_names_are_not_part_of_the_deployed_identity(self):
+        root, path = self.fixture()
+        data = read_theme(path)
+        data["name"] = "新名称"
+        data["variants"]["soft"]["name"] = "宽松"
+        path.write_text(json.dumps(data))
+        catalog = load_catalog(root)
+        self.assertEqual(catalog.families["新名称"]["soft"], "宽松")
         self.assertEqual(catalog.themes, self.base.themes)
-        data["standard"].update(family="Custom", variant="A")
+        data["variants"]["standard"]["name"] = "宽松"
+        path.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, "同名变体"):
-            Catalog(self.base.tokens, data)
+            load_catalog(root)
 
     def test_reject_unsafe_ids_and_unknown_fields(self):
-        for key, patch in (("../blue", {}), ("invalid key", {}), ("new", {"metrics": {"typo": 1}}),
-                           ("foo", {"mix": {"hover": -1}}), ("bar", {"name": ""})):
+        root, path = self.fixture()
+        data = read_theme(path)
+        for key, patch in (("../blue", {}), ("invalid key", {}), ("user", {}), ("user-x", {}),
+                           ("new", {"metrics": {"typo": 1}}), ("foo", {"mix": {"hover": -1}}),
+                           ("bar", {"name": ""}), ("extra", {"family": "Adwaita"})):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                styles = dict(self.base.styles)
-                styles[key] = {**styles[self.base.default], **patch}
-                Catalog(self.base.tokens, styles)
+                variants = {**data["variants"], key: {"name": "测试", **patch}}
+                path.write_text(json.dumps({**data, "variants": variants}))
+                load_catalog(root)
         with self.assertRaises(ValueError):
             self.base.theme_name("purple", True, "not-registered")
 
-    def test_duplicate_definition_is_an_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            (folder / "tokens.json").write_bytes((ROOT / "tokens.json").read_bytes())
-            (folder / "styles.json").write_text('{"enhanced":{}, "enhanced":{}}')
-            with self.assertRaisesRegex(ValueError, "重复"):
-                load_catalog(folder)
+    def test_invalid_builtins_fail_instead_of_being_skipped(self):
+        root, path = self.fixture()
+        data = read_theme(path)
+        path.write_text('{"name":"A", "name":"B"}')
+        with self.assertRaisesRegex(ValueError, "重复"):
+            load_catalog(root)
+        path.write_text(json.dumps({**data, "id": "other"}))
+        with self.assertRaisesRegex(ValueError, "文件名"):
+            load_catalog(root)
+        path.write_text(json.dumps({**data, "palette": {}}))
+        with self.assertRaisesRegex(ValueError, "palette"):
+            load_catalog(root)
+        del data["variants"]["enhanced"]
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "默认变体"):
+            load_catalog(root)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "默认变体"):
+            load_catalog(root)

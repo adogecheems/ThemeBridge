@@ -10,7 +10,7 @@ from gi.repository import Adw, Gtk, Gio, GLib, GObject, Pango
 from . import __version__
 from .appearance import card_radius, fixed_accent, picture
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   Desktop, components, import_theme, reload_themes, supports_imports, validate, selected_style)
+                   Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
 from .engines import ENGINES
 from .install import APP_ID, Installation
 from .sync import start_watcher
@@ -369,7 +369,7 @@ class Window(Adw.ApplicationWindow):
                       or self.auto.get_active() != (not self.store.installed or self.store.autostart.is_file()))
         self.reset.set_visible(self.dirty)
         ready = "已构建"
-        if self.style_id in CATALOG.profiles:
+        if is_imported(self.style_id):
             ready = "就绪" if supports_imports(BUNDLE) else "需更新引擎"
         for key, path in components(BUNDLE, self.accent, self.dark, self.style_id).items():
             self.files[key].set_label(ready if path.is_file() else "缺少文件")

@@ -56,17 +56,32 @@ def supports_imports(bundle):
     return marker.is_file() and marker.read_bytes() == b"ThemeBridge\n"
 
 
+def is_imported(style):
+    return style in CATALOG.styles and style not in BUILTINS.styles
+
+
 def check_engine(bundle, style):
-    if style in CATALOG.profiles and not supports_imports(bundle):
+    if is_imported(style) and not supports_imports(bundle):
         raise RuntimeError("当前引擎不支持导入主题。请在项目根目录运行 python3 tools/build.py 并使用新版管理器。")
+
+
+def gtk_template(bundle, accent, dark, style):
+    # GTK 3 bakes some sizes into Sass. Reuse the same template for a copy
+    # of a built-in variant, including when only its palette was changed.
+    if is_imported(style):
+        profile = CATALOG.profiles[style]
+        style = next((key for key, candidate in BUILTINS.profiles.items()
+                      if candidate["metrics"] == profile["metrics"] and candidate["mix"] == profile["mix"]),
+                     BUILTINS.default)
+    return bundle / "themes" / theme_name(accent, dark, style)
 
 
 def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
     """Resolve a built-in or generate a user theme inside a private staging tree."""
     name = theme_name(accent, dark, style)
-    profile = CATALOG.profiles.get(style)
-    if profile is None:
+    if not is_imported(style):
         return bundle / "themes" / name
+    profile = CATALOG.profiles[style]
     from .custom_gtk import render_gtk, render_overlay
     target = root / ("overlays" if overlay_only else "themes") / name
     if not target.exists():
@@ -74,11 +89,11 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             folder = Path(tmp) / name
             folder.mkdir()
+            source = gtk_template(bundle, accent, dark, style)
             if overlay_only:
-                source = bundle / "themes" / theme_name(accent, dark)
                 render_overlay(source, folder, profile)
             else:
-                render_gtk(bundle, folder, accent, dark, profile)
+                render_gtk(source, folder, dark, profile)
                 (folder / "themebridge.json").write_text(json.dumps(profile))
             folder.rename(target)
     return target
@@ -90,10 +105,7 @@ def selected_style(gtk_theme):
 
 
 def components(bundle, accent, dark, style=CATALOG.default):
-    # Imported themes require the standard GTK templates and the same Qt plugins.
-    if style in CATALOG.profiles:
-        style = CATALOG.default
-    theme = bundle / "themes" / theme_name(accent, dark, style)
+    theme = gtk_template(bundle, accent, dark, style)
     return {
         "gtk3": theme / "gtk-3.0/gtk.css",
         "gtk4": theme / "gtk-4.0/gtk.css",
@@ -103,10 +115,12 @@ def components(bundle, accent, dark, style=CATALOG.default):
 
 def validate(bundle, style=None):
     message = "请在项目根目录运行 python3 tools/build.py"
-    if not all((bundle / f).is_file() for f in ("tokens.json", "styles.json")):
-        raise RuntimeError(f"尚未构建主题。{message}")
-    built = load_catalog(bundle)
-    if built.tokens != BUILTINS.tokens or built.styles != BUILTINS.styles:
+    try:
+        built = load_catalog(bundle)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"内置主题包缺失或无效。{message}。{exc}") from exc
+    if (built.tokens != BUILTINS.tokens or built.styles != BUILTINS.styles
+            or built.profiles != BUILTINS.profiles or built.themes != BUILTINS.themes):
         raise RuntimeError(f"设计参数已经更新。{message}")
     check_engine(bundle, style)
     required = [bundle / QT_QML / file

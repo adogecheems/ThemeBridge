@@ -6,16 +6,13 @@ import json
 from pathlib import Path
 import re
 
+from .packages import _unique, keys, register_file
+
 ACCENTS = "blue teal green yellow orange red pink purple slate".split()
 COLORS = ("fill", "light", "dark")
 METRICS = ("radius", "cardRadius", "controlHeight", "barHeight")
 MIX = ("surface", "hover", "selected", "selectedHover", "selectedText")
 IMPORT_MARKER = ".themebridge-import-v1"
-
-
-def keys(data, names, section):
-    if not isinstance(data, dict) or set(data) != set(names):
-        raise ValueError(f"{section} 字段应为 {', '.join(names)}")
 
 
 def validate_tokens(data):
@@ -45,42 +42,24 @@ class Catalog:
     """Resolve sparse overrides once. The enhanced ID keeps the original GTK names."""
     default = "enhanced"
 
-    def __init__(self, tokens, styles):
+    def __init__(self, tokens):
         validate_tokens(tokens)
-        if not isinstance(styles, dict) or self.default not in styles:
-            raise ValueError(f"styles.json 缺少默认主题 {self.default}")
         self.tokens = deepcopy(tokens)
         self.styles = {}
         self.profiles = {}
-        self._resolved = {}
         self.families = {}
         self._index = {}
-        self.add_styles(styles)
 
-    def add_styles(self, styles, palette=None):
+    def add_styles(self, family, styles, palette):
         """Validate the entire family before making any variant visible."""
-        families = {}
-        resolved = {}
+        if family in self.families:
+            raise ValueError(f"主题名称已存在 “{family}”")
+        variants = {}
+        profiles = {}
         for key, item in styles.items():
-            if not isinstance(key, str) or not re.fullmatch("[a-z][a-z0-9]*(-[a-z0-9]+)*", key):
-                raise ValueError(f"无效的风格标识 {key!r}")
             if key in self.styles:
                 raise ValueError(f"风格标识已存在 {key}")
-            if not isinstance(item, dict):
-                raise ValueError(f"{key} 应为对象")
-            # These two display fields do not change stable engine identifiers.
-            keys({k: v for k, v in item.items() if k not in ("family", "variant")},
-                 ("name", "description", "metrics", "mix"), key)
-            for label in ("name", "description", "family", "variant"):
-                if label not in item:
-                    continue
-                if not isinstance(item[label], str) or not item[label].strip():
-                    raise ValueError(f"{key}.{label} 不能为空")
-            family = item.get("family", "其他主题")
-            if family in self.families:
-                raise ValueError(f"主题名称已存在 “{family}”")
-            variants = families.setdefault(family, {})
-            title = item.get("variant", item["name"])
+            title = item["variant"]
             if title in variants.values():
                 raise ValueError(f"{key} 在该主题下存在同名变体 {title}")
             variants[key] = title
@@ -90,14 +69,10 @@ class Catalog:
                     raise ValueError(f"{key}.{group} 应为对象")
                 values[group].update(item[group])
             validate_tokens(values)
-            resolved[key] = values
+            profiles[key] = dict(style=key, metrics=values["metrics"], mix=values["mix"], palette=palette)
         self.styles.update(deepcopy(styles))
-        self.families.update(families)
-        self._resolved.update(resolved)
-        if palette is not None:
-            for key, values in resolved.items():
-                self.profiles[key] = dict(style=key, metrics=values["metrics"], mix=values["mix"],
-                                          palette=palette)
+        self.families[family] = variants
+        self.profiles.update(deepcopy(profiles))
         for style, accent, dark in product(styles, ACCENTS, (False, True)):
             self._index[self.theme_name(accent, dark, style)] = (style, accent, dark)
         self.themes = tuple(self._index)
@@ -107,7 +82,6 @@ class Catalog:
         self.styles.clear()
         self.styles.update(catalog.styles)
         self.families = catalog.families
-        self._resolved = catalog._resolved
         self.profiles = catalog.profiles
         self._index = catalog._index
         self.themes = catalog.themes
@@ -115,7 +89,8 @@ class Catalog:
     def resolve(self, style=default):
         if style not in self.styles:
             raise ValueError(f"未知风格 {style!r}")
-        return deepcopy(self._resolved[style])
+        profile = self.profiles[style]
+        return deepcopy(dict(accents=self.tokens["accents"], metrics=profile["metrics"], mix=profile["mix"]))
 
     def theme_name(self, accent, dark, style=default):
         if style not in self.styles or accent not in ACCENTS or type(dark) is not bool:
@@ -128,19 +103,23 @@ class Catalog:
         return self._index.get(gtk_theme)
 
     def family_of(self, style):
-        return self.styles[style].get("family", "其他主题")
+        return self.styles[style]["family"]
 
 
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"主题定义包含重复字段 {key}")
-        result[key] = value
-    return result
+def builtin_files(root):
+    return sorted((root / "builtins").glob("*.tbtheme"))
 
 
 def load_catalog(root):
-    def load(name):
-        return json.loads((Path(root) / name).read_text(encoding="utf-8"), object_pairs_hook=_unique)
-    return Catalog(load("tokens.json"), load("styles.json"))
+    """Load only bundled definitions. Invalid built-ins must fail the build."""
+    root = Path(root)
+    tokens = json.loads((root / "tokens.json").read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    catalog = Catalog(tokens)
+    for path in builtin_files(root):
+        try:
+            register_file(catalog, path, builtin=True)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"内置主题 {path.name} 无效，{exc}") from exc
+    if catalog.default not in catalog.styles:
+        raise ValueError(f"内置主题缺少默认变体 {catalog.default}")
+    return catalog

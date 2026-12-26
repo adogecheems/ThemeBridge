@@ -10,10 +10,22 @@ import stat
 import sys
 import tempfile
 
-from .catalog import keys, _unique
-
 LIMIT = 64 * 1024
 ROLES = ("window", "base", "view", "text", "muted", "button", "border")
+
+
+def keys(data, names, section):
+    if not isinstance(data, dict) or set(data) != set(names):
+        raise ValueError(f"{section} 字段应为 {', '.join(names)}")
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"主题定义包含重复字段 {key}")
+        result[key] = value
+    return result
 
 
 def identifier(value):
@@ -60,29 +72,40 @@ def read_theme(path):
     return data
 
 
-def register(catalog, data):
+def register(catalog, data, *, builtin=False):
+    # The source directory determines identity. A file cannot request built-in privileges.
+    theme_id = identifier(data["id"])
+    prefix = f"user-{theme_id}-"
+    if builtin:
+        prefix = "" if theme_id == "adwaita" else f"{theme_id}-"
     family = data["name"]
     styles = {}
     for key, item in data["variants"].items():
         if not isinstance(item, dict) or "name" not in item or set(item) - {"name", "description", "metrics", "mix"}:
             raise ValueError("每个变体应包含 name，另可填写 description、metrics 和 mix")
         title = label(item["name"])
-        style = f"user-{data['id']}-{identifier(key)}"
+        style = prefix + identifier(key)
+        if builtin and (style == "user" or style.startswith("user-")):
+            raise ValueError("内置风格不能使用个人主题的 user- 前缀")
         styles[style] = dict(family=family, variant=title, name=f"{family} {title}",
                              description=label(item.get("description", title), 240),
                              metrics=item.get("metrics", {}), mix=item.get("mix", {}))
-    catalog.add_styles(styles, data["palette"])
+    catalog.add_styles(family, styles, data["palette"])
     return next(iter(styles))
+
+
+def register_file(catalog, path, *, builtin=False):
+    data = read_theme(path)
+    if path.stem != data["id"]:
+        raise ValueError("文件名与主题标识不符")
+    return register(catalog, data, builtin=builtin)
 
 
 def load_themes(builtins, folder):
     catalog = deepcopy(builtins)
     for path in sorted(folder.glob("*.tbtheme")):
         try:
-            data = read_theme(path)
-            if path.stem != data["id"]:
-                raise ValueError("文件名与主题标识不符")
-            register(catalog, data)
+            register_file(catalog, path)
         except (OSError, ValueError) as exc:
             # A damaged user file must not disable other themes or restore.
             print(f"ThemeBridge 已跳过 {path.name}，{exc}", file=sys.stderr)
