@@ -6,9 +6,9 @@
 
 | Adwaita 变体 | 命令行标识 | 外观特点 |
 | --- | --- | --- |
-| 标准 | `standard` | 保留原生比例，工具栏不染色，选区使用淡色背景 |
-| 标准增强（默认） | `enhanced` | 保留原生比例，用强调色突出工具栏、选区和导航 |
-| 柔和 | `soft` | 加大圆角和控件间距，方便阅读和触控 |
+| 标准 | `standard` | 小圆角，工具栏保留原色，选中行只有淡淡的底色 |
+| 标准增强（默认） | `enhanced` | 保留原生比例，工具栏、导航和选中行的强调色最鲜明 |
+| 柔和 | `soft` | 淡彩工具栏，大圆角，按钮和列表行比标准高 10 像素 |
 
 [外观页](docs/manager.png)　[标准变体](docs/standard.png)　[架构和扩展方法](docs/architecture.md)　[深色主题库](docs/library-dark.png)　[深色预览](docs/manager-dark.png)　[项目看板和开发流程](AGENTS.md)　[构建依赖与运行时测试](tools/BUILD.md)
 
