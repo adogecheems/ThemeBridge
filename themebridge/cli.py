@@ -14,6 +14,12 @@ from .install import Installation
 from .sync import start_watcher, watch
 
 
+def _pid(value):
+    if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+        raise argparse.ArgumentTypeError("PID 应为正整数")
+    return int(value)
+
+
 def parser():
     p = argparse.ArgumentParser(prog="themebridge", description="ThemeBridge GNOME 桌面主题管理器")
     p.add_argument("--version", action="version", version=__version__)
@@ -34,6 +40,8 @@ def parser():
     commands.add_parser("restore", help="恢复之前的设置并移除本程序部署的文件")
     commands.add_parser("sync", help="根据 GNOME 当前设置切换一次 GTK 主题")
     commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
+    processes = commands.add_parser("processes", help="检查当前用户运行中的应用是否加载主题引擎")
+    processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
     return p
 
 
@@ -86,6 +94,9 @@ def main():
             print("已切换 GTK 主题" if app.sync() else "未更改 GTK 主题")
         elif args.command == "watch":
             watch(app)
+        elif args.command == "processes":
+            from .processes import report
+            print(report(app, current, args.pid))
         return 0
     except (RuntimeError, ValueError, OSError, GLib.Error, ImportError) as exc:
         print(f"ThemeBridge {exc}", file=sys.stderr)
