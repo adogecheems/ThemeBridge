@@ -46,13 +46,18 @@ def landscape(area, cr, width, height):
             cr.set_source_rgba(1, 1, 1, .85)
             cr.arc(width*x, height*y, size, 0, 2*pi)
             cr.fill()
-    cx, cy = width*.87, height*.32
+    # 窄窗里播放器占满横向空间，把日月放在上方留白处。
+    compact = width < 460
+    cx, cy = width*.87, height*(.115 if compact else .32)
+    radius = 17 if dark else 24
+    if compact:
+        radius *= .65
     glow = cairo.RadialGradient(cx, cy, 8, cx, cy, 84)
     glow.add_color_stop_rgba(0, 1, .89, .63, .45)
     glow.add_color_stop_rgba(1, 1, .76, .7, 0)
     cr.set_source(glow)
     cr.paint()
-    cr.arc(cx, cy, 17 if dark else 24, 0, 2*pi)
+    cr.arc(cx, cy, radius, 0, 2*pi)
     cr.set_source_rgb(*rgb("#fff9de" if dark else "#fff1cc"))
     cr.fill()
     cr.scale(width, height)
