@@ -53,7 +53,7 @@ def show(app):
 
     titles = ["设计中的留白", "色彩与构图", "版式的节奏"]
     items = add(column, styled(Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE), "boxed-list"))
-    labels = [add(items, Gtk.Label(xalign=0, height_request=42, margin_start=14)) for _ in titles]
+    labels = [add(items, Gtk.Label(xalign=0, margin_start=14)) for _ in titles]
 
     def renumber(*_):
         for i, (label, title) in enumerate(zip(labels, titles), 1):

@@ -36,6 +36,11 @@ if errors:
 print(f"GTK {api} 已解析 {2 * len(catalog.themes)} 个样式入口。")
 PY
 done
+for scale in 1 2; do
+    for api in 3 4; do
+        GDK_SCALE="$scale" python3 engines/themebridge-gtk/scripts/check-variants.py "$api"
+    done
+done
 python3 - <<'PY'
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product

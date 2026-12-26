@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在隔离显示中核对 GTK 3/4 控件的实际高度和交互配色。"""
+import os
+from pathlib import Path
+import sys
+
+import gi
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from themebridge.catalog import load_catalog
+
+api = sys.argv[1]
+gtk4 = api == "4"
+gi.require_version("Gtk", api + ".0")
+from gi.repository import Gtk
+
+if gtk4:
+    from gi.repository import Gdk, Graphene, Gsk
+
+
+def snapshot(box):
+    # GTK 3 的离屏窗口可能返回逻辑尺寸。GTK 4 只映射内容，在内存中绘制。
+    if not gtk4:
+        win = Gtk.OffscreenWindow()
+        win.add(box)
+        win.show_all()
+        win.set_focus(None)
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+        pixbuf = win.get_pixbuf()
+        scale = pixbuf.get_width() // box.get_allocated_width()
+        win.destroy()
+        return pixbuf.get_pixels(), pixbuf.get_rowstride(), pixbuf.get_n_channels(), scale
+
+    win = Gtk.Window(decorated=False, child=box)
+    renderer = Gsk.CairoRenderer.new()
+    renderer.realize(None)
+    try:
+        win.realize()
+        box.map()
+        width = box.measure(Gtk.Orientation.HORIZONTAL, -1).natural
+        height = box.measure(Gtk.Orientation.VERTICAL, width).natural
+        box.allocate(width, height, -1, None)
+        scene = Gtk.Snapshot()
+        win.snapshot_child(box, scene)
+        texture = renderer.render_texture(scene.to_node(), Graphene.Rect().init(0, 0, width, height))
+        reader = Gdk.TextureDownloader.new(texture)
+        reader.set_format(Gdk.MemoryFormat.R8G8B8)
+        data, stride = reader.download_bytes()
+        return data.get_data(), stride, 3, 1
+    finally:
+        box.unmap()
+        win.destroy()
+        renderer.unrealize()
+
+
+def check(catalog, style, dark):
+    name = catalog.theme_name("teal", dark, style)
+    settings = Gtk.Settings.get_default()
+    settings.set_property("gtk-theme-name", name)
+    settings.set_property("gtk-enable-animations", False)
+    settings.set_property("gtk-font-name", "Sans 10")
+    if gtk4:
+        scheme = Gtk.InterfaceColorScheme
+        settings.set_property("gtk-interface-color-scheme", scheme.DARK if dark else scheme.LIGHT)
+
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=300)
+    if gtk4:
+        column.add_css_class("background")
+    append = column.append if gtk4 else column.add
+    append(Gtk.Entry())
+    hover = Gtk.Button(label="A")
+    append(hover)
+    hover.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+    append(Gtk.ToggleButton(label="B", active=True))
+    pressed = Gtk.Button(label="C")
+    append(pressed)
+    pressed.set_state_flags(Gtk.StateFlags.ACTIVE, False)
+    for kind in ("navigation-sidebar", "boxed-list"):
+        items = Gtk.ListBox()
+        if gtk4:
+            items.add_css_class(kind)
+            items.append(Gtk.Label(label="D"))
+        else:
+            items.get_style_context().add_class(kind)
+            items.add(Gtk.Label(label="D"))
+        items.select_row(items.get_row_at_index(0))
+        append(items)
+
+    data, stride, channels, scale = snapshot(column)
+    profile = catalog.profiles[style]
+    palette = profile["palette"]["dark" if dark else "light"]
+    accent = bytes.fromhex(catalog.tokens["accents"]["teal"]["fill"][1:])
+
+    def mix(base, role):
+        amount = profile["mix"][role] / 100
+        return [a + (b - a) * amount for a, b in zip(base, accent)]
+
+    button, window, card = (bytes.fromhex(palette[key][1:]) for key in ("button", "window", "base"))
+    h = profile["metrics"]["controlHeight"]
+    # 导航行及行距共 h + 4，列表的上下内边距沿用各框架默认值。
+    navigation = h + 4 + (12 if gtk4 else 10)
+    expected = [(h, button), (h, mix(button, "hover")), (h, mix(window, "selected")),
+                (h, mix(window, "selectedHover")),
+                (navigation, mix(mix(window, "surface"), "selected")), (h + 10, mix(card, "selected"))]
+    y = 0
+    for height, color in expected:
+        # 避开圆角、文字和轮廓。允许透明叠加与分步混色的舍入差异。
+        offset = ((y + height // 2) * stride + 48 * channels) * scale
+        actual = data[offset:offset + 3]
+        assert max(abs(a - b) for a, b in zip(actual, color)) <= 2, (name, y, actual, color)
+        y += height
+    assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
+
+
+if __name__ == "__main__":
+    catalog = load_catalog("build/bundle")
+    for style in ("standard", "enhanced", "soft"):
+        for dark in (False, True):
+            check(catalog, style, dark)
+    print(f"GTK {api} 的三种变体明暗控件检查通过，缩放 {os.environ['GDK_SCALE']}×。")
