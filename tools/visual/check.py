@@ -157,13 +157,23 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
             data["errors"].append(f"{dest}/{filename} 对照失败，{exc}")
 
 
+def baseline_commit(root):
+    report = json.loads((root / "results.json").read_text())
+    rows = report.get("comparisons") if isinstance(report, dict) else None
+    if not isinstance(rows, list) or not rows or report.get("errors") != [] or any(
+            not isinstance(row, dict) or row.get("failed") is not False for row in rows):
+        raise ValueError("基线缺少完整对照，或有采集错误、超限记录")
+    return report.get("commit")
+
+
 def check(args):
     home = Path.home()
+    previous = baseline_commit(args.baseline) if args.baseline else None
     prepare(home, args.output)
     data = dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
-                comparisons=[])
+                comparisons=[], baselineCommit=previous)
     for accent, mode, scale in dict.fromkeys(product(args.accent, args.scheme, args.scale)):
         group = Path(accent) / mode / f"{scale}x"
         dark = mode == "dark"
@@ -200,10 +210,6 @@ def main():
         parser.error("通道容差需在 0 到 254 之间，像素上限不能为负数")
     args.output = args.output.resolve()
     try:
-        if args.baseline:
-            baseline = json.loads((args.baseline / "results.json").read_text())
-            if not isinstance(baseline, dict) or not baseline.get("comparisons") or baseline.get("errors") != []:
-                parser.error("基线缺少对照结果或存在采集错误")
         return check(args)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))

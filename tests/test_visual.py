@@ -11,7 +11,7 @@ import unittest
 import cairo
 
 from tools.visual.cases import HARBOR, Case, inject, scenarios
-from tools.visual.check import compare_frame
+from tools.visual.check import baseline_commit, compare_frame
 from tools.visual.compare import FRAMES, difference, read_image
 
 
@@ -71,6 +71,17 @@ class VisualTests(unittest.TestCase):
         self.assertEqual((b["framework"], b["control"], b["state"]), ("quick", "slider", "focus"))
         self.assertTrue((self.root / b["diff"]).is_file())
         self.assertEqual((self.root / b["reference"]).read_bytes(), (args.baseline / path).read_bytes())
+
+    def test_reject_failed_or_incomplete_baseline(self):
+        path = self.root / "results.json"
+        good = {"commit": "abc123", "errors": [], "comparisons": [{"failed": False}]}
+        path.write_text(json.dumps(good))
+        self.assertEqual(baseline_commit(self.root), "abc123")
+        for changes in ({"errors": ["采集失败"]}, {"comparisons": []},
+                        {"comparisons": [{"failed": True}]}, {"comparisons": [{}]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                path.write_text(json.dumps(good | changes))
+                baseline_commit(self.root)
 
     def test_matrix_has_references_before_use(self):
         self.assertEqual(len(set(FRAMES)), 21)
