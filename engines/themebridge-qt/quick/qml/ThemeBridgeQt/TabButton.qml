@@ -16,6 +16,5 @@ Basic.TabButton {
         implicitHeight: ThemeBridge.controlHeight - 2
         control: root
         flat: true
-        selectedFill: ThemeBridge.sidebarSelected
     }
 }

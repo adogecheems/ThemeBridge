@@ -16,6 +16,7 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QCheckBox>
+#include <cmath>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QListView>
@@ -65,10 +66,12 @@ class ThemeBridgeStyle final : public ComplexStyle
             bg = down ? c.primary.darker(122) : buttonFill(w, c.primary, c.primary.darker(110), hover);
             fg = c.accentText;
         } else if (checked) {
-            bg = down ? c.selectedHover : buttonFill(w, c.selected, c.selectedHover, hover);
+            const auto active = c.highContrast ? c.primary : c.pressed;
+            bg = down ? active : buttonFill(w, c.selectionOverlay, active, hover);
             fg = c.selectedText;
         } else {
-            bg = down ? c.pressed : buttonFill(w, flat ? QColor(Qt::transparent) : bg, c.hover, hover);
+            bg = down ? c.pressed : buttonFill(w, flat ? QColor(Qt::transparent) : bg,
+                                               flat ? c.hover : c.buttonHover, hover);
             if (down || hover) fg = c.text;
         }
 
@@ -109,7 +112,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         const bool focus = keyboardFocus(&item);
         const auto row = item.rect.adjusted(3, 1, -3, -1);
         if (selected || hover || focus) {
-            const QColor fill = selected ? (hover ? c.selectedHover : c.sidebarSelected)
+            const QColor fill = selected ? (hover && !c.highContrast ? c.pressed : c.sidebarSelected)
                                          : hover ? c.hover : QColor(Qt::transparent);
             surface(p, row, c.radius, fill, focus && selected && c.highContrast ? c.accentText : c.focus,
                     focus ? 2 : 0);
@@ -301,11 +304,13 @@ class ThemeBridgeStyle final : public ComplexStyle
         const bool alternate = item.features & QStyleOptionViewItem::Alternate;
         if (!selected && !hover && (!alternate || item.backgroundBrush.style() != Qt::NoBrush))
             return ComplexStyle::drawPrimitive(PE_PanelItemViewItem, &item, p, w);
-        const QColor fill = selected ? (hover ? c.selectedHover : c.selected)
-                                     : hover ? c.hover : item.palette.alternateBase().color();
+        const QColor idle = hover ? c.hover : item.palette.alternateBase().color();
         if (qobject_cast<const QListView *>(w)) {
-            surface(p, item.rect, c.radius, fill);
-        } else if (ThemeBridgeExtension::table(w)) {
+            const QColor fill = hover && !c.highContrast ? c.pressed : c.selectionOverlay;
+            return surface(p, item.rect, c.radius, selected ? fill : idle);
+        }
+        const QColor fill = selected ? (hover ? c.selectedHover : c.selected) : idle;
+        if (ThemeBridgeExtension::table(w)) {
             // Paint a continuous selection across columns. Clip the rounded
             // ends at the viewport too, even with hidden or reordered columns.
             const auto view = static_cast<const QAbstractItemView *>(w);
@@ -366,7 +371,14 @@ public:
             if (w && w->isWindow()) return 16;
             break;
         case PM_DefaultFrameWidth:
-            if (ThemeBridgeExtension::card(w)) return ThemeBridgeExtension::editor(w) ? 4 : 7;
+            if (ThemeBridgeExtension::card(w)) {
+                // The square viewport must clear the inner edge of the arc at 45 degrees.
+                // Keep extreme imported radii from consuming the whole editing area.
+                const bool editor = ThemeBridgeExtension::editor(w);
+                const int radius = editor ? colors().radius : colors().cardRadius;
+                const int inset = int(std::ceil(radius * (1 - std::sqrt(.5)))) + (editor ? 1 : 2);
+                return qBound(editor ? 4 : 7, inset, 12);
+            }
             if (qobject_cast<const QLineEdit *>(w)) return 2;
             break;
         default: break;
@@ -435,6 +447,9 @@ public:
             } else if (ThemeBridgeExtension::table(w) && ThemeBridgeExtension::card(w)) {
                 s.setHeight(qMax(c.controlHeight - 6, s.height()));
                 s.rwidth() += 8;
+            } else if (ThemeBridgeExtension::cardList(w)) {
+                s.setHeight(qMax(s.height(), c.controlHeight + 10));
+                s.rwidth() += 24;
             } else if (ThemeBridgeExtension::card(w)) {
                 auto *list = qobject_cast<const QListView *>(w);
                 if (list && !list->gridSize().isValid() && !list->isWrapping() && list->maximumHeight() >= 150)
@@ -453,10 +468,12 @@ public:
         // editors and checkbox hit tests. Never move the cell background.
         if ((element == SE_ItemViewItemText || element == SE_ItemViewItemDecoration
              || element == SE_ItemViewItemCheckIndicator)
-            && o && o->rect.width() > 32 && ThemeBridgeExtension::table(w) && ThemeBridgeExtension::card(w)) {
-            if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o)) {
+            && o && o->rect.width() > 32) {
+            const int inset = ThemeBridgeExtension::cardList(w) ? 12
+                            : ThemeBridgeExtension::table(w) && ThemeBridgeExtension::card(w) ? 4 : 0;
+            if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o); inset && item) {
                 QStyleOptionViewItem padded(*item);
-                padded.rect.adjust(4, 0, -4, 0);
+                padded.rect.adjust(inset, 0, -inset, 0);
                 return ComplexStyle::subElementRect(element, &padded, w);
             }
         }
@@ -666,7 +683,7 @@ public:
                 const bool pressed = o->state & State_Sunken;
                 p->fillRect(r, c.view);
                 if (hover || pressed)
-                    surface(p, r.adjusted(1, 2, -1, -3), c.radius - 2, pressed ? c.selected : c.hover);
+                    surface(p, r.adjusted(1, 2, -1, -3), c.radius - 2, pressed ? c.pressed : c.hover);
                 p->fillRect(r.left(), r.bottom(), r.width(), 1, c.border);
                 // Expose the resize boundary only during interaction.
                 if (ce == CE_HeaderSection && (hover || pressed || c.highContrast)) {
@@ -698,7 +715,7 @@ public:
             const bool hover = o->state & State_MouseOver;
             const QRect inset = r.adjusted(2, 4, -2, -4);
             if (selected || hover || keyboardFocus(o))
-                surface(p, inset, c.radius, selected ? (hover ? c.selectedHover : c.sidebarSelected)
+                surface(p, inset, c.radius, selected ? (hover && !c.highContrast ? c.pressed : c.sidebarSelected)
                                                       : (hover ? c.hover : QColor(Qt::transparent)),
                         selected && c.highContrast ? c.accentText : c.focus, keyboardFocus(o) ? 2 : 0);
             return;
@@ -743,7 +760,7 @@ public:
                 const bool enabled = o->state & State_Enabled;
                 p->fillRect(r, c.bar);
                 if (active && enabled)
-                    surface(p, r, c.radius, c.selected);
+                    surface(p, r, c.radius, c.selectionOverlay);
                 if (!menu->icon.isNull()) {
                     const int size = pixelMetric(PM_SmallIconSize, o, w);
                     menu->icon.paint(p, alignedRect(o->direction, Qt::AlignCenter, QSize(size, size), r),
@@ -784,7 +801,7 @@ public:
                 copy.palette.setColor(QPalette::Window, c.base);
                 copy.palette.setColor(QPalette::Button, c.base);
                 if (selected) {
-                    surface(p, r, c.radius, c.selected);
+                    surface(p, r, c.radius, c.selectionOverlay);
                     copy.state &= ~(State_Selected | State_Sunken);
                     copy.palette.setColor(QPalette::Window, Qt::transparent);
                     copy.palette.setColor(QPalette::Button, Qt::transparent);

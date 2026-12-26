@@ -175,11 +175,20 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.primary = mix(c.accent, Qt::black, p);
     c.bar = mix(c.base, c.accent, style.surface);
     c.sidebar = mix(c.window, c.accent, style.surface);
-    c.hover = mix(c.base, c.accent, style.hover);
-    c.pressed = mix(c.base, c.accent, 32);
+    // GTK layers the accent over the actual card, sidebar or window.
+    // Text selections and data cells need opaque colors on the view instead.
+    const auto overlay = [&](int percent) {
+        QColor color = c.accent;
+        color.setAlphaF(percent / 100.0);
+        return color;
+    };
+    c.hover = overlay(style.hover);
+    c.buttonHover = mix(c.button, c.accent, style.hover);
+    c.pressed = overlay(style.selectedHover);
+    c.selectionOverlay = overlay(style.selected);
     c.selected = mix(c.view, c.accent, style.selected);
     c.sidebarSelected = mix(c.sidebar, c.accent, style.selected);
-    c.selectedHover = mix(c.base, c.accent, style.selectedHover);
+    c.selectedHover = mix(c.view, c.accent, style.selectedHover);
     c.selectedText = mix(c.text, c.ink, style.selectedText);
     c.focus = mix(c.ink, c.accent, 55);
     // Entry outlines use the translucent accent ink of Adwaita. Keep
@@ -190,7 +199,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     if (highContrast) {
         c.text = dark ? Qt::white : Qt::black;
         c.muted = c.border = c.thumb = c.focus = c.fieldFocus = c.text;
-        c.sidebarSelected = c.selected = c.selectedHover = c.primary;
+        c.selectionOverlay = c.sidebarSelected = c.selected = c.selectedHover = c.primary;
         c.selectedText = Qt::white;
         // Keep at least 3:1 between the dark primary fill and its track.
         c.track = mix(c.window, c.text, dark ? 66 : 28);

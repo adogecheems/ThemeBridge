@@ -151,9 +151,11 @@ Surface surfaceFor(const QWidget *w)
     if (auto view = qobject_cast<const QAbstractItemView *>(w)) {
         auto sidebar = w->property("themeBridgeSidebar");
         if (sidebar.isValid()) return sidebar.toBool() ? Surface::Navigation : Surface::None;
-        if (view->selectionMode() != QAbstractItemView::SingleSelection
-            || view->testAttribute(Qt::WA_SetPalette) || view->viewport()->testAttribute(Qt::WA_SetPalette))
+        if (view->testAttribute(Qt::WA_SetPalette) || view->viewport()->testAttribute(Qt::WA_SetPalette))
             return Surface::None;
+        if (cardList(view))
+            return Surface::Card;
+        if (view->selectionMode() != QAbstractItemView::SingleSelection) return Surface::None;
         // Legacy delegates paint selection directly with palette brushes.
         // Never replace them or override per-index data and editor behavior.
         if (table(view) && card(view) && qobject_cast<QItemDelegate *>(view->itemDelegate()))
@@ -221,6 +223,11 @@ bool card(const QWidget *w)
     if (editor(w)) return true;
     if (auto grid = qobject_cast<const QTableView *>(w)) return !grid->showGrid();
     return qobject_cast<const QTreeView *>(w) || listMode(qobject_cast<const QListView *>(w));
+}
+
+bool cardList(const QWidget *w)
+{
+    return listMode(qobject_cast<const QListView *>(w)) && w->property("themeBridgeCard").toBool() && card(w);
 }
 
 bool fieldButton(const QWidget *w)

@@ -114,6 +114,8 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
         for (auto color : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text, QPalette::Window})
             for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
                 palette.setColor(group, color, source.color(group, color));
+    } else if (role == Surface::Card) {
+        palette.setColor(QPalette::Base, c.base);
     } else if (role == Surface::Selection) {
         palette.setColor(QPalette::Highlight, c.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
@@ -222,6 +224,11 @@ void ThemeBridgeBase::polish(QWidget *w)
 {
     QProxyStyle::polish(w);
     polishSurface(w);
+    // Item views set State_MouseOver only when their viewport receives hover events.
+    if (auto view = qobject_cast<QAbstractItemView *>(w); view && !view->viewport()->testAttribute(Qt::WA_Hover)) {
+        view->viewport()->setAttribute(Qt::WA_Hover);
+        view->viewport()->setProperty("_themeBridgeHover", true);
+    }
     // QMdiArea normally uses the Dark brush as its desktop. Keep explicit
     // brushes (including textures) and any later application overrides intact.
     if (auto area = qobject_cast<QMdiArea *>(w); area && !area->testAttribute(Qt::WA_SetPalette)
@@ -283,6 +290,10 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
 void ThemeBridgeBase::unpolish(QWidget *w)
 {
     restoreSurface(w);
+    if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeHover").toBool()) {
+        view->viewport()->setAttribute(Qt::WA_Hover, false);
+        view->viewport()->setProperty("_themeBridgeHover", {});
+    }
     if (auto area = qobject_cast<QMdiArea *>(w); area && area->property("_themeBridgeOriginalWorkspace").isValid()) {
         if (area->background() == area->property("_themeBridgeWorkspace").value<QBrush>())
             area->setBackground(area->property("_themeBridgeOriginalWorkspace").value<QBrush>());
@@ -347,7 +358,7 @@ QColor ThemeBridgeBase::buttonFill(const QWidget *w, QColor normal, QColor hover
     if (const auto a = transition(w); colors().duration && a) {
         const qreal t = a->currentValue().toReal();
         if (normal.alpha() == 0) {
-            hover.setAlphaF(t);
+            hover.setAlphaF(t * hover.alphaF());
             return hover;
         }
         auto blend = [t](int x, int y) { return qRound(x * (1 - t) + y * t); };
