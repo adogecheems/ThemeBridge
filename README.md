@@ -29,6 +29,14 @@ python3 tools/build.py --check
 3. 在[控件预览](docs/engines.png)中选择 ThemeBridge GTK 或 ThemeBridge Qt 下的框架，打开可交互的阅读清单。每个窗口使用独立的设置目录，方便并排比较 GTK 和 Qt。改变草稿后重新打开预览即可。
 4. 在“桌面集成”查看 GNOME 外观、安装状态以及 ThemeBridge GTK 和 ThemeBridge Qt 的本地文件状态。文件状态无法判断正在运行的应用加载了哪个插件。
 
+## 检查主题是否生效
+
+在“桌面集成”打开“主题诊断”，或运行 `./bin/themebridge status`。诊断按当前 GNOME 设置启动独立进程，使用随管理器提供的本地引擎读取已部署的主题。未应用的预览草稿不会参与检查。
+
+例如，桌面请求“海港 晨潮”时，GTK 可能仍加载海港，而 Qt 因缺少 `themebridge.json` 回退到“Adwaita 标准增强”。配置损坏、版本不兼容和系统高对比度覆盖会分别说明。修复后重新检查即可。诊断不会改写主题文件或桌面设置。
+
+结果限于本次检查的 GTK 3、GTK 4 和 Qt 5/6 Widgets。没有图形显示时会提示 GTK 无法实测。已打开的应用可能沿用之前的主题，也可能自行指定样式。
+
 ## 导入主题
 
 在“主题库”标题栏左侧点击 **导入主题**，选择一个本地 `.tbtheme` 文件。窗口较窄时，按钮只显示加号。可以直接打开[海港](examples/harbor.tbtheme)体验独立的青绿色板，或打开[纸墨](examples/paper.tbtheme)让强调色跟随 GNOME。导入后立即显示第一个变体，选择“调整外观”可预览深浅色。无需编辑源码或重新编译。

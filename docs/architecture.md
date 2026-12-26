@@ -38,6 +38,14 @@ GTK 和 Qt 先确定控件所在的背景，再叠加强调色。阅读清单中
 5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 增强样式使用所选变体的参数和应用的实时强调色。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
 6. **联动**　[同步服务](../themebridge/sync.py) 按需监听 GNOME 偏好，保留风格标识，只切换 GTK 的配色和明暗版本。手动选择其他 GTK 主题、高对比度开启或移除集成时，不会强制切回来。
 
+## 主题诊断
+
+[管理器和命令行共用的诊断](../themebridge/diagnostics.py)将 GNOME 的主题名、明暗、强调色和高对比度写入临时设置，保留真实的 XDG 数据目录供引擎读取。各检查进程有独立的超时限制。诊断跳过预览的资源生成步骤，以便发现已部署配置的缺失或损坏。
+
+- Qt 5/6 Widgets 预览程序使用本地插件离屏启动，传入 `--diagnose` 后读取样式属性并退出。Qt Quick 共享同一套解析逻辑，开发者可读取 [QML 诊断属性](../engines/themebridge-qt/README.md#查询主题加载结果)。
+- [GTK 检查进程](../themebridge/samples/gtk_diagnose.py)按名称加载主题，将 GTK 解析后的规则与部署目录下的样式表对照。缺失时再与系统 Adwaita 对照。解析失败或无法确认时报告原因。高对比度下跳过普通 GTK 样式检查。
+- 检查范围不包含正在运行的其他进程、应用自绘内容或 libadwaita 的用户 CSS 叠加效果。主题包文件检查与本次引擎加载结果分开显示。
+
 ## 预览如何渲染
 
 [缩略图管理器](../themebridge/thumbnails.py) 为当前配色启动独立的 [GTK 4 与 libadwaita 渲染进程](../themebridge/samples/thumbnail.py)。进程通过 `ADW_DEBUG_ACCENT_COLOR` 指定草稿强调色，用 `Adw.StyleManager` 选择明暗模式，在系统 libadwaita 的基础上逐个加载变体的 `accent-widgets.css` 和 `tokens.css`。每个变体渲染后立即移除其样式，避免不同变体互相影响。

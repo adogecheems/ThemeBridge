@@ -11,7 +11,7 @@ struct _GSettings;
 // These roles are also the public API of the ThemeBridgeQt.Theme QML singleton.
 struct ThemeBridgeColors
 {
-    QString variant, styleId;
+    QString variant, requestedTheme, styleId, fallbackReason;
     bool dark = false, highContrast = false;
     int duration = 120;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
@@ -43,7 +43,9 @@ public:
 #define THEMEBRIDGE_ROLE(type, role) Q_PROPERTY(type role READ role NOTIFY changed) \
     type role() const { return current.role; }
     THEMEBRIDGE_ROLE(QString, variant)
+    THEMEBRIDGE_ROLE(QString, requestedTheme)
     THEMEBRIDGE_ROLE(QString, styleId)
+    THEMEBRIDGE_ROLE(QString, fallbackReason)
     THEMEBRIDGE_ROLE(bool, dark)
     THEMEBRIDGE_ROLE(bool, highContrast)
     THEMEBRIDGE_ROLE(int, duration)

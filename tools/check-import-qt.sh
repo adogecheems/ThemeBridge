@@ -15,24 +15,63 @@ for version in 5 6; do
         $(pkg-config --cflags --libs "${modules[@]}")
 done
 ./bin/themebridge import examples/harbor.tbtheme
-verify() (
-    ./bin/themebridge apply --no-sync --style "$2" --scheme "$1"
+probe() (
+    requested=$(gsettings get org.gnome.desktop.interface gtk-theme | tr -d "'")
     # Use the manager's actual configuration inside this disposable home.
     unset QT_STYLE_OVERRIDE QT_QUICK_CONTROLS_STYLE QT_PLUGIN_PATH QML_IMPORT_PATH
     set -a
     source "$XDG_CONFIG_HOME/environment.d/99-themebridge.conf"
     set +a
-    shift
     for version in 5 6; do
         for scale in 1 2; do
-            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "$@" || {
-                echo "Qt $version 在 ${scale}× 下加载 $1 失败（$?）。" >&2
+            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:5}" "$requested" "${6:-}" || {
+                echo "Qt $version 在 ${scale}× 下检查 $requested 失败（$?），预期 $1，${6:-正常加载}。" >&2
                 exit 1
             }
         done
     done
 )
-verify prefer-light user-harbor-daybreak '#e4f1ef' '#006d70' 32 5
+verify() {
+    ./bin/themebridge apply --no-sync --style "$2" --scheme "$1"
+    shift
+    probe "$@"
+}
+gsettings set org.gnome.desktop.interface accent-color blue
+harbor=(user-harbor-daybreak '#e4f1ef' '#006d70' 32 5)
+fallback=(enhanced '#fafafb' '#3584e4' 34 9)
+verify prefer-light "${harbor[@]}"
+
+# 仅修改临时目录中的部署副本。保留原文件，恢复后再测试下一轮应用。
+profile="$XDG_DATA_HOME/themes/ThemeBridge-user-harbor-daybreak-blue/themebridge.json"
+mv "$profile" "$tmp/saved.json"
+probe "${fallback[@]}" missing
+ln -s "$tmp/saved.json" "$profile"
+probe "${fallback[@]}" unreadable
+unlink "$profile"
+printf '{' > "$profile"
+probe "${fallback[@]}" invalid
+gsettings set org.gnome.desktop.a11y.interface high-contrast true
+probe "${fallback[@]}" high-contrast
+gsettings set org.gnome.desktop.a11y.interface high-contrast false
+probe "${fallback[@]}" invalid
+python3 - "$tmp" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+data = json.loads((root / "saved.json").read_text())
+for key, changes in (("unsupported-version", {"version": 2}), ("mismatch", {"style": "user-harbor-swell"}),
+                     ("v1", {"version": 1})):
+    (root / key).write_text(json.dumps(data | changes))
+PYTHON
+for reason in unsupported-version mismatch; do
+    cp "$tmp/$reason" "$profile"
+    probe "${fallback[@]}" "$reason"
+done
+cp "$tmp/v1" "$profile"
+probe "${harbor[@]}"
+mv "$tmp/saved.json" "$profile"
+probe "${harbor[@]}"
 verify prefer-dark user-harbor-swell '#10272e' '#087f81' 42 16
 
 # A renamed copy takes the runtime path while the original is compiled into Qt.
@@ -55,4 +94,4 @@ for prefix in '' user-copy-; do
     done
 done
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 三种变体及其副本的明暗配色和两种缩放。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退诊断、高对比度和配置恢复。'
