@@ -13,6 +13,7 @@ from gi.repository import GLib
 
 from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import QT_STYLE
+from .rules import field_path
 
 QT_REASONS = {
     "missing": "缺少 themebridge.json",
@@ -75,7 +76,8 @@ def _qt(name, env, version):
         if result["requestedTheme"] != name:
             return ThemeCheck("检查期间主题请求不一致，请重试")
         key, reason = result["styleId"], result["fallbackReason"]
-        if not isinstance(key, str) or not key or not isinstance(reason, str):
+        field = result.get("validationField", "")
+        if not key or not all(isinstance(value, str) for value in (key, reason, field)):
             raise ValueError
     except (ValueError, TypeError, KeyError):
         return ThemeCheck("引擎未返回有效的诊断信息")
@@ -83,6 +85,9 @@ def _qt(name, env, version):
         return ThemeCheck(f"系统高对比度覆盖配色，使用“{_style(key)}”的尺寸")
     if reason:
         detail = QT_REASONS.get(reason, "引擎未说明原因")
+        if field:
+            # 未知键来自配置文件，避免换行符和终端控制符混入报告。
+            detail += "，请检查字段 " + field_path("", field)
         return ThemeCheck(f"回退到“{_style(key)}”，{detail}", has_problem=True)
     return ThemeCheck(f"已加载“{_style(key)}”")
 

@@ -56,10 +56,11 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 ### 导入主题的验证
 
 ```sh
+python3 -m unittest discover -s tests -p test_theme_validation.py -v
 python3 -m unittest discover -s tests -p test_packages.py -v
 python3 -m unittest discover -s tests -p test_custom_gtk.py -v
 tools/check-import-qt.sh
 python3 tools/check-import-manager.py
 ```
 
-前两项验证导入校验、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，比较海港、Adwaita 三个变体及其导入副本的实际控件色板与尺寸。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。所有测试都使用隔离目录。
+第一项以同一批版本 1 样例核对 Python 与离屏 Qt 5/6 插件的校验结果和错误字段。修改 [共享规则](../themebridge/rules.py) 后，先运行 `python3 tools/tokens.py` 并重新构建，确保插件使用新的校验表。接下来的两项验证跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，比较海港、Adwaita 三个变体及其导入副本的实际控件色板与尺寸。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。所有测试都使用隔离目录。

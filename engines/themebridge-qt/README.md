@@ -52,13 +52,14 @@
 
 ## 查询主题加载结果
 
-Widgets 应用可读取 `QApplication::style()` 的三个动态属性。Qt Quick 应用通过 `import ThemeBridgeQt.Theme` 访问对应属性。
+Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应用通过 `import ThemeBridgeQt.Theme` 访问对应属性。
 
 | Widgets 属性 | QML 属性 | 内容 |
 | --- | --- | --- |
 | `themeBridgeRequestedTheme` | `ThemeBridge.requestedTheme` | GNOME 请求的完整 GTK 主题名 |
 | `themeBridgeStyleId` | `ThemeBridge.styleId` | 引擎选用的变体标识 |
 | `themeBridgeFallbackReason` | `ThemeBridge.fallbackReason` | 正常加载时为空，否则说明回退或覆盖的原因 |
+| `themeBridgeValidationField` | `ThemeBridge.validationField` | 校验失败的 `themebridge.json` 字段路径，如 `metrics.radius` 或 `palette.dark.ink`。正常加载或无法定位具体字段时为空 |
 
 `missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到 `enhanced`。原有不带版本字段的部署配置仍按版本 1 读取。
 

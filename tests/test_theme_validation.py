@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""用相同的版本 1 配置核对导入、运行时校验和实际 Qt 插件的字段诊断。"""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from themebridge.catalog import load_catalog
+from themebridge.engines import QT_STYLE
+from themebridge.packages import read_theme, save_theme
+from themebridge.rules import validate_profile
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = ROOT / "build/bundle"
+STYLE = "user-harbor-swell"
+DELETE = object()
+
+# 涌浪是第二个变体。导入失败时也不能发布前面的晨潮。
+INVALID = (
+    ("metrics.radius", 3), ("metrics.radius", 16.0), ("metrics.radius", False),
+    ("metrics.radius", 21), ("metrics.controlHeight", 25),
+    ("metrics.controlHeight", 55), ("metrics.barHeight", 257),
+    ("mix.surface", -1), ("mix.hover", True), ("mix.selected", 101),
+    ("mix.selectedHover", 36.0), ("mix.typo", 1), ("mix", None), ("metrics", []),
+    ("palette.light.text", "#abc"), ("palette.dark.ink", DELETE),
+    ("palette.dark.view", "#10272e\n"), ("palette.light.extra", "#ffffff"),
+    ("version", 2), ("version", 1.0), ("version", True),
+)
+
+
+def changed(data, path, value):
+    result = deepcopy(data)
+    *groups, key = path.split(".")
+    target = result
+    for group in groups:
+        target = target[group]
+    if value is DELETE:
+        del target[key]
+    else:
+        target[key] = value
+    return result
+
+
+def duplicate_ink(data):
+    # 两个键在 JSON 反转义后同名。后一个值合法，不能覆盖前一个后放行。
+    return json.dumps(data).replace('"ink":', r'"\u0069nk":"#000000","ink":', 1)
+
+
+class ThemeValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.builtins = load_catalog(ROOT)
+        self.harbor = read_theme(ROOT / "examples/harbor.tbtheme")
+        self.source = self.home / "test.tbtheme"
+        self.profile = self.import_profile(self.harbor, STYLE)
+
+    def import_profile(self, data, style):
+        self.source.write_text(json.dumps(data))
+        with tempfile.TemporaryDirectory(dir=self.home) as folder:
+            catalog, _ = save_theme(self.builtins, Path(folder), self.source)
+            return catalog.profiles[style]
+
+    def test_rejected_theme_reports_source_field_and_publishes_nothing(self):
+        library = self.home / "themes"
+        for field, value in INVALID:
+            path = "variants.swell." + field if field.startswith(("metrics", "mix")) else field
+            with self.subTest(path=path, value=value):
+                self.source.write_text(json.dumps(changed(self.harbor, path, value)))
+                with self.assertRaisesRegex(ValueError, re.escape(path)):
+                    save_theme(self.builtins, library, self.source)
+        self.source.write_text(duplicate_ink(self.harbor))
+        with self.assertRaisesRegex(ValueError, r"palette\.light\.ink"):
+            save_theme(self.builtins, library, self.source)
+        self.assertFalse(list(library.glob("*.tbtheme")))
+
+    def profiles(self):
+        # 通过真实导入补齐纸墨的稀疏参数，并覆盖两端合法尺寸及混色比例。
+        paper = read_theme(ROOT / "examples/paper.tbtheme")
+        yield "user-paper-reading", self.import_profile(paper, "user-paper-reading"), "", ""
+        profile = self.profile
+        yield STYLE, profile, "", ""
+        for radius, card, height, percent in ((4, 4, 26, 0), (128, 256, 256, 100)):
+            data = deepcopy(self.harbor)
+            variant = data["variants"]["swell"]
+            variant["metrics"] = dict(radius=radius, cardRadius=card, controlHeight=height, barHeight=height)
+            variant["mix"] = dict.fromkeys(variant["mix"], percent)
+            yield STYLE, self.import_profile(data, STYLE), "", ""
+
+        for field, value in (*INVALID, ("mix.hover", DELETE), ("metrics", DELETE), ("extra", 0)):
+            reason = "unsupported-version" if field == "version" else "invalid"
+            yield STYLE, changed(profile, field, value), reason, field
+        yield STYLE, changed(profile, "metrics.controlHeight", 31), "invalid", "metrics.radius"
+        for bad_id in ("user-0bad-name", "user-hello-1bad", "user-" + "a" * 33 + "-valid"):
+            yield STYLE, dict(profile, style=bad_id), "invalid", "style"
+        long_id = "user-" + "a" * 32 + "-" + "b" * 32
+        yield long_id, dict(profile, style=long_id), "", ""
+        yield STYLE, dict(profile, style="user-harbor-daybreak"), "mismatch", "style"
+        yield STYLE, dict(profile, version=1), "", ""
+        yield STYLE, {key: value for key, value in profile.items() if key != "version"}, "", ""
+
+    def test_resolved_profiles(self):
+        for style, profile, reason, field in self.profiles():
+            with self.subTest(style=style, field=field):
+                if reason:
+                    with self.assertRaisesRegex(ValueError, re.escape(field)):
+                        validate_profile(profile, expected_style=style)
+                else:
+                    validate_profile(profile, expected_style=style)
+
+    @unittest.skipUnless((BUNDLE / "samples/qt6").is_file(), "请先构建主题包")
+    def test_real_qt_plugins_report_the_same_fields_and_recover(self):
+        env = dict(os.environ, HOME=str(self.home), XDG_RUNTIME_DIR=str(self.home),
+                   DBUS_SESSION_BUS_ADDRESS="disabled:", GSETTINGS_BACKEND="keyfile",
+                   QT_QPA_PLATFORM="offscreen", QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE)
+        for folder in ("CONFIG", "CACHE", "STATE", "DATA"):
+            env[f"XDG_{folder}_HOME"] = str(self.home / folder.lower())
+        settings = self.home / "config/glib-2.0/settings/keyfile"
+        settings.parent.mkdir(parents=True)
+
+        def check(style, content, reason, field):
+            name = f"ThemeBridge-{style}-blue"
+            settings.write_text(f"[org/gnome/desktop/interface]\ngtk-theme='{name}'\n")
+            path = self.home / "data/themes" / name / "themebridge.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+            for qt in ("qt5", "qt6"):
+                with self.subTest(qt=qt, style=style, field=field):
+                    env["QT_PLUGIN_PATH"] = str(BUNDLE / "qt" / qt)
+                    result = subprocess.check_output([BUNDLE / "samples" / qt, "--diagnose"],
+                                                     env=env, cwd=self.home, timeout=15)
+                    report = json.loads(result)
+                    self.assertEqual(report["requestedTheme"], name)
+                    self.assertEqual(report["fallbackReason"], reason)
+                    self.assertEqual(report["validationField"], field)
+                    self.assertEqual(report["styleId"], self.builtins.default if reason else style)
+
+        for style, profile, reason, field in self.profiles():
+            check(style, json.dumps(profile), reason, field)
+        check(STYLE, duplicate_ink(self.profile), "invalid", "palette.light.ink")
+        body = json.dumps(self.profile)[1:]
+        check(STYLE, '{"version": 1, "version": 1, ' + body, "invalid", "version")
+        check(STYLE, '{"version": 1e0, ' + body, "unsupported-version", "version")
+        check(STYLE, '{"": 1, ' + body, "invalid", "''")
+        check(STYLE, json.dumps(self.profile), "", "")
