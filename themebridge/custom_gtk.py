@@ -28,7 +28,7 @@ def _named(colors):
     return "".join(f"@define-color {name} {value};\n" for name, value in colors.items())
 
 
-def _gtk4(profile):
+def render_tokens(profile):
     # This file is imported by both plain GTK 4 and the libadwaita overlay.
     # The latter uses one file across scheme and accent changes.
     tokens = []
@@ -63,6 +63,29 @@ def _gtk4(profile):
 """
 
 
+def render_overlay(source: Path, target: Path, profile: dict):
+    """A libadwaita thumbnail only needs the overlay and its profile variables."""
+    css = target / "gtk-4.0"
+    css.mkdir()
+    shutil.copyfile(source / "gtk-4.0/accent-widgets.css", css / "accent-widgets.css")
+    (css / "tokens.css").write_text(render_tokens(profile))
+
+
+def _suggested(accent):
+    # Mirror suggested_shade() in the GTK 3 engine. Keep white button labels
+    # legible when the imported accent is brighter than the original preset.
+    rgb = [int(accent[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+
+    def linear(c):
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+
+    for percent in range(100, -1, -1):
+        luminance = sum(w * linear(c * percent / 100)
+                        for c, w in zip(rgb, (.2126, .7152, .0722)))
+        if luminance <= .181:
+            return f"mix(black, @accent_bg_color, {percent / 100})"
+
+
 def _gtk3(profile, dark):
     # GTK 3 has no CSS variables. Rebind named colors and specialize the
     # common controls without changing linked, circular or status buttons.
@@ -72,10 +95,17 @@ def _gtk3(profile, dark):
     surface = mix["surface"] / 100
     colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
                   sidebar_bg_color=f"mix(@window_bg_color, @accent_bg_color, {surface})",
-                  borders=palette["border"])
+                  tb_toolbar="@sidebar_bg_color",
+                  tb_border=palette["border"], tb_borders=palette["border"],
+                  tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
+    if "accent" in palette:
+        colors["tb_suggested"] = _suggested(palette["accent"])
+    for name, role in (("hover", "hover"), ("selected", "selected"), ("selected_hover", "selectedHover")):
+        ratio = mix[role] / 100
+        colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
+        colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
     return "\n" + _named(colors) + f"""
 headerbar, .titlebar:not(headerbar) {{ min-height: {size['barHeight']}px; }}
-.primary-toolbar, .toolbar {{ background-color: @sidebar_bg_color; }}
 box:not(.linked) > button.text-button:not(.circular):not(.osd) {{
   min-height: {size['controlHeight'] - 10}px;
   border-radius: {size['radius']}px;
@@ -91,16 +121,8 @@ box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.des
 }}
 label.dim-label {{ color: {palette['muted']}; opacity: 1; }}
 list.boxed-list, list.content, popover.background {{ border-radius: {size['cardRadius']}px; }}
-list:not(.osd) > row.activatable:not(.expander):not(:selected):not(:disabled):hover {{
-  background-color: alpha(@accent_bg_color, {mix['hover'] / 100});
-}}
 list:not(.osd) > row:selected:not(.expander):not(:disabled) {{
-  background-color: alpha(@accent_bg_color, {mix['selected'] / 100});
-  color: mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100});
   border-radius: {size['radius']}px;
-}}
-list:not(.osd) > row:selected:not(.expander):not(:disabled):hover {{
-  background-color: alpha(@accent_bg_color, {mix['selectedHover'] / 100});
 }}
 """
 
@@ -112,7 +134,7 @@ def render_gtk(bundle: Path, target: Path, accent: str, dark: bool, profile: dic
     (target / "index.theme").write_text(index.replace(source.name, target.name))
     for subdir in ("gtk-3.0", "gtk-4.0"):
         shutil.copytree(source / subdir, target / subdir)
-    (target / "gtk-4.0/tokens.css").write_text(_gtk4(profile))
+    (target / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
     for filename in ("gtk.css", "gtk-dark.css"):
         with (target / "gtk-3.0" / filename).open("a") as stream:
             stream.write(_gtk3(profile, dark or filename == "gtk-dark.css"))

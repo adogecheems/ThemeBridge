@@ -47,21 +47,25 @@ def import_theme(path):
     return first
 
 
-def prepare_theme(bundle, root, accent, dark, style):
+def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
     """Resolve a built-in or generate a user theme inside a private staging tree."""
     name = theme_name(accent, dark, style)
     profile = CATALOG.profiles.get(style)
     if profile is None:
         return bundle / "themes" / name
-    from .custom_gtk import render_gtk
-    target = root / "themes" / name
+    from .custom_gtk import render_gtk, render_overlay
+    target = root / ("overlays" if overlay_only else "themes") / name
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             folder = Path(tmp) / name
             folder.mkdir()
-            render_gtk(bundle, folder, accent, dark, profile)
-            (folder / "themebridge.json").write_text(json.dumps(profile))
+            if overlay_only:
+                source = bundle / "themes" / theme_name(accent, dark)
+                render_overlay(source, folder, profile)
+            else:
+                render_gtk(bundle, folder, accent, dark, profile)
+                (folder / "themebridge.json").write_text(json.dumps(profile))
             folder.rename(target)
     return target
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check every built-in preview with only the GTK 4 overlay available."""
+"""Check native previews with only the GTK 4 overlay available."""
 from itertools import product
 import os
 from pathlib import Path
 import sys
 import tempfile
 from unittest.mock import patch
+from zlib import crc32
 
 import cairo
 import gi
@@ -19,7 +20,8 @@ gi.require_version("Gdk", "4.0")
 def check(root):
     from gi.repository import GLib
     from themebridge import thumbnails
-    from themebridge.core import ACCENTS, BUNDLE, CATALOG, STYLES, theme_name
+    from themebridge.core import ACCENTS, BUNDLE, CATALOG, ROOT, STYLES, theme_name
+    from themebridge.packages import read_theme, register
 
     # A libadwaita app uses its native base style. Only supply the two
     # stylesheets imported by ThemeBridge, without GTK 3 or a full GTK 4 theme.
@@ -29,17 +31,22 @@ def check(root):
         for sheet in ("accent-widgets.css", "tokens.css"):
             (root / rel / sheet).symlink_to(BUNDLE / rel / sheet)
 
+    register(CATALOG, read_theme(ROOT / "examples/harbor.tbtheme"))
     with patch.object(thumbnails, "BUNDLE", root):
         cards = thumbnails.Thumbnails(lambda: None)
+        variants = {}
         try:
             for accent, dark in product(ACCENTS, (False, True)):
                 cards.request(accent, dark, CATALOG.default)
                 while cards.source:
                     GLib.MainContext.default().iteration(True)
                 assert set(cards.images) == set(STYLES), (accent, dark, cards.images.keys())
-                pixel = int("ff" + ACCENTS[accent]["fill"][1:], 16).to_bytes(4, sys.byteorder)
                 for style in STYLES:
                     theme = theme_name(accent, dark, style)
+                    palette = CATALOG.profiles.get(style, {}).get("palette", {}).get(
+                        "dark" if dark else "light", {})
+                    fill = palette.get("accent", ACCENTS[accent]["fill"])
+                    pixel = int("ff" + fill[1:], 16).to_bytes(4, sys.byteorder)
                     for suffix in (".png", "-small.png"):
                         surface = cairo.ImageSurface.create_from_png(str(cards.root / (theme + suffix)))
                         data = bytes(surface.get_data())
@@ -47,7 +54,13 @@ def check(root):
                         rgb = int.from_bytes(data[:4], sys.byteorder) & 0xffffff
                         assert ((rgb >> 16) < 128) == dark, (theme, suffix, hex(rgb))
                         if suffix == ".png":
-                            assert data.count(pixel) > 100, theme
+                            # The switch uses the raw accent. Suggested buttons
+                            # adjust its lightness to keep the icon legible.
+                            assert data.count(pixel) > 100, (theme, fill)
+                        elif "accent" not in palette:
+                            seen = variants.setdefault((style, dark), set())
+                            assert crc32(data) not in seen, (theme, "变体预览未随强调色变化")
+                            seen.add(crc32(data))
                 print(f"{accent} {'深色' if dark else '浅色'} {len(cards.images)} 个变体通过")
         finally:
             cards.close()
