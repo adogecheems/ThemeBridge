@@ -20,10 +20,12 @@ def reports():
             for framework in buttons.FRAMEWORKS:
                 data["probes"][f"{name}/{framework}"] = {"geometry": {"button": [112, 34]}}
                 for control, state in frames(framework, False):
-                    for kind in (("baseline", "preview") if prefix else ("baseline",)):
+                    native = "official" if "contrast" in case and framework == "libadwaita" else "native"
+                    path = f"{name}/{framework}/{control}-{state}.png"
+                    for kind in ([native, "baseline", "preview"] if prefix else [native, "baseline"]):
                         data["comparisons"].append(dict(case=name, framework=framework, kind=kind, failed=False,
-                                                        control=control, state=state, actual=f"{name}/{framework}",
-                                                        reference=kind))
+                                                        control=control, state=state, actual=path,
+                                                        reference=kind, changed=0))
     before = dict(commit=data["commit"], probes=dict(data["probes"]))
     return data, before
 
@@ -41,9 +43,9 @@ class ButtonChecks(unittest.TestCase):
             pixels[36 * scale * image.get_width() + 156 * scale] += 1
             self.assertEqual(buttons.button_colors(image, scale), ["#101a1b", "#101a1c"])
 
-    def verify(self, data, before, expected="#102030"):
+    def verify(self, data, before, expected="#102030", stage="restored"):
         with (patch.object(buttons, "read_image"), patch.object(buttons, "button_colors", return_value=["#102030"])):
-            buttons.check_stage(Path(), data, "light", "restored", (1,), dict(light=expected, dark="#102030"), before)
+            buttons.check_stage(Path(), data, "light", stage, (1,), dict(light=expected, dark="#102030"), before)
         return data["errors"]
 
     def test_full_restoration_requires_colors_dimensions_and_deployments(self):
@@ -56,8 +58,8 @@ class ButtonChecks(unittest.TestCase):
         data["deployments"].pop()
         self.assertIn("恢复", self.verify(data, before)[0])
 
-    def test_missing_historical_or_preview_frame_cannot_pass(self):
-        for kind in ("preview", "baseline"):
+    def test_missing_preview_history_or_reference_cannot_pass(self):
+        for kind in ("preview", "baseline", "official", "native"):
             data, before = reports()
             rows = data["comparisons"]
             rows.remove(next(r for r in rows if r["kind"] == kind and r["control"] == "entry"))
@@ -66,6 +68,26 @@ class ButtonChecks(unittest.TestCase):
     def test_protect_button_in_other_scheme_and_high_contrast(self):
         for target in ("dark/1x/lakeside", "light/1x/lakeside-contrast"):
             data, before = reports()
-            row = next(r for r in data["comparisons"] if r["case"] == f"teal/{target}" and r["control"] == "button")
+            row = next(r for r in data["comparisons"] if r["case"] == f"teal/{target}"
+                       and r["control"] == "button" and r["kind"] == "baseline")
             row["failed"] = True
             self.assertIn(target, self.verify(data, before)[0])
+
+    def test_disabled_button_cannot_change_with_enabled_button(self):
+        data, before = reports()
+        for row in data["comparisons"]:
+            if (row["kind"] == "baseline" and row["control"] == "button"
+                    and row["case"] in ("teal/light/1x/lakeside", "teal/light/1x/applied-lakeside")):
+                if row["state"] != "disabled" or (row["framework"] == "quick" and "applied" not in row["case"]):
+                    row.update(failed=True, changed=1)
+        # 通用控件检查允许同一控件的其他状态变化，湖畔字段只作用于可用按钮。
+        with patch.object(buttons.impact, "check_impact", return_value=([], [])):
+            errors = self.verify(data, before, stage="after")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("quick/button-disabled", errors[0])
+        self.assertEqual([r["state"] for r in data["comparisons"] if r["failed"]], ["disabled"])
+
+    def test_invalid_impact_input_is_recorded_in_stage(self):
+        data, before = reports()
+        with patch.object(buttons.impact, "check_impact", side_effect=ValueError("探针缺失")):
+            self.assertIn("探针缺失", self.verify(data, before, stage="after")[0])

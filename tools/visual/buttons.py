@@ -56,7 +56,8 @@ def check_stage(root, data, mode, stage, scales, expected, before):
                         errors.append(f"{key} 缺少控件尺寸或尺寸变化")
                     required = (["preview"] if prefix else []) + (["baseline"] if before else [])
                     for control, state in frames(framework, False):
-                        for kind in required:
+                        reference = scene.libadwaita_reference(control) if framework == "libadwaita" else "native"
+                        for kind in (reference, *required):
                             if coverage[case, framework, kind, control, state] != 1:
                                 errors.append(f"{key}/{control}-{state} {kind} 对照缺失或重复")
                     if scene.contrast:
@@ -67,12 +68,20 @@ def check_stage(root, data, mode, stage, scales, expected, before):
                         errors.append(f"{key} 普通按钮底色预期 {expected[scheme]}，实测 {colors}")
 
     if changed and not errors:
-        data["changes"], failures = impact.check_impact(data, changed)
-        errors.extend(failures)
+        try:
+            data["changes"], failures = impact.check_impact(data, changed)
+            errors.extend(failures)
+        except ValueError as exc:
+            # 仍保留该阶段的报告，并继续核对删除覆盖后的恢复。
+            errors.append(str(exc))
     for row in data["comparisons"]:
         if row["kind"] == "baseline" and row["case"] in changed:
-            # check_impact 已核对全部帧。保留原始像素数，按控件目标标注展示结果。
-            if row["control"] == "button":
+            # 湖畔只改可用文字按钮。禁用态仍须与历史帧逐像素相同。
+            if row["control"] != "button":
+                continue
+            if row["state"] == "disabled" and row["changed"]:
+                errors.append(f"禁用按钮发生变化 {row['actual']}")
+            else:
                 row["failed"] = row["state"] == "normal" and not row["changed"]
         elif row["failed"]:
             errors.append(f"意外差异 {row['actual']} 对照 {row['reference']}")
