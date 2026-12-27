@@ -19,7 +19,7 @@ SAMPLE = ROOT / "examples/harbor.tbtheme"
 class DiagnosticTests(unittest.TestCase):
     def test_optional_validation_field_is_safe_to_display(self):
         name = "ThemeBridge-external"
-        report = {"requestedTheme": name, "styleId": "enhanced", "fallbackReason": "invalid"}
+        report = {"requestedTheme": name, "styleId": "standard", "fallbackReason": "invalid"}
 
         def read(**extra):
             with patch.object(diagnostics, "_probe", return_value=json.dumps(report | extra)):
@@ -36,12 +36,13 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("x" * 81, unsafe)
 
     def test_drawing_fallback_keeps_loaded_theme(self):
-        result = dict(requestedTheme="ThemeBridge-blue", styleId="enhanced", fallbackReason="",
+        result = dict(requestedTheme="ThemeBridge-standard-blue", styleId="standard", fallbackReason="",
                       requestedDrawingStyle="future", drawingStyle="enhanced",
                       drawingFallbackReason="unknown-drawing-style")
         with patch.object(diagnostics, "_probe", return_value=json.dumps(result)):
             check = diagnostics._qt(result["requestedTheme"], {}, "qt6")
         self.assertFalse(check.has_problem)
+        self.assertIn("已加载“Adwaita 标准”", check.details)
         self.assertIn("未知绘制风格 future，模板回退到 enhanced", check.details)
 
     def test_incomplete_reports_are_not_success(self):
@@ -97,7 +98,7 @@ class DiagnosticTests(unittest.TestCase):
         name = "ThemeBridge-blue"
         (root / "themes" / name).symlink_to(root / "themebridge/themes/ThemeBridge-soft-blue")
         with patch.object(diagnostics, "_probe") as probe:
-            report = diagnostics._gtk("4", name, "标准增强", root, {})
+            report = diagnostics._gtk("4", name, "Adwaita 染色", root, {})
             self.assertTrue(report.has_problem)
             self.assertIn("主题链接指向其他目录", report.details)
             probe.assert_not_called()
@@ -165,7 +166,7 @@ class DiagnosticTests(unittest.TestCase):
                     profile.write_text(content)
                 report = run(cli, "status")
                 self.assertIn("请求主题　“海港 晨潮”", report)
-                self.assertIn("Qt 5/6 Widgets　回退到“Adwaita 标准增强”", report)
+                self.assertIn("Qt 5/6 Widgets　回退到“Adwaita 标准”", report)
                 self.assertIn(explanation, report)
                 self.assertEqual(profile.read_text() if profile.exists() else None, content)
                 self.assertEqual(settings.read_bytes(), original)

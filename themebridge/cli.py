@@ -41,7 +41,8 @@ def parser():
     preview.add_argument("framework", choices=FRAMEWORKS)
     apply = commands.add_parser("apply", help="为当前用户应用主题并配置桌面集成")
     for command in (preview, apply):
-        command.add_argument("--style", choices=STYLES, help="风格，省略时保留当前风格")
+        command.add_argument("--style", choices=STYLES,
+                             help="省略时沿用当前 ThemeBridge 变体，无法识别时使用 Adwaita 标准")
         command.add_argument("--accent", choices=ACCENTS, help="强调色，省略时保留 GNOME 设置")
         command.add_argument("--scheme", choices=SCHEMES, help="外观模式，省略时保留 GNOME 设置")
     apply.add_argument("--no-sync", action="store_true", help="关闭自动切换 GTK 主题")
