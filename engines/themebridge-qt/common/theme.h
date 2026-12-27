@@ -2,6 +2,7 @@
 #pragma once
 #include "tokens.h"
 #include <QObject>
+#include <QVariantList>
 #include <QFont>
 #include <optional>
 #include <QPalette>
@@ -30,7 +31,7 @@ struct ThemeBridgeColors
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false;
-    int duration = 120;
+    int duration = ThemeBridgeVisual::buttonDuration;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
@@ -87,6 +88,12 @@ public:
     THEMEBRIDGE_ROLE(QColor, card)
     THEMEBRIDGE_ROLE(QColor, tabBar)
     THEMEBRIDGE_ROLE(int, duration)
+    Q_PROPERTY(QVariantList buttonEasing READ buttonEasing CONSTANT)
+    QVariantList buttonEasing() const
+    {
+        const auto &p = ThemeBridgeVisual::buttonEasing;
+        return {p[0], p[1], p[2], p[3], 1., 1.};
+    }
     THEMEBRIDGE_ROLE(int, radius)
     THEMEBRIDGE_ROLE(int, cardRadius)
     THEMEBRIDGE_ROLE(int, controlHeight)

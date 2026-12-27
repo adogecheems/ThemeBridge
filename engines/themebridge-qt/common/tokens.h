@@ -82,3 +82,29 @@ inline constexpr Style styles[] = {
     },
 };
 } // namespace ThemeBridgeTokens
+
+namespace ThemeBridgeVisual {
+using ThemeBridgeTokens::Palette;
+inline constexpr Palette nativePalette[] = {
+    {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
+    {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+};
+inline constexpr unsigned int sidebars[][2] = {
+    {0xebebed, 0xf3f3f5},
+    {0x2e2e32, 0x28282c},
+};
+inline constexpr unsigned int darkCard = 0x333337;
+inline constexpr int radius = 9;
+inline constexpr int cardRadius = 12;
+inline constexpr int controlHeight = 34;
+inline constexpr int barHeight = 46;
+inline constexpr int hover = 7;
+inline constexpr int selected = 25;
+inline constexpr int selectedHover = 32;
+inline constexpr int buttonHover = 6;
+inline constexpr int buttonPress = 22;
+inline constexpr int windowShare = 40;
+inline constexpr int buttonDuration = 200;
+inline constexpr double buttonEasing[] = {0.25, 0.46, 0.45, 0.94};
+inline constexpr double primaryLimit = 0.134;
+} // namespace ThemeBridgeVisual

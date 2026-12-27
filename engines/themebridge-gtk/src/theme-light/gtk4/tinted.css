@@ -1,11 +1,5 @@
 /* 只改变交互底色，保留原生文字、焦点、标签下划线和控件轮廓。 */
 @media (prefers-contrast: no-preference) {
-  :root {
-    /* 按下时再增加一次从选中到选中悬停的色差。 */
-    --themebridge-gtk-press-weight: clamp(0%,
-        calc(2 * var(--themebridge-gtk-token-selected-hover) - var(--themebridge-gtk-token-selected)), 100%);
-  }
-
   /* AdwTabBar 只替换独立标签栏的底色，原生的内嵌和 inline 规则继续生效。 */
   tabbar:not(.inline) > revealer > .box:not(:disabled):not(:backdrop) {
     --headerbar-bg-color: var(--themebridge-gtk-strip);

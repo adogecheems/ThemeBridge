@@ -12,6 +12,7 @@
 #include <cmath>
 
 namespace {
+namespace Visual = ThemeBridgeVisual;
 using ThemeBridgeTokens::presets;
 
 const ThemeBridgeTokens::Style *builtInStyle(const QString &gtkTheme)
@@ -69,7 +70,7 @@ QColor primaryFill(const QColor &accent, bool highContrast)
     const auto linear = [](double n) { return n <= .04045 ? n / 12.92 : std::pow((n + .055) / 1.055, 2.4); };
     const double r = linear(accent.redF()), g = linear(accent.greenF()), b = linear(accent.blueF());
     const double y = .2126 * r + .7152 * g + .0722 * b;
-    const double limit = highContrast ? .097 : .134;
+    const double limit = highContrast ? .097 : Visual::primaryLimit;
     if (y <= limit)
         return accent;
     const auto channel = [scale = limit / y](double value) {
@@ -122,7 +123,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.variant = QString::fromLatin1(choice->name) + (dark ? "-dark" : "-light");
     c.dark = dark;
     c.highContrast = highContrast;
-    c.duration = animate ? 120 : 0;
+    c.duration = animate ? Visual::buttonDuration : 0;
     c.accent = QColor::fromRgb(choice->fill);
     c.accentText = Qt::white;
     c.ink = QColor::fromRgb(dark ? choice->dark : choice->light);
@@ -151,9 +152,8 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.controlHeight = style.controlHeight;
     c.barHeight = style.barHeight;
     // 柔和只放宽内容区。标题栏、连体按钮和紧凑表格保留标准尺寸。
-    const auto &compact = c.drawingStyle == "relaxed" ? standard : style;
-    c.compactHeight = compact.controlHeight;
-    c.compactRadius = compact.radius;
+    c.compactHeight = c.nativeControls ? Visual::controlHeight : style.controlHeight;
+    c.compactRadius = c.nativeControls ? Visual::radius : style.radius;
     c.primary = c.nativeControls && !highContrast ? c.accent : primaryFill(c.accent, highContrast);
     const QColor shade(0, 0, 6);
     c.primaryHover = highContrast ? mix(c.primary, shade, 9) : mix(c.primary, Qt::white, 10);
@@ -162,17 +162,19 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.accentPressed = mix(c.accent, shade, 20);
     // GNOME 的原生叠色以浅色模式的八成近黑或深色模式的白色为前景。
     // Qt 的不透明文字色按普通按钮底色设计，直接叠加会使悬停和按下偏暗。
-    const auto foreground = c.nativeControls && !highContrast
+    const auto &reference = Visual::nativePalette[dark];
+    const bool defaultText = c.text == QColor::fromRgb(reference.text);
+    const auto foreground = c.nativeControls && !highContrast && defaultText
         ? (dark ? QColor(Qt::white) : mix(c.window, shade, 80)) : c.text;
-    c.card = c.nativeControls && dark ? c.base.lighter(110) : c.base;
+    c.card = c.nativeControls && dark && c.base == QColor::fromRgb(reference.base)
+        ? QColor::fromRgb(Visual::darkCard) : c.base;
     c.header = mix(c.base, c.accent, style.surface);
     c.bar = c.nativeControls ? mix(c.window, c.accent, style.surface) : c.header;
     // 原生侧栏各自从未染色的底色出发。个人色板另设窗底时，保留其明暗关系。
     c.windowBase = c.window;
-    const auto &reference = dark ? standard.dark : standard.light;
     const bool defaultWindow = c.windowBase == QColor::fromRgb(reference.window);
-    const auto pane = dark ? c.base : defaultWindow ? QColor(0xeb, 0xeb, 0xed) : mix(c.windowBase, shade, 6);
-    const auto secondary = defaultWindow && !dark ? QColor(0xf3, 0xf3, 0xf5) : mix(c.windowBase, pane, 50);
+    const auto pane = defaultWindow ? QColor::fromRgb(Visual::sidebars[dark][0]) : c.windowBase;
+    const auto secondary = defaultWindow ? QColor::fromRgb(Visual::sidebars[dark][1]) : c.windowBase;
     if (c.nativeControls) {
         c.sidebar = windowFill(pane, c.accent, style.surface);
         c.secondarySidebar = windowFill(secondary, c.accent, style.surface);
@@ -182,13 +184,14 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     // 分隔线覆盖在各自侧栏的末端，使用与原生阴影相同的预乘通道。
     const auto divider = [&](const QColor &background) {
         if (highContrast) return QColor(dark ? Qt::white : Qt::black);
+        if (c.border != QColor::fromRgb(reference.border)) return c.border;
         return c.nativeControls ? nativeSurface(background, shade, dark ? 36 : 7) : c.border;
     };
     c.sidebarBorder = divider(c.sidebar);
     c.secondarySidebarBorder = divider(c.secondarySidebar);
-    const int windowTint = qRound(style.surface * 0.4);
+    const int windowTint = (style.surface * Visual::windowShare + 50) / 100;
     if (!highContrast && (c.tinted || c.drawingStyle == "relaxed") && windowTint > 0
-        && c.windowBase == QColor::fromRgb(reference.window)) {
+        && defaultWindow) {
         c.window = windowFill(c.windowBase, c.accent, windowTint);
     }
     // 原生按钮和单行输入框在窗口上叠加前景色，保留个人色板的独立覆盖。
@@ -203,7 +206,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     if (!highContrast && !c.nativeControls && c.drawingStyle != "standard")
         c.search = overlay(c.text, 10);
     // 编辑区与数据单元格用不透明选区。列表按实际卡片底色叠加。
-    c.hover = c.nativeControls ? overlay(foreground, c.tinted ? 7 : style.hover) : overlay(c.accent, style.hover);
+    c.hover = c.nativeControls ? overlay(foreground, Visual::hover) : overlay(c.accent, style.hover);
     c.pressed = c.nativeControls ? overlay(foreground, 16) : overlay(c.accent, style.selectedHover);
     c.selectionOverlay = overlay(c.accent, style.selected);
     c.selected = mix(c.view, c.accent, style.selected);
@@ -240,8 +243,14 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.rows = {hover, c.tinted ? down : active, c.selectionOverlay, active, c.tinted ? down : active};
         c.navigation = c.toggles = c.tabs = c.rows;
     } else {
-        c.rows = {overlay(foreground, 3), overlay(foreground, 8), c.selectionOverlay, active, down};
-        c.navigation = {c.hover, c.pressed, overlay(foreground, 10), overlay(foreground, 13), overlay(foreground, 19)};
+        // 原生行与导航保留各自的前景叠色，只为个人主题明确改动的状态使用强调色。
+        const bool nativeHover = style.hover == Visual::hover;
+        c.rows = {nativeHover ? overlay(foreground, 3) : hover, overlay(foreground, 8),
+                  c.selectionOverlay, active, down};
+        c.navigation = {nativeHover ? c.hover : hover, c.pressed,
+                        style.selected == Visual::selected ? overlay(foreground, 10) : c.selectionOverlay,
+                        style.selectedHover == Visual::selectedHover ? overlay(foreground, 13) : active,
+                        overlay(foreground, 19)};
         c.toggles = {c.hover, c.pressed, overlay(foreground, 30), overlay(foreground, 35), overlay(foreground, 40)};
         c.tabs = {c.hover, c.pressed, Qt::transparent, c.hover, c.pressed};
     }
@@ -250,7 +259,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     // 调色板保留不透明的文字角色，个人主题显式修改的前景色优先。
     c.controlText = c.text;
     c.disabled = mix(c.window, QColor::fromRgb(colors.text), 50);
-    if (c.nativeControls && !highContrast && c.text == QColor::fromRgb(reference.text)) {
+    if (c.nativeControls && !highContrast && defaultText) {
         // Cairo 预乘后的蓝通道是 4。Qt 对预乘值四舍五入，需在叠加前补偿。
         c.controlText = dark ? QColor(Qt::white) : overlay(QColor(0, 0, 5), 80);
         c.disabled = mix(c.window, dark ? c.controlText : mix(c.button, shade, 80), 50);
@@ -258,16 +267,16 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;
-    const int hoverPercent = c.nativeControls && !dark && !highContrast ? 5 : 6;
+    const int hoverPercent = Visual::buttonHover;
     c.buttonHover = nativeButton ? nativeSurface(c.window, buttonInk, dark ? 15 : 12)
                                  : mix(c.button, tint, hoverPercent);
     c.buttonPressed = nativeButton ? nativeSurface(c.window, buttonInk, dark ? 30 : 24)
-                                   : mix(c.button, tint, 22);
+                                   : mix(c.button, tint, Visual::buttonPress);
     // 普通按钮独用这组状态色，输入框、工具按钮和组合框继续取共享色板。
     const bool overrideButton = !highContrast && colors.buttonBackground >= 0;
     c.pushButton = overrideButton ? QColor::fromRgb(colors.buttonBackground) : c.button;
     c.pushButtonHover = overrideButton ? mix(c.pushButton, tint, hoverPercent) : c.buttonHover;
-    c.pushButtonPressed = overrideButton ? mix(c.pushButton, tint, 22) : c.buttonPressed;
+    c.pushButtonPressed = overrideButton ? mix(c.pushButton, tint, Visual::buttonPress) : c.buttonPressed;
     return c;
 }
 
