@@ -45,6 +45,7 @@ int main(int argc, char **argv)
     auto fill = [&](QStyleOptionButton::ButtonFeatures features) {
         QStyleOptionButton option;
         option.initFrom(&button);
+        option.text = button.text();
         option.features = features;
         option.state = QStyle::State_Enabled;
         QImage image(120, height, QImage::Format_ARGB32_Premultiplied);
