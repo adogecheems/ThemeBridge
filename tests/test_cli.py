@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -169,8 +170,17 @@ class SessionTest(unittest.TestCase):
         finally:
             old.send_signal(signal.SIGCONT)
         self.assertEqual(old.wait(timeout=5), 0)
-        self.setting("set", "color-scheme", "prefer-light")
-        self.wait_for("ThemeBridge-green")
+        # keyfile 会重写整个设置文件，交接后从另一个进程一次提交两个键。
+        self.command(sys.executable, "-c", """
+from gi.repository import Gio
+settings = Gio.Settings.new("org.gnome.desktop.interface")
+settings.delay()
+settings.set_string("accent-color", "teal")
+settings.set_string("color-scheme", "prefer-light")
+settings.apply()
+Gio.Settings.sync()
+""")
+        self.wait_for("ThemeBridge-teal")
         self.assertIsNone(new.poll())
         css = (self.home / "config/gtk-4.0/gtk.css").read_text()
         self.assertIn((bundle / "themes/ThemeBridge-blue").as_uri(), css)

@@ -33,6 +33,7 @@ def watch(app):
 
 def run_loop(app):
     loop = GLib.MainLoop()
+    keyfile = os.environ.get("GSETTINGS_BACKEND") == "keyfile"
     pending = None
     stopped = False
 
@@ -54,9 +55,11 @@ def run_loop(app):
 
     def queue(*_args):
         nonlocal pending
-        # 合并本轮的文件和设置通知，主循环空闲时读取最新选择。
-        if pending is None and not stopped:
-            pending = GLib.idle_add(update)
+        if stopped or pending is not None:
+            return
+        # 手动启动的 keyfile 后端重写整份文件，保留原有的通知合并时间。
+        # GNOME 的 dconf 按键写入，主循环空闲时就能同步最新选择。
+        pending = GLib.timeout_add(120, update) if keyfile else GLib.idle_add(update)
 
     def stop():
         loop.quit()
