@@ -10,14 +10,48 @@ static void alignLabel(QLabel *label, int height)
         label->setFixedHeight(height);
 }
 
+// 阅读清单给文本预留 40 像素，普通卡片列表仍由样式决定行高。
+// 前两行各留一个透明分隔，选区与键盘焦点只绘制在分隔上方。
+class ReadingRow final : public QStyledItemDelegate
+{
+    static int separator(const QModelIndex &index)
+    {
+        return index.row() + 1 < index.model()->rowCount();
+    }
+
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        QStyleOptionButton button;
+        const int height = QApplication::style()->sizeFromContents(
+            QStyle::CT_PushButton, &button, QSize(0, 0)).height();
+        const int padding = 4 + qMax(0, height - 34);
+        const int label = option.fontMetrics.size(Qt::TextSingleLine, index.data().toString()).height();
+        size.setHeight(qMax(size.height(), qMax(40, label) + padding) + separator(index));
+        return size;
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto row = option;
+        row.rect.adjust(0, 0, 0, -separator(index));
+        QStyledItemDelegate::paint(painter, row, index);
+    }
+};
+
 // 切换变体或字号时，列表容器跟随实际行高，避免裁剪末行或留下空白。
 class ReadingList final : public QListWidget
 {
 public:
     void fitRows()
     {
-        if (count())
-            setFixedHeight(sizeHintForRow(0) * count() + 2 * frameWidth());
+        int height = 2 * frameWidth();
+        for (int i = 0; i < count(); ++i)
+            height += sizeHintForRow(i);
+        setFixedHeight(height);
     }
 
 protected:
@@ -26,6 +60,28 @@ protected:
         QListWidget::changeEvent(event);
         if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange)
             fitRows();
+    }
+};
+
+// GTK 的轨道两端比滑块中心多出 2 像素。仅缩进轨道，保留 QSlider 的
+// 原始滑块行程与命中区域，让鼠标拖到两端时也能到达 0 和 100。
+class ReadingSlider final : public QSlider
+{
+public:
+    using QSlider::QSlider;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionSlider option;
+        initStyleOption(&option);
+        option.subControls = QStyle::SC_SliderGroove;
+        option.rect.adjust(8, 0, -8, 0);
+        painter.drawComplexControl(QStyle::CC_Slider, option);
+        option.subControls = QStyle::SC_SliderHandle;
+        option.rect = rect();
+        painter.drawComplexControl(QStyle::CC_Slider, option);
     }
 };
 
@@ -58,6 +114,11 @@ int main(int argc, char **argv)
         return 0;
     }
     QWidget window;
+    // Qt 在布局前将字形大小取整，按原始点数还原 Pango 的分数间距。
+    auto font = window.font();
+    const qreal em = font.pointSizeF() > 0 ? font.pointSizeF() * 96 / 72 : font.pixelSize();
+    font.setLetterSpacing(QFont::PercentageSpacing, 100 * em / QFontInfo(font).pixelSize());
+    window.setFont(font);
     window.setWindowTitle(QString("Qt %1 Widgets 主题预览").arg(QT_VERSION_MAJOR));
     auto *column = new QVBoxLayout(&window);
     // Use the existing gaps above and below the 26px track for its shadow.
@@ -73,7 +134,8 @@ int main(int argc, char **argv)
     auto *heading = new QLabel("阅读清单");
     auto titleFont = heading->font();
     titleFont.setBold(true);
-    titleFont.setPixelSize(qRound(QFontInfo(titleFont).pixelSize() * 1.2));
+    titleFont.setPixelSize(qRound(em * 1.2));
+    titleFont.setLetterSpacing(QFont::PercentageSpacing, 100 * em * 1.2 / titleFont.pixelSize());
     heading->setFont(titleFont);
     alignLabel(heading, 26);
     header->addWidget(heading, 1);
@@ -89,6 +151,7 @@ int main(int argc, char **argv)
     list->setProperty("themeBridgeCard", true);
     list->viewport()->setAutoFillBackground(false);
     list->setAccessibleName("阅读清单");
+    list->setItemDelegate(new ReadingRow(list));
     list->addItems(titles);
     top->addWidget(list);
     column->addStretch();
@@ -105,15 +168,11 @@ int main(int argc, char **argv)
     auto *value = new QLabel;
     line->addWidget(value);
     column->addLayout(line);
-    auto *slider = new QSlider(Qt::Horizontal);
+    auto *slider = new ReadingSlider(Qt::Horizontal);
     slider->setMinimumHeight(34);
     slider->setAccessibleName("阅读进度");
     slider->setRange(0, 100);
-    auto *track = new QHBoxLayout;
-    // The style now reserves 4px inside the slider at each end.
-    track->setContentsMargins(8, 0, 8, 0);
-    track->addWidget(slider);
-    column->addLayout(track);
+    column->addWidget(slider);
 
     auto *actions = new QHBoxLayout;
     actions->setSpacing(10);
