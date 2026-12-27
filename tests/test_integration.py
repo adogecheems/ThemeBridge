@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在临时用户目录中测试桌面集成、迁移和 GNOME 设置。"""
+from copy import deepcopy
 import json
 from itertools import product
 import os
@@ -74,6 +75,183 @@ class IntegrationTests(unittest.TestCase):
                 elif path.is_file():
                     files[path] = (path.read_bytes(), path.stat().st_mode)
         return self.desktop.explicit(), files
+
+    def add_personal_theme(self):
+        self.addCleanup(self.core.CATALOG.refresh, deepcopy(self.core.CATALOG))
+        style = self.core.import_theme(self.core.ROOT / "examples/harbor.tbtheme")
+        self.put(self.bundle / self.core.IMPORT_MARKER, "ThemeBridge\n")
+        for tone, dark in product(self.core.ACCENTS, (False, True)):
+            source = self.core.gtk_template(self.bundle, tone, dark, style)
+            self.put(source / "index.theme", source.name)
+        self.cache = Path(os.environ["XDG_CACHE_HOME"]) / "themebridge/variants"
+        return style
+
+    def test_personal_recolor_and_return_reuse_all_resources(self):
+        style = self.add_personal_theme()
+        before = self.snapshot()
+        with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+            self.app.apply("teal", "prefer-light", style=style)
+            self.assertEqual(render.call_count, 18)
+            files = self.app.state()["files"]
+            self.assertEqual(len(list((self.app.runtime / "themes").iterdir())), 18)
+            self.assertFalse(self.cache.exists())
+            self.app.apply("red", "prefer-dark", auto=False, style=style)
+            self.assertEqual(self.desktop.current()["gtk-theme"], self.core.theme_name("red", True, style))
+            self.assertFalse(self.app.autostart.exists())
+            self.app.apply(style="soft")
+            self.assertEqual(list(self.app.runtime.iterdir()), [self.app.marker])
+            self.assertEqual(len(list(self.cache.iterdir())), 1)
+            self.app.apply(style=style)
+            self.assertEqual(self.integration.manifest(self.app.runtime), files)
+            self.assertEqual(render.call_count, 18)
+            self.assertTrue(self.app.restore())
+            self.assertEqual(self.snapshot(), before)
+            self.app.apply(style=style)
+            self.assertEqual(render.call_count, 18)
+            self.assertTrue(self.app.restore())
+            self.assertEqual(self.snapshot(), before)
+
+    def test_personal_cache_upgrade_and_missing_entry(self):
+        style = self.add_personal_theme()
+        before = self.snapshot()
+        self.app.apply(style=style)
+        record = self.app.state()
+        del record["resources"]
+        self.put(self.app.marker, json.dumps(record))
+        with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+            self.app.apply(style=style)
+            self.assertEqual(render.call_count, 18)
+            self.assertEqual(self.app.state()["before"], record["before"])
+            self.app.apply(style="standard")
+            shutil.rmtree(self.cache)
+            self.app.apply(style=style)
+            self.assertEqual(render.call_count, 36)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_sync_between_builtin_and_deployed_personal_preserves_resources(self):
+        style = self.add_personal_theme()
+        before = self.snapshot()
+        self.app.apply("red", "prefer-dark", style=style)
+        stamp = self.app.state()["resources"]
+        with patch.object(self.integration, "prepare_theme", side_effect=AssertionError):
+            for variant in ("soft", style, "standard"):
+                self.desktop.write({"gtk-theme": self.core.theme_name("red", True, variant)})
+                self.assertTrue(self.app.sync())
+                self.assertFalse(self.app.sync())
+                self.assertEqual(self.app.state()["resources"], stamp)
+                self.assertEqual(self.app.css.read_text(), self.app.css_block(variant))
+            self.app.apply(style="standard")
+            self.app.apply(style=style)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_personal_resources_require_current_profile_templates_and_engine(self):
+        style = self.add_personal_theme()
+        self.app.apply(style=style)
+        self.app.apply(style="standard")
+        source = self.core.gtk_template(self.bundle, "slate", True, style)
+        sheet = source / "gtk-4.0/libadwaita.css"
+        target = self.app.runtime / "themes" / self.core.theme_name("slate", True, style)
+        engine = self.core.components(self.bundle, "blue", False)["qt5"]
+        with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+            # 即使文件大小、修改时间没变，也要识别新内容。
+            for path in (sheet, engine):
+                info = path.stat()
+                self.put(path, "changed")
+                os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+                self.app.apply(style=style)
+                self.assertEqual(render.call_count, 18)
+                render.reset_mock()
+                self.assertEqual((target / "gtk-4.0/libadwaita.css").read_text(), "changed")
+            theme = self.core.theme_folder() / "harbor.tbtheme"
+            self.put(theme, theme.read_text().replace("#10272e", "#142536"))
+            with self.assertRaisesRegex(RuntimeError, "个人主题已更改"):
+                self.app.apply(style=style)
+            self.core.reload_themes()
+            self.app.apply(style=style)
+            self.assertEqual(render.call_count, 18)
+            self.assertIn("#142536", (target / "gtk-4.0/tokens.css").read_text())
+            self.assertIn("#142536", (target / "themebridge.json").read_text())
+            before = self.snapshot()
+            sheet.unlink()
+            with self.assertRaisesRegex(RuntimeError, "缺少"):
+                self.app.apply(style=style)
+            self.assertEqual(self.snapshot(), before)
+            sheet.symlink_to(engine)
+            with self.assertRaisesRegex(RuntimeError, "符号链接"):
+                self.app.apply(style=style)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_damaged_or_linked_cached_resources_are_never_deployed(self):
+        style = self.add_personal_theme()
+        name = self.app.apply("blue", style=style)
+        expected = self.app.state()["files"]
+        external = self.bundle / "private"
+        self.put(external)
+        for fault in ("missing", "edit", "symlink", "hardlink", "fifo"):
+            with self.subTest(fault=fault):
+                self.app.apply(style="standard")
+                cached, = self.cache.iterdir()
+                relative = Path(name) / "gtk-4.0/gtk.css"
+                sheet = cached / relative
+                sheet.unlink()
+                if fault == "edit":
+                    self.put(sheet, "破损")
+                elif fault == "symlink":
+                    sheet.symlink_to(external)
+                elif fault == "hardlink":
+                    sheet.hardlink_to(external)
+                elif fault == "fifo":
+                    os.mkfifo(sheet)
+                with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+                    self.app.apply(style=style)
+                    self.assertEqual(render.call_count, 18)
+                self.assertEqual(self.integration.manifest(self.app.runtime), expected)
+                self.assertFalse((self.app.runtime / "themes" / relative).samefile(external))
+                self.assertEqual(external.read_text(), "fixture")
+
+    def test_personal_reuse_rolls_back_and_keeps_manual_edits(self):
+        style = self.add_personal_theme()
+        name = self.app.apply("blue", style=style)
+        for current in ("standard", style):
+            with self.subTest(current=current):
+                self.app.apply(style=current)
+                before = self.snapshot()
+                with patch.object(self.desktop, "write", side_effect=RuntimeError("设置已锁定")), \
+                        patch.object(self.integration, "prepare_theme", side_effect=AssertionError):
+                    with self.assertRaisesRegex(RuntimeError, "设置已锁定"):
+                        self.app.apply("pink", "prefer-dark", auto=False, style=style)
+                self.assertEqual(before, self.snapshot())
+                with patch.object(self.integration, "prepare_theme", side_effect=AssertionError):
+                    self.app.apply(style=style)
+
+        sheet = self.app.runtime / "themes" / name / "gtk-3.0/gtk.css"
+        self.put(sheet, "我的修改")
+        before = self.snapshot()
+        for action in (self.app.apply, self.app.restore):
+            with self.assertRaisesRegex(RuntimeError, "本地修改"):
+                action()
+            self.assertEqual(before, self.snapshot())
+
+    def test_personal_cache_eviction_and_unavailable_directory(self):
+        style = self.add_personal_theme()
+        with patch.object(self.integration.theme_cache, "MAX_VARIANTS", 1):
+            self.app.apply(style=style)
+            first = self.app.state()["resources"]
+            self.app.apply(style="user-harbor-swell")
+            second = self.app.state()["resources"]
+            self.app.apply(style="standard")
+            self.assertFalse((self.cache / first).exists())
+            self.assertTrue((self.cache / second).is_dir())
+            outside = self.cache.rename(self.bundle / "outside")
+            self.cache.symlink_to(outside)
+            with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+                self.app.apply(style="user-harbor-swell")
+                self.assertEqual(render.call_count, 18)
+                self.app.apply(style=style)
+                self.app.restore()
+            self.assertEqual(list(outside.iterdir()), [outside / second])
 
     def test_invalid_import_rejected_before_preview_or_deployment(self):
         from themebridge import preview
@@ -372,6 +550,47 @@ class IntegrationTests(unittest.TestCase):
         chosen = self.desktop.explicit()
         self.app.restore()
         self.assertEqual(self.desktop.explicit(), chosen)
+
+    def test_sync_switches_managed_variant_without_color_change(self):
+        from themebridge import diagnostics
+
+        self.put(self.app.css, "/* personal */\r\n")
+        original = self.snapshot()
+        self.app.apply("pink", "prefer-dark", style="soft")
+        before = self.app.state()["before"]
+        for style in ("enhanced", "standard", "soft"):
+            target = self.core.theme_name("pink", True, style)
+            self.desktop.write({"gtk-theme": target})
+            with patch.object(diagnostics, "_probe", return_value="ok"):
+                report = diagnostics.check_theme(self.desktop.current(), False)
+            self.assertIn("用户样式与当前变体不匹配", report.problems)
+            # 即使换了运行来源，也要继续使用上次应用的资源。
+            with patch.object(self.integration, "BUNDLE", self.bundle / "new"):
+                self.assertTrue(self.app.sync())
+                self.assertFalse(self.app.sync())
+            state = self.app.state()
+            self.assertEqual(state["style"], style)
+            self.assertEqual(state["block"], self.app.css_block(style))
+            self.assertEqual(state["before"], before)
+            self.assertEqual(self.integration.read(self.app.css), state["block"] + "/* personal */\r\n")
+            with patch.object(diagnostics, "_probe", return_value="ok"):
+                self.assertFalse(diagnostics.check_theme(self.desktop.current(), False).problems)
+        self.app.restore()
+        self.assertEqual(self.snapshot(), original)
+
+    def test_sync_variant_failure_preserves_import_settings_and_marker(self):
+        self.app.apply("pink", style="standard")
+        self.desktop.write({"gtk-theme": "ThemeBridge-soft-purple"})
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=RuntimeError("设置已锁定")):
+            with self.assertRaisesRegex(RuntimeError, "设置已锁定"):
+                self.app.sync()
+        self.assertEqual(self.snapshot(), before)
+        sheet = self.bundle / "themes/ThemeBridge-soft-blue/gtk-4.0/accent-widgets.css"
+        sheet.unlink()
+        with self.assertRaisesRegex(RuntimeError, "主题文件不完整"):
+            self.app.sync()
+        self.assertEqual(self.snapshot(), before)
 
     def test_sync_rejects_foreign_theme_and_invalid_installation(self):
         self.app.apply("teal")

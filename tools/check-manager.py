@@ -9,6 +9,7 @@ import subprocess
 import shutil
 import sys
 import tempfile
+from threading import Event, current_thread, main_thread
 import time
 from unittest.mock import PropertyMock, patch
 
@@ -84,6 +85,7 @@ def check_window_controls(win, flush):
 
 def run():
     from themebridge.gui import Manager
+    from themebridge import core
     from gi.repository import Adw, Gio, Gtk, GLib, Gdk
     from themebridge.core import (Desktop, ACCENTS, BUNDLE, CATALOG, SCHEMES, STYLES, FRAMEWORKS,
                                   components, theme_name)
@@ -341,6 +343,7 @@ def run():
                 win.refresh()
                 assert details.get_expanded() == expanded
     win.set_default_size(362, 690)
+    wait_for(lambda: win.split.get_collapsed() and win.get_width() <= 362)
     flush("narrow")
     assert example.get_width() == win.library.gallery.get_width()
     assert all(0 < sample.shot.get_width() < sample.get_width()
@@ -356,6 +359,7 @@ def run():
     assert not win.split.get_show_sidebar()
     win.set_default_size(340, 690)
     win.go_to(1)
+    wait_for(lambda: win.get_width() <= 340)
     flush("narrow-appearance")
     assert win.get_width() <= 340
     check_width(win.library.hero, win.style_label, win.modes, *win.swatches.values(), win.auto)
@@ -407,33 +411,98 @@ def run():
         gtk_settings.reset_property("gtk-interface-contrast")
     flush()
 
-    # 部署失败时保留原窗口样式和未应用的选择。
-    with patch.object(win.store, "apply", side_effect=RuntimeError("测试应用失败")), \
+    # 部署锁内的校验失败时，保留原窗口样式和未应用的选择。
+    with patch("themebridge.integration.validate", side_effect=RuntimeError("测试校验失败")) as validate, \
             patch.object(app, "reload_user_css") as refresh:
         win.commit(False)
+        assert win.busy
+        wait_for(lambda: not win.busy)
+        validate.assert_called_once_with(BUNDLE, "soft")
         refresh.assert_not_called()
     assert win.dirty and win.style_id == "soft" and row_height() == standard_height
-    assert win.get_visible_dialog().get_body() == "测试应用失败"
+    assert win.apply_button.get_sensitive() and initial == settings.explicit()
+    assert win.get_visible_dialog().get_body() == "测试校验失败"
     win.get_visible_dialog().close()
     flush()
 
-    def confirm():
-        # Emitting "response" alone would leave the modal dialog on the stack.
+    def confirm(restore):
+        # 真实部署写入设置后暂缓返回，让主循环先处理通知和用户输入。
+        written, resume = Event(), Event()
+        deploy, refresh = win.store.deploy, app.reload_user_css
+        workers, updates = [], []
+
+        def pause(*args, **kwargs):
+            workers.append(current_thread())
+            deploy(*args, **kwargs)
+            written.set()
+            assert resume.wait(15)
+
+        def reload_css():
+            updates.append(current_thread())
+            return refresh()
+
+        page = win.stack.get_visible_child_name()
+        before = (win.gnome.get_subtitle(), win.active.get_subtitle(), row_height(), win.dirty)
         dialog = win.get_visible_dialog()
         assert dialog.get_default_response() == dialog.get_close_response() == "cancel"
         dialog.set_close_response("ok")
-        dialog.close()
+        with patch.object(win.store, "deploy", pause), patch.object(app, "reload_user_css", reload_css):
+            try:
+                dialog.close()
+                wait_for(written.is_set)
+                assert win.busy and win.apply_button.get_label() == "稍候"
+                assert win.apply_button.get_tooltip_text() == ("正在恢复主题" if restore else "正在应用主题")
+                assert header.measure(Gtk.Orientation.HORIZONTAL, -1).minimum <= win.get_width()
+                assert not any(widget.is_sensitive() for widget in (
+                    win.apply_button, win.restore_button, win.reset, win.import_button, win.modes,
+                    win.swatches["pink"], win.auto, win.library.buttons["soft"][0]))
+                assert win.nav.is_sensitive()
+                win.go_to(3)
+                win.commit(False)
+                win.commit(True)
+                app.activate()
+                win.apply_button.emit("clicked")
+                win.restore_button.emit("clicked")
+                win.close()
+                flush()
+                assert win.get_visible() and previews.root.exists() and win.busy
+                assert not updates and win.get_visible_dialog() is None
+                after = (win.gnome.get_subtitle(), win.active.get_subtitle(), row_height(), win.dirty)
+                assert before == after, (before, after)
+                if restore:
+                    # 原生高对比度可以立即改变控件尺寸，部署完成后还应尊重此时的设置。
+                    settings.a11y.set_boolean("high-contrast", True)
+                    flush()
+                    assert win.busy and win.active.get_subtitle() == before[1]
+                win.go_to(int(page))
+            finally:
+                resume.set()
+            wait_for(lambda: not win.busy)
+        assert len(workers) == 1 and workers[0] != main_thread()
+        assert updates == [main_thread()]
+        if restore:
+            assert not win.apply_button.get_sensitive() and "高对比度" in win.active.get_subtitle()
+            settings.a11y.set_boolean("high-contrast", False)
+            wait_for(win.apply_button.get_sensitive)
+        assert win.apply_button.get_sensitive() and win.apply_button.get_label() == "应用"
         flush()
         assert win.get_visible_dialog() is None
 
-    win.apply_button.emit("clicked")
-    flush()
-    # 模拟登录同步无法立即启动。桌面设置仍已生效，恢复操作也应可用。
-    with patch("themebridge.gui.start_watcher", side_effect=OSError("同步暂不可用")) as start:
-        confirm()
-        start.assert_called_once_with(win.store)
+    with patch("themebridge.core.load_catalog", wraps=core.load_catalog) as scan:
+        win.apply_button.emit("clicked")
+        flush()
+        scan.assert_not_called()
+        # 模拟登录同步无法立即启动。桌面设置仍已生效，恢复操作也应可用。
+        with patch("themebridge.gui.start_watcher", side_effect=OSError("同步暂不可用")) as start:
+            confirm(False)
+            start.assert_called_once_with(win.store)
+        scan.assert_called_once_with(BUNDLE)
     assert win.store.integrated and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
     assert win.stack.get_visible_child_name() == "0" and row_height() == standard_height + 6
+    assert win.apply_button.grab_focus()
+    win.commit(False)
+    wait_for(lambda: not win.busy)
+    assert win.get_focus() == win.apply_button and not win.dirty
     check_menu()
     assert f'Exec="{win.store.executable}" watch' in win.store.autostart.read_text()
     if shutil.which("desktop-file-validate"):
@@ -454,12 +523,28 @@ def run():
         assert "重新登录" in dialog.get_body()
         dialog.close()
         flush()
+    # 恢复不能覆盖手动修改。失败后同一窗口仍可继续编辑草稿、再次恢复。
+    environment = win.store.environment
+    saved = environment.read_bytes()
+    manual = saved + b"# manual\n"
+    environment.write_bytes(manual)
+    win.library.select("enhanced")
+    with patch.object(app, "reload_user_css") as refresh:
+        win.commit(True)
+        wait_for(lambda: not win.busy)
+        refresh.assert_not_called()
+    assert environment.read_bytes() == manual and win.store.integrated
+    assert win.dirty and win.style_id == "enhanced" and win.restore_button.get_sensitive()
+    assert "本地改动" in win.get_visible_dialog().get_body()
+    win.get_visible_dialog().close()
+    environment.write_bytes(saved)
+    flush()
     assert win.restore_button.grab_focus()
     win.restore_button.emit("clicked")
     flush("restore")
     assert "移除桌面集成" in win.get_visible_dialog().get_body()
     assert "卸载" not in win.get_visible_dialog().get_body()
-    confirm()
+    confirm(True)
     assert initial == settings.explicit() and not win.store.integrated
     assert win.stack.get_visible_child_name() == "3" and not win.store.css.exists()
     check_menu()
@@ -471,7 +556,7 @@ def run():
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
+    print("管理器检查通过，已验证窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、单次校验、后台应用与恢复、防重复提交和关闭、主线程刷新及菜单入口保留。")
 
 
 if __name__ == "__main__":
