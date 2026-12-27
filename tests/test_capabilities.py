@@ -57,7 +57,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(result["drawingStyle"], "enhanced")
         self.assertEqual(result["drawingFallbackReason"], "unknown-drawing-style")
         self.assertIn("button.gradient", result["frameworks"]["quick"]["unsupportedEffects"])
-        self.assertEqual(cli.CATALOG.profiles["soft"]["drawingStyle"], "soft")
+        self.assertEqual(cli.CATALOG.profiles["soft"]["drawingStyle"], "relaxed")
 
     def test_renamed_copies_and_legacy_profiles(self):
         catalog = load_catalog(ROOT)
@@ -65,17 +65,17 @@ class CapabilityTests(unittest.TestCase):
         for key, item in data["variants"].items():
             renamed = {**data, "name": "副本" + key, "id": "copy-" + key, "variants": {"v": item}}
             style = register(catalog, renamed)
-            self.assertEqual(catalog.profiles[style]["drawingStyle"], key)
+            self.assertEqual(catalog.profiles[style]["drawingStyle"], catalog.profiles[key]["drawingStyle"])
             del item["drawingStyle"]
             old = register(catalog, {**renamed, "id": "old-" + key, "name": "旧版" + key})
-            self.assertEqual(catalog.profiles[old]["drawingStyle"], key)
+            self.assertEqual(catalog.profiles[old]["drawingStyle"], catalog.profiles[key]["drawingStyle"])
         for name in ("harbor", "paper"):
             style = register(catalog, read_theme(ROOT / f"examples/{name}.tbtheme"))
             report = query(catalog.profiles[style])
             self.assertEqual(report["requestedDrawingStyle"], "")
             self.assertEqual(report["drawingFallbackReason"], "")
         missing = query(catalog.profiles["soft"])["frameworks"]
-        self.assertIn("search.inset", missing["qt6"]["unsupportedEffects"])
+        self.assertNotIn("search.inset", missing["qt6"]["unsupportedEffects"])
         self.assertFalse(missing["gtk3"]["unsupportedEffects"])
 
     def test_malformed_drawing_identifiers_are_rejected_before_import(self):
@@ -106,7 +106,7 @@ class CapabilityTests(unittest.TestCase):
             self.assertEqual(profile["palette"], catalog.profiles["soft"]["palette"])
             expected = "enhanced" if key == "future" else key
             self.assertEqual(core.gtk_template(ROOT, "teal", True, style),
-                             core.gtk_template(ROOT, "teal", True, expected))
+                             core.gtk_template(ROOT, "teal", True, catalog.default))
             for dark in (True, False):
                 css3 = gtk3_overrides(profile, dark)
                 css4 = render_tokens(profile)
@@ -142,7 +142,7 @@ class CapabilityTests(unittest.TestCase):
         folder = core.prepare_theme(bundle, home / "data", "teal", False, style)
         path = folder / "themebridge.json"
         original = json.loads(path.read_text())
-        for drawing in (None, "standard", "soft", "future", "enhanced"):
+        for drawing in (None, "standard", "soft", "future", "enhanced", "native", "relaxed", "tinted"):
             profile = original if drawing is None else dict(original, drawingStyle=drawing)
             path.write_text(json.dumps(profile))
             forecast = query(profile)

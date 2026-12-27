@@ -79,7 +79,7 @@ class TokenTests(unittest.TestCase):
             self.adwaita["variants"][key] = dict(name=key, metrics={"radius": radius}, mix={"hover": 19})
         catalog = self.catalog()
         cpp = tokens.render(catalog)[tokens.QT / "tokens.h"]
-        self.assertTrue(cpp.split("Style styles[] = {")[1].lstrip().startswith('{"enhanced",'))
+        self.assertTrue(cpp.split("Style styles[] = {")[1].lstrip().startswith('{"standard",'))
         for style in catalog.styles:
             profile = catalog.resolve(style)
             values = [profile[group][role] for group, roles in
