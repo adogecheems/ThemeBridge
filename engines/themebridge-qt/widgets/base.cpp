@@ -386,6 +386,9 @@ void ThemeBridgeBase::unpolish(QWidget *w)
 
 int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWidget *w, QStyleHintReturn *data) const
 {
+    // 系统焦点框的矩形遮罩会裁掉开关上下两侧的圆弧。
+    if (hint == SH_FocusFrame_Mask && focusFrame && w == focusFrame)
+        return 0;
     if (hint == SH_Menu_Mask && o && qobject_cast<const QMenu *>(w)
         && !w->testAttribute(Qt::WA_StyleSheetTarget)) {
         if (auto mask = qstyleoption_cast<QStyleHintReturnMask *>(data)) {
@@ -432,9 +435,12 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
         const bool useFrame = (action && action->isDefault())
             || (box && !box->isTristate() && box->property("themeBridgeSwitch").toBool());
         const auto reason = static_cast<QFocusEvent *>(event)->reason();
+        // 点击后原控件变为禁用时，Qt 也会以 Tab 为由转移焦点。
+        // 和 QStyleOption 一样，核对窗口是否真的在使用键盘导航。
         if (useFrame && !button->isWindow()
-            && (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
-                || reason == Qt::ShortcutFocusReason)) {
+            && (reason == Qt::ShortcutFocusReason
+                || ((reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason)
+                    && button->window()->testAttribute(Qt::WA_KeyboardFocusChange)))) {
             if (!focusFrame)
                 focusFrame = new QFocusFrame(button->parentWidget());
             focusFrame->setWidget(button);
