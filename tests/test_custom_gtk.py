@@ -34,8 +34,8 @@ class GtkProfileTests(unittest.TestCase):
     def test_native_drawing_accepts_individual_overrides(self):
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")
-        data["palette"]["dark"]["window"] = "#010101"
-        data["palette"]["light"]["button"] = "#abc123"
+        data["defaults"]["palette"]["dark"]["window"] = "#010101"
+        data["defaults"]["palette"]["light"]["button"] = "#abc123"
         for item in data["variants"].values():
             item["name"] += "副本"
         style = register(catalog, {**data, "name": "原生日夜", "id": "native-copy"})
@@ -110,12 +110,12 @@ class ImportedGtkTests(unittest.TestCase):
                         for sheet in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/tokens.css"):
                             self.assertEqual((original / sheet).read_bytes(), (copy / sheet).read_bytes(), sheet)
 
-    def test_legacy_changed_palette_keeps_its_own_entry_color(self):
+    def test_unspecified_template_changed_palette_keeps_its_own_entry_color(self):
         from themebridge import core
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")
         del data["variants"]["soft"]["drawingStyle"]
-        data["palette"]["light"]["button"] = "#ffeedd"
+        data["defaults"]["palette"]["light"]["button"] = "#ffeedd"
         register(catalog, {**data, "id": "custom", "name": "自定义色板"})
         self.enterContext(patch.object(core, "CATALOG", catalog))
         self.enterContext(patch.object(core, "theme_name", catalog.theme_name))

@@ -1,16 +1,18 @@
 {
   "format": "ThemeBridge",
-  "version": 1,
+  "version": 2,
   "id": "paper",
   "name": "纸墨",
-  "palette": {
-    "light": {
-      "window": "#f6efdf", "base": "#fff9ea", "view": "#fffdf5",
-      "text": "#3b3025", "muted": "#695c4a", "button": "#e9ddc6", "border": "#baa98d"
-    },
-    "dark": {
-      "window": "#282420", "base": "#37312b", "view": "#211e1b",
-      "text": "#f9f2df", "muted": "#ccbfaa", "button": "#484038", "border": "#786856"
+  "defaults": {
+    "palette": {
+      "light": {
+        "window": "#f6efdf", "base": "#fff9ea", "view": "#fffdf5",
+        "text": "#3b3025", "muted": "#695c4a", "button": "#e9ddc6", "border": "#baa98d"
+      },
+      "dark": {
+        "window": "#282420", "base": "#37312b", "view": "#211e1b",
+        "text": "#f9f2df", "muted": "#ccbfaa", "button": "#484038", "border": "#786856"
+      }
     }
   },
   "variants": {

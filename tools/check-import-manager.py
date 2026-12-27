@@ -319,7 +319,7 @@ def run():
     (theme_folder() / "harbor.tbtheme").unlink()
     data = json.loads(sample.read_text())
     data.update(id="tide", name="潮汐 <&>", variants={"one": {"name": "单色"}})
-    for colors in data["palette"].values():
+    for colors in data["defaults"]["palette"].values():
         del colors["accent"], colors["ink"]
     custom = Path.home() / "tide.tbtheme"
     custom.write_text(json.dumps(data))

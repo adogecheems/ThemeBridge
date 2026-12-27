@@ -19,13 +19,14 @@ class CapabilityTests(unittest.TestCase):
     def test_effects_have_per_framework_fallbacks(self):
         report = query({"style": "sample", "drawingStyle": "soft"},
                               effects=("search.inset", "button.gradient", "button.hover", "switch.animation"))
-        self.assertEqual(report["apiVersion"], 1)
+        self.assertEqual(report["apiVersion"], 2)
         targets = report["frameworks"]
         self.assertEqual(set(targets), {"gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"})
         for key, target in targets.items():
             missing = target["unsupportedEffects"]
             self.assertEqual(missing["button.gradient"], "unsupported-effect")
             self.assertNotIn("button.hover", missing)
+            self.assertIn("button.background", target["effects"])
             self.assertEqual("search.inset" in missing, key in ("qt5", "qt6", "quick"))
             self.assertEqual("switch.animation" in missing, key in ("qt5", "qt6"))
             self.assertTrue(target["fallback"])
@@ -59,7 +60,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertIn("button.gradient", result["frameworks"]["quick"]["unsupportedEffects"])
         self.assertEqual(cli.CATALOG.profiles["soft"]["drawingStyle"], "relaxed")
 
-    def test_renamed_copies_and_legacy_profiles(self):
+    def test_renamed_copies_and_unspecified_template(self):
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")
         for key, item in data["variants"].items():
@@ -67,8 +68,9 @@ class CapabilityTests(unittest.TestCase):
             style = register(catalog, renamed)
             self.assertEqual(catalog.profiles[style]["drawingStyle"], catalog.profiles[key]["drawingStyle"])
             del item["drawingStyle"]
-            old = register(catalog, {**renamed, "id": "old-" + key, "name": "旧版" + key})
-            self.assertEqual(catalog.profiles[old]["drawingStyle"], catalog.profiles[key]["drawingStyle"])
+            plain = register(catalog, {**renamed, "id": "plain-" + key, "name": "未指定" + key})
+            self.assertNotIn("drawingStyle", catalog.profiles[plain])
+            self.assertEqual(query(catalog.profiles[plain])["drawingStyle"], "standard")
         for name in ("harbor", "paper"):
             style = register(catalog, read_theme(ROOT / f"examples/{name}.tbtheme"))
             report = query(catalog.profiles[style])

@@ -47,7 +47,7 @@ class BundleTests(unittest.TestCase):
         path = self.root / "builtins/adwaita.tbtheme"
         original = path.read_bytes()
         data = json.loads(original)
-        data["palette"]["dark"]["window"] = "#010203"
+        data["defaults"]["palette"]["dark"]["window"] = "#010203"
         path.write_text(json.dumps(data))
         with self.assertRaisesRegex(SystemExit, "adwaita.tbtheme"):
             build.verify(self.root)

@@ -14,7 +14,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
 from themebridge.rules import parse_json
-from tools.theme_definition import resolve_theme
+from themebridge.definition import resolve_theme
 
 
 def background(variants):

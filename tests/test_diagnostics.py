@@ -160,7 +160,7 @@ class DiagnosticTests(unittest.TestCase):
         invalid = valid | {"mix": valid["mix"] | {"hover": True}}
         for content, explanation in ((None, "缺少 themebridge.json"), ("{", "格式或字段无效"),
                                      (json.dumps(invalid), "请检查字段 mix.hover"),
-                                     ('{"version":2}', "不支持此版本的 themebridge.json，请检查字段 version")):
+                                     ('{"version":1}', "不支持此版本的 themebridge.json，请检查字段 version")):
             with self.subTest(content=content):
                 if content is not None:
                     profile.write_text(content)

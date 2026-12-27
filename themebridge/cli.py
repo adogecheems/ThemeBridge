@@ -12,7 +12,7 @@ from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATA
 from .diagnostics import diagnose
 from .engines import ENGINES
 from .integration import DesktopIntegration
-from .packages import identifier
+from .rules import identifier
 from .sync import start_watcher, watch
 
 

@@ -6,9 +6,10 @@ import json
 
 VARIANTS = ("standard", "soft", "enhanced")
 DEFAULT = (*VARIANTS, "contrast", "fallback")
-GROUPS = (*DEFAULT, "copies", "profiles", "drawings")
+GROUPS = (*DEFAULT, "copies", "profiles", "drawings", "examples", "examples-contrast")
 DRAWINGS = ("standard", "enhanced", "soft", "future")
 HARBOR = "user-harbor-daybreak"
+EXAMPLES = {"harbor": HARBOR, "swell": "user-harbor-swell", "paper": "user-paper-reading"}
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ class Case:
 
     def drawing_info(self):
         unknown = self.drawing == "future"
-        return dict(apiVersion=1, styleId=self.style, requestedDrawingStyle=self.drawing,
+        return dict(apiVersion=2, styleId=self.style, requestedDrawingStyle=self.drawing,
                     drawingStyle="enhanced" if unknown else self.drawing,
                     drawingFallbackReason="unknown-drawing-style" if unknown else "")
 
@@ -82,8 +83,19 @@ def scenarios(groups):
     if "contrast" in groups:
         for variant in VARIANTS:
             yield Case("contrast-" + variant, variant, contrast=True)
-    if {"fallback", "profiles"}.intersection(groups):
+    if {"fallback", "profiles", "examples"}.intersection(groups):
         yield Case("harbor", HARBOR)
+    if "examples" in groups:
+        for name, style in EXAMPLES.items():
+            if style != HARBOR:
+                yield Case(name, style)
+    if "examples-contrast" in groups:
+        for name, style in EXAMPLES.items():
+            yield Case("contrast-" + name, style, contrast=True)
+        if "copies" in groups:
+            for variant in VARIANTS:
+                yield Case("contrast-copy-" + variant, "user-copy-" + variant, contrast=True)
+    if {"fallback", "profiles"}.intersection(groups):
         if "fallback" in groups:
             yield Case("missing", HARBOR, fault="missing")
         if "profiles" in groups:
@@ -99,10 +111,11 @@ def scenarios(groups):
 def drawing_theme(source):
     # 普通按钮底色与半透明叠色至少相差数十级，避免浅色下相差一档被容差抵消。
     colors = {"light": "#c8d2e8", "dark": "#475775"}
-    palette = {mode: dict(scheme, button=colors[mode]) for mode, scheme in source["palette"].items()}
+    palette = {mode: dict(scheme, button=colors[mode]) for mode, scheme in source["defaults"]["palette"].items()}
     variants = {f"v{i}": dict(source["variants"]["soft"], name=str(i), drawingStyle=key)
                 for i, key in enumerate(DRAWINGS)}
-    return dict(source, id="drawings", name="绘制标识对照", palette=palette, variants=variants)
+    return dict(source, id="drawings", name="绘制标识对照",
+                defaults=source["defaults"] | {"palette": palette}, variants=variants)
 
 
 @contextmanager
@@ -129,7 +142,7 @@ def inject(case, folder, data):
             values["palette"]["dark"]["ink"] = "red"
             profile.write_text(json.dumps(values))
         else:
-            patch = {"unsupported-version": {"version": 2},
+            patch = {"unsupported-version": {"version": 1},
                      "mismatch": {"style": "user-harbor-swell"}}[case.fault]
             profile.write_text(json.dumps(json.loads(files[profile]) | patch))
         yield

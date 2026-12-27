@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from themebridge.rules import parse_json
-from tools.theme_definition import resolve_theme
+from themebridge.definition import resolve_theme
 from tools.visual import button_cases
 
 ROOT = Path(__file__).resolve().parents[1]
