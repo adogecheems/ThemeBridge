@@ -235,8 +235,8 @@ class ThemeBridgeStyle final : public ComplexStyle
         // outline for content cards, editors and high contrast navigation.
         const bool navigation = ThemeBridgeExtension::navigation(w);
         const auto bounds = flushList(w) ? o->rect : o->rect.adjusted(1, 1, -1, -1);
-        surface(p, bounds, c.cardRadius, fill, c.border,
-                navigation && !c.highContrast ? 0 : 1);
+        const bool borderless = navigation || (flushList(w) && c.nativeControls);
+        surface(p, bounds, c.cardRadius, fill, c.border, borderless && !c.highContrast ? 0 : 1);
     }
 
     static const QAbstractItemView *paintedTable(const QWidget *w, const QPainter *p)
@@ -344,7 +344,8 @@ class ThemeBridgeStyle final : public ComplexStyle
             p->save();
             p->setRenderHint(QPainter::Antialiasing);
             QPainterPath inner;
-            inner.addRoundedRect(list->viewport()->rect(), c.cardRadius - 1, c.cardRadius - 1);
+            const int innerRadius = qMax(0, c.cardRadius - list->frameWidth());
+            inner.addRoundedRect(list->viewport()->rect(), innerRadius, innerRadius);
             p->setClipPath(inner, Qt::IntersectClip);
             surface(p, item.rect, c.nativeControls ? 0 : c.radius, fill);
             p->restore();
@@ -412,7 +413,7 @@ public:
             if (w && w->isWindow()) return 16;
             break;
         case PM_DefaultFrameWidth:
-            if (flushList(w)) return 1;
+            if (flushList(w)) return colors().nativeControls && !colors().highContrast ? 0 : 1;
             if (ThemeBridgeExtension::card(w)) {
                 // The square viewport must clear the inner edge of the arc at 45 degrees.
                 // Keep extreme imported radii from consuming the whole editing area.

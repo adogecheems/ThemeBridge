@@ -146,7 +146,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     // Qt 的不透明文字色按普通按钮底色设计，直接叠加会使悬停和按下偏暗。
     const auto foreground = c.nativeControls && !highContrast
         ? (dark ? QColor(Qt::white) : mix(c.window, shade, 80)) : c.text;
-    c.card = c.nativeControls && dark ? mix(c.base, Qt::white, 3) : c.base;
+    c.card = c.nativeControls && dark ? c.base.lighter(110) : c.base;
     c.header = mix(c.base, c.accent, style.surface);
     c.bar = c.nativeControls ? mix(c.window, c.accent, style.surface) : c.header;
     const auto pane = c.nativeControls ? (dark ? c.base : mix(c.window, shade, 6)) : c.window;

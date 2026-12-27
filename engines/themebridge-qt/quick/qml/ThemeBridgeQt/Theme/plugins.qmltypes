@@ -3,6 +3,14 @@
 import QtQuick.tooling 1.2
 Module {
     Component {
+        name: "CardShadowItem"
+        prototype: "QQuickPaintedItem"
+        exports: ["ThemeBridgeQt.Theme/CardShadowItem 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "radius"; type: "double"; notify: "radiusChanged" }
+        Signal { name: "radiusChanged" }
+    }
+    Component {
         name: "ThemeBridgeStates"
         accessSemantics: "value"
         Method {

@@ -11,7 +11,7 @@ Rectangle {
     implicitHeight: navigation ? ThemeBridge.compactHeight + 2 : ThemeBridge.controlHeight + 8
     implicitWidth: 100
     readonly property bool boxed: ThemeBridge.nativeControls && !navigation && !control.leftInset && !control.rightInset
-    radius: navigation ? ThemeBridge.compactRadius : boxed ? ThemeBridge.cardRadius - 1 : ThemeBridge.radius
+    radius: navigation ? ThemeBridge.compactRadius : boxed ? ThemeBridge.cardRadius - (ThemeBridge.highContrast ? 1 : 0) : ThemeBridge.radius
     topLeftRadius: !boxed || control.y <= 0 ? radius : 0
     topRightRadius: topLeftRadius
     bottomLeftRadius: !boxed || control.y + control.height >= (control.parent?.height ?? 0) ? radius : 0
