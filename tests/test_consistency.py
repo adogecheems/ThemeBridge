@@ -60,6 +60,15 @@ class ConsistencyTests(unittest.TestCase):
                 row = self.compare("slider-focus", scale=scale, actual=actual, reference=ring)
                 self.assertEqual(row["failed"], actual != ring)
 
+    def test_clipped_focus_corners_fail_with_correct_center_span(self):
+        for key in ("qt6", "libadwaita"):
+            self.draw(key, "switch-normal")
+        middle = [(102, 36, 0x4080a0), (153, 36, 0x4080a0)]
+        ring = middle + [(109, 23, 0x4080a0), (146, 23, 0x4080a0)]
+        for actual in (middle, ring):
+            row = self.compare("switch-focus", actual=actual, reference=ring)
+            self.assertEqual(row["failed"], actual != ring)
+
     def test_disabled_label_is_measured_separately_from_fill(self):
         row = self.compare("suggested-disabled", actual=[(105, 32, 0xc6e2e7)], reference=[(100, 31, 0xfdfdfd)])
         self.assertTrue(row["failed"])

@@ -27,6 +27,22 @@ def focus_span(normal, focused, scale):
     return (xs[0] / scale, (xs[-1] + 1) / scale) if xs else None
 
 
+def focus_outline(normal, focused, scale):
+    """每行取描边两端，圆弧被系统遮罩截断时，中心线仍可能完全正常。"""
+    width = normal.get_width()
+    before, after = (image.get_data().cast("I") for image in (normal, focused))
+    points = set()
+    for y in range(12 * scale, 60 * scale):
+        start = y * width
+        stop = start + width
+        xs = [x for x, (a, b) in enumerate(zip(before[start:stop], after[start:stop]))
+              if a != b and delta(a, b) > 24]
+        if xs:
+            points.add((xs[0], y))
+            points.add((xs[-1], y))
+    return points
+
+
 def held_like_hover(root, path, target, actual, reference, scale):
     """只标记已经实测与悬停完全同图、且偏离原生按住帧的 GTK 3 状态。"""
     if path.parent.name != "gtk3" or path.stem not in ("switch-pressed", "tabs-pressed"):
@@ -71,14 +87,19 @@ def deviations(root, probes, target, path, reference, actual, framework, control
         if delta(a, b) > 1:
             errors.append(f"禁用主按钮文字 #{a:06x}，参考 #{b:06x}")
     if state == "focus":
-        def span(file, image):
-            normal = read_image(root / file.with_name(f"{control}-normal.png"), scale)
-            return focus_span(normal, image, scale)
-
-        expected = span(target, reference)
-        bounds = span(path, actual)
+        normal = read_image(root / path.with_name(f"{control}-normal.png"), scale)
+        native = read_image(root / target.with_name(f"{control}-normal.png"), scale)
+        expected = focus_span(native, reference, scale)
+        bounds = focus_span(normal, actual, scale)
         if not bounds or not expected or any(abs(a - b) > 1 for a, b in zip(bounds, expected)):
             errors.append(f"焦点左右边界 {bounds}，参考 {expected}")
+        if control in ("switch", "suggested"):
+            ref = focus_outline(native, reference, scale)
+            outline = focus_outline(normal, actual, scale)
+            if any(not any((x + dx, y + dy) in outline
+                           for dx in range(-scale, scale + 1) for dy in range(-scale, scale + 1))
+                   for x, y in ref):
+                errors.append("焦点外框不完整或偏离参考轮廓")
         if control == "button":
             sample(73, 36)
     return errors
