@@ -68,8 +68,8 @@ class Case:
             return "official"
         if variant not in VARIANTS:
             return "native"
-        changed = {"header", "toolbar", "sidebar", "selected", "toggle"}
-        changed.update({"entry", "button", "suggested"} if variant == "soft" else {"tabs"})
+        changed = {"header", "toolbar", "selected", "toggle"}
+        changed.update({"entry", "button", "suggested"} if variant == "soft" else {"sidebar", "tabs"})
         return "distinct" if control in changed else "canvas"
 
     def reference(self, framework):

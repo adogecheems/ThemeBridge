@@ -133,9 +133,11 @@ def prepare_drawings(root):
     return forecasts
 
 
-def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only, *, window_tint=0):
+def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only, *, window_tint=0, layer_width=0):
     dest.mkdir(parents=True)
     env = os.environ.copy()
+    if layer_width:
+        env["TB_VISUAL_LAYERS"] = str(layer_width)
     if window_tint:
         env["TB_VISUAL_WINDOW_TINT"] = str(window_tint)
     if not applied:
