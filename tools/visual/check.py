@@ -132,9 +132,11 @@ def prepare_drawings(root):
     return forecasts
 
 
-def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only):
+def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only, *, window_tint=0):
     dest.mkdir(parents=True)
     env = os.environ.copy()
+    if window_tint:
+        env["TB_VISUAL_WINDOW_TINT"] = str(window_tint)
     if not applied:
         env.update(XDG_DATA_DIRS=f"{core.BUNDLE}:/usr/local/share:/usr/share", XDG_DATA_HOME=str(home / "preview"))
     if normal_only:
@@ -190,7 +192,7 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
             if kind == "baseline":
                 (root / target).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(args.baseline / path, root / target)
-            tolerance = 0 if kind in ("official", "preview") else args.tolerance
+            tolerance = 0 if kind in ("official", "canvas", "preview") else args.tolerance
             metrics = difference(actual, read_image(root / target, scale), root / diff, tolerance)
         except (OSError, ValueError, cairo.Error) as exc:
             data["errors"].append(f"{path} 与 {target} 对照失败，{exc}")
@@ -222,6 +224,15 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
             native = data["probes"].get(str(reference))
             if native and not scene.drawing and (scene.contrast or scene.style in ("standard", "enhanced")):
                 expected["geometry"] = native["geometry"]
+            # 保留未改动的原生帧。另采同底色对照，防止只改底色就让所有控件都算作有差异。
+            if tint := scene.window_tint():
+                reference = group / f"canvas-{tint}" / "adw"
+                if str(reference) not in data["probes"]:
+                    canvas = run_probe(home, "adw", args.output / reference, scene, accent, dark, scale,
+                                       folder, False, args.normal_only, window_tint=tint)
+                    if canvas.get("windowTint") != tint or canvas["profileLoaded"] or canvas["highContrast"]:
+                        raise ValueError("同底色原生对照加载异常")
+                    data["probes"][str(reference)] = canvas
         if scene.drawing and framework in ("libadwaita", "gtk3", "gtk4"):
             image = read_image(args.output / dest / "search-normal.png", scale)
             info["searchInset"] = search_inset(image, scale)

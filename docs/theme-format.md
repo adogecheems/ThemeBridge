@@ -154,6 +154,8 @@
 
 要沿用内置 Adwaita 的外观，请保留相应变体的 `drawingStyle`、尺寸和混色参数。前三种模板中，GTK 4 对照[内置参考色板](../builtins/adwaita.tbtheme)逐项处理，参考值跟随系统。只改深色 `window` 就只覆盖深色下使用该角色的背景，未改的文字、强调色等继续由系统提供。染色按下态的强调色比例取 `2 × selectedHover - selected`，限制在 0% 到 100% 之间。
 
+`relaxed` 和 `tinted` 的窗口底色按 `mix.surface` 的四成混入强调色，四舍五入到整数百分比。例如，栏位比例为 4% 和 15% 时，窗口分别用 2% 和 6%。如果某个明暗模式的 `palette.window` 与参考色板不同，该模式直接使用指定的窗口底色。栏位始终从各自的原始底色计算。
+
 Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit` 需由应用[标记为搜索框](../engines/themebridge-qt/README.md#通用控件扩展)，普通输入框保持原样。
 
 - 两层都省略时使用 `standard` 模板，搜索框使用普通输入框底色。即使参数与内置变体完全相同，也不会自动推断模板。

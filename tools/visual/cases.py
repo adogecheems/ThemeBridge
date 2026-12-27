@@ -55,6 +55,12 @@ class Case:
                 result["css"] = "adwaita" if framework == "gtk3" else "invalid"
         return result
 
+    def window_tint(self):
+        # 独立于引擎的验收目标，改名副本使用同一底色。
+        if self.contrast or self.drawing:
+            return 0
+        return {"soft": 2, "enhanced": 6}.get(self.equivalent or self.style, 0)
+
     def libadwaita_reference(self, control):
         # 对照同一原生画布。未指定改动的区域必须保持逐像素一致。
         variant = self.equivalent or self.style
@@ -64,7 +70,7 @@ class Case:
             return "native"
         changed = {"header", "toolbar", "sidebar", "selected", "toggle"}
         changed.update({"entry", "button", "suggested"} if variant == "soft" else {"tabs"})
-        return "distinct" if control in changed else "official"
+        return "distinct" if control in changed else "canvas"
 
     def reference(self, framework):
         if self.fault and not self.contrast and framework in ("qt5", "qt6", "quick"):

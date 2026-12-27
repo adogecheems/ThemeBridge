@@ -44,6 +44,15 @@ def configure():
             raise RuntimeError(f"libadwaita 强调色不符，实测 {actual}")
         result = dict(highContrast=manager.get_high_contrast(), dark=manager.get_dark(), accent=actual)
         result["adwaita"] = f"{Adw.get_major_version()}.{Adw.get_minor_version()}.{Adw.get_micro_version()}"
+        if framework == "adw" and "TB_VISUAL_WINDOW_TINT" in os.environ:
+            # 仅替换原生对照的窗口底色，所有半透明控件依旧由 libadwaita 绘制。
+            percent = int(os.environ["TB_VISUAL_WINDOW_TINT"])
+            canvas = Gtk.CssProvider()
+            canvas.load_from_string("window.background { background-color: color-mix(in srgb, "
+                                    f"var(--accent-bg-color) {percent}%, var(--window-bg-color)); }}")
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), canvas,
+                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            result["windowTint"] = percent
         if framework == "libadwaita":
             path = Path(os.environ["TB_VISUAL_OVERLAY"])
             if not path.stat().st_size:
