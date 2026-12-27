@@ -15,15 +15,28 @@ sys.path.insert(0, str(ROOT))
 
 
 def run():
-    from themebridge.gui import Manager
     from themebridge.core import CATALOG, Desktop, theme_folder
-    from gi.repository import Adw, Gio, GLib, Gtk
+    from themebridge.integration import DesktopIntegration
+    from gi.repository import Gio, GLib
 
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
     assert theme_folder().is_relative_to(Path.home())
     desktop = Desktop()
     desktop.write({"accent-color": "pink"})
     initial = desktop.explicit()
+    # GTK 启动前已经有个人相对导入和旧主题。应用时只暂停旧主题，恢复时重新生效。
+    store = DesktopIntegration(desktop)
+    assert store.css.is_relative_to(Path.home()) and store.data.is_relative_to(Path.home())
+    store.css.parent.mkdir(parents=True, exist_ok=True)
+    legacy = store.data / "themes/adw-gtk3/gtk-4.0/accent-widgets.css"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("label.tb-test-legacy { color: red; }")
+    store.css.with_name("personal.css").write_text("label.tb-test-personal { color: lime; }")
+    original_css = f'@import url("personal.css");\n@import url("{legacy.as_uri()}");\n'
+    store.css.write_text(original_css)
+
+    from themebridge.gui import Manager
+    from gi.repository import Adw, Gtk
     app = Manager()
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     app.register()
@@ -31,6 +44,16 @@ def run():
     app.activate()
     win = app.get_active_window()
     library = win.library
+
+    def check_imports(*, applied):
+        def color(name):
+            win.title_bar.add_css_class(name)
+            value = win.title_bar.get_color()
+            win.title_bar.remove_css_class(name)
+            return value.red, value.green, value.blue
+
+        assert color("tb-test-personal") == (0, 1, 0)
+        assert color("tb-test-legacy") == (color("tb-test-plain") if applied else (1, 0, 0))
 
     def wait_for(condition):
         ctx = GLib.MainContext.default()
@@ -201,6 +224,7 @@ def run():
     wait_for(lambda: win.get_visible_dialog() is None)
     assert initial == desktop.explicit() and not win.store.integrated
     assert win.active.get_subtitle() == "未应用" and not win.theme_warning.get_revealed()
+    check_imports(applied=False)
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
@@ -210,6 +234,7 @@ def run():
         wait_for(lambda: win.get_visible_dialog() is None)
         start.assert_not_called()
     assert win.store.integrated and win.style_id == first and desktop.current()["accent-color"] == "pink"
+    check_imports(applied=True)
     assert not win.store.autostart.exists()
     assert not list((win.store.data / "applications").glob("*.desktop"))
     wait_for(lambda: not win._checking)
@@ -323,6 +348,8 @@ def run():
     win.go_to(0)
     win.commit(True)
     assert initial == desktop.explicit() and not win.store.integrated
+    check_imports(applied=False)
+    assert store.css.read_text() == original_css
     assert not list((win.store.data / "applications").glob("*.desktop"))
     assert app.get_active_window() == win and win.get_visible()
 

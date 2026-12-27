@@ -94,6 +94,52 @@ def draft_css(style, fill):
     """
 
 
+def _loaded_user_css(rules):
+    """GTK 4 没有公开获取用户样式的接口，只在 GtkSettings 初始化期间观察加载。"""
+    signal = "gtk-private-changed"
+    if not GObject.signal_lookup(signal, Gtk.StyleProvider):
+        return None
+    providers = set()
+
+    def remember(provider):
+        if isinstance(provider, Gtk.CssProvider):
+            providers.add(provider)
+        return True
+
+    hook = GObject.add_emission_hook(Gtk.StyleProvider, signal, remember)
+    if not hook:
+        return None
+    try:
+        Gtk.Settings.get_default()
+    finally:
+        GObject.remove_emission_hook(Gtk.StyleProvider, signal, hook)
+    # 按解析后的完整规则核对。无法唯一确认时保留原样，避免覆盖系统主题。
+    matches = [p for p in providers if p.to_string() == rules]
+    return matches[0] if len(matches) == 1 else None
+
+
+def user_stylesheet(path):
+    """在 libadwaita 启动前取得本进程可重新加载的 GTK 用户样式。"""
+    display = Gdk.Display.get_default()
+    if not display:
+        return None
+    css = Gtk.CssProvider()
+    if path.is_file():
+        css.load_from_path(str(path))
+        rules = css.to_string()
+        if rules:
+            return _loaded_user_css(rules)
+
+    # 首次应用时可能还没有 gtk.css。与 GTK 的用户样式使用相同的媒体偏好。
+    settings = Gtk.Settings.get_default()
+    for key in ("color-scheme", "contrast", "reduced-motion"):
+        if css.find_property("prefers-" + key):
+            settings.bind_property("gtk-interface-" + key, css, "prefers-" + key,
+                                   GObject.BindingFlags.SYNC_CREATE)
+    Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    return css
+
+
 def column(spacing=0, **props):
     return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **props)
 
@@ -116,7 +162,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=application, title="ThemeBridge", default_width=930,
                          default_height=730, width_request=340, height_request=420)
         self.add_css_class("tb-manager")
-        self.store = DesktopIntegration(Desktop())
+        self.store = application.store
         self.css = Gtk.CssProvider()
         if self.css.find_property("prefers-contrast"):
             self.get_settings().bind_property("gtk-interface-contrast", self.css, "prefers-contrast",
@@ -595,8 +641,11 @@ class Window(Adw.ApplicationWindow):
         except (ValueError, RuntimeError, OSError, GLib.Error) as exc:
             self.error(str(exc))
             return
+        refreshed = self.get_application().reload_user_css()
         self.reload(recheck=True)
         text = "已恢复" if restore else "已应用"
+        if not refreshed:
+            text += "，请重开主题桥查看新外观"
         if relogin:
             text += "，重新登录后 Qt 生效"
         self.toast.add_toast(Adw.Toast(title=text))
@@ -616,12 +665,24 @@ class Window(Adw.ApplicationWindow):
 class Manager(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
+        self.store = DesktopIntegration(Desktop())
 
     def do_startup(self):
+        self.user_css = user_stylesheet(self.store.css)
         Adw.Application.do_startup(self)
         icons = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
         icons.add_search_path(str(ROOT / "assets"))
         Gtk.Window.set_default_icon_name(APP_ID)
+
+    def reload_user_css(self):
+        if self.user_css is None:
+            return False
+        # 从原路径重新解析相对导入。恢复时若文件已移除，清空之前的整套规则。
+        if self.store.css.is_file():
+            self.user_css.load_from_path(str(self.store.css))
+        else:
+            self.user_css.load_from_string("")
+        return True
 
     def do_activate(self):
         win = self.get_active_window() or Window(self)

@@ -33,15 +33,17 @@ def watch(app):
 
 def run_loop(app):
     loop = GLib.MainLoop()
-    timer = None
+    keyfile = os.environ.get("GSETTINGS_BACKEND") == "keyfile"
+    pending = None
+    stopped = False
 
     def active():
         with app.lock():
             return app.autostart.is_file() and app.integrated and not app.paths_changed
 
     def update():
-        nonlocal timer
-        timer = None
+        nonlocal pending
+        pending = None
         try:
             if not active():
                 loop.quit()
@@ -52,20 +54,29 @@ def run_loop(app):
         return GLib.SOURCE_REMOVE
 
     def queue(*_args):
-        nonlocal timer
-        if timer is None:
-            timer = GLib.timeout_add(120, update)
+        nonlocal pending
+        if stopped or pending is not None:
+            return
+        # 手动启动的 keyfile 后端重写整份文件，保留原有的通知合并时间。
+        # GNOME 的 dconf 按键写入，主循环空闲时就能同步最新选择。
+        pending = GLib.timeout_add(120, update) if keyfile else GLib.idle_add(update)
 
     def stop():
         loop.quit()
-        return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
 
     if not active():
         return
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
     monitor = Gio.File.new_for_path(str(app.autostart)).monitor_file(Gio.FileMonitorFlags.NONE, None)
-    monitor.connect("changed", queue)
-    app.desktop.listen(queue)
-    queue()
-    loop.run()
-    monitor.cancel()
+    termination = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+    try:
+        monitor.connect("changed", queue)
+        app.desktop.listen(queue)
+        queue()
+        loop.run()
+    finally:
+        stopped = True
+        monitor.cancel()
+        GLib.source_remove(termination)
+        if pending is not None:
+            GLib.source_remove(pending)
