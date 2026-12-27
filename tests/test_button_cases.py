@@ -18,7 +18,9 @@ class ButtonCasesTests(unittest.TestCase):
     def setUp(self):
         self.source = parse_json(SAMPLE.read_text(encoding="utf-8"))
         self.tokens = parse_json((ROOT / "tokens.json").read_text(encoding="utf-8"))
-        self.temp = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / "build")))
+        build = ROOT / "build"
+        build.mkdir(exist_ok=True)
+        self.temp = Path(self.enterContext(tempfile.TemporaryDirectory(dir=build)))
 
     def test_files_keep_identity_and_change_only_one_field_per_mode(self):
         output = self.temp / "cases"
