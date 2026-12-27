@@ -63,6 +63,9 @@ headerbar:not(.selection-mode) {
   box-shadow: none;
 }
 
+// 嵌入内容的标题栏没有窗口装饰的顶角。
+box > headerbar.titlebar, grid > headerbar.titlebar { border-radius: 0; }
+
 headerbar button.titlebutton, .titlebar button.titlebutton {
   border: none;
   border-radius: 100%;
@@ -157,9 +160,29 @@ notebook {
           box-shadow: inset $shadow $accent_bg_color;
           &:hover { background-color: gtkcolor(tb_tab_checked_hover); }
         }
-        &:active { background-color: gtkcolor(tb_tab_active); }
+        &:active, &:checked:active { background-color: gtkcolor(tb_tab_active); }
       }
     }
+  }
+}
+
+menubar, .menubar { background-color: transparent; }
+
+// 与 GtkColumnView 的表头对齐。高亮文字时保留中性的列标题背景。
+treeview.view header button {
+  padding: 3px 6px;
+  border: none;
+  border-left: 1px solid transparent;
+  font-size: .82em;
+  color: gtkalpha($view_fg_color, .40);
+  &:first-child { border-left-width: 0; }
+  &:hover {
+    background-color: $view_bg_color;
+    color: gtkalpha($view_fg_color, .70);
+  }
+  &:active {
+    background-color: $view_bg_color;
+    color: $view_fg_color;
   }
 }
 
@@ -167,6 +190,9 @@ notebook {
 scrollbar {
   background-color: transparent;
   @each $axis, $size, $sides in (vertical, width, (left, right)), (horizontal, height, (top, bottom)) {
+    &.#{$axis}:not(.overlay-indicator) {
+      @each $side in $sides { padding-#{$side}: 5px; }
+    }
     &.#{$axis}:not(.overlay-indicator):not(:hover):not(.dragging) slider:not(:hover):not(:active),
     &.#{$axis}:not(.overlay-indicator) slider:active {
       min-#{$size}: 8px;
