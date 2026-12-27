@@ -8,7 +8,7 @@ Basic.ItemDelegate {
     rightInset: leftInset
     topInset: surface.navigation || !ThemeBridge.nativeControls ? 1 : 0
     bottomInset: topInset
-    horizontalPadding: 14
+    horizontalPadding: surface.navigation && !icon.name && !icon.source.toString() ? 22 : 14
     verticalPadding: ThemeBridge.nativeControls && !surface.navigation ? 2 : 7
     spacing: 8
     icon.width: 16

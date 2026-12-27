@@ -12,6 +12,10 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QTabBar>
+#include <QToolBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -39,11 +43,54 @@ bool listMode(const QListView *v)
            && !v->isWrapping() && v->flow() == QListView::TopToBottom;
 }
 
+bool navigationList(const QWidget *w)
+{
+    auto view = qobject_cast<const QAbstractItemView *>(w);
+    if (!view || styled(view) || styled(view->viewport())) return false;
+    if (auto role = view->property("themeBridgeSidebar"); role.isValid()) return role.toBool();
+    if (navigation(view)) return true;
+    if (view->testAttribute(Qt::WA_SetPalette) || view->viewport()->testAttribute(Qt::WA_SetPalette)
+        || view->selectionMode() != QAbstractItemView::SingleSelection || cardList(view)) return false;
+    auto tree = qobject_cast<const QTreeView *>(w);
+    return listMode(qobject_cast<const QListView *>(w))
+        || (tree && tree->isHeaderHidden() && tree->header()->count() == 1);
+}
+
+// 只把装有单列导航及其辅助控件的纵向布局视为侧栏。不要给同位置的
+// 编辑器、卡片、应用指定背景的面板或多选文件列表铺上侧栏底色。
+const QWidget *paneList(const QWidget *w)
+{
+    auto layout = w ? qobject_cast<QVBoxLayout *>(w->layout()) : nullptr;
+    if (!layout || styled(w) || (w->testAttribute(Qt::WA_SetPalette)
+        && !w->property("_themeBridgeSidebarPane").isValid())) return nullptr;
+    const QWidget *list = nullptr;
+    for (int i = 0; i < layout->count(); ++i) {
+        auto item = layout->itemAt(i);
+        auto child = item->widget();
+        if (item->spacerItem() || qobject_cast<QLabel *>(child) || qobject_cast<QToolBar *>(child)
+            || qobject_cast<QMenuBar *>(child) || qobject_cast<QStatusBar *>(child)
+            || qobject_cast<QTabBar *>(child) || qobject_cast<QLineEdit *>(child)) continue;
+        if (list || !navigationList(child)) return nullptr;
+        list = child;
+    }
+    return list;
+}
+
+bool sidebarPane(const QWidget *w)
+{
+    return navigationList(w) || paneList(w) || (w && w->property("_themeBridgePanel").toBool());
+}
+
 bool leadingPane(const QWidget *w)
 {
     const auto parent = w->parentWidget();
-    if (auto split = qobject_cast<QSplitter *>(parent))
-        return split->orientation() == Qt::Horizontal && split->count() > 1 && split->widget(0) == w;
+    if (auto split = qobject_cast<QSplitter *>(parent)) {
+        const int i = split->indexOf(const_cast<QWidget *>(w));
+        if (split->orientation() != Qt::Horizontal || split->count() < 2 || i < 0) return false;
+        if (i == 0) return true;
+        // 三列分栏以及外层侧栏本身再分栏的情况。
+        return sidebarPane(split->widget(i - 1)) && (i < split->count() - 1 || leadingPane(split));
+    }
     if (auto dock = qobject_cast<QDockWidget *>(parent))
         return dock->widget() == w;
     auto row = parent ? qobject_cast<QHBoxLayout *>(parent->layout()) : nullptr;
@@ -141,6 +188,47 @@ bool needsTextRefresh(const QWidget *w)
 }
 } // namespace
 
+bool secondarySidebar(const QWidget *w)
+{
+    for (; w && !w->isWindow(); w = w->parentWidget()) {
+        auto split = qobject_cast<QSplitter *>(w->parentWidget());
+        if (!split || split->orientation() != Qt::Horizontal) continue;
+        const int i = split->indexOf(const_cast<QWidget *>(w));
+        if (i > 0 && sidebarPane(split->widget(i - 1))) return true;
+    }
+    return false;
+}
+
+const QWidget *sidebarBefore(const QWidget *w)
+{
+    auto handle = qobject_cast<const QSplitterHandle *>(w);
+    if (!handle || handle->orientation() != Qt::Horizontal) return nullptr;
+    auto split = handle->splitter();
+    const int i = split->indexOf(const_cast<QSplitterHandle *>(handle));
+    auto pane = i > 0 ? split->widget(i - 1) : nullptr;
+    while (auto inner = qobject_cast<QSplitter *>(pane)) {
+        if (inner->orientation() != Qt::Horizontal || !inner->count()) return nullptr;
+        pane = inner->widget(inner->count() - 1);
+    }
+    return sidebarPane(pane) ? pane : nullptr;
+}
+
+bool flatBar(const QWidget *w)
+{
+    if (!w || w->isWindow()) return false;
+    if (auto role = w->property("themeBridgeFlat"); role.isValid()) return role.toBool();
+    for (auto parent = w->parentWidget(); parent; parent = parent->parentWidget()) {
+        if (qobject_cast<QMainWindow *>(parent)) return false;
+        if (qobject_cast<QToolBar *>(parent) || qobject_cast<QStatusBar *>(parent)
+            || parent->property("_themeBridgeSidebarPane").isValid()
+            || parent->backgroundRole() == QPalette::Base) return true;
+        if (auto split = qobject_cast<QSplitter *>(parent); split && split->orientation() == Qt::Horizontal)
+            return true;
+        if (parent->isWindow()) break;
+    }
+    return false;
+}
+
 Surface surfaceFor(const QWidget *w)
 {
     if (!w->parentWidget() || w->isWindow()) return Surface::None;
@@ -161,11 +249,11 @@ Surface surfaceFor(const QWidget *w)
         if (table(view) && card(view) && qobject_cast<QItemDelegate *>(view->itemDelegate()))
             return Surface::Selection;
         if (grouped(view)) return Surface::GroupedNavigation;
-        if (!leadingPane(view)) return Surface::None;
-        auto tree = qobject_cast<const QTreeView *>(w);
-        if (listMode(qobject_cast<const QListView *>(w))
-            || (tree && tree->isHeaderHidden() && tree->header()->count() == 1))
+        auto parent = view->parentWidget();
+        if (navigationList(view) && (leadingPane(view) || (paneList(parent) == view && leadingPane(parent))))
             return Surface::Navigation;
+    } else if (paneList(w) && leadingPane(w)) {
+        return Surface::SidebarPane;
     } else if (panel(qobject_cast<const QScrollArea *>(w))) {
         return Surface::Panel;
     } else if (track(w)) {

@@ -171,6 +171,35 @@ int main(int argc, char **argv)
                 visible: false
                 ItemDelegate { id: nav; highlighted: true; font.pixelSize: 10 }
             }
+            SplitView {
+                width: 500; height: 200; visible: false
+                Pane { SplitView.preferredWidth: 100 }
+                SplitView {
+                    Pane {
+                        id: secondary
+                        SplitView.preferredWidth: 100
+                        Page {
+                            id: nested
+                            header: ToolBar { id: flat }
+                            footer: ToolBar { id: raised; themeBridgeFlat: false }
+                            ItemDelegate { id: folder; highlighted: true; font.pixelSize: 10 }
+                        }
+                    }
+                    Page {
+                        id: article
+                        TabBar { id: inlineTabs; TabButton { text: "正文" } }
+                        ToolBar { id: custom; background: Rectangle { color: "#123456" } }
+                    }
+                }
+            }
+            readonly property color secondaryFill: secondary.background.color
+            readonly property color nestedFill: nested.background.color
+            readonly property color articleFill: article.background.color
+            readonly property color embeddedTab: inlineTabs.background.color
+            readonly property color embeddedTool: flat.background.color
+            readonly property color raisedTool: raised.background.color
+            readonly property color customTool: custom.background.color
+            readonly property int folderHeight: folder.implicitHeight
             TabBar {
                 id: tabs
                 visible: false
@@ -252,12 +281,14 @@ int main(int argc, char **argv)
         const bool tinted = QLatin1String(source.drawingStyle) == "tinted";
         const int windowTint = tinted ? 6 : QLatin1String(source.drawingStyle) == "relaxed" ? 2 : 0;
         // 以 GTK 实际绘制的 16 位通道高字节为准。
-        const auto channel = [=](double a, double b) {
-            return qRound((a + (b - a) * windowTint / 100.0) * 65535) >> 8;
+        const auto nativeFill = [&](const QColor &base, int percent) {
+            const auto channel = [=](double a, double b) {
+                return qRound((a + (b - a) * percent / 100.0) * 65535) >> 8;
+            };
+            return QColor(channel(base.redF(), accent.redF()), channel(base.greenF(), accent.greenF()),
+                          channel(base.blueF(), accent.blueF()));
         };
-        const QColor window(channel(windowBase.redF(), accent.redF()),
-                            channel(windowBase.greenF(), accent.greenF()),
-                            channel(windowBase.blueF(), accent.blueF()));
+        const QColor window = nativeFill(windowBase, windowTint);
         const QColor shade(0, 0, 6);
         // 以原生常态、悬停、按下实测的 8 位预乘值独立核对窗口上的叠色。
         const auto surface = [&](int opacity, int blue = 0) {
@@ -271,7 +302,8 @@ int main(int argc, char **argv)
         const QColor toolbar = tint(windowBase, accent, source.surface);
         const QColor tabBar = tinted ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
-        const QColor sidebar = tint(dark ? base : tint(windowBase, shade, 6), accent, source.surface);
+        const QColor sidebar = nativeFill(QColor(dark ? "#2e2e32" : "#ebebed"), source.surface);
+        const QColor secondary = nativeFill(QColor(dark ? "#28282c" : "#f3f3f5"), source.surface);
         const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
         const QColor hovered = contrast ? tint(normal, feedback, 6) : surface(dark ? 38 : 30);
         const QColor pressed = contrast ? tint(normal, feedback, 22) : surface(dark ? 76 : 61, dark ? 0 : 1);
@@ -370,6 +402,13 @@ int main(int argc, char **argv)
             check("Quick drawing", quick->property("drawing").toString(), QString::fromLatin1(source.drawingStyle));
             check("Quick toolbar", quick->property("toolbar").value<QColor>(), toolbar);
             check("Quick sidebar", quick->property("sidebar").value<QColor>(), sidebar);
+            check("Quick 次侧栏", quick->property("secondaryFill").value<QColor>(), secondary);
+            check("Quick 次侧栏导航", quick->property("folderHeight").toInt(), 38);
+            check("Quick 正文", quick->property("articleFill").value<QColor>(), view);
+            for (auto key : {"nestedFill", "embeddedTab", "embeddedTool"})
+                check(key, quick->property(key).value<QColor>().alpha(), 0);
+            check("Quick 独立工具栏", quick->property("raisedTool").value<QColor>(), toolbar);
+            check("Quick 自绘工具栏", quick->property("customTool").value<QColor>(), QColor("#123456"));
             check("Quick tab bar", quick->property("tabBar").value<QColor>(), tabBar);
             check("Quick tool height", quick->property("toolHeight").toInt(), 34);
             check("Quick tab height", quick->property("tabHeight").toInt(), 37);

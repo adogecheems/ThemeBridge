@@ -167,11 +167,25 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.card = c.nativeControls && dark ? c.base.lighter(110) : c.base;
     c.header = mix(c.base, c.accent, style.surface);
     c.bar = c.nativeControls ? mix(c.window, c.accent, style.surface) : c.header;
-    const auto pane = c.nativeControls ? (dark ? c.base : mix(c.window, shade, 6)) : c.window;
-    c.sidebar = mix(pane, c.accent, style.surface);
-    // 栏位、滚动条和交互色沿用原始底色，避免在窗口染色后再次叠色。
+    // 原生侧栏各自从未染色的底色出发。个人色板另设窗底时，保留其明暗关系。
     c.windowBase = c.window;
     const auto &reference = dark ? standard.dark : standard.light;
+    const bool defaultWindow = c.windowBase == QColor::fromRgb(reference.window);
+    const auto pane = dark ? c.base : defaultWindow ? QColor(0xeb, 0xeb, 0xed) : mix(c.windowBase, shade, 6);
+    const auto secondary = defaultWindow && !dark ? QColor(0xf3, 0xf3, 0xf5) : mix(c.windowBase, pane, 50);
+    if (c.nativeControls) {
+        c.sidebar = windowFill(pane, c.accent, style.surface);
+        c.secondarySidebar = windowFill(secondary, c.accent, style.surface);
+    } else {
+        c.sidebar = c.secondarySidebar = mix(c.windowBase, c.accent, style.surface);
+    }
+    // 分隔线覆盖在各自侧栏的末端，使用与原生阴影相同的预乘通道。
+    const auto divider = [&](const QColor &background) {
+        if (highContrast) return QColor(dark ? Qt::white : Qt::black);
+        return c.nativeControls ? nativeSurface(background, shade, dark ? 36 : 7) : c.border;
+    };
+    c.sidebarBorder = divider(c.sidebar);
+    c.secondarySidebarBorder = divider(c.secondarySidebar);
     const int windowTint = qRound(style.surface * 0.4);
     if (!highContrast && (c.tinted || c.drawingStyle == "relaxed") && windowTint > 0
         && c.windowBase == QColor::fromRgb(reference.window)) {
