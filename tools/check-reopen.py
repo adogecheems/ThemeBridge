@@ -12,13 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def run():
-    from themebridge.core import Desktop, theme_name
+    from themebridge.core import Desktop, ROOT, import_theme, theme_folder, theme_name
     from themebridge.integration import DesktopIntegration
     from themebridge.gui import Gio, GLib, Gtk, Manager
 
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
     other = DesktopIntegration(Desktop())
     assert other.config.is_relative_to(Path.home()) and other.data.is_relative_to(Path.home())
+    personal = import_theme(ROOT / "examples/harbor.tbtheme")
     other.apply("pink", "prefer-light", auto=False, style="standard")
     app = Manager()
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
@@ -74,6 +75,14 @@ def run():
     assert win.dirty and (win.style_id, win.accent, win.dark) == ("standard", "teal", True)
     win.reload()
     assert not win.dirty and (win.style_id, win.accent, win.dark) == ("soft", "pink", False)
+    other.apply(auto=False, style=personal)
+    app.activate()
+    assert win.library.name == "海港" and win.style_id == personal
+    saved = theme_folder() / "harbor.tbtheme"
+    saved.write_text(saved.read_text().replace("海港", "新港"))
+    app.activate()
+    assert win.library.name == "新港" and win.style_id == personal
+    check_import()
     other.restore()
     app.activate()
     wait(lambda: height() == normal and not win._checking)

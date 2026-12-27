@@ -129,6 +129,23 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(self.app.restore())
         self.assertEqual(self.snapshot(), before)
 
+    def test_sync_between_builtin_and_deployed_personal_preserves_resources(self):
+        style = self.add_personal_theme()
+        before = self.snapshot()
+        self.app.apply("red", "prefer-dark", style=style)
+        stamp = self.app.state()["resources"]
+        with patch.object(self.integration, "prepare_theme", side_effect=AssertionError):
+            for variant in ("soft", style, "standard"):
+                self.desktop.write({"gtk-theme": self.core.theme_name("red", True, variant)})
+                self.assertTrue(self.app.sync())
+                self.assertFalse(self.app.sync())
+                self.assertEqual(self.app.state()["resources"], stamp)
+                self.assertEqual(self.app.css.read_text(), self.app.css_block(variant))
+            self.app.apply(style="standard")
+            self.app.apply(style=style)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
+
     def test_personal_resources_require_current_profile_templates_and_engine(self):
         style = self.add_personal_theme()
         self.app.apply(style=style)

@@ -431,9 +431,9 @@ def run():
         deploy, refresh = win.store.deploy, app.reload_user_css
         workers, updates = [], []
 
-        def pause(*args):
+        def pause(*args, **kwargs):
             workers.append(current_thread())
-            deploy(*args)
+            deploy(*args, **kwargs)
             written.set()
             assert resume.wait(15)
 
@@ -460,6 +460,7 @@ def run():
                 win.go_to(3)
                 win.commit(False)
                 win.commit(True)
+                app.activate()
                 win.apply_button.emit("clicked")
                 win.restore_button.emit("clicked")
                 win.close()

@@ -192,7 +192,7 @@ class Window(Adw.ApplicationWindow):
         self.import_button.connect("clicked", self.choose_theme)
         header.pack_start(self.import_button)
         self.reset = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="放弃更改")
-        self.reset.connect("clicked", lambda *_: self.reload())
+        self.reset.connect("clicked", lambda *_: self.reload(refresh_imports=True))
         header.pack_start(self.reset)
         self.apply_button = action("应用", self.confirm_apply, css_classes=["suggested-action"])
         header.pack_end(self.apply_button)
@@ -418,14 +418,19 @@ class Window(Adw.ApplicationWindow):
         # 迁移保留原有同步选择，只有从未配置过桌面集成时才默认开启。
         return self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy)
 
-    def reload(self, *, recheck=False):
+    def reload(self, *, recheck=False, refresh_imports=False):
         if self.busy:
             return
         current = self.store.desktop.current()
         self.loading = True
         name = current["gtk-theme"]
-        if name.startswith("ThemeBridge-user-") and CATALOG.identify(name) is None:
+        rebuild = False
+        if name.startswith("ThemeBridge-user-") and (refresh_imports or CATALOG.identify(name) is None):
+            # 外部应用的个人主题可能更新了内容，但沿用原有标识。
+            previous = CATALOG.families, CATALOG.profiles
             reload_themes()
+            rebuild = previous != (CATALOG.families, CATALOG.profiles)
+        if rebuild:
             self.library.rebuild(selected_style(name))
         else:
             self.library.select(selected_style(name))
@@ -436,14 +441,14 @@ class Window(Adw.ApplicationWindow):
         self.refresh()
         self.update_status(recheck=recheck)
 
-    def external_change(self):
+    def external_change(self, *, activated=False):
         # 部署期间可能收到多条通知。完成或回滚后再读取最终状态。
         app = self.get_application()
         if self.busy or app is None:
             return GLib.SOURCE_REMOVE
         recheck = app.refresh_user_css()
         if not self.dirty:
-            self.reload(recheck=recheck)
+            self.reload(recheck=recheck, refresh_imports=activated or recheck)
         else:
             self.update_status(recheck=recheck)
         return GLib.SOURCE_REMOVE
@@ -797,7 +802,7 @@ class Manager(Adw.Application):
     def do_activate(self):
         win = self.get_active_window()
         if win:
-            win.external_change()
+            win.external_change(activated=True)
         else:
             self.refresh_user_css()
             win = Window(self)
