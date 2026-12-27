@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def check_window_controls(win, flush):
-    """外部通用按钮配色应保留在导入按钮上，不应盖住原生窗口按钮。"""
+    """默认保留原生圆形反馈，用户设置的窗口按钮颜色也应生效。"""
     from gi.repository import Gtk
 
     def controls(widget):
@@ -42,32 +42,40 @@ def check_window_controls(win, flush):
         return pixels[center + 2], pixels[center + 7] >> 24
 
     settings = win.get_settings()
-    settings.set_property("gtk-decoration-layout", "icon,menu:minimize,maximize,close")
+    settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
     extra = Gtk.CssProvider()
-    extra.load_from_string("button:hover { background-color: red; } button:active { background-color: lime; }")
     Gtk.StyleContext.add_provider_for_display(win.get_display(), extra, Gtk.STYLE_PROVIDER_PRIORITY_USER)
     buttons = []
     hover = Gtk.StateFlags.PRELIGHT
     pressed = hover | Gtk.StateFlags.ACTIVE
-    levels = []
+
+    def samples(state):
+        for button in buttons:
+            button.unset_state_flags(pressed)
+            button.set_state_flags(state, False)
+        flush()
+        return [sample(button) for button in buttons]
+
     try:
         flush()
         buttons = list(controls(win))
         assert len(buttons) == 3
         for role in ("minimize", "maximize", "close"):
             assert any(button.has_css_class(role) for button in buttons), role
-        for state, color in ((Gtk.StateFlags.NORMAL, None), (hover, 0xffff0000), (pressed, 0xff00ff00)):
-            for button in [*buttons, win.import_button]:
-                button.set_state_flags(state, False)
-            flush()
-            if color is not None:
-                assert sample(win.import_button)[0] == color
-            samples = [sample(button) for button in buttons]
-            assert all(outer == 0 for outer, _ in samples), (state, samples)
-            levels.append([alpha for _, alpha in samples])
+        levels = []
+        for state in (Gtk.StateFlags.NORMAL, hover, pressed):
+            pixels = samples(state)
+            assert all(outer == 0 for outer, _ in pixels), (state, pixels)
+            levels.append([alpha for _, alpha in pixels])
         assert all(0 < normal < hovered < active for normal, hovered, active in zip(*levels)), levels
+
+        extra.load_from_string("windowcontrols > button:hover { background-color: red; }"
+                               "windowcontrols > button:active { background-color: lime; }")
+        for state, color in ((hover, 0xffff0000), (pressed, 0xff00ff00)):
+            pixels = samples(state)
+            assert all(outer == color for outer, _ in pixels), (state, pixels)
     finally:
-        for button in [*buttons, win.import_button]:
+        for button in buttons:
             button.unset_state_flags(pressed)
         Gtk.StyleContext.remove_provider_for_display(win.get_display(), extra)
         settings.reset_property("gtk-decoration-layout")
@@ -366,9 +374,8 @@ def run():
     win.set_focus_visible(True)
     assert theme.grab_focus() and theme.get_active() and win.get_focus() == theme
     flush("contrast")
-    for provider in (win.css, win.controls_css):
-        if provider.find_property("prefers-contrast"):
-            assert provider.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
+    if win.css.find_property("prefers-contrast"):
+        assert win.css.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
     assert not win.apply_button.get_sensitive()
     settings.a11y.set_boolean("high-contrast", False)
     if gtk_settings.find_property("gtk-interface-contrast"):
@@ -425,7 +432,7 @@ def run():
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证窗口按钮与外部样式共存、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
+    print("管理器检查通过，已验证窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
 
 
 if __name__ == "__main__":
