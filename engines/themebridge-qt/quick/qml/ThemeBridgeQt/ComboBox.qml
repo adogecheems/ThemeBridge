@@ -9,10 +9,10 @@ Basic.ComboBox {
 
     padding: 3
     spacing: 4
-    palette.dark: !enabled ? ThemeBridge.disabled : !ThemeBridge.nativeControls && (hovered || activeFocus) ? ThemeBridge.ink : ThemeBridge.text
-    palette.text: enabled ? ThemeBridge.text : ThemeBridge.disabled
+    palette.dark: !enabled ? ThemeBridge.disabled : !ThemeBridge.nativeControls && (hovered || activeFocus) ? ThemeBridge.ink : ThemeBridge.controlText
+    palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.selectedText
+    palette.highlightedText: ThemeBridge.controlSelectedText
 
     // Reserve the same trailing space as the Widgets drop-down button.
     indicator: Item {

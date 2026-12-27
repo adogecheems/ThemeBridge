@@ -8,9 +8,9 @@ Basic.ToolButton {
     horizontalPadding: text && display !== Basic.AbstractButton.IconOnly ? 10 : padding
     icon.width: 16
     icon.height: 16
-    palette.buttonText: !enabled ? ThemeBridge.disabled : checked || highlighted ? ThemeBridge.selectedText
-                        : !ThemeBridge.nativeControls && (hovered || down) ? ThemeBridge.ink : ThemeBridge.text
-    palette.highlight: checked || highlighted ? ThemeBridge.selectedText : ThemeBridge.nativeControls ? ThemeBridge.text : ThemeBridge.ink
+    palette.buttonText: !enabled ? ThemeBridge.disabled : checked || highlighted ? ThemeBridge.controlSelectedText
+                        : !ThemeBridge.nativeControls && (hovered || down) ? ThemeBridge.ink : ThemeBridge.controlText
+    palette.highlight: checked || highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.nativeControls ? ThemeBridge.controlText : ThemeBridge.ink
     background: ButtonSurface {
         control: root
         flat: true

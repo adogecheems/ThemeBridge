@@ -21,63 +21,6 @@ static void alignLabel(QLabel *label, int height)
         label->setFixedHeight(height);
 }
 
-// 控件会裁掉边界外的绘制，外侧焦点框由窗口调用同一套样式绘制。
-class ReadingWindow final : public QWidget
-{
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        QWidget::paintEvent(event);
-        auto *button = qobject_cast<QAbstractButton *>(focusWidget());
-        const auto *action = qobject_cast<QPushButton *>(button);
-        if (!button || !button->hasFocus() || (action && !action->isDefault()))
-            return;
-        QStyleOptionFocusRect focus;
-        focus.initFrom(button);
-        if (!(focus.state & QStyle::State_KeyboardFocusChange))
-            return;
-        if (!action)
-            focus.rect.setHeight(style()->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, button));
-        focus.rect.moveCenter(button->geometry().center());
-        focus.rect.adjust(-3, -3, 3, 3);
-        QPainter painter(this);
-        style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, &painter);
-    }
-};
-
-template<class Button, QStyle::ControlElement element>
-class OutlinedButton final : public Button
-{
-public:
-    using Button::Button;
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QStyleOptionButton option;
-        this->initStyleOption(&option);
-        option.state &= ~QStyle::State_HasFocus;
-        QStylePainter painter(this);
-        if (this->isEnabled()) {
-            painter.drawControl(element, option);
-            return;
-        }
-
-        // 禁用时按整颗按钮叠加透明度，避免文字与底色分别叠加后发灰。
-        QPixmap layer(this->size() * this->devicePixelRatioF());
-        layer.setDevicePixelRatio(this->devicePixelRatioF());
-        layer.fill(Qt::transparent);
-        QPainter group(&layer);
-        group.setFont(this->font());
-        option.state |= QStyle::State_Enabled;
-        option.state &= ~QStyle::State_MouseOver;
-        this->style()->drawControl(element, &option, &group, this);
-        group.end();
-        painter.setOpacity(this->style()->property("themeBridgeFallbackReason") == "high-contrast" ? 0.4 : 0.5);
-        painter.drawPixmap(0, 0, layer);
-    }
-};
-
 // 阅读清单给文本预留 40 像素，普通卡片列表仍由样式决定行高。
 // 前两行各留一个透明分隔，选区与键盘焦点只绘制在分隔上方。
 class ReadingRow final : public QStyledItemDelegate
@@ -206,8 +149,7 @@ int main(int argc, char **argv)
         std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
         return 0;
     }
-    ReadingWindow window;
-    QObject::connect(&app, &QApplication::focusChanged, &window, [&] { window.update(); });
+    QWidget window;
     // Qt 在布局前将字形大小取整，按原始点数还原 Pango 的分数间距。
     auto font = window.font();
     const qreal em = font.pointSizeF() > 0 ? font.pointSizeF() * 96 / 72 : font.pixelSize();
@@ -236,7 +178,7 @@ int main(int argc, char **argv)
     alignLabel(heading, 26 + 2 * shadowSpace);
     header->addWidget(heading, 1);
     header->addWidget(new QLabel("显示序号"));
-    auto *numbers = new OutlinedButton<QCheckBox, QStyle::CE_CheckBox>;
+    auto *numbers = new QCheckBox;
     numbers->setAccessibleName("显示序号");
     numbers->setProperty("themeBridgeSwitch", true);
     header->addWidget(numbers);
@@ -278,7 +220,7 @@ int main(int argc, char **argv)
     auto *actions = new QHBoxLayout;
     actions->setSpacing(10);
     auto *reset = new QPushButton("重置");
-    auto *finish = new OutlinedButton<QPushButton, QStyle::CE_PushButton>("标为已读");
+    auto *finish = new QPushButton("标为已读");
     finish->setDefault(true);
     actions->addStretch();
     actions->addWidget(reset);

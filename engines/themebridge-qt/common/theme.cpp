@@ -121,7 +121,6 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     }
     resolveDrawing(c);
     c.workspace = mix(c.window, Qt::black, 10);
-    c.disabled = mix(c.window, c.text, 50);
     c.radius = style.radius;
     c.cardRadius = style.cardRadius;
     c.controlHeight = style.controlHeight;
@@ -205,6 +204,16 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.tabs = {c.hover, c.pressed, Qt::transparent, c.hover, c.pressed};
     }
     c.sidebarSelected = mix(c.sidebar, c.navigation.selected, qRound(100 * c.navigation.selected.alphaF()));
+    // 原生浅色文字在控件的实际底色上叠加近黑，深色为白色。
+    // 调色板保留不透明的文字角色，个人主题显式修改的前景色优先。
+    c.controlText = c.text;
+    c.disabled = mix(c.window, QColor::fromRgb(colors.text), 50);
+    if (c.nativeControls && !highContrast && c.text == QColor::fromRgb(reference.text)) {
+        // Cairo 预乘后的蓝通道是 4。Qt 对预乘值四舍五入，需在叠加前补偿。
+        c.controlText = dark ? QColor(Qt::white) : overlay(QColor(0, 0, 5), 80);
+        c.disabled = mix(c.window, dark ? c.controlText : mix(c.button, shade, 80), 50);
+    }
+    c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     // The normal Adwaita button already contains about 10% foreground.
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;

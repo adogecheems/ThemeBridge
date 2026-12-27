@@ -10,7 +10,7 @@ Basic.TableViewDelegate {
     horizontalPadding: 8
     verticalPadding: 3
     palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.selectedText
+    palette.highlightedText: ThemeBridge.controlSelectedText
     background: CellSurface {
         control: root
         view: root.tableView

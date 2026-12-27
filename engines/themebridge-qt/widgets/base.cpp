@@ -329,8 +329,10 @@ void ThemeBridgeBase::polish(QWidget *w)
     }
     if (qobject_cast<QPushButton *>(w) || qobject_cast<QToolButton *>(w))
         w->installEventFilter(this);
-    if (auto box = qobject_cast<QCheckBox *>(w); box && box->property("themeBridgeSwitch").toBool())
+    if (auto box = qobject_cast<QCheckBox *>(w); box && box->property("themeBridgeSwitch").toBool()) {
+        box->installEventFilter(this);
         connect(box, &QCheckBox::toggled, this, [this, box](bool on) { fade(box, on, colors().duration); });
+    }
 }
 
 void ThemeBridgeBase::restoreSurface(QWidget *w)
@@ -354,6 +356,8 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
 
 void ThemeBridgeBase::unpolish(QWidget *w)
 {
+    if (externalFocus(w))
+        focusFrame->setWidget(nullptr);
     restoreSurface(w);
     if (auto view = qobject_cast<QListView *>(w))
         view->viewport()->removeEventFilter(this);
@@ -419,6 +423,26 @@ bool ThemeBridgeBase::pressed(const QStyleOption *o, const QWidget *w) const
 
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+    // QWidget 会裁剪边界外的绘制。由 QFocusFrame 跟随获得键盘焦点的
+    // 主按钮或开关，既保留外侧描边，也不改动控件的尺寸和命中范围。
+    if (event->type() == QEvent::FocusIn && colors().nativeControls) {
+        auto *button = qobject_cast<QAbstractButton *>(obj);
+        const auto *action = qobject_cast<QPushButton *>(button);
+        const auto *box = qobject_cast<QCheckBox *>(button);
+        const bool useFrame = (action && action->isDefault())
+            || (box && !box->isTristate() && box->property("themeBridgeSwitch").toBool());
+        const auto reason = static_cast<QFocusEvent *>(event)->reason();
+        if (useFrame && !button->isWindow()
+            && (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
+                || reason == Qt::ShortcutFocusReason)) {
+            if (!focusFrame)
+                focusFrame = new QFocusFrame(button->parentWidget());
+            focusFrame->setWidget(button);
+        }
+    } else if ((event->type() == QEvent::FocusOut || event->type() == QEvent::MouseButtonPress)
+               && focusFrame && focusFrame->widget() == obj) {
+        focusFrame->setWidget(nullptr);
+    }
     // QListView 和部分 QTabBar 不会传 State_Sunken。保留命中位置，
     // 让按下与松开在选中项不变时也能触发重绘。
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
@@ -451,7 +475,7 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
         }
     }
     if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-        if (auto w = qobject_cast<QAbstractButton *>(obj); w && w->isEnabled())
+        if (auto w = qobject_cast<QAbstractButton *>(obj); w && w->isEnabled() && !qobject_cast<QCheckBox *>(w))
             fade(w, event->type() == QEvent::Enter, colors().duration);
     return QProxyStyle::eventFilter(obj, event);
 }

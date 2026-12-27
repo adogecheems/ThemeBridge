@@ -2,6 +2,7 @@
 #pragma once
 #include "../common/theme.h"
 #include <QProxyStyle>
+#include <QFocusFrame>
 #include <QHash>
 #include <QPointer>
 
@@ -15,6 +16,8 @@ class ThemeBridgeBase : public QProxyStyle
     void polishSurface(QWidget *widget);
     void restoreSurface(QWidget *widget);
 protected:
+    QPointer<QFocusFrame> focusFrame;
+    bool externalFocus(const QWidget *w) const { return focusFrame && focusFrame->widget() == w; }
     bool eventFilter(QObject *obj, QEvent *event) override;
     static bool compactControl(const QWidget *widget);
     bool pressed(const QStyleOption *option, const QWidget *widget) const;

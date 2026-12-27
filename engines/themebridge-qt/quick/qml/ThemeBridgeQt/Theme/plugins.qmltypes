@@ -65,6 +65,8 @@ Module {
         Property { name: "view"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "sidebarSelected"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "text"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "controlText"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "controlSelectedText"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "muted"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "disabled"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "button"; type: "QColor"; isReadonly: true; notify: "changed" }

@@ -17,10 +17,10 @@ Basic.SpinBox {
         padding: 5
         text: spin.displayText
         font: spin.font
-        color: spin.enabled ? ThemeBridge.text : ThemeBridge.disabled
+        color: spin.enabled ? ThemeBridge.controlText : ThemeBridge.disabled
         horizontalAlignment: TextInput.AlignHCenter
         selectionColor: ThemeBridge.selected
-        selectedTextColor: ThemeBridge.selectedText
+        selectedTextColor: ThemeBridge.controlSelectedText
         readOnly: !spin.editable
         validator: spin.validator
         inputMethodHints: spin.inputMethodHints
@@ -57,7 +57,7 @@ Basic.SpinBox {
             width: 12
             height: 2
             radius: 1
-            color: enabled ? ThemeBridge.text : ThemeBridge.disabled
+            color: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
             Rectangle {
                 anchors.centerIn: parent
                 width: parent.height

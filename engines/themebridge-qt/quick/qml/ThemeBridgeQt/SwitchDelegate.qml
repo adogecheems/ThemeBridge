@@ -10,7 +10,7 @@ Basic.SwitchDelegate {
     spacing: 8
     icon.width: 16
     icon.height: 16
-    palette.text: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.selectedText : ThemeBridge.text
+    palette.text: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
 
     indicator: SwitchTrack {
         control: root

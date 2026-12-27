@@ -7,7 +7,7 @@ Basic.RadioButton {
     id: root
     padding: 5
     spacing: text ? 6 : 0
-    palette.windowText: enabled ? ThemeBridge.text : ThemeBridge.disabled
+    palette.windowText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
 
     indicator: ChoiceMark {
         control: root

@@ -75,7 +75,7 @@ class ThemeBridgeStyle final : public ComplexStyle
             const auto idle = checked ? states.selected : flat ? QColor(Qt::transparent) : bg;
             bg = down ? states.fill(checked, hover, true)
                       : buttonFill(w, idle, states.fill(checked, true, false), hover);
-            if (checked) fg = c.selectedText;
+            if (checked) fg = c.controlSelectedText;
         } else {
             const bool ordinary = enabled && !flat && !compact && !b.text.isEmpty()
                                && !(button && button->isCheckable()) && !(b.features & QStyleOptionButton::HasMenu)
@@ -89,12 +89,28 @@ class ThemeBridgeStyle final : public ComplexStyle
             if (!enabled) fg = b.palette.color(QPalette::Active, QPalette::ButtonText);
         }
 
-        p->save();
+        if (!primary && !checked && fg == c.text)
+            fg = c.controlText;
+
+        // 禁用按钮的文字和底色要作为整体淡出，避免底色透过文字。
+        QPixmap layer;
+        QPainter group;
+        auto *target = p;
+        if (!enabled && label && c.nativeControls && !b.rect.isEmpty()) {
+            const auto scale = p->device()->devicePixelRatioF();
+            layer = QPixmap(b.rect.size() * scale);
+            layer.setDevicePixelRatio(scale);
+            layer.fill(Qt::transparent);
+            group.begin(&layer);
+            group.translate(-b.rect.topLeft());
+            group.setFont(p->font());
+            p = &group;
+        }
+        target->save();
         if (!enabled)
-            p->setOpacity(p->opacity() * (c.highContrast ? 0.4 : 0.5));
+            target->setOpacity(target->opacity() * (c.highContrast ? 0.4 : 0.5));
         surface(p, b.rect, radius, bg, c.text, c.highContrast && !flat ? 1 : 0);
-        if (keyboardFocus(&b)) {
-            // Widgets 在按钮边界裁剪绘制，深色底上的焦点线收在控件内。
+        if (keyboardFocus(&b) && !externalFocus(w)) {
             const int inset = c.nativeControls && !primary ? 0 : 2;
             surface(p, b.rect.adjusted(inset, inset, -inset, -inset), radius - inset,
                     Qt::transparent, primary || (checked && c.highContrast) ? fg : c.focus, 2);
@@ -118,7 +134,11 @@ class ThemeBridgeStyle final : public ComplexStyle
             p->setFont(font);
             ComplexStyle::drawControl(CE_PushButtonLabel, &copy, p, w);
         }
-        p->restore();
+        if (group.isActive()) {
+            group.end();
+            target->drawPixmap(b.rect.topLeft(), layer);
+        }
+        target->restore();
     }
 
     void paintNavigation(const QStyleOptionViewItem &item, QPainter *p, const QWidget *w) const
@@ -142,7 +162,9 @@ class ThemeBridgeStyle final : public ComplexStyle
         copy.state &= ~(State_HasFocus | State_Selected | State_MouseOver);
         copy.backgroundBrush = QBrush();
         if (selected)
-            copy.palette.setColor(QPalette::Text, c.selectedText);
+            copy.palette.setColor(QPalette::Text, c.controlSelectedText);
+        else if (copy.palette.text().color() == c.text)
+            copy.palette.setColor(QPalette::Text, c.controlText);
         ComplexStyle::drawControl(CE_ItemViewItem, &copy, p, w);
     }
 
@@ -177,7 +199,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         surface(p, track, c.switchHeight/2, on ? active : idle, c.text, c.highContrast ? 1 : 0);
         p->restore();
         drawKnob(p, knob, on || hover || down ? c.accentText : c.knob, enabled && !c.highContrast);
-        if (keyboardFocus(o))
+        if (keyboardFocus(o) && !externalFocus(w))
             surface(p, track.adjusted(1, 1, -1, -1), c.switchHeight/2 - 1,
                     Qt::transparent, on ? c.accentText : c.focus, 2);
         p->restore();
@@ -390,6 +412,9 @@ public:
                     const QWidget *w = nullptr) const override
     {
         switch (metric) {
+        case PM_FocusFrameHMargin: case PM_FocusFrameVMargin:
+            if (focusFrame && focusFrame == w) return 3;
+            break;
         case PM_IndicatorHeight: case PM_IndicatorWidth:
             if (isSwitch(w))
                 return metric == PM_IndicatorWidth ? colors().switchWidth : colors().switchHeight;
@@ -694,6 +719,22 @@ public:
         const auto &c = colors();
         const auto r = o->rect;
         switch (ce) {
+        case CE_FocusFrame:
+            if (focusFrame && focusFrame == w && focusFrame->widget()) {
+                auto *button = focusFrame->widget();
+                auto rect = r;
+                int radius = c.radius + 2;
+                if (isSwitch(button)) {
+                    QStyleOptionButton option;
+                    option.initFrom(button);
+                    const auto indicator = subElementRect(SE_CheckBoxIndicator, &option, button);
+                    rect = indicator.translated(button->pos() - w->pos()).adjusted(-3, -3, 3, 3);
+                    radius = rect.height() / 2;
+                }
+                surface(p, rect, radius, Qt::transparent, c.focus, 2);
+                return;
+            }
+            break;
         case CE_PushButton: case CE_PushButtonBevel:
             if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(o);
                 b && !(b->features & QStyleOptionButton::CommandLinkButton)) {
@@ -818,7 +859,9 @@ public:
                     copy.state &= ~State_HasFocus;
                 if (!copy.icon.isNull() && ThemeBridgeExtension::symbols(w)) ThemeBridgeSymbols::adapt(copy, p, c);
                 copy.palette.setColor(QPalette::Highlight, c.selected);
-                copy.palette.setColor(QPalette::HighlightedText, c.selectedText);
+                copy.palette.setColor(QPalette::HighlightedText, c.controlSelectedText);
+                if (copy.palette.text().color() == c.text)
+                    copy.palette.setColor(QPalette::Text, c.controlText);
                 return ComplexStyle::drawControl(ce, &copy, p, w);
             }
             break;

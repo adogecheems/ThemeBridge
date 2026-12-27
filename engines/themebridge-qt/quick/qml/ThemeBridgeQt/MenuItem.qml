@@ -10,7 +10,7 @@ Basic.MenuItem {
     horizontalPadding: 10
     icon.width: 16
     icon.height: 16
-    palette.windowText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.selectedText : ThemeBridge.text
+    palette.windowText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
 
     background: Rectangle {
         implicitWidth: 180
