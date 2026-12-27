@@ -60,6 +60,43 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(profile["metrics"], self.builtins.tokens["metrics"])
         self.assertEqual(profile["mix"], {**self.builtins.tokens["mix"], "surface": 29})
 
+    def test_version_one_is_rejected_before_layout_validation_and_skipped_on_reload(self):
+        old = self.data | {"version": 1, "id": "old"}
+        old["palette"] = old.pop("defaults")["palette"]
+        raw = json.dumps(old, indent=2).encode()
+        self.source.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, "version.*不受支持.*2"):
+            save_theme(self.builtins, self.library, self.source)
+        self.assertEqual(self.source.read_bytes(), raw)
+        self.assertFalse(self.library.exists())
+        self.library.mkdir()
+        original = self.library / "old.tbtheme"
+        original.write_bytes(raw)
+        with redirect_stderr(io.StringIO()) as errors:
+            self.save(self.data)
+            catalog = load_themes(self.builtins, self.library)
+        self.assertIn("跳过 old.tbtheme", errors.getvalue())
+        self.assertIn("version 不受支持", errors.getvalue())
+        self.assertIn(FIRST, catalog.styles)
+        self.assertNotIn("user-old-daybreak", catalog.styles)
+        self.assertEqual(original.read_bytes(), raw)
+
+    def test_registration_resolves_defaults_and_only_deploys_explicit_controls(self):
+        sample = json.loads((ROOT / "tests/fixtures/lakeside.tbtheme").read_text())
+        sample["defaults"].update(drawingStyle="native", mix={"hover": 9})
+        variant = sample["variants"]["water"]
+        variant.update(palette={"dark": {"button": "#112233"}}, metrics={"radius": 11})
+        catalog, mist = self.save(sample)
+        water = catalog.profiles["user-lakeside-water"]
+        self.assertEqual(water["version"], 2)
+        self.assertEqual(water["drawingStyle"], "native")
+        self.assertEqual(water["mix"]["hover"], 9)
+        self.assertEqual(water["metrics"]["radius"], 11)
+        self.assertEqual(water["palette"]["dark"]["button"], "#112233")
+        self.assertEqual(water["controls"]["button"]["background"], {"dark": "#314b60", "light": "#b9def5"})
+        self.assertEqual(catalog.profiles[mist]["controls"]["button"]["background"], {"dark": "#314b60"})
+        self.assertNotIn("controls", catalog.profiles["standard"])
+
     def test_conflicts_are_not_overwritten(self):
         self.save(self.data)
         saved = self.library / "harbor.tbtheme"
