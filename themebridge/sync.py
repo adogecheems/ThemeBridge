@@ -48,7 +48,7 @@ def run_loop(app):
             if not active():
                 loop.quit()
             else:
-                app.sync()
+                app.sync(automatic=True)
         except (OSError, RuntimeError, ValueError) as exc:
             print(exc, file=sys.stderr)
         return GLib.SOURCE_REMOVE

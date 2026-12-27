@@ -84,10 +84,18 @@ def stamp(key, files):
     return key + "-" + _digest([key, files])
 
 
-def _directory():
+def cache_root():
     base = xdg("XDG_CACHE_HOME", ".cache") / "themebridge"
-    cache = base / "variants"
-    if base.is_symlink() or cache.is_symlink():
+    # 便携配置可共用 XDG 根。不能把锁或可丢弃的文件放进当前部署目录。
+    runtime = xdg("XDG_DATA_HOME", ".local/share") / "themebridge"
+    if base.is_symlink() or base.resolve().is_relative_to(runtime.resolve()):
+        raise OSError("缓存目录与当前资源冲突")
+    return base
+
+
+def _directory():
+    cache = cache_root() / "variants"
+    if cache.is_symlink():
         raise OSError("缓存路径是符号链接")
     return cache
 
