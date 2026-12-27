@@ -24,7 +24,7 @@ class Catalog:
         self.families = {}
         self._index = {}
 
-    def add_styles(self, family, resolved, prefix="", *, builtin=False):
+    def add_styles(self, theme_id, family, resolved, prefix="", *, builtin=False):
         """先检查全部标识，再一起公布变体及独立的部署参数。"""
         if family in self.families:
             raise ValueError(f"主题名称已存在 “{family}”")
@@ -37,7 +37,8 @@ class Catalog:
                 raise ValueError(f"variants.{variant} 风格标识已存在 {key}")
             title = item["name"]
             variants[key] = title
-            styles[key] = dict(family=family, variant=title, name=f"{family} {title}",
+            styles[key] = dict(theme_id=theme_id, variant_id=variant,
+                               family=family, variant=title, name=f"{family} {title}",
                                description=item.get("description", title))
             profiles[key] = dict(version=VERSION, style=key)
             profiles[key].update((k, v) for k, v in item.items() if k not in ("name", "description"))
@@ -57,6 +58,12 @@ class Catalog:
         self.profiles = catalog.profiles
         self._index = catalog._index
         self.themes = catalog.themes
+
+    def selection(self, style):
+        """按注册时的原始标识生成独立快照，不拆分可能含连字符的命令行标识。"""
+        item = self.styles[style]
+        return dict(theme=item["theme_id"], variant=item["variant_id"], style=style,
+                    profile=deepcopy(self.profiles[style]))
 
     def resolve(self, style=default):
         if style not in self.styles:

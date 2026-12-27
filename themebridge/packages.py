@@ -38,7 +38,7 @@ def register(catalog, data, *, builtin=False):
     prefix = f"user-{theme_id}-"
     if builtin:
         prefix = "" if theme_id == "adwaita" else f"{theme_id}-"
-    return catalog.add_styles(data["name"], resolved, prefix, builtin=builtin)
+    return catalog.add_styles(theme_id, data["name"], resolved, prefix, builtin=builtin)
 
 
 def register_file(catalog, path, *, builtin=False):

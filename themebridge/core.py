@@ -103,6 +103,30 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
     return target
 
 
+def applied_style(state, current, *, catalog=CATALOG):
+    """读取已发布且仍能在主题库中选择的变体。外部 GTK 选择只影响同步。"""
+    if not state:
+        return None
+    if "selection" not in state:
+        # 旧部署保留已记录的选择。仅在没有标识时检查受管入口。
+        style = state.get("style")
+        if style is None and current["gtk-theme"] in state.get("themes", ()):
+            entry = catalog.identify(current["gtk-theme"])
+            return entry[0] if entry else None
+        return style if isinstance(style, str) and style in catalog.styles else None
+    selection = state["selection"]
+    if not isinstance(selection, dict):
+        return None
+    style = selection.get("style")
+    item = catalog.styles.get(style) if isinstance(style, str) else None
+    profile = selection.get("profile")
+    if (item and selection.get("theme") == item["theme_id"]
+            and selection.get("variant") == item["variant_id"]
+            and isinstance(profile, dict) and profile.get("style") == style):
+        return style
+    return None
+
+
 def selected_style(gtk_theme):
     entry = CATALOG.identify(gtk_theme)
     return entry[0] if entry else CATALOG.default
