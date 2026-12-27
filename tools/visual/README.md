@@ -4,42 +4,48 @@
 
 ## 复现
 
-在同一台机器上，先保留一次审核过的结果，再改动源码并重新构建。每次使用新的输出目录。下例只检查标准增强的浅色 1×。
+在同一台机器上，先保留一次审核过的结果，再改动源码并重新构建。每次使用新的输出目录。下例只检查标准的浅色 1×。
 
 ```sh
-tools/check-visual.sh --output build/before --case enhanced --scheme light --scale 1
-tools/check-visual.sh --output build/after --case enhanced --scheme light --scale 1 --baseline build/before
+tools/check-visual.sh --output build/before --case standard --scheme light --scale 1
+tools/check-visual.sh --output build/after --case standard --scheme light --scale 1 --baseline build/before
 ```
 
 打开输出目录中的 `index.html`，按场景、框架、控件、状态和参考类型筛选。左图为参考，中图为实测，右图为差异。点图可看原始物理像素。黑色表示在容差内，红色至黄色表示差异由小到大。失败项排在最前。命令行退出码非零时还应查看 `results.json` 中的 `errors` 和对应的 `probe.log`。整份结果可离线复制，包含主题文件和本次使用的历史参考图。
 
 每张图单独统计 RGB 三通道最大绝对差。某个像素任一通道的差值大于 `--tolerance` 才计入差异像素数，默认容差为 1。对照按以下规则判定。
 
-- **原生参考**　各框架与同一强调色、明暗、缩放和对比度下的原生 libadwaita 对照。默认只量化差异，允许字体光栅化、变体尺寸和主题配色有设计差别。设置 `--native-limit 0` 可要求每张图均与原生一致，也可指定容许的物理像素数。
+- **官方原图**　未加载主题的 libadwaita 窗口为独立参考，普通模式位于 `native/adw/`，高对比度位于 `contrast/adw/`。同一套控件在独立进程加载实际叠加样式，分别保存在各场景的 `libadwaita/`。检查叠加参数是否符合变体、CSS 解析是否成功，并查询 GTK 的 `tb_profile_loaded` 标记，只有加载主题的窗口才应能查到。标准、标准副本及高对比度的每一帧要求逐像素相同，`--tolerance` 和 `--native-limit` 不能放宽。
+- **变体范围**　柔和与染色的标题栏、工具栏、侧栏、选中行和选中切换按钮应有变化。柔和另检查独立按钮和输入框，染色另检查标签页。这些画布标作“应有差异”。其他控件必须与官方原图完全一致，染色布局还需与原生实测尺寸一致。对照仅判定变化范围，颜色是否合适、轮廓是否正确仍需查看原图。
+- **隔离预览**　加 `--apply` 后，在临时用户目录中用命令行应用正常主题并关闭同步，检查主题名、链接、GTK 导入和 Qt 环境文件。先应用再开启高对比度。应用后的 libadwaita 由 GTK 自动加载用户样式，探针不再注册提供者。采集结果位于 `applied-场景名/`，逐像素对比预览并执行恢复。成功恢复的场景记录在 `results.json` 的 `deployments`。不应用故障注入和 `drawings` 场景。
+- **原生参考**　各框架与同一强调色、明暗、缩放和对比度下的原生 libadwaita 对照。默认只量化差异，允许字体光栅化、变体尺寸和主题配色有设计差别。设置 `--native-limit 0` 可要求每张图均与原生一致，也可指定容许的物理像素数。另为各框架的常规内置场景保留同变体 libadwaita 对照，供人工复核尺寸、形状和颜色。
 - **历史基线**　指定 `--baseline` 后，逐张比较同一框架和场景，包括原生参考。任何超出通道容差的像素都会使检查失败。工具拒绝有采集错误或超限记录的基线。基线可覆盖更多场景，缺少本次场景、画布尺寸错误、透明或空白图均报错。
-- **同样式参考**　内置主题与改名副本、正常海港与修复后的海港、Qt 配置异常与标准增强须一致。回退结果还必须与插件或 CSS 探测一致。基线或同样式检查通过并不代表各框架已经与原生完全一致。
+- **同样式参考**　内置主题与改名副本、正常海港与修复后的海港、Qt 配置异常与标准须一致。回退结果还必须与插件或 CSS 探测一致。基线或同样式检查通过并不代表各框架已经与原生完全一致。
 
 ## 场景
 
-默认在青色、明暗两种模式及 1×、2× 下运行 `standard enhanced soft contrast fallback`。可用 `--accent blue teal` 等组合从九种系统强调色中选择。以下命令加入副本与更多回退检查。
+默认在青色、明暗两种模式及 1×、2× 下运行 `standard soft enhanced contrast fallback`。可用 `--accent blue teal` 等组合从九种系统强调色中选择。`--framework` 可筛选框架，始终保留 libadwaita 对照。加 `--normal-only` 时所有框架仅采集常态，适合快速检查九色，完整交互另测。以下命令加入副本与更多回退检查。
 
 ```sh
+tools/check-visual.sh --output build/visual-colors --case standard soft enhanced --normal-only \
+  --accent blue teal green yellow orange red pink purple slate
+tools/check-visual.sh --output build/visual-adw --case standard soft enhanced --framework libadwaita --apply
 tools/check-visual.sh --output build/visual-all --case copies contrast fallback profiles
 tools/check-visual.sh --output build/visual-drawings --case drawings --require-fields
 ```
 
 | 场景组 | 实测内容 |
 |---|---|
-| `standard`、`enhanced`、`soft` | 分别检查标准、标准增强、柔和 |
+| `standard`、`enhanced`、`soft` | 分别检查标准、染色、柔和 |
 | `copies` | 按 TB-33 改名导入三种变体，并采集同一套内置变体作参考 |
-| `contrast` | 开启高对比度。Qt 请求标准增强。GTK 3 使用 HighContrast 或 HighContrastInverse，GTK 4 使用 Default 和更高对比度，原生 libadwaita 读隔离的无障碍设置 |
+| `contrast` | 三个变体均开启高对比度。Qt 回退到标准，并报告 `high-contrast`。GTK 3 使用 HighContrast 或 HighContrastInverse，GTK 4 使用 Default 和更高对比度，原生 libadwaita 读隔离的无障碍设置 |
 | `fallback` | 按 TB-39 先采集海港晨潮，再移走 Qt 配置和 GTK 3 样式表，向 GTK 4 样式表追加一条无效声明。分别检查 Qt 回退、GTK 3 回退到系统 Adwaita、GTK 4 解析失败。恢复原文件后重测 |
 | `profiles` | 海港的 Qt 配置依次损坏、深色墨色无效、版本不兼容、标识不符，再开启高对比度覆盖损坏的配置，最后恢复。GTK 样式表保持正常 |
 | `drawings` | 单独采集搜索框常态，检查绘制标识、未知标识回退及不支持的效果，详见下文 |
 
 ### 同参数的绘制风格
 
-`drawings` 使用同一份柔和尺寸和混色参数，统一调整按钮底色以便区分半透明搜索框。导入的 `drawings.tbtheme` 含四个变体，分别指定 `standard`、`enhanced`、`soft` 和未知的 `future`。每个框架各用自己的搜索框作参考。与常规场景不同，此处的 libadwaita 加载实际叠加样式。每组只采一张搜索框，不影响其他场景的 21 帧。
+`drawings` 使用同一份柔和尺寸和混色参数，统一调整按钮底色以便区分半透明搜索框。导入的 `drawings.tbtheme` 含四个变体，分别指定 `standard`、`enhanced`、`soft` 和未知的 `future`。每个框架各用自己的搜索框作参考。每组只采一张搜索框。这里比较的是原有的绘制模板标识，与内置变体新用的 `native`、`relaxed`、`tinted` 分开验证。
 
 - 标准增强须与标准有差异。GTK 及 libadwaita 的搜索框固定宽 224，实测图标距左侧从标准增强的 9 逻辑像素增至柔和的 13 逻辑像素。Qt 不支持 `search.inset`，柔和应与标准增强相同。“应有差异”对照在容差内没有差异时判为失败。
 - `future` 须与标准增强同图。Qt 5/6 Widgets 与 Quick 还需报告 `unknown-drawing-style`，保留变体标识，整份主题无回退。
@@ -47,9 +53,9 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 
 ### 控件与隔离
 
-沿用[阅读清单](../../themebridge/samples/)的实际控件、主按钮标记和开关属性，用 256 像素宽的窄窗将各控件放在独立的 72 像素高的行中。按钮宽 112，高度随样式变化。滑块行内容宽 224，值为 50%，保留样例轨道两端的留白。开关使用自然尺寸。每组采集普通按钮、主按钮、滑块和开启的开关各自的常态、悬停、按下、Tab 焦点、禁用，再加开关关闭，共 21 张。2× 直接绘制 512 × 144 像素，不重新缩放。实测相同的状态仍保留独立截图。
+沿用[阅读清单](../../themebridge/samples/)的实际控件、主按钮标记和开关属性，用 256 像素宽的窄窗将各控件放在独立的 72 像素高的行中。按钮宽 112，高度随样式变化。滑块行内容宽 224，值为 50%，保留样例轨道两端的留白。开关使用自然尺寸。每组采集普通按钮、主按钮、滑块和开启的开关各自的常态、悬停、按下、Tab 焦点、禁用，再加开关关闭，共 21 张。各框架另采集输入框、选中行和选中切换按钮的常态、悬停、按下。GTK 系列额外检查标题栏、工具栏、导航侧栏、标签页、菜单栏、表头、滚动条、连体按钮、导航选中行与标签页的交互。GTK 4 和 libadwaita 还检查最小化、最大化、关闭按钮的原生反馈。GTK 3 每组 42 张，GTK 4 和 libadwaita 各 49 张，各 Qt 端 30 张。2× 直接绘制 512 × 144 像素，不重新缩放。实测相同的状态仍保留独立截图。
 
-启动器清空继承的显示和主题环境，使用临时 HOME、XDG 目录和键文件 GSettings，字体固定为 Adwaita Sans 11，关闭动画。沿用预览的 `prepare_theme` 和插件路径。GTK 用 XTest 向专用 Xvfb 发送输入，在绘制完成后捕获探针自己的窗口内容。Qt 用 Test 输入和 offscreen 平台，Quick 使用软件渲染。原生参考不导入增强规则。GTK 3 的明暗字段取自主题名，缺失时以 CSS 诊断和截图为准。仅检查隔离预览和临时部署故障，未覆盖真实登录、Wayland 合成、动画过程或完整阅读清单布局。整窗与选区继续用[现有运行时检查](../BUILD.md#运行时验证)。
+启动器清空继承的显示和主题环境，使用临时 HOME、XDG 目录和键文件 GSettings，字体固定为 Adwaita Sans 11，关闭动画。沿用预览的 `prepare_theme` 和插件路径。GTK 用 XTest 向专用 Xvfb 发送输入，在绘制完成后捕获探针自己的窗口内容。Qt 用 Test 输入和 offscreen 平台，Quick 使用软件渲染。原生参考不导入主题叠加规则。GTK 3 的明暗字段取自主题名，缺失时以 CSS 诊断和截图为准。隔离应用仍手动传入 Qt 插件路径和测试字体，未覆盖真实登录、Wayland 合成、动画过程或完整阅读清单布局。整窗与选区继续用[现有运行时检查](../BUILD.md#运行时验证)。
 
 ### 后续联测
 

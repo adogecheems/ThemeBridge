@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """由 tools/check-visual.sh 在临时用户目录和独立 Xvfb 中启动。"""
 import argparse
+from contextlib import contextmanager
 from itertools import product
 import json
 import os
@@ -13,10 +14,12 @@ import sys
 import cairo
 
 from themebridge import core
+from themebridge.custom_gtk import render_tokens
 from themebridge.engines import QT_STYLE
 from themebridge.preview import SAMPLES
-from .cases import DEFAULT, GROUPS, drawing_theme, inject, scenarios
-from .compare import FRAMES, difference, read_image, search_inset
+from themebridge.integration import DesktopIntegration
+from .cases import DEFAULT, GROUPS, VARIANTS, drawing_theme, inject, scenarios
+from .compare import frames, difference, read_image, search_inset
 from .report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +37,7 @@ def compile_probes(home):
                         "-o", home / f"qt{version}", *shlex.split(flags)], check=True)
 
 
-def prepare(home, root):
+def prepare(home, root, frameworks):
     if not (home.parent == BUILD and home.name.startswith(".visual-")
             and os.environ.get("GSETTINGS_BACKEND") == "keyfile"
             and Path(os.environ["XDG_DATA_HOME"]) == home / "data"
@@ -52,7 +55,8 @@ def prepare(home, root):
         shutil.copyfile(path, root / path.name)
     core.import_theme(copy)
     core.import_theme(root / "harbor.tbtheme")
-    compile_probes(home)
+    if set(frameworks).intersection(("qt5", "qt6", "quick")):
+        compile_probes(home)
 
 
 def settings(home, accent, dark, theme, contrast):
@@ -69,6 +73,34 @@ enable-animations=false
 [org/gnome/desktop/a11y/interface]
 high-contrast={str(contrast).lower()}
 """)
+
+
+@contextmanager
+def deployment(home, scene, accent, dark):
+    # 由独立进程读取最新键文件。复用同一进程会缓存上一场景的 GSettings。
+    app = DesktopIntegration(None)
+    cli = app.executable
+    folder = home / "data/themes" / core.theme_name(accent, dark, scene.style)
+
+    def theme():
+        return subprocess.check_output(["gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"],
+                                       text=True).strip()
+
+    settings(home, accent, dark, "Default", False)
+    subprocess.run([cli, "apply", "--no-sync", "--style", scene.style], check=True)
+    try:
+        if (not folder.is_symlink() or theme() != repr(folder.name)
+                or app.css.read_text() != app.css_block(scene.style)
+                or app.environment.read_text() != app.files(False)[app.environment]):
+            raise ValueError(f"{folder.name} 的主题路径、样式导入或环境配置错误")
+        if scene.contrast:
+            settings(home, accent, dark, folder.name, True)
+        yield folder
+    finally:
+        subprocess.run([cli, "restore"], check=True)
+        if (theme() != "'Default'" or folder.is_symlink() or app.css.exists()
+                or app.environment.exists() or app.integrated):
+            raise ValueError(f"{folder.name} 未完整恢复")
 
 
 def prepare_drawings(root):
@@ -96,19 +128,31 @@ def prepare_drawings(root):
     return forecasts
 
 
-def run_probe(home, framework, dest, case, accent, dark, scale, folder):
+def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only):
     dest.mkdir(parents=True)
-    env = dict(os.environ, XDG_DATA_DIRS=f"{core.BUNDLE}:/usr/local/share:/usr/share")
+    env = os.environ.copy()
+    if not applied:
+        env.update(XDG_DATA_DIRS=f"{core.BUNDLE}:/usr/local/share:/usr/share", XDG_DATA_HOME=str(home / "preview"))
+    if normal_only:
+        env["TB_VISUAL_NORMAL_ONLY"] = "1"
     if case.drawing:
-        env["TB_VISUAL_SEARCH"] = str(folder / "gtk-4.0/accent-widgets.css")
+        env["TB_VISUAL_SEARCH"] = "1"
+    if framework == "libadwaita":
+        if applied:
+            # 实际应用从用户 gtk.css 导入统一入口。禁止探针再添加自己的 provider。
+            env["TB_VISUAL_DEPLOYED"] = "1"
+            folder = folder.parent / core.theme_name("blue", False, case.style)
+        if (folder / "gtk-4.0/tokens.css").read_text() != render_tokens(core.CATALOG.profiles[case.style]):
+            raise ValueError(f"{folder.name} 的叠加参数与请求的变体不符")
+        env["TB_VISUAL_OVERLAY"] = str(folder / "gtk-4.0/accent-widgets.css")
     info = {}
     with (dest / "probe.log").open("w") as log:
         def run(cmd):
-            return subprocess.check_output(cmd, text=True, env=env, stderr=log, timeout=45).strip()
+            return subprocess.check_output(cmd, text=True, env=env, stderr=log, timeout=90).strip()
 
-        if framework in ("gtk3", "gtk4", "adw"):
+        if framework in ("gtk3", "gtk4", "adw", "libadwaita"):
             env["GDK_SCALE"] = str(scale)
-            if framework == "adw":
+            if framework in ("adw", "libadwaita"):
                 env["ADW_DEBUG_ACCENT_COLOR"] = accent
             elif case.contrast:
                 system = "HighContrastInverse" if dark else "HighContrast"
@@ -140,33 +184,39 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
             if kind == "baseline":
                 (root / target).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(args.baseline / path, root / target)
-            metrics = difference(actual, read_image(root / target, scale), root / diff, args.tolerance)
+            tolerance = 0 if kind in ("official", "preview") else args.tolerance
+            metrics = difference(actual, read_image(root / target, scale), root / diff, tolerance)
         except (OSError, ValueError, cairo.Error) as exc:
             data["errors"].append(f"{path} 与 {target} 对照失败，{exc}")
             continue
-        limit = args.native_limit if kind == "native" else 0
+        limit = {"native": args.native_limit, "variant": None}.get(kind, 0)
         failed = (metrics["changed"] == 0 if kind == "distinct" else
                   limit is not None and metrics["changed"] > limit)
         data["comparisons"].append(dict(case=str(case_id), framework=framework,
                                         control=control, state=state, kind=kind, actual=str(path),
-                                        reference=str(target), diff=str(diff), failed=failed, **metrics))
+                                        reference=str(target), diff=str(diff), tolerance=tolerance, failed=failed, **metrics))
         if failed:
             print(f"超限 {path} 对照 {target}，差异 {metrics['changed']} 像素", file=sys.stderr)
 
 
-def measure(args, data, home, scene, group, framework, folder, accent, dark, scale):
-    case_id = group / scene.name
-    reference = group / ("contrast" if scene.contrast else "enhanced") / "adw"
-    label = "libadwaita" if scene.drawing and framework == "adw" else framework
-    dest = reference if label == "adw" else case_id / label
+def measure(args, data, home, scene, group, framework, folder, accent, dark, scale, *, applied=False):
+    case_id = group / ("applied-" + scene.name if applied else scene.name)
+    reference = group / ("contrast" if scene.contrast else "native") / "adw"
+    dest = reference if framework == "adw" else case_id / framework
     if framework == "adw" and str(dest) in data["probes"]:
         return
     try:
-        info = run_probe(home, framework, args.output / dest, scene, accent, dark, scale, folder)
+        info = run_probe(home, framework, args.output / dest, scene, accent, dark, scale, folder, applied,
+                         args.normal_only)
         data["probes"][str(dest)] = info
         expected = scene.expected(framework, folder.name, dark,
                                   fields=args.require_fields or "validationField" in info)
-        if scene.drawing and framework in ("adw", "gtk3", "gtk4"):
+        if framework == "libadwaita":
+            expected["overlay"] = core.theme_name("blue", False, scene.style) if applied else folder.name
+            native = data["probes"].get(str(reference))
+            if native and not scene.drawing and (scene.contrast or scene.style in ("standard", "enhanced")):
+                expected["geometry"] = native["geometry"]
+        if scene.drawing and framework in ("libadwaita", "gtk3", "gtk4"):
             image = read_image(args.output / dest / "search-normal.png", scale)
             info["searchInset"] = search_inset(image, scale)
             if scene.drawing != "standard":
@@ -177,20 +227,25 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
         data["errors"].append(f"{dest} 采集失败，详见 {dest}/probe.log，{exc}")
         return
 
-    for control, state in ([("search", "normal")] if scene.drawing else FRAMES):
+    for control, state in frames(framework, scene.drawing, normal_only=args.normal_only):
         filename = f"{control}-{state}.png"
         references = {}
         if scene.drawing:
-            if pair := scene.drawing_reference(framework):
+            if pair := scene.drawing_reference("adw" if framework == "libadwaita" else framework):
                 kind, target = pair
-                references[kind] = group / target / label / filename
+                references[kind] = group / target / framework / filename
         elif framework != "adw":
-            references["native"] = reference / filename
+            kind = scene.libadwaita_reference(control) if framework == "libadwaita" else "native"
+            references[kind] = reference / filename
+            if framework != "libadwaita" and scene.style in VARIANTS and not scene.contrast:
+                references["variant"] = case_id / "libadwaita" / filename
+            if applied:
+                references["preview"] = group / scene.name / framework / filename
             equivalent = scene.reference(framework)
             if equivalent:
                 references["equivalent"] = group / equivalent / framework / filename
         try:
-            compare_frame(args, data, dest / filename, dest.parent, label, control, state, scale, references)
+            compare_frame(args, data, dest / filename, dest.parent, framework, control, state, scale, references)
         except (OSError, ValueError, cairo.Error) as exc:
             data["errors"].append(f"{dest}/{filename} 对照失败，{exc}")
 
@@ -207,11 +262,11 @@ def baseline_commit(root):
 def check(args):
     home = Path.home()
     previous = baseline_commit(args.baseline) if args.baseline else None
-    prepare(home, args.output)
+    prepare(home, args.output, args.framework)
     data = dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
-                comparisons=[], baselineCommit=previous)
+                comparisons=[], deployments=[], normalOnly=args.normal_only, baselineCommit=previous)
     if "drawings" in args.case:
         data["drawings"] = prepare_drawings(args.output)
     for accent, mode, scale in dict.fromkeys(product(args.accent, args.scheme, args.scale)):
@@ -219,11 +274,21 @@ def check(args):
         dark = mode == "dark"
         for scene in scenarios(args.case):
             print(f"采集 {group / scene.name}", flush=True)
-            folder = core.prepare_theme(core.BUNDLE, home / "data", accent, dark, scene.style)
+            folder = core.prepare_theme(core.BUNDLE, home / "preview", accent, dark, scene.style)
             settings(home, accent, dark, folder.name, scene.contrast)
-            with inject(scene, folder, home / "data"):
-                for framework in ("adw", *core.FRAMEWORKS):
+            with inject(scene, folder, home / "preview"):
+                frameworks = list(dict.fromkeys(("libadwaita", *args.framework)))
+                if not scene.drawing:
+                    frameworks.insert(0, "adw")
+                for framework in frameworks:
                     measure(args, data, home, scene, group, framework, folder, accent, dark, scale)
+            if args.apply and not (scene.fault or scene.drawing):
+                with deployment(home, scene, accent, dark) as deployed:
+                    for framework in frameworks:
+                        if framework != "adw":
+                            measure(args, data, home, scene, group, framework, deployed, accent, dark, scale,
+                                    applied=True)
+                data["deployments"].append(str(group / scene.name))
     (args.output / "results.json").write_text(json.dumps(data, ensure_ascii=False, indent=2))
     write_report(args.output, data)
     failed = sum(row["failed"] for row in data["comparisons"])
@@ -241,6 +306,10 @@ def main():
     parser.add_argument("--accent", nargs="+", choices=core.ACCENTS, default=["teal"], help="强调色")
     parser.add_argument("--scheme", nargs="+", choices=["light", "dark"], default=["light", "dark"])
     parser.add_argument("--scale", nargs="+", type=int, choices=[1, 2], default=[1, 2])
+    targets = ("libadwaita", *core.FRAMEWORKS)
+    parser.add_argument("--framework", nargs="+", choices=targets, default=targets, help="始终采集 libadwaita 参考")
+    parser.add_argument("--normal-only", action="store_true", help="只采集常态，用于多种强调色的快速检查")
+    parser.add_argument("--apply", action="store_true", help="另用隔离配置应用、采集并恢复正常主题")
     parser.add_argument("--baseline", type=Path, help="同环境上次通过的输出目录")
     parser.add_argument("--require-fields", action="store_true", help="强制要求 TB-40 的 Qt 校验字段")
     parser.add_argument("--native-limit", type=int, help="每图允许偏离原生的物理像素数，默认只记录")
