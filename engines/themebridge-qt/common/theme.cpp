@@ -198,9 +198,15 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.sidebarSelected = mix(c.sidebar, c.navigation.selected, qRound(100 * c.navigation.selected.alphaF()));
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     // The normal Adwaita button already contains about 10% foreground.
-    c.buttonHover = mix(c.button, c.nativeControls && !highContrast ? foreground : c.text,
-                        c.nativeControls && !dark && !highContrast ? 5 : 6);
-    c.buttonPressed = mix(c.button, c.nativeControls && !highContrast ? foreground : c.text, 22);
+    const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;
+    const int hoverPercent = c.nativeControls && !dark && !highContrast ? 5 : 6;
+    c.buttonHover = mix(c.button, tint, hoverPercent);
+    c.buttonPressed = mix(c.button, tint, 22);
+    // 普通按钮独用这组状态色，输入框、工具按钮和组合框继续取共享色板。
+    c.pushButton = !highContrast && colors.buttonBackground >= 0
+        ? QColor::fromRgb(colors.buttonBackground) : c.button;
+    c.pushButtonHover = mix(c.pushButton, tint, hoverPercent);
+    c.pushButtonPressed = mix(c.pushButton, tint, 22);
     return c;
 }
 
@@ -348,7 +354,7 @@ void ThemeBridgeTheme::refresh()
     }
     if (current.variant == next.variant && current.styleId == next.styleId
         && current.requestedTheme == next.requestedTheme && current.fallbackReason == next.fallbackReason
-        && current.validationField == next.validationField
+        && current.validationField == next.validationField && current.pushButton == next.pushButton
         && current.requestedDrawingStyle == next.requestedDrawingStyle
         && current.duration == next.duration && current.highContrast == next.highContrast)
         return;
