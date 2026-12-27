@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
 #include <QProcess>
@@ -107,6 +108,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QGuiApplication> app;
     std::unique_ptr<QProgressBar> bar;
     std::unique_ptr<QPushButton> button;
+    std::unique_ptr<QLineEdit> field;
     std::unique_ptr<QListWidget> card;
     std::unique_ptr<QListWidget> reading;
     QStyle *style = nullptr;
@@ -131,6 +133,8 @@ int main(int argc, char **argv)
         small.setPixelSize(10);
         button->setFont(small);
         button->show();
+        field = std::make_unique<QLineEdit>();
+        field->resize(120, 40);
         card = std::make_unique<QListWidget>(button.get());
         card->setProperty("themeBridgeCard", true);
         card->addItem("Test");
@@ -153,6 +157,9 @@ int main(int argc, char **argv)
             width: 200
             height: 40
             Button { id: sample; visible: false; text: "OK"; font.pixelSize: 10 }
+            TextField { id: field; visible: false }
+            SearchField { id: search; visible: false }
+            TextArea { id: editor; visible: false }
             Frame {
                 id: card
                 visible: false
@@ -195,6 +202,11 @@ int main(int argc, char **argv)
             readonly property bool contrast: ThemeBridge.highContrast
             readonly property int duration: ThemeBridge.duration
             readonly property color surface: meter.palette.window
+            readonly property color ordinary: sample.background.color
+            readonly property color entry: field.background.color
+            readonly property color searchFill: search.background.color
+            readonly property color document: editor.background.color
+            readonly property color cardFill: card.background.color
             readonly property color primary: ThemeBridge.primary
             readonly property color primaryHover: ThemeBridge.primaryHover
             readonly property color primaryPressed: ThemeBridge.primaryPressed
@@ -234,16 +246,27 @@ int main(int argc, char **argv)
         const auto &source = contrast ? styles[0] : profile;
         const auto &colors = dark ? source.dark : source.light;
         const QColor accent = QColor::fromRgb(colors.fixed && !contrast ? colors.accent : preset.fill);
-        const QColor window = QColor::fromRgb(colors.window);
+        const QColor windowBase = QColor::fromRgb(colors.window);
         const QColor base = QColor::fromRgb(colors.base);
         const QColor view = QColor::fromRgb(colors.view);
         const bool tinted = QLatin1String(source.drawingStyle) == "tinted";
+        const int windowTint = tinted ? 6 : QLatin1String(source.drawingStyle) == "relaxed" ? 2 : 0;
+        // 以 GTK 实际绘制的 16 位通道高字节为准。
+        const auto channel = [=](double a, double b) {
+            return qRound((a + (b - a) * windowTint / 100.0) * 65535) >> 8;
+        };
+        const QColor window(channel(windowBase.redF(), accent.redF()),
+                            channel(windowBase.greenF(), accent.greenF()),
+                            channel(windowBase.blueF(), accent.blueF()));
+        const QColor shade(0, 0, 6);
+        const QColor normal = !windowTint ? QColor::fromRgb(colors.button)
+                                          : dark ? tint(window, Qt::white, 10) : tint(window, shade, 8);
         const QColor cardColor = dark ? QColor("#333337") : base;
-        const QColor toolbar = tint(window, accent, source.surface);
+        const QColor toolbar = tint(windowBase, accent, source.surface);
         const QColor tabBar = tinted ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
-        const QColor sidebar = tint(dark ? base : tint(window, QColor(0, 0, 6), 6), accent, source.surface);
-        const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(window, QColor(0, 0, 6), 80);
+        const QColor sidebar = tint(dark ? base : tint(windowBase, shade, 6), accent, source.surface);
+        const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
         const int duration = animate ? 120 : 0;
         QElapsedTimer timer;
         timer.start();
@@ -258,13 +281,13 @@ int main(int argc, char **argv)
             };
             const auto p = bar ? bar->palette() : app->palette();
             check("palette window", p.window().color(), window);
+            check("palette button", p.button().color(), normal);
+            check("palette view", p.base().color(), view);
             check("palette text", p.windowText().color(), text);
             check("dark headings", contrastRatio(p.dark().color(), p.brightText().color()) >= 4.5, true);
             if (!contrast) {
                 check("palette highlight", p.highlight().color(), accent);
-                check("palette view", p.base().color(), QColor::fromRgb(colors.view));
                 check("palette base", p.light().color(), QColor::fromRgb(colors.base));
-                check("palette button", p.button().color(), QColor::fromRgb(colors.button));
                 check("palette border", p.mid().color(), QColor::fromRgb(colors.border));
                 check("palette muted", p.placeholderText().color(), QColor::fromRgb(colors.muted));
                 const auto ink = colors.fixed ? colors.ink : (dark ? preset.dark : preset.light);
@@ -287,8 +310,14 @@ int main(int argc, char **argv)
                       QString::fromLatin1(source.drawingStyle));
                 QStyleOptionButton primary;
                 primary.initFrom(button.get());
-                primary.features = QStyleOptionButton::DefaultButton;
+                primary.text = button->text();
                 primary.state = QStyle::State_Enabled;
+                check("widget button", controlPixel(*button, QStyle::CE_PushButtonBevel, primary, window), normal);
+                for (bool search : {false, true}) {
+                    field->setProperty("themeBridgeSearch", search);
+                    check(search ? "widget search" : "widget field", filledPixel(field->grab().toImage()), normal);
+                }
+                primary.features = QStyleOptionButton::DefaultButton;
                 check("widget primary", controlPixel(*button, QStyle::CE_PushButtonBevel, primary, window),
                       p.highlight().color());
                 for (const QStyle::State state : {QStyle::State_None, QStyle::State_MouseOver, QStyle::State_Sunken}) {
@@ -316,7 +345,9 @@ int main(int argc, char **argv)
                 }
                 check("widget duration", style->styleHint(QStyle::SH_Widget_Animation_Duration), duration);
                 check("widget animations", bool(style->styleHint(QStyle::SH_Widget_Animate)), animate);
-                check("widget fill", filledPixel(bar->grab().toImage()), p.highlight().color());
+                const auto image = bar->grab().toImage();
+                check("widget fill", filledPixel(image), p.highlight().color());
+                check("widget window pixel", image.pixelColor(2, 2), window);
             } else {
                 check("explicit link color", p.color(QPalette::LinkVisited), customLink);
             }
@@ -339,11 +370,16 @@ int main(int argc, char **argv)
             check("Quick contrast", quick->property("contrast").toBool(), contrast);
             check("Quick duration", quick->property("duration").toInt(), duration);
             check("Quick window", quick->property("surface").value<QColor>(), window);
+            check("Quick button", quick->property("ordinary").value<QColor>(), normal);
+            check("Quick field", quick->property("entry").value<QColor>(), normal);
+            check("Quick search", quick->property("searchFill").value<QColor>(), normal);
+            check("Quick editor", quick->property("document").value<QColor>(), view);
+            // lighter() 会保留高于 8 位的精度，按实际输出的 RGBA 逐通道核对。
+            check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());
             check("Quick text", quick->property("foreground").value<QColor>(), text);
             const auto primary = quick->property("primary").value<QColor>();
             const auto selection = quick->property("selection").value<QColor>();
             const auto selectionText = quick->property("selectionText").value<QColor>();
-            const QColor shade(0, 0, 6);
             if (contrast) {
                 for (const auto role : {"primary", "primaryHover", "primaryPressed"})
                     check(role, contrastRatio(quick->property(role).value<QColor>(), Qt::white) >= 7, true);
@@ -386,7 +422,6 @@ int main(int argc, char **argv)
             check("Quick held row", closeColor(quick->property("heldFill").value<QColor>(),
                   selectedOn(window, tinted ? 46 : 39)), true);
             check("Quick neutral press", qRound(quick->property("pressed").value<QColor>().alphaF() * 100), 16);
-            const auto normal = QColor::fromRgb(colors.button);
             check("Quick button hover", quick->property("buttonHover").value<QColor>(), tint(normal, feedback, !dark && !contrast ? 5 : 6));
             check("Quick button press", quick->property("buttonPressed").value<QColor>(), tint(normal, feedback, 22));
             for (const auto &background : {view, base, sidebar})
@@ -398,7 +433,9 @@ int main(int argc, char **argv)
                 check("trough contrast", contrastRatio(primary, quick->property("trough").value<QColor>()) >= 3, true);
                 check("track contrast", contrastRatio(primary, quick->property("track").value<QColor>()) >= 3, true);
             }
-            check("Quick fill", filledPixel(quick->grabWindow()), contrast ? primary : accent);
+            const auto image = quick->grabWindow();
+            check("Quick fill", filledPixel(image), contrast ? primary : accent);
+            check("Quick window pixel", image.pixelColor(2, 2), window);
 #endif
             if (errors.isEmpty())
                 return;

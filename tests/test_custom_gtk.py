@@ -46,6 +46,36 @@ class GtkProfileTests(unittest.TestCase):
         self.assertNotIn("--view-bg-color:", css)
         self.assertEqual(css.count("prefers-contrast: no-preference"), 2)
 
+    def test_window_tint_is_derived_once_and_respects_each_palette(self):
+        catalog = load_catalog(ROOT)
+        for style, percent in (("soft", 2), ("enhanced", 6)):
+            profile = catalog.profiles[style]
+            with self.subTest(style=style):
+                css = render_tokens(profile)
+                window_mix = f"var(--accent-bg-color) {percent}%, var(--window-bg-color)"
+                self.assertEqual(css.count(window_mix), 2)
+                self.assertEqual(css.count("--card-bg-color: #333337;"), 1)
+                self.assertNotIn("--window-bg-color:", css)
+                for dark in (False, True):
+                    self.assertIn(f"mix(@window_bg_color, @accent_bg_color, {percent / 100})",
+                                  gtk3_overrides(profile, dark))
+
+        data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+        data["defaults"]["palette"]["light"]["window"] = "#edeeef"
+        data["defaults"]["palette"]["dark"]["base"] = "#30313a"
+        data["variants"]["soft"]["mix"]["surface"] = 10
+        register(catalog, {**data, "name": "窗底", "id": "canvas"})
+        profile = catalog.profiles["user-canvas-soft"]
+        light, dark = render_tokens(profile).split("prefers-color-scheme: dark")
+        self.assertIn("--window-bg-color: #edeeef", light)
+        self.assertNotIn("window.background", light)
+        self.assertIn("var(--accent-bg-color) 4%, var(--window-bg-color)", dark)
+        self.assertIn("--card-bg-color: #30313a", dark)
+        self.assertNotIn("#333337", dark)
+        self.assertNotIn("window.background", gtk3_overrides(profile, False))
+        self.assertIn("mix(@window_bg_color, @accent_bg_color, 0.04)", gtk3_overrides(profile, True))
+        self.assertIn("@define-color card_bg_color #30313a", gtk3_overrides(profile, True))
+
     def test_native_copy_only_changes_requested_metrics_and_states(self):
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")

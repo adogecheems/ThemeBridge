@@ -16,7 +16,7 @@ from tools.visual import compare
 from tools.visual.cases import GROUPS, scenarios
 
 STYLES = {scene.name: scene.style for scene in scenarios(GROUPS)}
-OTHER_KINDS = ("native", "official", "variant", "preview", "equivalent", "distinct")
+OTHER_KINDS = ("native", "official", "canvas", "variant", "preview", "equivalent", "distinct")
 
 
 def expected_frames(framework):

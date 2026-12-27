@@ -304,7 +304,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
         const bool current = title->titleBarState & Qt::WindowActive;
         const auto rect = title->rect;
         p->setClipRect(rect, Qt::IntersectClip);
-        surface(p, rect.adjusted(0, 0, 0, c.compactRadius), c.compactRadius, current ? c.header : c.window);
+        surface(p, rect.adjusted(0, 0, 0, c.compactRadius), c.compactRadius, current ? c.header : c.windowBase);
         p->fillRect(rect.left(), rect.bottom(), rect.width(), 1, c.border);
         if (show(SC_TitleBarLabel)) {
             auto font = p->font();

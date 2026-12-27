@@ -31,6 +31,18 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
                   channel(base.blue(), tint.blue()));
 }
 
+QColor windowFill(const QColor &base, const QColor &accent, int percent)
+{
+    // GTK 先把混色结果量化到 16 位，再取高 8 位绘制。直接四舍五入到
+    // 8 位会让半透明按钮在这层底色上再次舍入，通道误差累积到 2。
+    const auto channel = [percent](int a, int b) {
+        const int value = a * (100 - percent) + b * percent;
+        return ((value * 257 + 50) / 100) >> 8;
+    };
+    return QColor(channel(base.red(), accent.red()), channel(base.green(), accent.green()),
+                  channel(base.blue(), accent.blue()));
+}
+
 QColor overlay(QColor color, int percent)
 {
     color.setAlphaF(qBound(0, percent, 100) / 100.0);
@@ -76,11 +88,6 @@ void resolveDrawing(ThemeBridgeColors &c)
     }
     c.tinted = !c.highContrast && c.drawingStyle == "tinted";
     c.nativeControls = c.tinted || c.drawingStyle == "native" || c.drawingStyle == "relaxed";
-    c.search = c.button;
-    if (!c.highContrast && !c.nativeControls && c.drawingStyle != "standard") {
-        c.search = c.text;
-        c.search.setAlphaF(0.1);
-    }
 }
 } // namespace
 
@@ -135,7 +142,6 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     const auto &compact = c.drawingStyle == "relaxed" ? standard : style;
     c.compactHeight = compact.controlHeight;
     c.compactRadius = compact.radius;
-    c.field = c.button;
     c.primary = c.nativeControls && !highContrast ? c.accent : primaryFill(c.accent, highContrast);
     const QColor shade(0, 0, 6);
     c.primaryHover = highContrast ? mix(c.primary, shade, 9) : mix(c.primary, Qt::white, 10);
@@ -151,7 +157,22 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.bar = c.nativeControls ? mix(c.window, c.accent, style.surface) : c.header;
     const auto pane = c.nativeControls ? (dark ? c.base : mix(c.window, shade, 6)) : c.window;
     c.sidebar = mix(pane, c.accent, style.surface);
+    // 栏位、滚动条和交互色沿用原始底色，避免在窗口染色后再次叠色。
+    c.windowBase = c.window;
+    const auto &reference = dark ? standard.dark : standard.light;
+    const int windowTint = qRound(style.surface * 0.4);
+    if (!highContrast && (c.tinted || c.drawingStyle == "relaxed") && windowTint > 0
+        && c.windowBase == QColor::fromRgb(reference.window)) {
+        c.window = windowFill(c.windowBase, c.accent, windowTint);
+        // 原生按钮和单行输入框在窗口上叠加前景色，保留个人色板的独立覆盖。
+        if (c.button == QColor::fromRgb(reference.button))
+            c.button = dark ? mix(c.window, Qt::white, 10) : mix(c.window, shade, 8);
+    }
+    // 柔和的标签栏透出窗口底色，染色有独立的栏位底色。
     c.tabBar = !c.nativeControls ? c.sidebar : c.tinted ? c.bar : c.window;
+    c.field = c.search = c.button;
+    if (!highContrast && !c.nativeControls && c.drawingStyle != "standard")
+        c.search = overlay(c.text, 10);
     // 编辑区与数据单元格用不透明选区。列表按实际卡片底色叠加。
     c.hover = c.nativeControls ? overlay(foreground, c.tinted ? 7 : style.hover) : overlay(c.accent, style.hover);
     c.pressed = c.nativeControls ? overlay(foreground, 16) : overlay(c.accent, style.selectedHover);
@@ -170,10 +191,10 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.selectionOverlay = c.selected = c.selectedHover = c.primary;
         c.selectedText = Qt::white;
         // Keep at least 3:1 between the dark primary fill and its track.
-        c.track = mix(c.window, c.text, dark ? 66 : 28);
+        c.track = mix(c.windowBase, c.text, dark ? 66 : 28);
         c.trough = c.troughHover = c.troughPressed = c.track;
     } else {
-        c.track = mix(c.window, c.ink, 16);
+        c.track = mix(c.windowBase, c.ink, 16);
         // Translucent troughs follow the actual surface, including card backgrounds.
         c.trough = c.troughHover = c.troughPressed = foreground;
         c.trough.setAlphaF(.15);

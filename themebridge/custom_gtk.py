@@ -50,6 +50,19 @@ def native_colors(palette, dark):
     return {key: color for key, color in palette.items() if color.lower() != defaults.get(key)}
 
 
+def _window_tint(profile, changed):
+    """窗口用栏位强度的四成。个人主题在当前模式指定的窗口色优先。"""
+    if drawing_style(profile) not in ("relaxed", "tinted") or "window" in changed:
+        return 0
+    return round(profile["mix"]["surface"] * 0.4)
+
+
+# 深色原生卡片在中性窗口上叠加 8% 白色，先合成为不透明底色，避免跟着窗口变色。
+_DARK_CARD = "#333337"
+_WINDOW = ("window.background:not(.popup):not(.osd):not(.tooltip):not(.view)"
+           ":not(.message):not(.messagedialog):not(.alert)")
+
+
 OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
 
 
@@ -101,10 +114,11 @@ list.boxed-list > row:last-child:not(.expander) {
     return "@media (prefers-contrast: no-preference) {\n" + "\n".join(rules) + "\n}\n"
 
 
-def _native_palette(palette, dark):
+def _native_palette(profile, scheme):
+    dark = scheme == "dark"
+    palette = profile["palette"][scheme]
     changed = native_colors(palette, dark)
-    if not changed:
-        return ""
+    tint = _window_tint(profile, changed)
     # 调色仅作用于明确修改的角色，不能把参考色板整个盖到系统上。
     names = _colors(changed)
     if "border" in changed:
@@ -113,6 +127,13 @@ def _native_palette(palette, dark):
     if names:
         variables = "".join(f"  --{key.replace('_', '-')}: {value};\n" for key, value in names.items())
         css += ":root {\n" + variables + "}\n"
+    if tint:
+        # 只画窗口自身，栏位仍从原始 --window-bg-color 混色，不重复叠加。
+        css += f"{_WINDOW}, .background.tb-window-preview {{\n"
+        css += f"  background-color: color-mix(in srgb, var(--accent-bg-color) {tint}%, var(--window-bg-color));\n"
+        if dark and "base" not in changed:
+            css += f"  --card-bg-color: {_DARK_CARD};\n"
+        css += "}\n"
     if "button" in changed:
         css += """box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
 grid:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
@@ -166,7 +187,7 @@ def render_tokens(profile: dict) -> str:
         palette = profile["palette"][scheme]
         button = _button_css(profile, scheme)
         if drawing in NATIVE_DRAWINGS:
-            overrides = _native_palette(palette, scheme == "dark") + button
+            overrides = _native_palette(profile, scheme) + button
             if overrides:
                 css += f"@media (prefers-contrast: no-preference) and (prefers-color-scheme: {scheme}) {{\n"
                 css += overrides + "}\n"
@@ -251,8 +272,11 @@ def _gtk3_native(profile, dark):
     # GTK 3 用命名色模拟半透明前景，不能先把文字色混到窗口底色再叠到卡片上。
     palette = profile["palette"]["dark" if dark else "light"]
     changed = native_colors(palette, dark)
+    tint = _window_tint(profile, changed)
     changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
     colors = _colors(changed)
+    if tint and dark and "base" not in changed:
+        colors["card_bg_color"] = _DARK_CARD
     size, mix = profile["metrics"], profile["mix"]
     drawing = drawing_style(profile)
     surface = mix["surface"] / 100
@@ -288,6 +312,8 @@ def _gtk3_native(profile, dark):
                       tb_tab_checked="@tb_selected", tb_tab_checked_hover="@tb_selected_hover")
 
     css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
+    if tint:
+        css += f"{_WINDOW} {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
     if size["cardRadius"] != 12:
         css += _gtk3_cards(size) + "\n"
     if "muted" in changed:

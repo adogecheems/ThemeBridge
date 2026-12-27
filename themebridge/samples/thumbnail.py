@@ -65,6 +65,7 @@ def player():
 def render(renderer, child, width, path):
     # GTK needs a realized root for style resolution. Only map its content,
     # keeping the native surface hidden even on Wayland.
+    child.add_css_class("tb-window-preview")
     window = Gtk.Window(decorated=False, child=child)
     window.realize()
     child.map()

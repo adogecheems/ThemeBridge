@@ -665,7 +665,7 @@ public:
             p->fillRect(r, c.bar);
             return;
         case PE_PanelStatusBar:
-            p->fillRect(r, c.window);
+            p->fillRect(r, c.windowBase);
             p->fillRect(r.left(), r.top(), r.width(), 1, c.border);
             return;
         case PE_FrameStatusBarItem:

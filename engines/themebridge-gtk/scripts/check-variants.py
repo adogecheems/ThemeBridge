@@ -72,6 +72,7 @@ def check(catalog, style, dark):
     column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=300)
     if gtk4:
         column.add_css_class("background")
+        column.add_css_class("tb-window-preview")
     append = column.append if gtk4 else column.add
     append(Gtk.Entry())
     toolbar = Gtk.Box()
@@ -206,14 +207,17 @@ def check(catalog, style, dark):
         actual = pixel(x, y)
         assert max(abs(a - b) for a, b in zip(actual, color)) <= 1, (name, x, y, actual, color)
 
-    window, view, bar = (bytes.fromhex(palette[key][1:]) for key in ("window", "view", "base"))
+    base, view, bar = (bytes.fromhex(palette[key][1:]) for key in ("window", "view", "base"))
+    # 栏位和卡片从原始底色绘制，半透明按钮和滑块才叠加在新窗口底色上。
+    tint = {"standard": 0, "soft": 2, "enhanced": 6}[style]
+    window = [round(a + (b - a) * tint / 100) for a, b in zip(base, accent)]
     h = profile["metrics"]["controlHeight"]
-    card = blend(window, white, .08) if dark else white
+    card = blend(base, white, .08) if dark else white
     row_height = 50 if drawing_style(profile) == "relaxed" else 44
     sidebar = (46, 46, 50) if dark else (235, 235, 237)
     nav = mix(sidebar, "surface") if profile["mix"]["surface"] else window
     # 36 像素导航行，底部间距 2，上下各留 6 和 4 像素。卡片里的标签高 40。
-    expected = [(h, shade(window, .10)), (h, shade(mix(window, "surface"), .10)),
+    expected = [(h, shade(window, .10)), (h, shade(mix(base, "surface"), .10)),
                 (h, shade(window, .15)), (h, mix(window, "selected") if tinted else shade(window, .30)),
                 (h, shade(window, .30)),
                 (48, mix(nav, "selected") if tinted else shade(nav, .10)),
@@ -260,7 +264,7 @@ def check(catalog, style, dark):
     # 连体按钮和标签页不随柔和布局放大。标签页保留下划线和中性内容区。
     sample(48, y + 17, shade(window, .10))
     y += 34
-    tab_bar = mix(window, "surface") if tinted else window
+    tab_bar = mix(base, "surface") if tinted else window
     sample(240, y + 18, tab_bar)
     sample(14, y + 18, mix(tab_bar, "selected") if tinted else window)
     sample(14, y + 36, accent)
