@@ -31,6 +31,18 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
                   channel(base.blue(), tint.blue()));
 }
 
+QColor windowFill(const QColor &base, const QColor &accent, int percent)
+{
+    // GTK 先把混色结果量化到 16 位，再取高 8 位绘制。直接四舍五入到
+    // 8 位会让半透明按钮在这层底色上再次舍入，通道误差累积到 2。
+    const auto channel = [percent](int a, int b) {
+        const int value = a * (100 - percent) + b * percent;
+        return ((value * 257 + 50) / 100) >> 8;
+    };
+    return QColor(channel(base.red(), accent.red()), channel(base.green(), accent.green()),
+                  channel(base.blue(), accent.blue()));
+}
+
 QColor overlay(QColor color, int percent)
 {
     color.setAlphaF(qBound(0, percent, 100) / 100.0);
@@ -150,7 +162,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     const int windowTint = qRound(style.surface * 0.4);
     if (!highContrast && (c.tinted || c.drawingStyle == "relaxed") && windowTint > 0
         && c.windowBase == QColor::fromRgb(reference.window)) {
-        c.window = mix(c.windowBase, c.accent, windowTint);
+        c.window = windowFill(c.windowBase, c.accent, windowTint);
         // 原生按钮和单行输入框在窗口上叠加前景色，保留个人色板的独立覆盖。
         if (c.button == QColor::fromRgb(reference.button))
             c.button = dark ? mix(c.window, Qt::white, 10) : mix(c.window, shade, 8);
