@@ -75,7 +75,10 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     name = theme_name(accent, dark, style)
     check_engine(bundle, style)
     cmd = _command(bundle, framework, components(bundle, accent, dark, style)[framework])
-    font = Desktop().ui.get_value("font-name").print_(False)
+    desktop = Desktop()
+    font = desktop.ui.get_value("font-name").print_(False)
+    animations = desktop.ui.get_value("enable-animations").print_(False)
+    contrast = desktop.high_contrast
     # Use the same file-backed GSettings in all processes. Keep XDG_RUNTIME_DIR
     # and HOME so the compositor can still authenticate the preview window.
     sandbox = tempfile.TemporaryDirectory(prefix="themebridge-preview-")
@@ -86,7 +89,9 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
         keyfile.parent.mkdir(parents=True)
         scheme = "prefer-dark" if dark else "prefer-light"
         keyfile.write_text(f"[org/gnome/desktop/interface]\naccent-color='{accent}'\n"
-                           f"color-scheme='{scheme}'\ngtk-theme='{name}'\nfont-name={font}\n")
+                           f"color-scheme='{scheme}'\ngtk-theme='{name}'\nfont-name={font}\n"
+                           f"enable-animations={animations}\n[org/gnome/desktop/a11y/interface]\n"
+                           f"high-contrast={str(contrast).lower()}\n")
         env = os.environ.copy()
         for key in ("GTK_MODULES", "QML2_IMPORT_PATH", "QT_QUICK_CONTROLS_CONF", "GTK_THEME"):
             env.pop(key, None)
@@ -96,7 +101,12 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
             XDG_DATA_DIRS=f"{bundle}:" + (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"),
         )
         if framework.startswith("gtk"):
-            env["GTK_THEME"] = name
+            # 高对比度优先，保留键文件中的草稿供 Qt 插件诊断。
+            if contrast:
+                system = "HighContrastInverse" if dark else "HighContrast"
+                env["GTK_THEME"] = system if framework == "gtk3" else "Default"
+            else:
+                env["GTK_THEME"] = name
         else:
             env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
                        THEMEBRIDGE_PREVIEW_FONT="1",

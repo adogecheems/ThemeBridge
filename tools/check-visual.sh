@@ -6,6 +6,9 @@ module=tools.visual.check
 if [[ "${1:-}" == --buttons ]]; then
     module=tools.visual.buttons
     shift
+elif [[ "${1:-}" == --reading ]]; then
+    module=tools.visual.reading
+    shift
 fi
 mkdir -p build
 home=$(mktemp -d "$PWD/build/.visual-XXXXXXXX")
