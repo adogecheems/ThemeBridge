@@ -147,6 +147,7 @@ def gtk_panes(controls):
 def window(framework, width, scene):
     Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL if scene == "rtl" else Gtk.TextDirection.LTR)
     win = Gtk.Window(decorated=False, default_width=width, default_height=320)
+    win.set_size_request(width, 320)
     controls = []
     root = adw_panes(scene, controls) if framework in ("adw", "libadwaita") else gtk_panes(controls)
     if GTK4:

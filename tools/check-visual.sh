@@ -25,5 +25,5 @@ env -i PATH="$PATH" LANG=C.UTF-8 CXX="${CXX:-c++}" HOME="$home" TMPDIR="$home" \
     XDG_RUNTIME_DIR="$home" XDG_STATE_HOME="$home/state" GSETTINGS_BACKEND=keyfile \
     DBUS_SESSION_BUS_ADDRESS=disabled: GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
     GDK_DISABLE=gl,vulkan QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=generic \
-    QT_QUICK_BACKEND=software xvfb-run "$display" -f "$home/Xauthority" -s '-screen 0 1600x2048x24 -noreset' \
+    QT_QUICK_BACKEND=software xvfb-run "$display" -f "$home/Xauthority" -s '-screen 0 1920x2048x24 -noreset' \
     python3 -m "$module" "$@"
