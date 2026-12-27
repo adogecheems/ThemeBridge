@@ -13,9 +13,10 @@ from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   AppliedTheme, Desktop, applied_theme, components, import_theme, is_imported,
+                   AppliedTheme, Desktop, applied_theme, framework_report, import_theme, is_imported,
                    read_themes, reload_themes, supports_imports)
 from .custom_gtk import suggested_color
+from .engines import ACTIONS, REGISTRY, STATUS
 from .integration import DesktopIntegration
 from .sync import start_watcher
 from .library import ThemeLibrary
@@ -403,8 +404,10 @@ class Window(Adw.ApplicationWindow):
         self.file_details.add_suffix(self.file_summary)
         self.files = {}
         self.file_issues = {}
-        for key, name in FRAMEWORKS.items():
-            row = Adw.ActionRow(title=name)
+        self.framework_rows = {}
+        for key, target in REGISTRY.items():
+            row = Adw.ActionRow(title=target.name)
+            self.framework_rows[key] = row
             self.files[key] = Gtk.Label(css_classes=["dim-label"])
             row.add_suffix(self.files[key])
             self.file_details.add_row(row)
@@ -546,13 +549,17 @@ class Window(Adw.ApplicationWindow):
         imported = is_imported(self.style_id)
         outdated = imported and not supports_imports(BUNDLE)
         ready = "就绪" if imported else "已构建"
-        paths = components(BUNDLE, self.accent, self.dark, self.style_id)
+        report = framework_report(BUNDLE, self.accent, self.dark, self.style_id)
         issues = {}
         missing = 0
-        for key, path in paths.items():
-            if not path.is_file():
+        for key, item in report.items():
+            actions = [] if outdated else item["actions"]
+            self.framework_rows[key].set_subtitle("、".join(ACTIONS[a] for a in actions) or "暂无可用操作")
+            if key in self.preview_rows:
+                self.preview_rows[key].set_sensitive("preview" in actions)
+            if item["status"] != "ready":
                 missing += 1
-                issues[key] = "缺少文件"
+                issues[key] = STATUS[item["status"]]
             elif outdated:
                 issues[key] = "需更新引擎"
             self.files[key].set_label(issues.get(key, ready))
@@ -562,7 +569,7 @@ class Window(Adw.ApplicationWindow):
         elif outdated:
             summary = "需更新引擎"
         else:
-            summary = f"{len(paths)} 项就绪"
+            summary = f"{len(report)} 项就绪"
         self.file_summary.set_label(summary)
         # 仅在异常变化时展开，保留用户选择的展开状态。
         if issues and issues != self.file_issues:

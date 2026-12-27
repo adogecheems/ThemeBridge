@@ -21,29 +21,9 @@ def copy(source, target):
     shutil.copy2(source, target)
 
 
-def bundle_files():
-    # 只按引擎和内置主题清单取文件，忽略输出目录中未声明的插件及其他临时文件。
-    yield from build.inputs(ROOT)
-    yield from (build.IMPORT_MARKER, "samples/qt5", "samples/qt6", *build.QT_PLUGINS.values())
-    quick = build.QT / "quick"
-    for source in (quick / "qml").rglob("*"):
-        if source.name == "qmldir" or source.suffix in (".qml", ".qmltypes"):
-            yield Path("qt") / source.relative_to(quick)
-
-    assets = build.GTK / "src/assets"
-    files = ["index.theme", "gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-3.0/thumbnail.png",
-             "gtk-4.0/libadwaita-tweaks.css"]
-    files.extend(f"gtk-4.0/{p.name}" for p in (build.GTK / "src/theme-light/gtk4").glob("*.css"))
-    files.extend(f"gtk-3.0/assets/{p.name}" for p in assets.iterdir() if p.suffix in (".png", ".svg"))
-    files.extend(f"gtk-4.0/assets/{p.name}" for p in assets.glob("*.svg"))
-    for name in build.load_catalog(ROOT).themes:
-        for filename in files:
-            yield Path("themes") / name / filename
-
-
 def populate(usr):
     runtime = usr / "lib/themebridge"
-    for name in bundle_files():
+    for name in build.bundle_files():
         copy(build.TARGET / name, runtime / name)
     for pattern in ("*.py", "samples/*.py", "samples/*.qml"):
         for source in (ROOT / "themebridge").glob(pattern):

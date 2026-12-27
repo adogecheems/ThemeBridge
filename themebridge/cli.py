@@ -8,9 +8,9 @@ from gi.repository import GLib
 
 from . import __version__, capabilities
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
-                   STYLES, applied_theme, import_theme)
+                   STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
-from .engines import ENGINES
+from .engines import ACTIONS, ENGINES, STATUS
 from .integration import DesktopIntegration
 from .rules import identifier
 from .sync import start_watcher, watch
@@ -28,6 +28,8 @@ def parser():
     commands = p.add_subparsers(dest="command")
     commands.add_parser("gui", help="打开图形管理器（默认）")
     commands.add_parser("styles", help="列出内置和已导入的风格及控件尺寸")
+    frameworks = commands.add_parser("frameworks", help="列出框架、文件状态及可用操作")
+    frameworks.add_argument("--json", action="store_true", help="输出 JSON")
     query = commands.add_parser("capabilities", help="应用前查看引擎 API、绘制风格和效果回退")
     query.add_argument("--style", choices=STYLES, default=CATALOG.default, help="查询变体，默认标准")
     query.add_argument("--drawing-style", help="模拟指定绘制风格，不改变变体")
@@ -74,6 +76,15 @@ def main():
             style = import_theme(args.file)
             print(f"主题库已包含“{CATALOG.family_of(style)}”。预览可使用 --style {style}")
             return 0
+        if args.command == "frameworks":
+            report = framework_report(BUNDLE)
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                for key, item in report.items():
+                    actions = "、".join(ACTIONS[action] for action in item["actions"]) or "暂无可用操作"
+                    print(key, item["name"], STATUS[item["status"]], actions)
+            return 0
         if args.command == "capabilities":
             profile = CATALOG.profiles[args.style]
             if args.drawing_style is not None:
@@ -91,7 +102,13 @@ def main():
         app = DesktopIntegration(Desktop())
         current = app.desktop.current()
         if args.command == "status" or (args.command == "preview" and args.style is None):
-            state = app.state() if app.integrated and not app.legacy else None
+            try:
+                state = app.state() if app.integrated and not app.legacy else None
+            except (ValueError, OSError, RuntimeError):
+                if args.command == "status":
+                    print("桌面集成记录无法读取，继续诊断当前外观")
+                    print(diagnose(current, app.desktop.high_contrast))
+                raise
             applied = applied_theme(state, current)
         if args.command == "status":
             print("GNOME", current["accent-color"], current["color-scheme"])

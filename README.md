@@ -42,6 +42,8 @@ python3 tools/build.py --check
 
 ## 应用前检查引擎能力
 
+用 `./bin/themebridge frameworks` 查看六个框架的本地文件和可用操作，或加 `--json` 查看缺失路径。命令行默认检查标准蓝色浅色，管理器“桌面集成”页按当前预览选择检查。文件就绪后可用 `status` 和 `processes` 进一步核对实际加载情况。libadwaita 在管理器中展示，不提供独立的阅读清单预览。
+
 运行 `./bin/themebridge capabilities` 可查看六个框架支持的控件效果和回退方式。下面两条命令分别查询普通按钮底色，以及引擎遇到未知绘制模板时的处理。
 
 ```sh

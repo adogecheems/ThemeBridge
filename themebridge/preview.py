@@ -11,7 +11,7 @@ import tempfile
 import gi
 
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
-from .engines import QT_STYLE
+from .engines import QT_STYLE, REGISTRY
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -47,18 +47,22 @@ class _Window(subprocess.Popen):
 
 
 def _command(bundle, framework, required):
-    if framework in ("gtk3", "gtk4"):
-        version = framework[-1]
+    target = REGISTRY[framework]
+    target.require("preview")
+    if target.preview in ("gtk3", "gtk4"):
+        version = target.preview[-1]
         if version + ".0" not in gi.Repository.get_default().enumerate_versions("Gtk"):
             raise RuntimeError(f"找不到 GTK {version} 的 Python 绑定。")
         cmd = [sys.executable, SAMPLES / "reading.py", version]
-    elif framework == "quick":
+    elif target.preview == "quick":
         qml = shutil.which("qml6")
         if not qml:
             raise RuntimeError("未找到 qml6，请安装 Qt 6 声明式工具。")
         cmd = [qml, SAMPLES / "Reading.qml"]
+    elif target.preview == "widgets":
+        cmd = [bundle / target.sample]
     else:
-        cmd = [bundle / "samples" / framework]
+        raise RuntimeError(f"没有可用的预览程序：{target.name}")
     if not required.is_file() or not all(Path(p).is_file() for p in cmd[:2]):
         raise RuntimeError(f"{FRAMEWORKS[framework]} 的预览文件不完整，请重新构建主题。")
     return cmd
@@ -100,14 +104,14 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
             XDG_DATA_HOME=str(root / "data"), GSETTINGS_BACKEND="keyfile",
             XDG_DATA_DIRS=f"{bundle}:" + (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"),
         )
-        if framework.startswith("gtk"):
+        if REGISTRY[framework].provider == "gtk":
             # 高对比度优先，保留键文件中的草稿供 Qt 插件诊断。
             if contrast:
                 system = "HighContrastInverse" if dark else "HighContrast"
                 env["GTK_THEME"] = system if framework == "gtk3" else "Default"
             else:
                 env["GTK_THEME"] = name
-        else:
+        elif REGISTRY[framework].provider == "qt":
             env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
                        THEMEBRIDGE_PREVIEW_FONT="1",
                        QT_QUICK_CONTROLS_STYLE=QT_STYLE,

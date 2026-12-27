@@ -88,7 +88,8 @@ def run():
     from themebridge import core
     from gi.repository import Adw, Gio, Gtk, GLib, Gdk
     from themebridge.core import (Desktop, ACCENTS, BUNDLE, CATALOG, SCHEMES, STYLES, FRAMEWORKS,
-                                  components, theme_name)
+                                  framework_report, theme_name)
+    from themebridge.engines import REGISTRY, ACTIONS
 
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
     settings = Desktop()
@@ -321,21 +322,25 @@ def run():
         if name == "integration":
             assert not win.restore_button.get_visible()
             assert isinstance(details, Adw.ExpanderRow) and not details.get_expanded()
-            assert win.file_summary.get_label() == f"{len(FRAMEWORKS)} 项就绪"
-            assert win.files.keys() == FRAMEWORKS.keys()
+            assert win.file_summary.get_label() == f"{len(REGISTRY)} 项就绪"
+            assert win.files.keys() == REGISTRY.keys()
             assert all(label.is_ancestor(details) for label in win.files.values())
-            paths = components(BUNDLE, win.accent, win.dark, win.style_id)
-            paths["qt6"] = Path.home() / "missing.so"
+            report = framework_report(BUNDLE, win.accent, win.dark, win.style_id)
+            for key, item in report.items():
+                assert win.framework_rows[key].get_subtitle() == "、".join(ACTIONS[a] for a in item["actions"])
+            report["qt6"].update(status="missing", actions=[])
             win.go_to(2)
-            with patch("themebridge.gui.components", return_value=paths):
+            with patch("themebridge.gui.framework_report", return_value=report):
                 win.go_to(3)
                 assert details.get_expanded()
                 assert win.file_summary.get_label() == "缺少 1 项"
+                assert not win.preview_rows["qt6"].get_sensitive()
                 assert [key for key, label in win.files.items() if label.get_label() == "缺少文件"] == ["qt6"]
                 details.set_expanded(False)
                 win.refresh()
                 assert not details.get_expanded()
             win.refresh()
+            assert win.preview_rows["qt6"].get_sensitive()
             assert all(label.get_label() == "已构建" for label in win.files.values())
             # 正常刷新时保留用户手动选择的展开状态。
             for expanded in (False, True, False):
