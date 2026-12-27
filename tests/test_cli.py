@@ -76,6 +76,31 @@ class SessionTest(unittest.TestCase):
     def test_staged_sync_restore_across_processes(self):
         self.check_session(*self.stage())
 
+    def test_published_choice_survives_external_gtk_theme_and_accessibility_changes(self):
+        self.setting("set", "gtk-theme", "ThemeBridge-pink")
+        self.assertIn("已应用　无", self.command(CLI, "status"))
+        self.command(CLI, "import", ROOT / "examples/harbor.tbtheme")
+        self.setting("set", "accent-color", "green")
+        self.command(CLI, "apply", "--style", "user-harbor-daybreak", "--no-sync")
+        self.assertEqual(self.setting("get", "accent-color"), "'green'")
+        marker = self.integration / ".themebridge-integration.json"
+        before = marker.read_bytes()
+        self.setting("set", "gtk-theme", "Other")
+        self.setting("set", "color-scheme", "prefer-dark")
+        self.assertIn("未更改", self.command(CLI, "sync"))
+        status = self.command(CLI, "status")
+        self.assertIn("已应用　海港 晨潮", status)
+        self.assertIn("GTK 同步已暂停", status)
+        self.assertIn("GTK Other", status)
+        self.command("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast", "true")
+        status = self.command(CLI, "status")
+        self.assertIn("高对比度", status)
+        self.assertIn("已应用　海港 晨潮", status)
+        self.assertEqual(marker.read_bytes(), before)
+        self.command(CLI, "restore")
+        self.assertIn("已应用　无", self.command(CLI, "status"))
+        self.assertEqual(self.setting("get", "gtk-theme"), "'Other'")
+
     def test_missing_personal_variant_only_falls_back_on_apply(self):
         self.setting("set", "gtk-theme", "Original")
         data = json.loads((ROOT / "builtins/adwaita.tbtheme").read_text())

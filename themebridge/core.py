@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One source of GNOME preferences for the CLI, desktop app and sync process."""
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -49,8 +50,12 @@ def import_theme(path):
     return first
 
 
+def read_themes():
+    return load_themes(BUILTINS, theme_folder())
+
+
 def reload_themes():
-    CATALOG.refresh(load_themes(BUILTINS, theme_folder()))
+    CATALOG.refresh(read_themes())
 
 
 def supports_imports(bundle):
@@ -127,9 +132,24 @@ def applied_style(state, current, *, catalog=CATALOG):
     return None
 
 
-def selected_style(gtk_theme):
-    entry = CATALOG.identify(gtk_theme)
-    return entry[0] if entry else CATALOG.default
+@dataclass(frozen=True)
+class AppliedTheme:
+    """已应用选择与当前 GTK 请求可以不同，后者只决定是否同步。"""
+    style: str | None = None
+    name: str = ""
+    gtk_managed: bool = False
+
+    @property
+    def preview_style(self):
+        return self.style or CATALOG.default
+
+
+def applied_theme(state, current, *, catalog=CATALOG):
+    style = applied_style(state, current, catalog=catalog)
+    if not state:
+        return AppliedTheme()
+    name = catalog.styles[style]["name"] if style else "主题库中缺少已应用的变体"
+    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"])
 
 
 def components(bundle, accent, dark, style=CATALOG.default):

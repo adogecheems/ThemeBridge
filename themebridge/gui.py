@@ -13,7 +13,8 @@ from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   Desktop, components, import_theme, is_imported, reload_themes, supports_imports, selected_style)
+                   AppliedTheme, Desktop, applied_theme, components, import_theme, is_imported,
+                   read_themes, reload_themes, supports_imports)
 from .custom_gtk import suggested_color
 from .integration import DesktopIntegration
 from .sync import start_watcher
@@ -418,28 +419,45 @@ class Window(Adw.ApplicationWindow):
         # 迁移保留原有同步选择，只有从未配置过桌面集成时才默认开启。
         return self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy)
 
+    def _read_applied(self, current):
+        self._state_error = None
+        if self.store.legacy or not self.store.integrated:
+            return AppliedTheme()
+        try:
+            state = self.store.state()
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._state_error = str(exc)
+            return AppliedTheme()
+        applied = applied_theme(state, current)
+        if state and not applied.style and self.dirty and not self.loading:
+            # 其他进程新导入的主题也能显示在桌面集成页，不能重建仍在编辑的草稿。
+            return applied_theme(state, current, catalog=read_themes())
+        return applied
+
     def reload(self, *, recheck=False, refresh_imports=False):
         if self.busy:
             return
         current = self.store.desktop.current()
         self.loading = True
-        name = current["gtk-theme"]
+        self.applied = self._read_applied(current)
         rebuild = False
-        if name.startswith("ThemeBridge-user-") and (refresh_imports or CATALOG.identify(name) is None):
-            # 外部应用的个人主题可能更新了内容，但沿用原有标识。
-            previous = CATALOG.families, CATALOG.profiles
+        if refresh_imports or (self.applied.name and not self.applied.style):
+            # 重新激活时，外部导入的主题可能沿用旧标识，也可能尚未出现在主题库。
+            previous = CATALOG.styles.copy(), CATALOG.profiles
             reload_themes()
-            rebuild = previous != (CATALOG.families, CATALOG.profiles)
+            rebuild = previous != (CATALOG.styles, CATALOG.profiles)
+            if rebuild:
+                self.applied = self._read_applied(current)
         if rebuild:
-            self.library.rebuild(selected_style(name))
+            self.library.rebuild(self.applied.preview_style)
         else:
-            self.library.select(selected_style(name))
+            self.library.select(self.applied.preview_style)
         self.swatches[current["accent-color"]].set_active(True)
         self.modes.set_active_name(current["color-scheme"])
         self.auto.set_active(self._sync_preference())
         self.loading = False
         self.refresh()
-        self.update_status(recheck=recheck)
+        self.update_status(recheck=recheck, current=current)
 
     def external_change(self, *, activated=False):
         # 部署期间可能收到多条通知。完成或回滚后再读取最终状态。
@@ -453,17 +471,19 @@ class Window(Adw.ApplicationWindow):
             self.update_status(recheck=recheck)
         return GLib.SOURCE_REMOVE
 
-    def update_status(self, *, recheck=False):
+    def update_status(self, *, recheck=False, current=None):
         if self.busy:
             return
-        current = self.store.desktop.current()
+        if current is None:
+            current = self.store.desktop.current()
+            self.applied = self._read_applied(current)
         self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
             (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
         legacy = self.store.legacy
         integrated = not legacy and self.store.integrated
         high_contrast = self.store.desktop.high_contrast
-        applied = integrated and CATALOG.identify(current["gtk-theme"]) is not None
-        target = current if applied and not high_contrast else None
+        applied = self.applied
+        target = current if applied.style and applied.gtk_managed and not high_contrast else None
         if recheck or target != self._check_target:
             self._check_target = target
             self._theme_report = None
@@ -474,14 +494,19 @@ class Window(Adw.ApplicationWindow):
         self.theme_warning.set_revealed(problem)
         if legacy:
             status = "旧版桌面集成待迁移，请用新版执行 themebridge migrate"
-        elif high_contrast:
-            status = "高对比度下暂停应用与同步"
-        elif applied:
-            status = "加载异常" if problem else "已应用"
-            status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+        elif self._state_error:
+            status = "无法读取桌面集成记录，" + self._state_error
+        elif applied.name:
+            status = ("加载异常" if problem else "已应用") + "　" + applied.name
+            if not applied.gtk_managed:
+                status += "，当前使用其他 GTK 主题，GTK 同步已暂停"
+            elif not high_contrast:
+                status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
         else:
             status = "未应用"
-        self.active.set_subtitle(status)
+        if high_contrast:
+            status += "，高对比度下暂停应用与同步"
+        self.active.set_subtitle(GLib.markup_escape_text(status))
         self.restore_button.set_visible(integrated)
         self.apply_button.set_sensitive(not high_contrast)
         self.apply_button.set_tooltip_text("高对比度下无法应用主题" if high_contrast else None)
@@ -512,7 +537,7 @@ class Window(Adw.ApplicationWindow):
         self.badge.set_label(f'{title}，{label}，{SCHEMES[self.scheme]}')
         current = self.store.desktop.current()
         self.dirty = (self.accent != current["accent-color"] or self.scheme != current["color-scheme"]
-                      or self.style_id != selected_style(current["gtk-theme"])
+                      or self.style_id != self.applied.preview_style
                       or self.auto.get_active() != self._sync_preference())
         self.reset.set_visible(self.dirty)
         self.update_files()
@@ -753,18 +778,20 @@ class Manager(Adw.Application):
         icons.add_search_path(str(ROOT / "assets"))
         Gtk.Window.set_default_icon_name(APP_ID)
         self._pending_change = None
-        # 外部切换变体时，监听进程可能在 GTK 主题名改变后才更新用户样式。
-        try:
-            file = Gio.File.new_for_path(str(self.store.css))
-            self._monitor = file.monitor_file(Gio.FileMonitorFlags.NONE, None)
-            self._monitor.connect("changed", self._queue_change)
-        except GLib.Error:
-            self._monitor = None
+        # 其他进程最后发布选择。即使 GTK 名和用户样式没有变化也要刷新状态。
+        self._monitors = []
+        for path in (self.store.css, self.store.marker):
+            try:
+                monitor = Gio.File.new_for_path(str(path)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            except GLib.Error:
+                continue
+            monitor.connect("changed", self._queue_change)
+            self._monitors.append(monitor)
         self.store.desktop.listen(self._queue_change)
 
     def do_shutdown(self):
-        if self._monitor:
-            self._monitor.cancel()
+        for monitor in self._monitors:
+            monitor.cancel()
         if self._pending_change is not None:
             GLib.source_remove(self._pending_change)
         Adw.Application.do_shutdown(self)
@@ -772,7 +799,7 @@ class Manager(Adw.Application):
     def _queue_change(self, source, *_args):
         if self._pending_change is not None:
             return
-        if source == self._monitor and self._css_version == self._deployment_version():
+        if source in self._monitors and self._css_version == self._deployment_version():
             return
 
         def notify():
