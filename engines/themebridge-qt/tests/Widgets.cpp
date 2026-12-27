@@ -151,12 +151,72 @@ static void checkControls(const QPalette &palette, bool dark)
           && faded == pixel(primary.grab().toImage(), 10), "Disabled accent layered twice");
 }
 
+// 分栏整窗检查覆盖右侧嵌套。这里补同级、左侧嵌套、反向布局、
+// 工具栏里的标签和应用明确指定背景的情况。
+static void checkLayers(QApplication &app, bool dark)
+{
+    for (bool nested : {false, true}) {
+        QSplitter outer;
+        auto columns = nested ? new QSplitter : &outer;
+        if (nested) outer.addWidget(columns);
+        auto first = new QListWidget;
+        columns->addWidget(first);
+        auto pane = new QWidget;
+        auto layout = new QVBoxLayout(pane);
+        auto tools = new QToolBar;
+        auto tabs = new QTabBar;
+        tabs->setExpanding(false);
+        tabs->addTab("工作");
+        tabs->setMinimumWidth(150);
+        tools->addWidget(tabs);
+        auto second = new QListWidget;
+        auto status = new QStatusBar;
+        status->setSizeGripEnabled(false);
+        auto raised = new QToolBar;
+        raised->setProperty("themeBridgeFlat", false);
+        auto custom = new QToolBar;
+        custom->setStyleSheet("background-color: #567812");
+        for (auto strip : {tools, raised, custom}) strip->setFixedHeight(42);
+        layout->addWidget(tools);
+        layout->addWidget(second);
+        layout->addWidget(status);
+        layout->addWidget(raised);
+        layout->addWidget(custom);
+        columns->addWidget(pane);
+        auto content = new QListWidget;
+        auto palette = content->palette();
+        palette.setColor(QPalette::Base, QColor("#123456"));
+        content->setPalette(palette);
+        outer.addWidget(content);
+        outer.resize(800, 400);
+        outer.show();
+        for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+            outer.setLayoutDirection(direction);
+            app.processEvents();
+            const auto image = outer.grab().toImage();
+            const auto pixel = [&](QWidget *w, QPoint point) {
+                return image.pixelColor(w->mapTo(&outer, point) * image.devicePixelRatio());
+            };
+            const auto primary = QColor(dark ? "#2e2e32" : "#ebebed");
+            const auto secondary = QColor(dark ? "#28282c" : "#f3f3f5");
+            check(pixel(first, first->rect().center()) == primary, "主侧栏颜色错误");
+            check(pixel(second, second->rect().center()) == secondary, "次侧栏颜色错误");
+            check(pixel(status, status->rect().center()) == secondary, "状态栏遮盖次侧栏");
+            check(pixel(tabs, tabs->rect().center()) == secondary, "内嵌标签遮盖工具栏");
+            check(pixel(raised, raised->rect().center()) == app.palette().window().color(), "独立工具栏底色丢失");
+            check(pixel(custom, custom->rect().center()) == QColor("#567812"), "工具栏样式表被覆盖");
+            check(pixel(content, content->rect().center()) == QColor("#123456"), "应用列表底色被覆盖");
+        }
+    }
+}
+
 // Check geometry with the real event handlers. A painted icon must still
 // coincide with the hit target, even after padding, mirroring and elision.
 static void checkDetails(QApplication &app, bool dark)
 {
     const auto palette = app.palette();
     checkControls(palette, dark);
+    checkLayers(app, dark);
     check(palette.dark().color().lightness() < 116, "Dark headings lost contrast");
     QPushButton brief("应用"), full("新建文件夹");
     check(brief.sizeHint().width() < full.sizeHint().width()
