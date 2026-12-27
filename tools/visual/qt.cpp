@@ -78,6 +78,11 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
         require(grab().save(out.filePath("search-normal.png")), "保存搜索框失败");
         return;
     }
+    if (qEnvironmentVariableIsSet("TB_VISUAL_NORMAL_ONLY")) {
+        for (int i = 0; i < controls.size(); ++i)
+            save(i, "normal");
+        return;
+    }
     // 先取三种扩展控件，点击开关后再按原顺序检查四个控件的键盘焦点。
     for (int n = 0; n < controls.size(); ++n) {
         const int i = (n + focusCount) % controls.size();

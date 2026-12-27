@@ -24,9 +24,11 @@ tools/check-visual.sh --output build/after --case standard --scheme light --scal
 
 ## 场景
 
-默认在青色、明暗两种模式及 1×、2× 下运行 `standard soft enhanced contrast fallback`。可用 `--accent blue teal` 等组合从九种系统强调色中选择。`--framework` 可筛选框架，始终保留 libadwaita 对照。以下命令加入副本与更多回退检查。
+默认在青色、明暗两种模式及 1×、2× 下运行 `standard soft enhanced contrast fallback`。可用 `--accent blue teal` 等组合从九种系统强调色中选择。`--framework` 可筛选框架，始终保留 libadwaita 对照。加 `--normal-only` 时所有框架仅采集常态，适合快速检查九色，完整交互另测。以下命令加入副本与更多回退检查。
 
 ```sh
+tools/check-visual.sh --output build/visual-colors --case standard soft enhanced --normal-only \
+  --accent blue teal green yellow orange red pink purple slate
 tools/check-visual.sh --output build/visual-adw --case standard soft enhanced --framework libadwaita --apply
 tools/check-visual.sh --output build/visual-all --case copies contrast fallback profiles
 tools/check-visual.sh --output build/visual-drawings --case drawings --require-fields

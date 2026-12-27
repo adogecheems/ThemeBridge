@@ -105,6 +105,8 @@ class VisualTests(unittest.TestCase):
         self.assertEqual(len(set(native)), len(native))
         for framework in ("gtk3", "gtk4", "qt5", "qt6", "quick"):
             targets = frames(framework, "")
+            self.assertEqual(frames(framework, "", normal_only=True),
+                             [pair for pair in targets if pair[1] == "normal"])
             self.assertTrue(set(targets) <= set(native))
             for key in ("entry", "selected", "toggle"):
                 self.assertIn((key, "hover"), targets)

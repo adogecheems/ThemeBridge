@@ -268,7 +268,7 @@ def capture_states(win, controls, x11, display, xtest):
         if widget.has_visible_focus() or widget.get_state_flags() & Gtk.StateFlags.PRELIGHT:
             raise RuntimeError(f"{key} 常态受到焦点或指针干扰")
         capture(win, i, key + "-normal", scale)
-    if search:
+    if search or os.environ.get("TB_VISUAL_NORMAL_ONLY"):
         return
 
     pointer = win.get_display().get_default_seat().get_pointer()

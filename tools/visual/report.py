@@ -63,7 +63,7 @@ function add(parent, tag, text="") {
 }
 const failures = rows.filter(row => row.failed).length;
 $("#summary").textContent = "提交 " + data.commit.slice(0,12) + (data.dirty ? "，含未提交改动" : "") +
-    "，默认通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条";
+    (data.normalOnly ? "，仅常态" : "") + "，默认通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条";
 $("#errors").hidden = !data.errors.length;
 for (const error of data.errors) add($("#errors"), "p", error);
 

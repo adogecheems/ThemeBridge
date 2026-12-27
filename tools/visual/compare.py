@@ -19,14 +19,16 @@ GTK_FRAMES += [(control, state) for control in ("sidebar", "tabs", "minimize", "
                for state in ("hover", "pressed")]
 
 
-def frames(framework, drawing):
+def frames(framework, drawing, *, normal_only=False):
     if drawing:
         return [("search", "normal")]
     result = FRAMES + SHARED_FRAMES
     if framework == "gtk3":
-        return result + [pair for pair in GTK_FRAMES if pair[0] not in ("minimize", "maximize", "close", "titlebuttons")]
-    if framework in ("adw", "libadwaita", "gtk4"):
-        return result + GTK_FRAMES
+        result.extend(pair for pair in GTK_FRAMES if pair[0] not in ("minimize", "maximize", "close", "titlebuttons"))
+    elif framework in ("adw", "libadwaita", "gtk4"):
+        result.extend(GTK_FRAMES)
+    if normal_only:
+        return [pair for pair in result if pair[1] == "normal"]
     return result
 
 

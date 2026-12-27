@@ -128,11 +128,13 @@ def prepare_drawings(root):
     return forecasts
 
 
-def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied):
+def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only):
     dest.mkdir(parents=True)
     env = os.environ.copy()
     if not applied:
         env.update(XDG_DATA_DIRS=f"{core.BUNDLE}:/usr/local/share:/usr/share", XDG_DATA_HOME=str(home / "preview"))
+    if normal_only:
+        env["TB_VISUAL_NORMAL_ONLY"] = "1"
     if case.drawing:
         env["TB_VISUAL_SEARCH"] = "1"
     if framework == "libadwaita":
@@ -204,7 +206,8 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
     if framework == "adw" and str(dest) in data["probes"]:
         return
     try:
-        info = run_probe(home, framework, args.output / dest, scene, accent, dark, scale, folder, applied)
+        info = run_probe(home, framework, args.output / dest, scene, accent, dark, scale, folder, applied,
+                         args.normal_only)
         data["probes"][str(dest)] = info
         expected = scene.expected(framework, folder.name, dark,
                                   fields=args.require_fields or "validationField" in info)
@@ -224,7 +227,7 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
         data["errors"].append(f"{dest} 采集失败，详见 {dest}/probe.log，{exc}")
         return
 
-    for control, state in frames(framework, scene.drawing):
+    for control, state in frames(framework, scene.drawing, normal_only=args.normal_only):
         filename = f"{control}-{state}.png"
         references = {}
         if scene.drawing:
@@ -263,7 +266,7 @@ def check(args):
     data = dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
-                comparisons=[], deployments=[], baselineCommit=previous)
+                comparisons=[], deployments=[], normalOnly=args.normal_only, baselineCommit=previous)
     if "drawings" in args.case:
         data["drawings"] = prepare_drawings(args.output)
     for accent, mode, scale in dict.fromkeys(product(args.accent, args.scheme, args.scale)):
@@ -305,6 +308,7 @@ def main():
     parser.add_argument("--scale", nargs="+", type=int, choices=[1, 2], default=[1, 2])
     targets = ("libadwaita", *core.FRAMEWORKS)
     parser.add_argument("--framework", nargs="+", choices=targets, default=targets, help="始终采集 libadwaita 参考")
+    parser.add_argument("--normal-only", action="store_true", help="只采集常态，用于多种强调色的快速检查")
     parser.add_argument("--apply", action="store_true", help="另用隔离配置应用、采集并恢复正常主题")
     parser.add_argument("--baseline", type=Path, help="同环境上次通过的输出目录")
     parser.add_argument("--require-fields", action="store_true", help="强制要求 TB-40 的 Qt 校验字段")
