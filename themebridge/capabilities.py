@@ -3,7 +3,8 @@
 from .engines import ENGINES
 
 API_VERSION = 1
-DRAWING_STYLES = ("standard", "enhanced", "soft")
+NATIVE_DRAWINGS = ("native", "relaxed", "tinted")
+DRAWING_STYLES = ("standard", "enhanced", "soft", *NATIVE_DRAWINGS)
 DEFAULT_DRAWING = "enhanced"
 
 # 只列引擎提供的控件效果。主题文件可配置的字段由主题格式单独规定。

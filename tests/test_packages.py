@@ -157,8 +157,10 @@ class ThemeIntegrationTest(unittest.TestCase):
         self.assertEqual(setting("get", "gtk-theme"), "'ThemeBridge-soft-pink'")
         saved = home / "config/themebridge/themes/harbor.tbtheme"
         self.assertTrue(saved.is_file())
-        for style in (FIRST, FIRST, SECOND):
-            run(cli, "apply", "--style", style, "--scheme", "prefer-dark")
+        for choice in (FIRST, None, SECOND):
+            style = choice or FIRST
+            args = ("--style", choice) if choice else ()
+            run(cli, "apply", *args, "--scheme", "prefer-dark")
             current = f"ThemeBridge-{style}-pink-dark"
             self.assertEqual(setting("get", "gtk-theme"), repr(current))
             self.assertEqual(setting("get", "accent-color"), "'pink'")

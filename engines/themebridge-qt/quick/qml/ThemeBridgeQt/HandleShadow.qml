@@ -10,6 +10,6 @@ Image {
     width: ThemeBridge.indicatorSize + 12
     height: width
     sourceSize.width: Math.round(width * Screen.devicePixelRatio)
-    sourceSize.height: sourceSize.width
+    sourceSize.height: Math.round(height * Screen.devicePixelRatio)
     source: visible ? "image://themebridgeqt/knob-shadow" : ""
 }

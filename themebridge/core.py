@@ -124,6 +124,7 @@ def components(bundle, accent, dark, style=CATALOG.default):
 
 
 def validate(bundle, style=None):
+    from .custom_gtk import OVERLAY_TEMPLATES
     message = "请在项目根目录运行 python3 tools/build.py"
     try:
         built = load_catalog(bundle)
@@ -140,7 +141,8 @@ def validate(bundle, style=None):
         for toolkit in ("gtk-3.0", "gtk-4.0"):
             required.extend(folder / toolkit / name for name in ("gtk.css", "gtk-dark.css"))
         required.extend(folder / "gtk-4.0" / name for name in
-                        ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css"))
+                        ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css",
+                         *OVERLAY_TEMPLATES))
     required.extend(p for key, p in components(bundle, "blue", False).items()
                     if key not in ("gtk3", "gtk4"))
     for path in required:

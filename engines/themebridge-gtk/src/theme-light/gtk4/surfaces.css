@@ -1,0 +1,20 @@
+/* 只给栏位自身叠色，避免重复染色或改变子控件的颜色变量。 */
+@media (prefers-contrast: no-preference) {
+  headerbar.titlebar:not(.flat):not(:backdrop),
+  toolbarview > .top-bar.raised:not(:backdrop),
+  toolbarview > .bottom-bar.raised:not(:backdrop) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--headerbar-bg-color));
+  }
+
+  toolbarview > .top-bar:not(.raised):not(:backdrop),
+  toolbarview > .bottom-bar:not(.raised):not(:backdrop),
+  box.primary-toolbar:not(:backdrop) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
+  }
+
+  .sidebar-pane:not(:backdrop),
+  .navigation-sidebar:not(:backdrop) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--sidebar-bg-color));
+  }
+  .sidebar-pane .navigation-sidebar:not(:backdrop) { background-color: transparent; }
+}

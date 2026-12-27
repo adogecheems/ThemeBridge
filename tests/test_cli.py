@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在隔离的 GSettings 中验证源码版和发行包的命令行与自动同步。"""
+import json
 import os
 from pathlib import Path
 import shlex
@@ -50,8 +51,9 @@ class SessionTest(unittest.TestCase):
         self.fail(f"GTK 未切换到 {name}")
 
     def check_paths(self, cli, bundle):
-        link = self.home / "data/themes/ThemeBridge-pink-dark"
-        self.assertEqual(link.readlink(), bundle / "themes" / link.name)
+        for name in ("ThemeBridge-standard-pink-dark", "ThemeBridge-pink-dark"):
+            link = self.home / "data/themes" / name
+            self.assertEqual(link.readlink(), bundle / "themes" / name)
         self.assertEqual({p.name for p in self.integration.iterdir()}, {".themebridge-integration.json"})
         self.assertFalse(list(self.menu.glob("*.desktop")))
         environment = self.environment.read_text()
@@ -73,10 +75,37 @@ class SessionTest(unittest.TestCase):
     def test_staged_sync_restore_across_processes(self):
         self.check_session(*self.stage())
 
+    def test_missing_personal_variant_only_falls_back_on_apply(self):
+        self.setting("set", "gtk-theme", "Original")
+        data = json.loads((ROOT / "builtins/adwaita.tbtheme").read_text())
+        copy = self.home / "copy.tbtheme"
+        copy.write_text(json.dumps(data | {"id": "copy", "name": "个人副本"}))
+        self.assertIn("--style user-copy-standard", self.command(CLI, "import", copy))
+        self.command(CLI, "apply", "--style", "user-copy-enhanced", "--accent", "pink",
+                     "--scheme", "prefer-light")
+        name = "ThemeBridge-user-copy-enhanced-pink"
+        self.assertEqual(self.setting("get", "gtk-theme"), repr(name))
+        profile = self.integration / "themes" / name / "themebridge.json"
+        self.assertEqual(json.loads(profile.read_text())["drawingStyle"], "tinted")
+        # 主题文件暂时不可用时，后台同步不能擅自换成标准。
+        saved = self.home / "config/themebridge/themes/copy.tbtheme"
+        saved.rename(saved.with_suffix(".bak"))
+        self.setting("set", "accent-color", "teal")
+        self.assertIn("未更改", self.command(CLI, "sync"))
+        self.assertEqual(self.setting("get", "gtk-theme"), repr(name))
+        self.command(CLI, "apply")
+        self.assertEqual(self.setting("get", "gtk-theme"), "'ThemeBridge-standard-teal'")
+        self.assertFalse(profile.exists())
+        self.command(CLI, "restore")
+        self.assertEqual(self.setting("get", "gtk-theme"), "'Original'")
+        self.assertEqual(self.setting("get", "accent-color"), "'teal'")
+        self.assertEqual(json.loads(saved.with_suffix(".bak").read_text())["id"], "copy")
+
     def check_session(self, cli, bundle, launcher=None):
         # 记录文件状态变更时间，即使替换为相同内容也能发现。
         executable = cli.resolve(strict=True)
         files = [cli, executable, executable.parents[1] / "themebridge/gui.py",
+                 bundle / "themes/ThemeBridge-standard-pink-dark/gtk-3.0/gtk.css",
                  bundle / "themes/ThemeBridge-pink-dark/gtk-3.0/gtk.css",
                  bundle / "themes/ThemeBridge-soft-green/gtk-4.0/gtk.css",
                  *(bundle / plugin for plugin in QT_PLUGINS.values())]
@@ -91,12 +120,17 @@ class SessionTest(unittest.TestCase):
         result = self.command(cli, "apply", "--accent", "pink", "--scheme", "prefer-dark")
         self.assertIn("重新登录", result)
         status = self.command(cli, "status")
-        self.assertIn("ThemeBridge-pink-dark", status)
+        self.assertIn("GTK ThemeBridge-standard-pink-dark", status)
+        self.assertIn("请求主题　“Adwaita 标准”", status)
+        self.assertIn("Qt 5/6 Widgets　已加载“Adwaita 标准”", status)
         self.assertIn("桌面集成 已配置", status)
         self.assertNotIn("主题链接指向其他目录", status)
         self.check_paths(cli, bundle)
         self.assertEqual(snapshot(), original)
-        self.assertIn("soft", self.command(cli, "styles"))
+        styles = self.command(cli, "styles").splitlines()
+        self.assertEqual(styles[0], "Adwaita")
+        self.assertEqual([line.split("，")[0].split() for line in styles[1:4]],
+                         [["standard", "标准"], ["soft", "柔和"], ["enhanced", "染色"]])
         self.assertNotIn("重新登录", self.command(cli, "apply", "--style", "soft"))
         self.wait_for("ThemeBridge-soft-pink-dark")
         watcher = self.watch(self.check_paths(cli, bundle))
@@ -120,7 +154,9 @@ class SessionTest(unittest.TestCase):
         cli, bundle, launcher = self.stage()
         original = launcher.read_bytes()
         self.setting("set", "gtk-theme", "Original")
-        self.command(CLI, "apply", "--accent", "pink", "--scheme", "prefer-dark")
+        # 旧版默认的 GTK 名称不含变体前缀，换到发行包后仍要沿用染色。
+        self.command(CLI, "apply", "--style", "enhanced", "--accent", "pink", "--scheme", "prefer-dark")
+        self.assertEqual(self.setting("get", "gtk-theme"), "'ThemeBridge-pink-dark'")
         old = self.watch(self.check_paths(CLI, BUNDLE))
         self.setting("set", "accent-color", "green")
         self.wait_for("ThemeBridge-green-dark")
@@ -136,7 +172,15 @@ class SessionTest(unittest.TestCase):
         self.setting("set", "color-scheme", "prefer-light")
         self.wait_for("ThemeBridge-green")
         self.assertIsNone(new.poll())
-        self.assertIn(bundle.as_uri(), (self.home / "config/gtk-4.0/gtk.css").read_text())
+        css = (self.home / "config/gtk-4.0/gtk.css").read_text()
+        self.assertIn((bundle / "themes/ThemeBridge-blue").as_uri(), css)
+        status = self.command(cli, "status")
+        self.assertIn("请求主题　“Adwaita 染色”", status)
+        self.assertIn("Qt 5/6 Widgets　已加载“Adwaita 染色”", status)
+        # 能力查询不读取桌面，默认查询标准。染色的变体标识与绘制模板不同。
+        for args, key, drawing in (((), "standard", "native"), (("--style", "enhanced"), "enhanced", "tinted")):
+            report = json.loads(self.command(cli, "capabilities", *args, "--json"))
+            self.assertEqual((report["styleId"], report["drawingStyle"]), (key, drawing))
         self.command(cli, "restore")
         self.assertEqual(new.wait(timeout=5), 0)
         self.assertEqual(self.setting("get", "gtk-theme"), "'Original'")

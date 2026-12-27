@@ -4,20 +4,22 @@ import ThemeBridgeQt.Theme
 
 Basic.ItemDelegate {
     id: root
-    leftInset: 4
-    rightInset: 4
-    topInset: 1
-    bottomInset: 1
+    leftInset: surface.navigation ? 6 : ThemeBridge.nativeControls ? 0 : 4
+    rightInset: leftInset
+    topInset: surface.navigation || !ThemeBridge.nativeControls ? 1 : 0
+    bottomInset: topInset
     horizontalPadding: 14
-    verticalPadding: 7
+    verticalPadding: ThemeBridge.nativeControls && !surface.navigation ? 2 : 7
     spacing: 8
     icon.width: 16
     icon.height: 16
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.selectedText : ThemeBridge.text
     palette.highlightedText: enabled ? ThemeBridge.selectedText : ThemeBridge.disabled
     background: OptionRow {
+        id: surface
         control: root
         selected: root.checked || root.highlighted
-        implicitHeight: ThemeBridge.controlHeight + 2
+        implicitHeight: navigation ? ThemeBridge.compactHeight + 2
+                        : ThemeBridge.controlHeight + (ThemeBridge.nativeControls ? -8 : 2)
     }
 }

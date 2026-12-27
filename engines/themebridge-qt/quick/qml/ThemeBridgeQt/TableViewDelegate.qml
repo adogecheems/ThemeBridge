@@ -17,7 +17,7 @@ Basic.TableViewDelegate {
         row: root.row
         column: root.column
         current: root.current
-        implicitHeight: ThemeBridge.controlHeight - 6
+        implicitHeight: ThemeBridge.compactHeight - 6
     }
 
     TableView.editDelegate: TextField {

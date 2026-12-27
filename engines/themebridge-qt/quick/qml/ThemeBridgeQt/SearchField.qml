@@ -16,10 +16,17 @@ Basic.SearchField {
     palette.highlight: ThemeBridge.selected
     palette.highlightedText: ThemeBridge.selectedText
 
+    // 部分平台松开鼠标后才转移焦点。按下时先显示焦点线，输入事件仍由编辑框处理。
+    PointHandler {
+        id: pointer
+        enabled: ThemeBridge.nativeControls
+        acceptedButtons: Qt.LeftButton
+        target: null
+    }
     background: FieldSurface {
         implicitWidth: 200
         fill: search.enabled ? ThemeBridge.search : ThemeBridge.field
-        focused: search.activeFocus
+        focused: search.activeFocus || pointer.active
         hovered: search.hovered
     }
     delegate: ItemDelegate {

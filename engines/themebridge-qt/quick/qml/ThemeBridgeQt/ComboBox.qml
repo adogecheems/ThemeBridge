@@ -9,7 +9,7 @@ Basic.ComboBox {
 
     padding: 3
     spacing: 4
-    palette.dark: !enabled ? ThemeBridge.disabled : hovered || activeFocus ? ThemeBridge.ink : ThemeBridge.text
+    palette.dark: !enabled ? ThemeBridge.disabled : !ThemeBridge.nativeControls && (hovered || activeFocus) ? ThemeBridge.ink : ThemeBridge.text
     palette.text: enabled ? ThemeBridge.text : ThemeBridge.disabled
     palette.highlight: ThemeBridge.selected
     palette.highlightedText: ThemeBridge.selectedText

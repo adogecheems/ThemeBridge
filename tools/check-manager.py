@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def check_window_controls(win, flush):
-    """外部通用按钮配色应保留在导入按钮上，不应盖住原生窗口按钮。"""
+    """默认保留原生圆形反馈，用户设置的窗口按钮颜色也应生效。"""
     from gi.repository import Gtk
 
     def controls(widget):
@@ -42,32 +42,40 @@ def check_window_controls(win, flush):
         return pixels[center + 2], pixels[center + 7] >> 24
 
     settings = win.get_settings()
-    settings.set_property("gtk-decoration-layout", "icon,menu:minimize,maximize,close")
+    settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
     extra = Gtk.CssProvider()
-    extra.load_from_string("button:hover { background-color: red; } button:active { background-color: lime; }")
     Gtk.StyleContext.add_provider_for_display(win.get_display(), extra, Gtk.STYLE_PROVIDER_PRIORITY_USER)
     buttons = []
     hover = Gtk.StateFlags.PRELIGHT
     pressed = hover | Gtk.StateFlags.ACTIVE
-    levels = []
+
+    def samples(state):
+        for button in buttons:
+            button.unset_state_flags(pressed)
+            button.set_state_flags(state, False)
+        flush()
+        return [sample(button) for button in buttons]
+
     try:
         flush()
         buttons = list(controls(win))
         assert len(buttons) == 3
         for role in ("minimize", "maximize", "close"):
             assert any(button.has_css_class(role) for button in buttons), role
-        for state, color in ((Gtk.StateFlags.NORMAL, None), (hover, 0xffff0000), (pressed, 0xff00ff00)):
-            for button in [*buttons, win.import_button]:
-                button.set_state_flags(state, False)
-            flush()
-            if color is not None:
-                assert sample(win.import_button)[0] == color
-            samples = [sample(button) for button in buttons]
-            assert all(outer == 0 for outer, _ in samples), (state, samples)
-            levels.append([alpha for _, alpha in samples])
+        levels = []
+        for state in (Gtk.StateFlags.NORMAL, hover, pressed):
+            pixels = samples(state)
+            assert all(outer == 0 for outer, _ in pixels), (state, pixels)
+            levels.append([alpha for _, alpha in pixels])
         assert all(0 < normal < hovered < active for normal, hovered, active in zip(*levels)), levels
+
+        extra.load_from_string("windowcontrols > button:hover { background-color: red; }"
+                               "windowcontrols > button:active { background-color: lime; }")
+        for state, color in ((hover, 0xffff0000), (pressed, 0xff00ff00)):
+            pixels = samples(state)
+            assert all(outer == color for outer, _ in pixels), (state, pixels)
     finally:
-        for button in [*buttons, win.import_button]:
+        for button in buttons:
             button.unset_state_flags(pressed)
         Gtk.StyleContext.remove_provider_for_display(win.get_display(), extra)
         settings.reset_property("gtk-decoration-layout")
@@ -166,6 +174,16 @@ def run():
             assert ok and widget.get_mapped() and bounds.get_width() > 0, widget
             assert bounds.get_x() >= -1 and bounds.get_x() + bounds.get_width() <= win.get_width() + 1, widget
 
+    def check_apply_color():
+        button = Gtk.WidgetPaintable.new(win.apply_button)
+        width, height = button.get_intrinsic_width(), button.get_intrinsic_height()
+        frame = Gtk.Snapshot()
+        button.snapshot(frame, width, height)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+        frame.to_node().draw(cairo.Context(surface))
+        pixel = int("ff" + ACCENTS[win.accent]["fill"][1:], 16).to_bytes(4, sys.byteorder)
+        assert bytes(surface.get_data()).count(pixel) > width * height // 3, (win.style_id, win.accent)
+
     def snapshot(style):
         family = CATALOG.family_of(style)
         assert win.style_id == style and win.library.name == family
@@ -187,17 +205,17 @@ def run():
 
     assert set(previews.images) == set(STYLES)
     assert win.library.families.keys() == CATALOG.families.keys()
-    assert win.library.buttons.keys() == CATALOG.families["Adwaita"].keys()
+    builtins = ("standard", "soft", "enhanced")
+    assert tuple(win.library.buttons) == builtins
     # Additional variants can share a visual profile. Compare only the built-ins.
-    builtins = ("standard", "enhanced", "soft")
     for size in (0, 1):
         assert len({previews.images[key][size].save_to_png_bytes().get_data()
                     for key in builtins}) == len(builtins)
-    pink = snapshot("enhanced")
+    pink = snapshot("standard")
     theme, example = win.library.families["Adwaita"]
     assert theme.grab_focus() and win.get_focus() == theme
     theme.emit("clicked")
-    assert theme.get_active() and win.style_id == "enhanced" and not win.dirty
+    assert theme.get_active() and win.style_id == "standard" and not win.dirty
     if win.library.get_width() >= 460:
         assert 0 < example.get_width() <= win.library.get_width() / 2
     # Cancel an active worker, then recover from a missing bundle using the cache.
@@ -210,12 +228,17 @@ def run():
         assert win.library.hero.missing.get_visible() and not previews.source
         assert win.library.hero.shot.get_paintable() is None
     win.swatches["pink"].set_active(True)
-    assert not previews.source and pink == snapshot("enhanced")
+    assert not previews.source and pink == snapshot("standard")
     assert initial == settings.explicit()
-    win.library.buttons["standard"][0].set_active(True)
+    # 预览三种变体时，“应用”按钮都使用草稿强调色，切回标准后不残留染色。
+    for key, label in (("soft", "柔和"), ("enhanced", "染色"), ("standard", "标准")):
+        win.library.buttons[key][0].set_active(True)
+        flush()
+        assert win.style_label.get_label() == f"Adwaita {label}"
+        assert win.dirty == (key != "standard")
+        assert (snapshot(key) == pink) == (key == "standard")
+        check_apply_color()
     flush("standard")
-    standard = snapshot("standard")
-    assert standard != pink and not win.library.buttons["enhanced"][0].get_active()
     win.library.next.emit("activated")
     flush("appearance")
     assert win.stack.get_visible_child_name() == "1"
@@ -226,7 +249,7 @@ def run():
     assert win.palette.get_mapped() and not win.fixed_row.get_ancestor(Gtk.ListBox).get_mapped()
     win.modes.set_active_name("prefer-dark")
     flush()
-    assert win.accent == "pink" and snapshot("standard") != standard
+    assert win.accent == "pink" and snapshot("standard") != pink
     win.swatches["teal"].set_active(True)
     flush()
     win.go_to(0)
@@ -234,7 +257,7 @@ def run():
     snapshot("standard")
     assert win.dirty and initial == settings.explicit()
     win.reset.emit("clicked")
-    assert not win.dirty and initial == settings.explicit() and snapshot("enhanced") == pink
+    assert not win.dirty and initial == settings.explicit() and snapshot("standard") == pink
     win.library.next.emit("activated")
     for accent in ACCENTS:
         win.swatches[accent].set_active(True)
@@ -256,6 +279,7 @@ def run():
     assert win.dirty and not win.store.integrated
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
     flush("dark")
+    check_apply_color()
     assert pink != snapshot("soft")
     win.go_to(0)
     for name, (button, _) in win.library.families.items():
@@ -366,9 +390,8 @@ def run():
     win.set_focus_visible(True)
     assert theme.grab_focus() and theme.get_active() and win.get_focus() == theme
     flush("contrast")
-    for provider in (win.css, win.controls_css):
-        if provider.find_property("prefers-contrast"):
-            assert provider.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
+    if win.css.find_property("prefers-contrast"):
+        assert win.css.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
     assert not win.apply_button.get_sensitive()
     settings.a11y.set_boolean("high-contrast", False)
     if gtk_settings.find_property("gtk-interface-contrast"):
@@ -425,7 +448,7 @@ def run():
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证窗口按钮与外部样式共存、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
+    print("管理器检查通过，已验证窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
 
 
 if __name__ == "__main__":
