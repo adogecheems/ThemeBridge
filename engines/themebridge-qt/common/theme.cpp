@@ -43,6 +43,19 @@ QColor windowFill(const QColor &base, const QColor &accent, int percent)
                   channel(base.blue(), accent.blue()));
 }
 
+// Cairo 先把前景的预乘通道和透明度截到 8 位，再叠到窗口上。
+// 三种状态分别从窗底取色，避免先绘制常态、再叠悬停色造成连续舍入。
+QColor nativeSurface(const QColor &window, const QColor &ink, int percent)
+{
+    const auto premultiplied = [percent](int value) { return ((value * 257 * percent + 50) / 100) >> 8; };
+    const int remaining = 255 - premultiplied(255);
+    const auto over = [&](int background, int foreground) {
+        return premultiplied(foreground) + (background * remaining + 127) / 255;
+    };
+    return QColor(over(window.red(), ink.red()), over(window.green(), ink.green()),
+                  over(window.blue(), ink.blue()));
+}
+
 QColor overlay(QColor color, int percent)
 {
     color.setAlphaF(qBound(0, percent, 100) / 100.0);
@@ -163,10 +176,13 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     if (!highContrast && (c.tinted || c.drawingStyle == "relaxed") && windowTint > 0
         && c.windowBase == QColor::fromRgb(reference.window)) {
         c.window = windowFill(c.windowBase, c.accent, windowTint);
-        // 原生按钮和单行输入框在窗口上叠加前景色，保留个人色板的独立覆盖。
-        if (c.button == QColor::fromRgb(reference.button))
-            c.button = dark ? mix(c.window, Qt::white, 10) : mix(c.window, shade, 8);
     }
+    // 原生按钮和单行输入框在窗口上叠加前景色，保留个人色板的独立覆盖。
+    const bool nativeButton = c.nativeControls && !highContrast
+        && c.windowBase == QColor::fromRgb(reference.window) && c.button == QColor::fromRgb(reference.button);
+    const QColor buttonInk = dark ? QColor(Qt::white) : shade;
+    if (nativeButton)
+        c.button = nativeSurface(c.window, buttonInk, dark ? 10 : 8);
     // 柔和的标签栏透出窗口底色，染色有独立的栏位底色。
     c.tabBar = !c.nativeControls ? c.sidebar : c.tinted ? c.bar : c.window;
     c.field = c.search = c.button;
@@ -227,16 +243,17 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     }
     c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
-    // The normal Adwaita button already contains about 10% foreground.
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;
     const int hoverPercent = c.nativeControls && !dark && !highContrast ? 5 : 6;
-    c.buttonHover = mix(c.button, tint, hoverPercent);
-    c.buttonPressed = mix(c.button, tint, 22);
+    c.buttonHover = nativeButton ? nativeSurface(c.window, buttonInk, dark ? 15 : 12)
+                                 : mix(c.button, tint, hoverPercent);
+    c.buttonPressed = nativeButton ? nativeSurface(c.window, buttonInk, dark ? 30 : 24)
+                                   : mix(c.button, tint, 22);
     // 普通按钮独用这组状态色，输入框、工具按钮和组合框继续取共享色板。
-    c.pushButton = !highContrast && colors.buttonBackground >= 0
-        ? QColor::fromRgb(colors.buttonBackground) : c.button;
-    c.pushButtonHover = mix(c.pushButton, tint, hoverPercent);
-    c.pushButtonPressed = mix(c.pushButton, tint, 22);
+    const bool overrideButton = !highContrast && colors.buttonBackground >= 0;
+    c.pushButton = overrideButton ? QColor::fromRgb(colors.buttonBackground) : c.button;
+    c.pushButtonHover = overrideButton ? mix(c.pushButton, tint, hoverPercent) : c.buttonHover;
+    c.pushButtonPressed = overrideButton ? mix(c.pushButton, tint, 22) : c.buttonPressed;
     return c;
 }
 
