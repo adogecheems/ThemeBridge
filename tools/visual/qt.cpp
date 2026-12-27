@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
@@ -23,6 +24,7 @@
 static const QStringList names{"button", "suggested", "slider", "switch", "entry", "selected", "toggle"};
 static constexpr int focusCount = 4;
 static constexpr int width = 256, height = 72;
+static QJsonObject geometry;
 static const bool search = qEnvironmentVariableIsSet("TB_VISUAL_SEARCH");
 
 static void require(bool ok, const QString &message)
@@ -42,7 +44,8 @@ static void report(QObject *plugin, bool quick)
     require(requested.isValid() && actual.isValid() && reason.isValid(), "Qt 插件未提供诊断信息");
     const bool contrast = quick ? plugin->property("highContrast").toBool() : reason == "high-contrast";
     QJsonObject result{{"requestedTheme", requested.toString()}, {"styleId", actual.toString()},
-                       {"fallbackReason", reason.toString()}, {"highContrast", contrast}};
+                       {"fallbackReason", reason.toString()}, {"highContrast", contrast},
+                       {"geometry", geometry}};
     // TB-40 之前无此属性，保留新版插件提供的空字符串。
     const auto field = plugin->property(quick ? "validationField" : "themeBridgeValidationField");
     if (field.isValid())
@@ -77,6 +80,11 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
         QCoreApplication::processEvents();
         require(grab().save(out.filePath("search-normal.png")), "保存搜索框失败");
         return;
+    }
+    for (int i = 0; i < controls.size(); ++i) {
+        auto *control = controls[i];
+        geometry.insert(names[i], QJsonArray{control->property("width").toDouble(),
+                                             control->property("height").toDouble()});
     }
     if (qEnvironmentVariableIsSet("TB_VISUAL_NORMAL_ONLY")) {
         for (int i = 0; i < controls.size(); ++i)
@@ -161,7 +169,7 @@ int main(int argc, char **argv)
                 }
                 Slider {
                     objectName: "slider"; x: 16; y: 180 - height / 2; width: 224
-                    horizontalPadding: 2; verticalPadding: 7; to: 100; value: 50; stepSize: 1
+                    to: 100; value: 50; stepSize: 1
                 }
                 Switch {
                     objectName: "switch"; x: 128 - width / 2; y: 252 - height / 2
@@ -236,11 +244,11 @@ int main(int argc, char **argv)
     for (int i = 0; i < controls.size(); ++i) {
         auto *control = controls[i];
         control->adjustSize();
-        // 与阅读清单一样，滑块行左右各留 12 像素。
+        // 与阅读清单一样，左右外边距各 8 像素，样式在控件内另留 4 像素。
         if (control == &entry || control == &selected)
             control->setFixedWidth(224);
         else if (control != &numbers)
-            control->setFixedWidth(control == &slider ? 224 - 2 * 12 : 112);
+            control->setFixedWidth(control == &slider ? 224 - 2 * 8 : 112);
         control->move((width - control->width()) / 2, i * height + (height - control->height()) / 2);
     }
     window.setFocus();
