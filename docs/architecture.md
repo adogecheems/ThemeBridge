@@ -41,10 +41,22 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 
 [桌面集成](../themebridge/integration.py)在用户数据目录中记录应用前的偏好、最后写入的设置、程序和主题包路径、受管链接及生成文件清单。切换来源时先按原路径核对文件，再更新链接和配置。恢复不依赖原程序仍存在。只有用户单独执行 [迁移](../themebridge/legacy.py) 时，才会核对并移除旧版自动安装的副本及对应菜单入口。
 
+## 文件和接口版本
+
+主题格式、个人主题部署配置和引擎能力接口共用 [`rules.VERSION`](../themebridge/rules.py)，当前为 `2`。桌面集成记录独立编号。升级主题时只编辑 `.tbtheme` 的副本，其他文件由程序或构建工具维护。
+
+| 文件或接口 | 当前版本 | 使用者和用途 |
+| --- | --- | --- |
+| `.tbtheme` 的 `version` | 2 | 内置主题和个人主题的源文件，包含 `defaults` 和 `variants`。导入拒绝版本 1，加载个人目录时跳过并保留旧文件 |
+| `themebridge.json` 的 `version` | 2 | 为个人变体生成的部署配置。Qt 要求显式版本号，缺失或版本不支持时报告 `unsupported-version` |
+| `capabilities --json` 的 `apiVersion` | 2 | 声明引擎支持的模板、效果和回退方式。构建产物用 `.themebridge-import-v2` 标记导入支持 |
+| `.themebridge-integration.json` 的 `version` | 1 | [桌面恢复记录](../themebridge/integration.py)，保存受管路径、文件清单和修改前后的偏好。恢复时无需重新解析原主题 |
+| `.themebridge-install.json` 的 `version` | 2 | [旧版自动安装记录](../themebridge/legacy.py)，由 `migrate` 核对。此命令不会转换个人主题 |
+
 ## 数据如何流动
 
-1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础设计参数](../tokens.json)和 [builtins/](../builtins/) 中的每份 `.tbtheme` 文件。内置和个人主题经过同一套[读取与注册逻辑](../themebridge/packages.py)。校验标识、尺寸、颜色、重复字段和同一主题下的重名变体。每个变体分别覆盖 `metrics` 与 `mix`，其余字段继承基础值。
-2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、尺寸、混色比例和 GTK 名称写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
+1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础参数](../tokens.json)和 [builtins/](../builtins/) 中的每份 `.tbtheme` 文件。内置和个人主题共用[读取与注册逻辑](../themebridge/packages.py)。[解析器](../themebridge/definition.py)先独立校验 `defaults`，再按变体合并尺寸、混色、明暗色板、绘制模板和控件覆盖。全部变体通过后才加入目录。
+2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、显式按钮底色、尺寸、混色比例、绘制模板和 GTK 名称写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
 3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。两组卡片分别按最多两列和三列排列，随窗口变窄换行。单张卡片和末行卡片保持相同列宽。窗口记住每个主题最后选择的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
 4. **应用**　检查主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径、同步启动项和 GNOME 设置。遇到冲突时保留原文件，写入失败时回滚已完成的步骤。
 5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 加载 `accent-widgets.css` 统一入口。标准只声明内部参数和加载标记，柔和、染色按需引入栏位、尺寸及状态样式。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
@@ -76,11 +88,24 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 
 ## 导入独立主题
 
-[导入器](../themebridge/packages.py)校验[版本 1 主题文件](theme-format.md)后，将其保存在用户配置目录。主题库、命令行和监听服务共用 `Catalog`。每个变体都解析为相同结构的色板、尺寸和混色参数。部署时根据变体是否属于内置目录决定复用已构建资源还是生成个人资源。导入配置不能修改内置主题或注入样式代码。
+[导入器](../themebridge/packages.py)校验[版本 2 主题文件](theme-format.md)后，将原始字段保存在用户配置目录。主题库、命令行和监听服务共用 `Catalog`。只有从内置目录读取的配置能注册内置标识。用户文件不能修改内置主题或注入样式代码。
 
-[版本 1 校验规则](../themebridge/rules.py)定义标识、色值、必需字段、整数范围和尺寸关系。Python 在导入时先补齐变体参数，预览和应用前复核解析后的配置。[生成器](../tools/tokens.py)将同一份规则写入 [Qt 校验表](../engines/themebridge-qt/common/profile_rules.h)。[Qt 读取器](../engines/themebridge-qt/common/profile.cpp)额外检查 JSON 解析时可能被合并的重复键和被转为整数的浮点数。所有字段通过后才替换默认参数。新的运行时配置显式写入版本号，旧配置缺少版本号时仍按版本 1 读取。
+[共享规则](../themebridge/rules.py)定义标识、色值、必需字段、整数范围和尺寸关系。`metrics` 和 `mix` 从项目基础参数继承，`defaults` 和变体依次按字段覆盖。`palette` 以 `defaults.palette` 为基础，按模式和角色合并。默认色板和合并后的色板各自满足固定强调色成对出现的约束。
 
-[GTK 生成器](../themebridge/custom_gtk.py)在构建和导入时共用。显式声明的 [绘制风格](theme-format.md#绘制风格和引擎能力) 决定 GTK 和 Qt 的控件绘制。仅在读取缺少标识的旧主题时，为完整副本恢复内置画法。[能力清单](../themebridge/capabilities.py) 定义 API 版本、可用模板和回退，生成器同时将标识写入 Qt 风格表。GTK 3 在模板末尾写入当前变体的规则，导入时先移除模板附带的色板，避免继承内置主题的固定强调色。GTK 4 重新生成包含明暗色板的 `tokens.css`。缩略图只生成增强样式，原生预览在临时目录生成所选组合。应用时仅为所选导入变体生成 18 套资源。内置主题直接链接到当前版本的主题包。Qt 从对应 GTK 主题目录下的 `themebridge.json` 读取解析后的参数。固定强调色优先使用主题色板，其他主题继续跟随 GNOME。
+### 控件继承和显式覆盖
+
+[只读检查工具](theme-definition.md)调用 `resolve_theme(data, tokens)`，按浅色和深色分别展示普通按钮底色。变体的显式控件值优先，其次是主题默认控件值，最后取合并后的 `palette.<模式>.button`。
+
+注册时传入 `explicit_controls=True`，只把前两层声明的模式交给引擎。若两个模式均未指定，部署配置中省略 `controls`。这一差别让原生模板能保留系统反馈。即使控件值恰好等于共享色板的值，显式输入也会保留。删除覆盖后，引擎重新使用继承结果。
+
+### 模板与资源生成
+
+[能力清单](../themebridge/capabilities.py)定义可用模板和回退。[绘制模板](theme-format.md#绘制风格和引擎能力)先取变体的 `drawingStyle`，再取主题默认值，两者均省略时使用 `standard`。引擎不会按名称或参数组合推断模板。合法但未知的标识回退到 `enhanced`，报告 `unknown-drawing-style`，保留主题参数。内置标准明确使用 `native`。
+
+- **GTK**　内置和个人主题共用[样式生成器](../themebridge/custom_gtk.py)。GTK 3 先移除模板附带的色板，再写入当前变体的规则。GTK 4 生成包含明暗模式的 `tokens.css`，供普通 GTK 4 与 libadwaita 共用。原生模板只对偏离参考值的色板角色添加覆盖。显式按钮底色另行生成样式。普通文字按钮须直接放在不带 `.linked` 的 `box` 或 `grid` 中才会匹配。
+- **Qt**　[生成器](../tools/tokens.py)将共享规则写入 [Qt 校验表](../engines/themebridge-qt/common/profile_rules.h)。[Qt 读取器](../engines/themebridge-qt/common/profile.cpp)从个人 GTK 主题目录读取 `themebridge.json`，校验版本、标识和全部字段，额外检查重复键和整数的原始写法。整份配置通过后才替换默认参数，加载失败回退到 Adwaita 标准。Widgets 和 Quick 将普通按钮底色与共用的输入框底色分开计算。
+
+缩略图只生成 GTK 4 叠加样式。独立预览在临时目录生成所选组合。应用时仅为所选个人变体生成 18 套资源，内置主题直接链接到当前版本的主题包。固定强调色优先使用主题色板，其他主题跟随 GNOME。高对比度优先于按钮覆盖。
 
 切换到另一变体时，桌面集成根据文件清单移除不再使用的导入资源。文件冲突会中止更新。原始配置独立保存，恢复桌面集成后仍可预览。
 
@@ -100,8 +125,8 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 }
 ```
 
-新增内置主题时，将符合[版本 1 格式](theme-format.md)的文件放入 `builtins/<id>.tbtheme`，文件名应与主题标识一致。Adwaita 直接使用变体键，保留默认的 `standard`。其他内置主题使用 `主题标识-变体标识`，个人主题使用 `user-主题标识-变体标识`。标识须全局唯一，内置变体不得占用 `user` 和 `user-` 前缀。
+新增内置主题时，将符合[版本 2 格式](theme-format.md#编写版本-2-配置)的文件放入 `builtins/<id>.tbtheme`，文件名应与主题标识一致。Adwaita 直接使用变体键，保留默认的 `standard`。其他内置主题使用 `主题标识-变体标识`，个人主题使用 `user-主题标识-变体标识`。标识须全局唯一，内置变体不得占用 `user` 和 `user-` 前缀。
 
 运行 `python3 tools/tokens.py`、`python3 tools/build.py` 和 `python3 tools/build.py --check` 后使用 `./bin/themebridge styles` 查看，或用 `./bin/themebridge preview gtk4 --style roomy` 验证。更新发行版请重新打包并通过包管理器升级。开发版重新构建后即可使用新引擎。已应用的个人主题需要重新应用以生成新资源。
 
-省略的参数继承自 [tokens.json](../tokens.json)。修改内置变体的混色比例不会改变个人主题继承的基础值。改变控件结构、行为或动画需要进一步调整对应引擎。项目暂不导入第三方 GTK、Kvantum 或其他主题包。
+修改内置变体的混色比例不会改变个人主题继承的基础值。改变控件结构、行为或动画需要进一步调整对应引擎。项目暂不导入第三方 GTK、Kvantum 或其他主题包。

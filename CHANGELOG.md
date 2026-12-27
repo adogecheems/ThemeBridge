@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **主题格式变更**　[版本 2](docs/theme-format.md#从版本-1-升级) 直接替换版本 1。导入时拒绝旧格式，加载主题库时跳过已保存的旧文件，原文件保留。升级时请同步更新管理器与引擎，重新导入并应用新版个人主题。桌面恢复记录仍使用版本 1。
+- 主题作者可在 `defaults` 设置明暗色板、绘制模板、尺寸和混色比例，再按变体覆盖单个字段。[普通文字按钮底色](docs/theme-definition.md)可分浅色、深色独立设置，删除覆盖即恢复继承。新增[六框架改色与还原检查](tools/visual/button-cases.md)。
 - 修复 GTK 4 和 libadwaita 窗口中最小化、最大化和关闭按钮多出一层背景的问题。[应用或同步](README.md#应用和恢复)时暂停旧版独立主题的重复导入，移除桌面集成时原样恢复。管理器与其他 GTK 4 应用一样遵循用户设置的窗口按钮样式。
 - 启用[色卡图标](assets/io.github.themebridge.Manager.svg)，应用菜单、管理器侧栏和“关于主题桥”统一使用新图标。
 - 将软件安装与桌面集成分开。开发版和发行包应用主题时都不再复制程序或添加菜单图标，恢复后仍可使用管理器。旧版自动安装的副本可[单独迁移](README.md#迁移旧版自动安装的副本)。
@@ -15,8 +17,8 @@
 - Qt 无法加载个人主题配置时回退到 Adwaita 标准。仅绘制模板未知时保留个人主题参数，仍使用 `enhanced` 模板。
 - GTK 和 Qt 统一了卡片选区、按钮悬停和阅读清单行高。Qt Quick 的默认窗口跟随应用字体。
 - 引擎更名为 ThemeBridge GTK 和 ThemeBridge Qt。Qt Widgets 与 Quick 统一使用 `ThemeBridgeQt`。引擎更名前的安装记录不支持迁移，请先用原管理器[恢复桌面集成](README.md#应用和恢复)。
-- 可用 `capabilities` 在应用前查询各框架的控件效果与回退。版本 1 主题可用 [drawingStyle](docs/theme-format.md#绘制风格和引擎能力) 指定绘制模板，旧主题继续可用。
+- `capabilities` 报告引擎 API 版本 2，支持查询 `button.background`。主题和变体都可用 [drawingStyle](docs/theme-format.md#绘制风格和引擎能力) 指定模板，均省略时使用 `standard`。
 - 内置 Adwaita 的标准、柔和和染色变体共用[一份主题文件](builtins/adwaita.tbtheme)。可复制后改名，按个人主题导入。
 - 主题库、变体和外观页改用 GTK 4 与 libadwaita 控件生成预览。各框架仍可打开独立预览。
-- 版本 1 主题在导入、预览和应用时共用校验规则。导入提示和 Qt 回退诊断可显示[出错字段](docs/theme-format.md#根据错误字段修改配置)。
+- 导入、预览和应用共用校验规则。导入提示和 Qt 回退诊断可显示[出错字段](docs/theme-format.md#根据错误字段修改配置)。
 - 支持从独立的 `.tbtheme` 文件导入主题。导入后可先预览，确认应用才改变桌面设置。
