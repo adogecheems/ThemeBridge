@@ -2,6 +2,9 @@
 // Exercise the packaged plugins without linking any of their implementation.
 #include <QApplication>
 #include <QDebug>
+#include <QDir>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QElapsedTimer>
 #include <QLineEdit>
 #include <QListWidget>
@@ -495,6 +498,17 @@ int main(int argc, char **argv)
         fail(QString::fromLatin1(profile.id) + " " + variant + ": " + errors.join(", "));
     };
 
+    const auto folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/themebridge";
+    const auto marker = folder + "/.themebridge-integration.json";
+    auto publish = [&](const char *id) {
+        QFile fixture(QDir::home().filePath(QString::fromLatin1(id) + ".json"));
+        QSaveFile file(marker);
+        if (!QDir().mkpath(folder) || !fixture.open(QIODevice::ReadOnly) || !file.open(QIODevice::WriteOnly))
+            fail("无法打开临时选择记录");
+        const auto content = fixture.readAll();
+        if (file.write(content) != content.size() || !file.commit())
+            fail("无法发布选择记录");
+    };
     constexpr auto last = presets[std::size(presets) - 1];
     for (auto preset : presets)
         if (QLatin1String(preset.name) == "pink")
@@ -506,23 +520,30 @@ int main(int argc, char **argv)
         }
         for (const auto &profile : styles) {
             for (size_t i = 0; i < std::size(presets); ++i) {
-                set("gtk-theme", profile.themes[i * 2 + dark]);
+                publish(profile.id);
                 set("accent-color", presets[i].name);
                 verify(presets[i], dark, false, true, profile);
             }
         }
-        // Return to the fallback without a simultaneous palette or scheme change.
-        set("gtk-theme", QString::fromLatin1(styles[0].themes[0]) + "-unknown");
+        // 相同标识更新配置，只改变圆角，不能只比较风格名或配色。
+        auto modified = styles[1];
+        modified.radius = 11;
+        publish("updated");
+        verify(last, dark, false, true, modified);
+        // 不同时改动任何系统偏好，单独确认恢复后回到标准。
+        if (!QFile::remove(marker))
+            fail("无法恢复临时选择记录");
         verify(last, dark, false, true);
         set("enable-animations", "false");
         verify(last, dark, false, false);
         set("high-contrast", "true");
         verify(last, dark, true, false);
         for (const auto &profile : styles) {
-            set("gtk-theme", profile.themes[dark]);
+            publish(profile.id);
             verify(last, dark, true, false, profile);
         }
-        set("gtk-theme", QString::fromLatin1(styles[0].themes[0]) + "-unknown");
+        if (!QFile::remove(marker))
+            fail("无法恢复临时选择记录");
         set("high-contrast", "false");
         verify(last, dark, false, false);
         set("enable-animations", "true");

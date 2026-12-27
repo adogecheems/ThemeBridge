@@ -2,6 +2,8 @@
 #pragma once
 #include "tokens.h"
 #include <QObject>
+#include <QFileSystemWatcher>
+#include <QJsonObject>
 #include <QVariantList>
 #include <QFont>
 #include <optional>
@@ -29,6 +31,7 @@ struct ThemeBridgeColors
 {
     static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
+    QJsonObject selection;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false;
     int duration = ThemeBridgeVisual::buttonDuration;
@@ -45,8 +48,7 @@ struct ThemeBridgeColors
     QColor primary, primaryHover, primaryPressed, ink, focus, fieldFocus;
     QColor thumb, track, trough, troughHover, troughPressed, knob;
 
-    static ThemeBridgeColors from(const QString &name, bool dark, bool highContrast, bool animate,
-                          const QString &gtkTheme);
+    static ThemeBridgeColors from(const QString &name, bool dark, bool highContrast, bool animate);
     QPalette palette() const;
 };
 
@@ -57,6 +59,7 @@ class ThemeBridgeTheme final : public QObject
     _GSettings *accessibility = nullptr;
     QString appliedIcons;
     ThemeBridgeColors current;
+    QFileSystemWatcher watcher;
     void refresh();
 public:
     explicit ThemeBridgeTheme(QObject *parent = nullptr);

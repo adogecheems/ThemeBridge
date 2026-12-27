@@ -8,22 +8,13 @@
 #include "theme.h"
 #include "profile.h"
 #include <QIcon>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <cmath>
 
 namespace {
 namespace Visual = ThemeBridgeVisual;
 using ThemeBridgeTokens::presets;
-
-const ThemeBridgeTokens::Style *builtInStyle(const QString &gtkTheme)
-{
-    // Share the catalog's exact GTK identities. Prefixes can overlap.
-    for (const auto &style : ThemeBridgeTokens::styles)
-        for (const auto *name : style.themes)
-            if (name && gtkTheme == QLatin1String(name))
-                return &style;
-    return nullptr;
-}
 
 QColor mix(const QColor &base, const QColor &tint, int percent)
 {
@@ -105,19 +96,15 @@ void resolveDrawing(ThemeBridgeColors &c)
 }
 } // namespace
 
-ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool highContrast, bool animate,
-                          const QString &gtkTheme)
+ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool highContrast, bool animate)
 {
     auto choice = &presets[0];
     for (const auto &p : presets)
         if (name == QLatin1String(p.name))
             choice = &p;
 
-    const auto *builtIn = builtInStyle(gtkTheme);
-    const auto &standard = ThemeBridgeTokens::styles[0];
-    auto style = builtIn && !highContrast ? *builtIn : standard;
+    auto style = ThemeBridgeTokens::styles[0];
     ThemeBridgeColors c;
-    c.requestedTheme = gtkTheme;
     c.styleId = QString::fromLatin1(style.id);
     c.requestedDrawingStyle = QString::fromLatin1(style.drawingStyle);
     c.variant = QString::fromLatin1(choice->name) + (dark ? "-dark" : "-light");
@@ -135,16 +122,9 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.muted = QColor::fromRgb(colors.muted);
     c.button = QColor::fromRgb(colors.button);
     c.border = QColor::fromRgb(colors.border);
-    if (highContrast) {
+    c.fallbackReason = ThemeBridgeProfile::load(style, c);
+    if (highContrast)
         c.fallbackReason = "high-contrast";
-    } else if (gtkTheme.startsWith("ThemeBridge-user-")) {
-        c.fallbackReason = ThemeBridgeProfile::load(gtkTheme, style, c);
-    } else if (!builtIn) {
-        c.fallbackReason = "unknown";
-    } else if (colors.fixed) {
-        c.accent = QColor::fromRgb(colors.accent);
-        c.ink = QColor::fromRgb(colors.ink);
-    }
     resolveDrawing(c);
     c.workspace = mix(c.window, Qt::black, 10);
     c.radius = style.radius;
@@ -344,8 +324,10 @@ ThemeBridgeTheme::ThemeBridgeTheme(QObject *parent) : QObject(parent)
             g_signal_connect(settings, (QByteArray("changed::") + key).constData(), G_CALLBACK(notify), this);
         return settings;
     };
-    interfaceSettings = watch("org.gnome.desktop.interface", {"accent-color", "color-scheme", "enable-animations", "icon-theme", "font-name", "gtk-theme"});
+    interfaceSettings = watch("org.gnome.desktop.interface", {"accent-color", "color-scheme", "enable-animations", "icon-theme", "font-name"});
     accessibility = watch("org.gnome.desktop.a11y.interface", {"high-contrast"});
+    connect(&watcher, &QFileSystemWatcher::fileChanged, this, &ThemeBridgeTheme::refresh);
+    connect(&watcher, &QFileSystemWatcher::directoryChanged, this, &ThemeBridgeTheme::refresh);
     refresh();
     // The platform integration can initialize its icon fallback after the style.
     QMetaObject::invokeMethod(this, &ThemeBridgeTheme::refresh, Qt::QueuedConnection);
@@ -390,11 +372,26 @@ std::optional<QFont> ThemeBridgeTheme::desktopFont() const
 
 void ThemeBridgeTheme::refresh()
 {
+    // 原子替换会让旧文件的监听失效。恢复后保留最近的现有目录，等待再次应用。
+    const auto path = ThemeBridgeProfile::path();
+    if (!path.isEmpty()) {
+        QFileInfo parent(QFileInfo(path).absolutePath());
+        while (!parent.isDir() && !parent.isRoot())
+            parent.setFile(parent.absolutePath());
+        const auto directory = parent.filePath();
+        for (const auto &previous : watcher.directories())
+            if (previous != directory)
+                watcher.removePath(previous);
+        if (!watcher.directories().contains(directory))
+            watcher.addPath(directory);
+        const QFileInfo file(path);
+        if (file.isFile() && !file.isSymLink() && !watcher.files().contains(path))
+            watcher.addPath(path);
+    }
     auto next = ThemeBridgeColors::from(interfaceSettings ? readKey(interfaceSettings, "accent-color") : QString(),
                     interfaceSettings && readKey(interfaceSettings, "color-scheme") == "prefer-dark",
                     accessibility && g_settings_get_boolean(accessibility, "high-contrast"),
-                    !interfaceSettings || g_settings_get_boolean(interfaceSettings, "enable-animations"),
-                    interfaceSettings ? readKey(interfaceSettings, "gtk-theme") : QString());
+                    !interfaceSettings || g_settings_get_boolean(interfaceSettings, "enable-animations"));
     // The generic Qt platform theme may only supply hicolor. Keep an explicit
     // application/platform icon theme, including changes made after startup.
     if (interfaceSettings) {
@@ -422,7 +419,7 @@ void ThemeBridgeTheme::refresh()
                 QIcon::setFallbackThemeName("breeze");
         }
     }
-    if (current.variant == next.variant && current.styleId == next.styleId
+    if (current.selection == next.selection && current.variant == next.variant && current.styleId == next.styleId
         && current.requestedTheme == next.requestedTheme && current.fallbackReason == next.fallbackReason
         && current.validationField == next.validationField && current.pushButton == next.pushButton
         && current.requestedDrawingStyle == next.requestedDrawingStyle

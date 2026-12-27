@@ -73,7 +73,7 @@ class TokenTests(unittest.TestCase):
         self.assertIn("--themebridge-gtk-token-selected: 23%;", css)
         self.assertIn("--themebridge-gtk-token-card-radius: 11px;", css)
 
-    def test_runtime_style_table_matches_gtk_catalog(self):
+    def test_runtime_style_table_uses_catalog_identity(self):
         # Overlapping, hyphenated names cannot use a prefix match.
         for key, radius in (("sample", 7), ("sample-dense", 5)):
             self.adwaita["variants"][key] = dict(name=key, metrics={"radius": radius}, mix={"hover": 19})
@@ -84,11 +84,11 @@ class TokenTests(unittest.TestCase):
             profile = catalog.resolve(style)
             values = [profile[group][role] for group, roles in
                       (("metrics", tokens.METRICS), ("mix", tokens.MIX)) for role in roles]
-            marker = '{"' + style + '", ' + ", ".join(map(str, values)) + ", {"
+            marker = '{"' + style + '", ' + ", ".join(map(str, values)) + ","
             table = cpp.split(marker, 1)[1].split("},", 1)[0]
-            for accent in tokens.ACCENTS:
-                for dark in (False, True):
-                    self.assertIn('"' + catalog.theme_name(accent, dark, style) + '"', table)
+            item = catalog.styles[style]
+            self.assertIn(f'"{item["theme_id"]}", "{item["variant_id"]}",', table)
+            self.assertNotIn("ThemeBridge-", cpp)
             css = render_tokens(catalog.profiles[style])
             self.assertIn(f'--themebridge-gtk-token-radius: {profile["metrics"]["radius"]}px;', css)
             self.assertIn(f'--themebridge-gtk-token-hover: {profile["mix"]["hover"]}%;', css)

@@ -67,19 +67,17 @@ def render_qt(catalog):
                 "};", "", "struct Style {", "    const char *id;",
                 "    int " + ", ".join(METRICS) + ";",
                 "    int " + ", ".join(MIX) + ";",
-                f"    const char *themes[{2 * len(ACCENTS)}];",
+                "    const char *theme, *variant;",
                 "    Palette light, dark;",
                 "    const char *drawingStyle;",
                 "};", "inline constexpr Style styles[] = {"])
-    # Qt falls back to the first style for unknown GTK theme names.
+    # 未应用或配置损坏时使用首项。
     for key in (catalog.default, *sorted(set(catalog.styles) - {catalog.default})):
         profile = catalog.profiles[key]
         values = [profile["metrics"][k] for k in METRICS] + [profile["mix"][k] for k in MIX]
-        cpp.append('    {"' + key + '", ' + ", ".join(map(str, values)) + ", {")
-        for accent in ACCENTS:
-            names = (catalog.theme_name(accent, dark, key) for dark in (False, True))
-            cpp.append("        " + ", ".join(f'"{name}"' for name in names) + ",")
-        cpp.append("    },")
+        identity = catalog.styles[key]
+        cpp.append('    {"' + key + '", ' + ", ".join(map(str, values)) + ",")
+        cpp.append(f'        "{identity["theme_id"]}", "{identity["variant_id"]}",')
         for mode in ("light", "dark"):
             colors = profile["palette"][mode]
             values = rgb_values(colors, rules.ROLES)
