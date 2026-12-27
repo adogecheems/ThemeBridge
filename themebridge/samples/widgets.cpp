@@ -51,11 +51,18 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         auto row = option;
-        // Fusion 的默认委托会为鼠标点击也绘制键盘焦点。
-        if (!row.widget || !row.widget->testAttribute(Qt::WA_KeyboardFocusChange))
-            row.state &= ~QStyle::State_HasFocus;
+        // 分开绘制焦点，避免 Fusion 在鼠标点击和分隔处补画圆角框。
+        const bool keyboard = (row.state & QStyle::State_HasFocus) && row.widget
+            && row.widget->testAttribute(Qt::WA_KeyboardFocusChange);
+        row.state &= ~QStyle::State_HasFocus;
         row.rect.adjust(0, 0, 0, -separator(index));
         QStyledItemDelegate::paint(painter, row, index);
+        if (keyboard) {
+            QStyleOptionFocusRect focus;
+            focus.initFrom(row.widget);
+            focus.rect = row.rect;
+            row.widget->style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, painter);
+        }
     }
 };
 

@@ -51,7 +51,7 @@ class Window:
         self.previous = None
         self.x.XDefaultRootWindow.restype = c.c_ulong
         self.root = self.x.XDefaultRootWindow(self.display)
-        self.xid = self.wait(self.find)
+        self.xid = self.wait(self.find, timeout=75)
         self.x.XSetInputFocus(self.display, self.xid, 1, 0)
         self.move(2, 2)
         self.x.XGetImage.restype = c.POINTER(_Image)
@@ -62,8 +62,8 @@ class Window:
         if len(hints) >= 7 and hints[0] & 16:
             return [v / self.scale for v in hints[5:7]]
 
-    def wait(self, callback):
-        deadline = time.monotonic() + 25
+    def wait(self, callback, *, timeout=25):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(f"预览进程提前退出，退出码 {self.process.returncode}")

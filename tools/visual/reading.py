@@ -43,8 +43,12 @@ def collect(connection, dest, key, style, accent, dark, scale, normal_only):
             # X 已确认新尺寸时，客户区仍可能只有旧窗口的左上角。
             narrow = win.capture(dest / f"{key}-narrow.png", (340, 416),
                                  ready=lambda at: at(305, 375) != at(4, 4) == at(335, 375))
-            offset = (127 * narrow.get_width() + 240) * scale * 4
-            selected = bytes(narrow.get_data()[offset:offset + 3])
+            def initial(x, y):
+                offset = (y * narrow.get_width() + x) * scale * 4
+                return bytes(narrow.get_data()[offset:offset + 3])
+
+            selected = initial(240, 127)
+            switch_knob = initial(303, 35)
 
             win.move(164, 127)
             win.capture(dest / f"{key}-hover.png", (340, 416), changed_at=(240, 127))
@@ -62,7 +66,9 @@ def collect(connection, dest, key, style, accent, dark, scale, normal_only):
             win.click(269, 375)
             win.capture(dest / f"{key}-disabled.png", (340, 416), changed_at=(305, 375))
             win.click(290, 35)
-            win.capture(dest / f"{key}-off.png", (340, 416), changed_at=(282, 35))
+            # 按下时轨道已变暗，还要等右侧圆钮移走，才是松开后的关闭态。
+            win.capture(dest / f"{key}-off.png", (340, 416), changed_at=(282, 35),
+                        ready=lambda at: at(303, 35) != switch_knob)
             win.click(175, 374)
             reset = win.capture(dest / f"{key}-reset.png", (340, 416),
                                 ready=lambda at: at(240, 127) == selected)
