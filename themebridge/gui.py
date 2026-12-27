@@ -220,7 +220,6 @@ class Window(Adw.ApplicationWindow):
         self.nav.connect("row-activated", self._navigate)
         self.go_to(0)
         self.reload()
-        self.store.desktop.listen(lambda *_: GLib.idle_add(self.external_change))
         self.connect("close-request", self.cleanup)
 
     def cleanup(self, *_):
@@ -432,10 +431,11 @@ class Window(Adw.ApplicationWindow):
         self.update_status(recheck=recheck)
 
     def external_change(self):
+        recheck = self.get_application().refresh_user_css()
         if not self.dirty:
-            self.reload()
+            self.reload(recheck=recheck)
         else:
-            self.update_status()
+            self.update_status(recheck=recheck)
         return GLib.SOURCE_REMOVE
 
     def update_status(self, *, recheck=False):
@@ -624,7 +624,7 @@ class Window(Adw.ApplicationWindow):
             self.confirm("应用到当前用户？", f"{desc}\n\n将更新 GNOME 外观和 GTK 主题。\n"
                          "Qt 设置将在重新登录后生效。", "应用", False)
         else:
-            self.confirm("切换主题？", f"{desc}\n\n部分应用需重新打开。", "应用", False)
+            self.confirm("切换主题？", f"{desc}\n\n若仍显示旧外观，请完全退出相关应用后再打开。", "应用", False)
 
     def confirm_restore(self):
         self.confirm("恢复之前的主题？", "将移除桌面集成，保留手动更改和已导入的主题。\n"
@@ -668,13 +668,65 @@ class Manager(Adw.Application):
         self.store = DesktopIntegration(Desktop())
 
     def do_startup(self):
+        self._css_version = self._deployment_version()
         self.user_css = user_stylesheet(self.store.css)
         Adw.Application.do_startup(self)
         icons = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
         icons.add_search_path(str(ROOT / "assets"))
         Gtk.Window.set_default_icon_name(APP_ID)
+        self._pending_change = None
+        # 外部切换变体时，监听进程可能在 GTK 主题名改变后才更新用户样式。
+        try:
+            file = Gio.File.new_for_path(str(self.store.css))
+            self._monitor = file.monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self._monitor.connect("changed", self._queue_change)
+        except GLib.Error:
+            self._monitor = None
+        self.store.desktop.listen(self._queue_change)
+
+    def do_shutdown(self):
+        if self._monitor:
+            self._monitor.cancel()
+        if self._pending_change is not None:
+            GLib.source_remove(self._pending_change)
+        Adw.Application.do_shutdown(self)
+
+    def _queue_change(self, source, *_args):
+        if self._pending_change is not None:
+            return
+        if source == self._monitor and self._css_version == self._deployment_version():
+            return
+
+        def notify():
+            self._pending_change = None
+            win = self.get_active_window()
+            if win:
+                win.external_change()
+            return GLib.SOURCE_REMOVE
+
+        self._pending_change = GLib.idle_add(notify)
+
+    def _deployment_version(self):
+        # 重新部署同名个人变体时，导入行不变，但它所引用的文件已经替换。
+        def version(path):
+            try:
+                info = path.stat()
+                return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns
+            except OSError:
+                return None
+        return version(self.store.css), version(self.store.marker)
+
+    def refresh_user_css(self):
+        if self._css_version == self._deployment_version():
+            return False
+        if not self.reload_user_css():
+            win = self.get_active_window()
+            if win:
+                win.toast.add_toast(Adw.Toast(title="请完全退出并重开主题桥以更新外观"))
+        return True
 
     def reload_user_css(self):
+        self._css_version = self._deployment_version()
         if self.user_css is None:
             return False
         # 从原路径重新解析相对导入。恢复时若文件已移除，清空之前的整套规则。
@@ -685,5 +737,10 @@ class Manager(Adw.Application):
         return True
 
     def do_activate(self):
-        win = self.get_active_window() or Window(self)
+        win = self.get_active_window()
+        if win:
+            win.external_change()
+        else:
+            self.refresh_user_css()
+            win = Window(self)
         win.present()

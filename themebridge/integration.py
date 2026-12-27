@@ -71,6 +71,16 @@ def theme_path(bundle, runtime, name):
     return base / "themes" / name
 
 
+def overlay_path(bundle, runtime, catalog, style):
+    # 增强样式实时读取 GNOME 配色，同一变体共用一个入口。
+    family = catalog.theme_name("blue", False, style)
+    return theme_path(bundle, runtime, family) / "gtk-4.0/accent-widgets.css"
+
+
+def overlay_block(path):
+    return f'/* ThemeBridge begin */\n@import url("{path.as_uri()}");\n/* ThemeBridge end */\n'
+
+
 def check_restore_data(state, config):
     if state.get("config") != str(config):
         raise RuntimeError("用户配置路径不匹配，已停止操作")
@@ -181,10 +191,7 @@ class DesktopIntegration:
         }
 
     def css_block(self, style=CATALOG.default):
-        # 增强样式实时读取 GNOME 配色，同一变体共用一个入口。
-        family = theme_name("blue", False, style)
-        url = (theme_path(BUNDLE, self.runtime, family) / "gtk-4.0/accent-widgets.css").as_uri()
-        return f'/* ThemeBridge begin */\n@import url("{url}");\n/* ThemeBridge end */\n'
+        return overlay_block(overlay_path(BUNDLE, self.runtime, CATALOG, style))
 
     def _css_change(self, old, new):
         css = read(self.css)
@@ -355,14 +362,27 @@ class DesktopIntegration:
             source = theme_path(Path(old["bundle"]), self.runtime, target)
             if not link.is_symlink() or link.readlink() != source:
                 raise RuntimeError("主题链接已改变，暂停同步")
-            if not (link / "gtk-3.0/gtk.css").is_file():
+            if not all((link / toolkit / "gtk.css").is_file() for toolkit in ("gtk-3.0", "gtk-4.0")):
                 raise RuntimeError("主题文件不完整，暂停同步")
+            # 其他工具也能在已部署的变体之间切换，GTK 4 的用户导入须一起切换。
+            new = old
+            changes = []
+            if entry[0] != old["style"]:
+                sheet = overlay_path(Path(old["bundle"]), self.runtime, catalog, entry[0])
+                if not sheet.is_file() or not sheet.stat().st_size:
+                    raise RuntimeError("主题文件不完整，暂停同步")
+                new = dict(old, style=entry[0], block=overlay_block(sheet))
+                record = read(self.marker)
+                if not record or json.loads(record) != old:
+                    raise RuntimeError("桌面恢复记录已改变，暂停同步")
+                changes.append((self.marker, record, json.dumps(new, indent=2)))
             # 旧版已应用的主题即使配色未变，也可能仍有独立引擎的导入。
-            path, before, after = self._css_change(old, old)
+            path, before, after = self._css_change(old, new)
             values = {"gtk-theme": target} if now["gtk-theme"] != target else {}
-            if not values and before == after:
+            if not values and not changes and before == after:
                 return False
+            changes.append((path, before, after))
             with ExitStack() as rollback:
-                self._write_preferences([(path, before, after)], values, rollback)
+                self._write_preferences(changes, values, rollback)
                 rollback.pop_all()
             return True

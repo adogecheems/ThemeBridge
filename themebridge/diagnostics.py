@@ -13,7 +13,7 @@ from gi.repository import GLib
 
 from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import QT_STYLE
-from .integration import source_bundle, theme_path
+from .integration import MARKER, overlay_block, overlay_path, read, source_bundle, theme_path
 from .rules import field_path, valid_id
 
 QT_REASONS = {
@@ -120,6 +120,23 @@ def _gtk(version, name, request, data, env, source=None):
     return ThemeCheck("无法实测，请检查 GTK 运行库")
 
 
+def _user_import(style, data, source):
+    # 探针在独立配置目录按名加载 GTK 主题，无法发现真实用户导入还指向旧变体。
+    runtime = data / "themebridge"
+    if source is None or not (runtime / MARKER).is_file():
+        return None
+    sheet = overlay_path(source, runtime, CATALOG, style)
+    css = xdg("XDG_CONFIG_HOME", ".config") / "gtk-4.0/gtk.css"
+    try:
+        if not sheet.is_file() or not sheet.stat().st_size:
+            return ThemeCheck("缺少当前变体的增强样式，请检查主题文件", has_problem=True)
+        if (read(css) or "").count(overlay_block(sheet)) != 1:
+            return ThemeCheck("用户样式与当前变体不匹配，请检查 gtk-4.0/gtk.css 中的主题导入", has_problem=True)
+    except (OSError, RuntimeError, ValueError):
+        return ThemeCheck("无法读取用户样式")
+    return ThemeCheck("用户样式已指向当前变体")
+
+
 def check_theme(current, high_contrast):
     """只读当前部署。临时设置同时支持内存后端和桌面设置的跨进程复核。"""
     name = current["gtk-theme"]
@@ -165,6 +182,9 @@ def check_theme(current, high_contrast):
             else:
                 for version, task in gtk.items():
                     reports[f"GTK {version}"] = _report(task)
+                overlay = _user_import(entry[0], data, source)
+                if overlay:
+                    reports["GTK 4 和 libadwaita"] = overlay
     problems = []
     for engine, report in reports.items():
         line = f"{engine}　{report.details}"

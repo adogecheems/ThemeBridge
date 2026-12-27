@@ -373,6 +373,47 @@ class IntegrationTests(unittest.TestCase):
         self.app.restore()
         self.assertEqual(self.desktop.explicit(), chosen)
 
+    def test_sync_switches_managed_variant_without_color_change(self):
+        from themebridge import diagnostics
+
+        self.put(self.app.css, "/* personal */\r\n")
+        original = self.snapshot()
+        self.app.apply("pink", "prefer-dark", style="soft")
+        before = self.app.state()["before"]
+        for style in ("enhanced", "standard", "soft"):
+            target = self.core.theme_name("pink", True, style)
+            self.desktop.write({"gtk-theme": target})
+            with patch.object(diagnostics, "_probe", return_value="ok"):
+                report = diagnostics.check_theme(self.desktop.current(), False)
+            self.assertIn("用户样式与当前变体不匹配", report.problems)
+            # 即使换了运行来源，也要继续使用上次应用的资源。
+            with patch.object(self.integration, "BUNDLE", self.bundle / "new"):
+                self.assertTrue(self.app.sync())
+                self.assertFalse(self.app.sync())
+            state = self.app.state()
+            self.assertEqual(state["style"], style)
+            self.assertEqual(state["block"], self.app.css_block(style))
+            self.assertEqual(state["before"], before)
+            self.assertEqual(self.integration.read(self.app.css), state["block"] + "/* personal */\r\n")
+            with patch.object(diagnostics, "_probe", return_value="ok"):
+                self.assertFalse(diagnostics.check_theme(self.desktop.current(), False).problems)
+        self.app.restore()
+        self.assertEqual(self.snapshot(), original)
+
+    def test_sync_variant_failure_preserves_import_settings_and_marker(self):
+        self.app.apply("pink", style="standard")
+        self.desktop.write({"gtk-theme": "ThemeBridge-soft-purple"})
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=RuntimeError("设置已锁定")):
+            with self.assertRaisesRegex(RuntimeError, "设置已锁定"):
+                self.app.sync()
+        self.assertEqual(self.snapshot(), before)
+        sheet = self.bundle / "themes/ThemeBridge-soft-blue/gtk-4.0/accent-widgets.css"
+        sheet.unlink()
+        with self.assertRaisesRegex(RuntimeError, "主题文件不完整"):
+            self.app.sync()
+        self.assertEqual(self.snapshot(), before)
+
     def test_sync_rejects_foreign_theme_and_invalid_installation(self):
         self.app.apply("teal")
         self.desktop.write({"accent-color": "purple"})
