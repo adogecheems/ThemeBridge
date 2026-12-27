@@ -8,7 +8,11 @@ import ThemeBridgeQt.Theme
 ApplicationWindow {
     id: window
     title: "Qt Quick 主题预览"
-    visible: true
+    // 先让样式插件载入 GNOME 字体，再以最终尺寸显示窗口。
+    Component.onCompleted: {
+        font = Application.font
+        show()
+    }
     width: 480
     height: 384
     minimumWidth: page.implicitWidth + page.anchors.leftMargin + page.anchors.rightMargin
@@ -25,8 +29,6 @@ ApplicationWindow {
     // Pango 保留分数像素，Qt 的字形按整数像素布局。补回每个全角字的间距。
     readonly property real em: window.font.pointSize > 0 ? window.font.pointSize * 96 / 72 : window.font.pixelSize
     readonly property real spacingCorrection: em - Math.round(em)
-    // 样式插件可能在窗口构造后才载入桌面字体。
-    Component.onCompleted: window.font = Application.font
 
     ColumnLayout {
         id: page
