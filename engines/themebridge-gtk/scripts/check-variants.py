@@ -21,16 +21,16 @@ if gtk4:
 
 
 def snapshot(box):
-    # GTK 3 的离屏窗口可能返回逻辑尺寸。GTK 4 只映射内容，在内存中绘制。
     if not gtk4:
+        from gtk3_snapshot import snapshot_window
+
         win = Gtk.OffscreenWindow()
         win.add(box)
         win.show_all()
         win.set_focus(None)
         while Gtk.events_pending():
             Gtk.main_iteration()
-        pixbuf = win.get_pixbuf()
-        scale = pixbuf.get_width() // box.get_allocated_width()
+        pixbuf, scale = snapshot_window(win)
         win.destroy()
         return pixbuf.get_pixels(), pixbuf.get_rowstride(), pixbuf.get_n_channels(), scale
 
@@ -169,7 +169,12 @@ def check(catalog, style, dark):
     else:
         header.get_style_context().add_class("titlebar")
     append(header)
+    if not gtk4:
+        append(Gtk.MenuBar(height_request=34))
+    adjustment = Gtk.Adjustment(lower=0, upper=100, page_size=40, value=30)
+    append(Gtk.Scrollbar(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adjustment))
     data, stride, channels, scale = snapshot(column)
+    assert scale == int(os.environ["GDK_SCALE"]), (name, scale)
     profile = catalog.profiles[style]
     palette = profile["palette"]["dark" if dark else "light"]
     fill = catalog.tokens["accents"]["teal"]["fill"]
@@ -275,6 +280,14 @@ def check(catalog, style, dark):
         y += row.get_height()
     sample(48, y + 23, mix(bar, "surface"))
     y += 47
+    if not gtk4:
+        sample(48, y + 17, window)
+        y += 34
+    # 滚动条轨道高 24，滑块高 8。悬停其他控件时不应给滑块染色。
+    sample(150, y + 6, window)
+    sample(150, y + 12, shade(window, .20))
+    sample(150, y + 18, window)
+    y += 24
     assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
 
 
