@@ -5,7 +5,9 @@ import json
 from itertools import product
 import os
 import re
+import select
 import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -272,6 +274,260 @@ class IntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"mix\.hover"):
                 self.app.apply(style=style)
         self.assertEqual(self.snapshot(), before)
+
+    def test_concurrent_apply_reads_settings_after_lock_even_after_cache_clear(self):
+        # 两个独立进程分别在写入前、取得锁前停下。第二个进程没有运行主循环。
+        script = """
+import fcntl
+from pathlib import Path
+import sys
+from themebridge import integration
+from themebridge.core import Desktop
+
+integration.BUNDLE = integration.ROOT = Path(sys.argv[1])
+store = integration.DesktopIntegration(Desktop())
+assert store.data == Path.home() / "data" and store.config == Path.home() / "config"
+if sys.argv[2] == "first":
+    store.desktop.write({"gtk-theme": "Initial"})
+    check = store._checked_state
+    def pause():
+        print("locked", flush=True)
+        input()
+        return check()
+    store._checked_state = pause
+    store.apply("teal", "prefer-dark", style="enhanced")
+else:
+    assert store.desktop.current()["gtk-theme"] == "Initial"
+    lock = fcntl.flock
+    def observe(fd, flags):
+        try:
+            lock(fd, flags | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("waiting", flush=True)
+            lock(fd, flags)
+    fcntl.flock = observe
+    store.apply(style="soft")
+    assert store.desktop.current()["gtk-theme"] == "ThemeBridge-soft-teal-dark"
+    assert store.desktop.explicit() == store.state()["last"]
+    assert store.state()["selection"]["style"] == "soft"
+    assert store.restore()
+    assert store.desktop.explicit() == {"gtk-theme": "Initial", "accent-color": None, "color-scheme": None}
+"""
+
+        def process(role, signal):
+            running = self.enterContext(subprocess.Popen(
+                [sys.executable, "-c", script, self.bundle, role],
+                env=dict(os.environ, GSETTINGS_BACKEND="keyfile", DBUS_SESSION_BUS_ADDRESS="disabled:"),
+                cwd=self.core.ROOT, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            self.addCleanup(running.kill)
+            self.assertTrue(select.select([running.stdout], [], [], 15)[0])
+            self.assertEqual(running.stdout.readline().strip(), signal)
+            return running
+
+        first = process("first", "locked")
+        shutil.rmtree(Path(os.environ["XDG_CACHE_HOME"]) / "themebridge")
+        second = process("second", "waiting")
+        first.communicate("\n", timeout=30)
+        self.assertEqual(first.returncode, 0)
+        self.assertEqual(second.wait(timeout=30), 0)
+
+    def test_shared_xdg_root_keeps_personal_files_out_of_managed_resources(self):
+        root = Path.home() / "shared"
+        with patch.dict(os.environ, {f"XDG_{key}_HOME": str(root) for key in ("CONFIG", "DATA", "CACHE")}):
+            self.app = self.integration.DesktopIntegration(self.desktop)
+            style = self.add_personal_theme()
+            saved = self.core.theme_folder() / "harbor.tbtheme"
+            original = saved.read_bytes()
+            self.assertFalse(saved.is_relative_to(self.app.runtime))
+            self.app.apply(style=style)
+            self.assertEqual(self.app.state()["selection"], self.core.CATALOG.selection(style))
+            self.app.apply(style="enhanced")
+            self.assertTrue(self.app.restore())
+            self.assertFalse(self.app.runtime.exists())
+            self.assertEqual(saved.read_bytes(), original)
+
+    def test_publish_only_after_preferences_and_keep_snapshot_after_cache_clear(self):
+        personal = self.add_personal_theme()
+        original = self.snapshot()
+        write = self.desktop.write
+        for style in ("soft", personal, "standard"):
+            previous = self.app.state()
+
+            def observe(values):
+                self.assertEqual(self.app.state(), previous)
+                write(values)
+                self.assertEqual(self.app.state(), previous)
+
+            with patch.object(self.desktop, "write", observe):
+                self.app.apply(style=style)
+            state = self.app.state()
+            self.assertEqual(state["selection"], self.core.CATALOG.selection(style))
+            self.assertEqual(state["last"]["gtk-theme"], self.desktop.current()["gtk-theme"])
+            self.assertEqual(state["before"], original[0])
+            shutil.rmtree(self.cache.parent)
+            self.assertEqual(self.app.state(), state)
+            self.assertEqual(self.integration.manifest(self.app.runtime), state["files"])
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), original)
+
+    def test_interrupt_after_each_file_write_rolls_back(self):
+        self.put(self.app.css, OLD_IMPORT + "\n/* 保留 */")
+        self.app.css.chmod(0o640)
+        write = self.integration.write
+        for operation in ("apply", "restore"):
+            if operation == "restore":
+                self.app.apply(style="soft")
+            before = self.snapshot()
+            files = [self.app.css, self.app.environment, self.app.autostart]
+            if operation == "apply":
+                files.append(self.app.marker)
+            for target in files:
+                with self.subTest(operation=operation, path=target):
+                    interrupted = False
+
+                    def fault(path, value):
+                        nonlocal interrupted
+                        write(path, value)
+                        if path == target and not interrupted:
+                            interrupted = True
+                            raise KeyboardInterrupt
+
+                    with patch.object(self.integration, "write", fault), self.assertRaises(KeyboardInterrupt):
+                        getattr(self.app, operation)()
+                    self.assertTrue(interrupted)
+                    self.assertEqual(self.snapshot(), before)
+        self.assertTrue(self.app.restore())
+
+    def test_settings_interruption_preserves_external_changes(self):
+        self.app.apply("pink", style="standard")
+        before, files = self.snapshot()
+        write = self.desktop.write
+        interrupted = False
+
+        def fault(values):
+            nonlocal interrupted
+            write(values)
+            if not interrupted:
+                interrupted = True
+                write({"accent-color": "slate"})
+                raise OSError("桌面写入中断")
+
+        with patch.object(self.desktop, "write", fault), self.assertRaisesRegex(OSError, "中断"):
+            self.app.apply("teal", "prefer-dark", style="soft", auto=False)
+        self.assertEqual(self.snapshot(), (before | {"accent-color": "slate"}, files))
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.current()["accent-color"], "slate")
+
+    def test_link_and_resource_interruption_preserves_old_deployment(self):
+        personal = self.add_personal_theme()
+        initial = self.snapshot()
+        original = Path.symlink_to
+
+        def failed_link(path, *args, **kwargs):
+            original(path, *args, **kwargs)
+            raise OSError("新入口中断")
+
+        with patch.object(Path, "symlink_to", failed_link), self.assertRaisesRegex(OSError, "入口中断"):
+            self.app.apply()
+        self.assertEqual(self.snapshot(), initial)
+        self.app.apply(style=personal)
+        before = self.snapshot()
+        rename = Path.rename
+
+        def failed_move(path, target):
+            result = rename(path, target)
+            if path in (self.app.runtime, self.app.runtime / "themes"):
+                raise OSError("资源移动中断")
+            return result
+
+        with patch.object(Path, "rename", failed_move):
+            for action in (lambda: self.app.apply(style="standard"), self.app.restore):
+                with self.assertRaisesRegex(OSError, "移动中断"):
+                    action()
+                self.assertEqual(self.snapshot(), before)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), initial)
+
+    def test_marker_failure_after_settings_rolls_back_sync_and_apply(self):
+        self.app.apply("pink", style="soft")
+        self.desktop.write({"accent-color": "teal"})
+        before = self.snapshot()
+        write = self.integration.write
+        for action in (self.app.sync, lambda: self.app.apply("red", style="enhanced")):
+            failed = False
+
+            def fault(path, value):
+                nonlocal failed
+                write(path, value)
+                if path == self.app.marker and not failed:
+                    failed = True
+                    raise OSError("发布中断")
+
+            with patch.object(self.integration, "write", fault), self.assertRaisesRegex(OSError, "发布中断"):
+                action()
+            self.assertTrue(failed)
+            self.assertEqual(self.snapshot(), before)
+        self.assertTrue(self.app.sync())
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.current()["accent-color"], "teal")
+
+    def test_old_resources_modified_after_planning_are_preserved(self):
+        style = self.add_personal_theme()
+        self.app.apply(style=style)
+        plan = self.app.plan
+        added = self.app.runtime / "themes/notes"
+
+        def changed(*args):
+            result = plan(*args)
+            self.put(added, "个人文件")
+            return result
+
+        before = self.snapshot()
+        for action in (lambda: self.app.apply(style="soft"), self.app.restore):
+            with patch.object(self.app, "plan", changed), self.assertRaisesRegex(RuntimeError, "本地修改"):
+                action()
+            self.assertEqual(added.read_text(), "个人文件")
+            added.unlink()
+            self.assertEqual(self.snapshot(), before)
+
+    def test_stale_watcher_does_not_sync_after_deactivation(self):
+        self.app.apply("pink", auto=False)
+        self.desktop.write({"accent-color": "teal"})
+        self.assertFalse(self.app.sync(automatic=True))
+        self.assertTrue(self.app.sync())
+        self.app.apply("pink", auto=True)
+        self.desktop.write({"accent-color": "teal"})
+        with patch.object(self.integration, "ROOT", self.bundle / "other"):
+            self.assertFalse(self.app.sync(automatic=True))
+        self.assertTrue(self.app.sync(automatic=True))
+
+    def test_replaced_public_directory_is_never_used(self):
+        external = self.app.data / "other"
+        external.mkdir(parents=True)
+        (self.app.data / "themes").symlink_to(external)
+        with self.assertRaisesRegex(RuntimeError, "符号链接"):
+            self.app.apply()
+        self.assertFalse(list(external.iterdir()))
+        self.assertFalse(self.app.integrated)
+
+    def test_foreign_file_added_while_rolling_back_is_retained(self):
+        personal = self.add_personal_theme()
+        self.app.apply(style="soft")
+        previous = self.app.state()
+        settings = self.desktop.explicit()
+
+        def fail(_values):
+            self.put(self.app.runtime / "themes/notes", "刚刚添加")
+            raise OSError("写入中断")
+
+        with patch.object(self.desktop, "write", fail), self.assertRaisesRegex(RuntimeError, "已保留文件"):
+            self.app.apply(style=personal)
+        notes, = self.app.data.glob(".themebridge-conflict-*/themes/notes")
+        self.assertEqual(notes.read_text(), "刚刚添加")
+        self.assertEqual(self.app.state(), previous)
+        self.assertEqual(self.desktop.explicit(), settings)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(notes.read_text(), "刚刚添加")
 
     def test_apply_reapply_restore(self):
         self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})

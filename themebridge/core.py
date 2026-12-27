@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from gi.repository import Gio
+from gi.repository import Gio, GLib
 
 from .capabilities import drawing_style
 from .catalog import IMPORT_MARKER, load_catalog
@@ -196,6 +196,18 @@ def settings(schema, keys):
     return Gio.Settings.new_full(obj, None, None)
 
 
+def _snapshot(obj, *, writing=False):
+    # 键文件后端只在主循环中接收其他进程写入的通知。等待部署锁期间，
+    # 另一个进程可能已经提交，必须按当前文件读取和写回整组偏好。
+    backend = obj.props.backend
+    if backend.__gtype__.name == "GKeyfileSettingsBackend":
+        path = Path(GLib.get_user_config_dir()) / "glib-2.0/settings/keyfile"
+        backend = Gio.keyfile_settings_backend_new(str(path), "/", None)
+    elif not writing:
+        return obj
+    return Gio.Settings.new_full(obj.props.settings_schema, backend, None)
+
+
 class Desktop:
     def __init__(self):
         self.ui = settings("org.gnome.desktop.interface", KEYS)
@@ -203,21 +215,23 @@ class Desktop:
 
     @property
     def high_contrast(self):
-        return self.a11y.get_boolean("high-contrast")
+        return _snapshot(self.a11y).get_boolean("high-contrast")
 
     def current(self):
-        return {key: self.ui.get_string(key) for key in KEYS}
+        ui = _snapshot(self.ui)
+        return {key: ui.get_string(key) for key in KEYS}
 
     def explicit(self):
         values = {}
+        ui = _snapshot(self.ui)
         for key in KEYS:
-            user_value = self.ui.get_user_value(key)
+            user_value = ui.get_user_value(key)
             values[key] = user_value.unpack() if user_value is not None else None
         return values
 
     def write(self, values):
         # A fresh delayed object avoids leaking partially staged updates to observers.
-        target = settings("org.gnome.desktop.interface", KEYS)
+        target = _snapshot(self.ui, writing=True)
         target.delay()
         for key, value in values.items():
             if not target.is_writable(key):
