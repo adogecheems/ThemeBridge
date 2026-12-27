@@ -92,6 +92,24 @@ class CatalogTest(unittest.TestCase):
         tokens["metrics"]["radius"] = 0
         self.assertEqual(catalog.resolve(style)["metrics"]["radius"], 6)
 
+    def test_selection_keeps_original_ids_and_a_detached_profile(self):
+        selection = self.base.selection("enhanced")
+        self.assertEqual(selection, dict(theme="adwaita", variant="enhanced", style="enhanced",
+                                         profile=self.base.profiles["enhanced"]))
+        root, _ = self.fixture()
+        data = read_theme(ROOT / "examples/harbor.tbtheme")
+        data.update(id="north-port", variants={"late-dusk": {"name": "暮潮"}})
+        path = root / "copy.tbtheme"
+        path.write_text(json.dumps(data))
+        catalog, style = save_theme(self.base, root / "personal", path)
+        self.assertEqual(style, "user-north-port-late-dusk")
+        self.base.refresh(catalog)
+        choice = self.base.selection(style)
+        self.assertEqual(choice, dict(theme="north-port", variant="late-dusk", style=style,
+                                      profile=catalog.profiles[style]))
+        choice["profile"]["palette"]["light"]["accent"] = "#000000"
+        self.assertEqual(self.base.profiles[style]["palette"]["light"]["accent"], "#006d70")
+
     def test_display_names_are_not_part_of_the_deployed_identity(self):
         root, path = self.fixture()
         data = read_theme(path)

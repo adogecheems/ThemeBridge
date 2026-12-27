@@ -61,9 +61,10 @@ def run():
 
     # 外部先改主题名，稍后同步才会改用户样式。第二步没有新的设置通知。
     other.desktop.write({"gtk-theme": theme_name("teal", True, "enhanced")})
-    wait(lambda: win.style_id == "enhanced")
+    wait(lambda: "ThemeBridge-teal-dark" in win.gnome.get_subtitle())
+    assert win.style_id == "soft" and "Adwaita 柔和" in win.active.get_subtitle()
     assert other.sync()
-    wait(lambda: height() == normal and not win._checking)
+    wait(lambda: win.style_id == "enhanced" and height() == normal and not win._checking)
     check_import()
 
     # 脏草稿保留，窗口本身、桌面状态和恢复操作仍要反映最新部署。
@@ -78,6 +79,24 @@ def run():
     other.apply(auto=False, style=personal)
     app.activate()
     assert win.library.name == "海港" and win.style_id == personal
+    assert "海港 晨潮" in win.active.get_subtitle() and win.fixed == "#006d70"
+    marker = other.marker.read_bytes()
+    win.library.select("enhanced")
+    win.confirm_apply()
+    dialog = win.get_visible_dialog()
+    assert dialog.get_close_response() == "cancel"
+    dialog.close()
+    wait(lambda: win.get_visible_dialog() is None)
+    other.desktop.write({"gtk-theme": "Other", "color-scheme": "prefer-dark"})
+    assert not other.sync()
+    app.activate()
+    assert win.style_id == "enhanced" and win.dirty and not win.dark
+    status = win.active.get_subtitle()
+    assert "海港 晨潮" in status and "GTK 同步已暂停" in status
+    assert other.marker.read_bytes() == marker
+    win.reload()
+    assert win.style_id == personal and win.dark and win.fixed == "#087f81" and not win.dirty
+    other.apply(style=personal, auto=False)
     saved = theme_folder() / "harbor.tbtheme"
     saved.write_text(saved.read_text().replace("海港", "新港"))
     app.activate()
