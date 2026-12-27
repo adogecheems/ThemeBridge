@@ -8,6 +8,8 @@ ThemeBridge 的 GTK 3 与 GTK 4 主题引擎。独立构建生成浅色 `themebr
 
 ## 上游来源与署名
 
+普通 GTK 4 的[基础样式](src/theme-light/gtk4/libadwaita.css)取自 GNOME libadwaita 1.10.0 的 `/org/gnome/Adwaita/styles/gtk.css`，沿用 [LGPL 2.1 或更新版本](LICENSE)。四处图标路径指向项目现有的符号图标。
+
 本引擎基于 [lassekongo83 的 adw-gtk3](https://github.com/lassekongo83/adw-gtk3) 提交 `47922ed`，保留[上游版本记录](version)与[许可协议](LICENSE)。原项目把 [libadwaita](https://gnome.pages.gitlab.gnome.org/libadwaita/) 的外观移植到 GTK 3。GTK 3 的绘制能力与原生 libadwaita 有差异，尤其是圆角裁剪和表格选区。
 
 [上游发布包](https://github.com/lassekongo83/adw-gtk3/releases/latest)、[Snap](https://snapcraft.io/gtk-theme-adw-gtk3)、[配色示例](https://github.com/lassekongo83/adw-colors)及[强调色工具](https://github.com/lassekongo83/adw-colors/tree/main/scripts/accent-color-change)属于原项目。要使用 ThemeBridge GTK，请从本仓库构建。

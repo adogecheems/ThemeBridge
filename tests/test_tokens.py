@@ -79,7 +79,7 @@ class TokenTests(unittest.TestCase):
             self.adwaita["variants"][key] = dict(name=key, metrics={"radius": radius}, mix={"hover": 19})
         catalog = self.catalog()
         cpp = tokens.render(catalog)[tokens.QT / "tokens.h"]
-        self.assertTrue(cpp.split("Style styles[] = {")[1].lstrip().startswith('{"enhanced",'))
+        self.assertTrue(cpp.split("Style styles[] = {")[1].lstrip().startswith('{"standard",'))
         for style in catalog.styles:
             profile = catalog.resolve(style)
             values = [profile[group][role] for group, roles in
@@ -107,7 +107,7 @@ class TokenTests(unittest.TestCase):
             self.assertIn(f"--window-bg-color: {color};", css)
         self.assertNotIn("--accent-bg-color:", css)
         for key in (catalog.default, style):
-            entry = cpp.split('{"' + key + '", ', 1)[1].split('\n    {"', 1)[0]
+            entry = cpp.split("Style styles[] = {")[1].split('{"' + key + '", ', 1)[1].split('\n    {"', 1)[0]
             for mode in ("light", "dark"):
                 palette = catalog.profiles[key]["palette"][mode]
                 roles = ("window", "base", "view", "text", "muted", "button", "border")

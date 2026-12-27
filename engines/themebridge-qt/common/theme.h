@@ -8,17 +8,34 @@
 
 struct _GSettings;
 
+// Widgets 和 Quick 在实际背景上叠加同一层颜色，按下优先于悬停。
+struct ThemeBridgeStates
+{
+    Q_GADGET
+public:
+    QColor hover, pressed, selected, selectedHover, selectedPressed;
+
+    Q_INVOKABLE QColor fill(bool active, bool hovered, bool down) const
+    {
+        if (active)
+            return down ? selectedPressed : hovered ? selectedHover : selected;
+        return down ? pressed : hovered ? hover : QColor(Qt::transparent);
+    }
+};
+
 // These roles are also the public API of the ThemeBridgeQt.Theme QML singleton.
 struct ThemeBridgeColors
 {
     static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
-    bool dark = false, highContrast = false;
+    bool dark = false, highContrast = false, nativeControls = false, tinted = false;
     int duration = 120;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
+    int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
-    QColor search;
+    QColor search, card, header, tabBar;
+    ThemeBridgeStates rows, navigation, tabs, toggles;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
     QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;
     QColor buttonHover, buttonPressed, accent, accentText, accentHover, accentPressed;
@@ -57,6 +74,16 @@ public:
     THEMEBRIDGE_ROLE(QString, validationField)
     THEMEBRIDGE_ROLE(bool, dark)
     THEMEBRIDGE_ROLE(bool, highContrast)
+    THEMEBRIDGE_ROLE(bool, nativeControls)
+    THEMEBRIDGE_ROLE(bool, tinted)
+    THEMEBRIDGE_ROLE(int, compactHeight)
+    THEMEBRIDGE_ROLE(int, compactRadius)
+    THEMEBRIDGE_ROLE(ThemeBridgeStates, rows)
+    THEMEBRIDGE_ROLE(ThemeBridgeStates, navigation)
+    THEMEBRIDGE_ROLE(ThemeBridgeStates, tabs)
+    THEMEBRIDGE_ROLE(ThemeBridgeStates, toggles)
+    THEMEBRIDGE_ROLE(QColor, card)
+    THEMEBRIDGE_ROLE(QColor, tabBar)
     THEMEBRIDGE_ROLE(int, duration)
     THEMEBRIDGE_ROLE(int, radius)
     THEMEBRIDGE_ROLE(int, cardRadius)

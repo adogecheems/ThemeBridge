@@ -10,6 +10,25 @@ static void alignLabel(QLabel *label, int height)
         label->setFixedHeight(height);
 }
 
+// 切换变体或字号时，列表容器跟随实际行高，避免裁剪末行或留下空白。
+class ReadingList final : public QListWidget
+{
+public:
+    void fitRows()
+    {
+        if (count())
+            setFixedHeight(sizeHintForRow(0) * count() + 2 * frameWidth());
+    }
+
+protected:
+    void changeEvent(QEvent *event) override
+    {
+        QListWidget::changeEvent(event);
+        if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange)
+            fitRows();
+    }
+};
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -66,7 +85,7 @@ int main(int argc, char **argv)
     top->addLayout(header);
 
     const QStringList titles = {"设计中的留白", "色彩与构图", "版式的节奏"};
-    auto *list = new QListWidget;
+    auto *list = new ReadingList;
     list->setProperty("themeBridgeCard", true);
     list->viewport()->setAutoFillBackground(false);
     list->setAccessibleName("阅读清单");
@@ -128,7 +147,7 @@ int main(int argc, char **argv)
     list->setCurrentRow(1);
     // Let the style size the rows after their titles and font are available.
     list->ensurePolished();
-    list->setFixedHeight(list->sizeHintForRow(0) * list->count() + 2 * list->frameWidth());
+    list->fitRows();
     window.resize(480, 384);
     window.show();
     return app.exec();

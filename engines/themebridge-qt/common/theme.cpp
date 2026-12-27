@@ -31,6 +31,12 @@ QColor mix(const QColor &base, const QColor &tint, int percent)
                   channel(base.blue(), tint.blue()));
 }
 
+QColor overlay(QColor color, int percent)
+{
+    color.setAlphaF(qBound(0, percent, 100) / 100.0);
+    return color;
+}
+
 // As in GTK, scale linear RGB equally to preserve the accent's chromaticity.
 // Reserve contrast for the 10% white hover overlay and 8-bit rounding.
 QColor primaryFill(const QColor &accent, bool highContrast)
@@ -68,8 +74,10 @@ void resolveDrawing(ThemeBridgeColors &c)
         c.drawingStyle = QString::fromLatin1(ThemeBridgeTokens::defaultDrawing);
         c.drawingFallbackReason = "unknown-drawing-style";
     }
+    c.tinted = !c.highContrast && c.drawingStyle == "tinted";
+    c.nativeControls = c.tinted || c.drawingStyle == "native" || c.drawingStyle == "relaxed";
     c.search = c.button;
-    if (!c.highContrast && c.drawingStyle != "standard") {
+    if (!c.highContrast && !c.nativeControls && c.drawingStyle != "standard") {
         c.search = c.text;
         c.search.setAlphaF(0.1);
     }
@@ -85,7 +93,8 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
             choice = &p;
 
     const auto *builtIn = builtInStyle(gtkTheme);
-    auto style = builtIn ? *builtIn : ThemeBridgeTokens::styles[0];
+    const auto &standard = ThemeBridgeTokens::styles[0];
+    auto style = builtIn && !highContrast ? *builtIn : standard;
     ThemeBridgeColors c;
     c.requestedTheme = gtkTheme;
     c.styleId = QString::fromLatin1(style.id);
@@ -97,8 +106,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.accent = QColor::fromRgb(choice->fill);
     c.accentText = Qt::white;
     c.ink = QColor::fromRgb(dark ? choice->dark : choice->light);
-    const auto &source = highContrast ? ThemeBridgeTokens::styles[0] : style;
-    const auto &colors = dark ? source.dark : source.light;
+    const auto &colors = dark ? style.dark : style.light;
     c.window = QColor::fromRgb(colors.window);
     c.base = QColor::fromRgb(colors.base);
     c.view = QColor::fromRgb(colors.view);
@@ -123,38 +131,43 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.cardRadius = style.cardRadius;
     c.controlHeight = style.controlHeight;
     c.barHeight = style.barHeight;
+    // 柔和只放宽内容区。标题栏、连体按钮和紧凑表格保留标准尺寸。
+    const auto &compact = c.drawingStyle == "relaxed" ? standard : style;
+    c.compactHeight = compact.controlHeight;
+    c.compactRadius = compact.radius;
     c.field = c.button;
-    c.primary = primaryFill(c.accent, highContrast);
+    c.primary = c.nativeControls && !highContrast ? c.accent : primaryFill(c.accent, highContrast);
     const QColor shade(0, 0, 6);
     c.primaryHover = highContrast ? mix(c.primary, shade, 9) : mix(c.primary, Qt::white, 10);
     c.primaryPressed = mix(c.primary, shade, 20);
     c.accentHover = mix(c.accent, Qt::white, 10);
     c.accentPressed = mix(c.accent, shade, 20);
-    c.bar = mix(c.base, c.accent, style.surface);
-    c.sidebar = mix(c.window, c.accent, style.surface);
-    // GTK layers the accent over the actual card, sidebar or window.
-    // Text selections and data cells need opaque colors on the view instead.
-    const auto overlay = [&](int percent) {
-        QColor color = c.accent;
-        color.setAlphaF(percent / 100.0);
-        return color;
-    };
-    c.hover = overlay(style.hover);
-    c.pressed = overlay(style.selectedHover);
-    c.selectionOverlay = overlay(style.selected);
+    // GNOME 的原生叠色以浅色模式的八成近黑或深色模式的白色为前景。
+    // Qt 的不透明文字色按普通按钮底色设计，直接叠加会使悬停和按下偏暗。
+    const auto foreground = c.nativeControls && !highContrast
+        ? (dark ? QColor(Qt::white) : mix(c.window, shade, 80)) : c.text;
+    c.card = c.nativeControls && dark ? c.base.lighter(110) : c.base;
+    c.header = mix(c.base, c.accent, style.surface);
+    c.bar = c.nativeControls ? mix(c.window, c.accent, style.surface) : c.header;
+    const auto pane = c.nativeControls ? (dark ? c.base : mix(c.window, shade, 6)) : c.window;
+    c.sidebar = mix(pane, c.accent, style.surface);
+    c.tabBar = !c.nativeControls ? c.sidebar : c.tinted ? c.bar : c.window;
+    // 编辑区与数据单元格用不透明选区。列表按实际卡片底色叠加。
+    c.hover = c.nativeControls ? overlay(foreground, c.tinted ? 7 : style.hover) : overlay(c.accent, style.hover);
+    c.pressed = c.nativeControls ? overlay(foreground, 16) : overlay(c.accent, style.selectedHover);
+    c.selectionOverlay = overlay(c.accent, style.selected);
     c.selected = mix(c.view, c.accent, style.selected);
-    c.sidebarSelected = mix(c.sidebar, c.accent, style.selected);
     c.selectedHover = mix(c.view, c.accent, style.selectedHover);
     c.selectedText = mix(c.text, c.ink, style.selectedText);
-    c.focus = mix(c.ink, c.accent, 55);
+    c.focus = c.nativeControls ? overlay(c.ink, 50) : mix(c.ink, c.accent, 55);
     // Entry outlines use the translucent accent ink of Adwaita. Keep
     // keyboard rings outside text fields distinct from the control surface.
     c.fieldFocus = mix(c.field, c.ink, 50);
-    c.thumb = mix(c.base, c.ink, dark ? 56 : 72);
+    c.thumb = c.nativeControls ? foreground : mix(c.base, c.ink, dark ? 56 : 72);
     if (highContrast) {
         c.text = dark ? Qt::white : Qt::black;
         c.muted = c.border = c.thumb = c.focus = c.fieldFocus = c.text;
-        c.selectionOverlay = c.sidebarSelected = c.selected = c.selectedHover = c.primary;
+        c.selectionOverlay = c.selected = c.selectedHover = c.primary;
         c.selectedText = Qt::white;
         // Keep at least 3:1 between the dark primary fill and its track.
         c.track = mix(c.window, c.text, dark ? 66 : 28);
@@ -162,15 +175,32 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     } else {
         c.track = mix(c.window, c.ink, 16);
         // Translucent troughs follow the actual surface, including card backgrounds.
-        c.trough = c.troughHover = c.troughPressed = c.text;
+        c.trough = c.troughHover = c.troughPressed = foreground;
         c.trough.setAlphaF(.15);
         c.troughHover.setAlphaF(.20);
         c.troughPressed.setAlphaF(.25);
     }
+    const auto hover = overlay(c.accent, style.hover);
+    const auto active = overlay(c.accent, style.selectedHover);
+    const auto down = overlay(c.accent, 2 * style.selectedHover - style.selected);
+    if (highContrast) {
+        c.rows = {c.hover, c.pressed, c.primary, c.primary, c.primary};
+        c.navigation = c.toggles = c.tabs = c.rows;
+    } else if (c.tinted || !c.nativeControls) {
+        c.rows = {hover, c.tinted ? down : active, c.selectionOverlay, active, c.tinted ? down : active};
+        c.navigation = c.toggles = c.tabs = c.rows;
+    } else {
+        c.rows = {overlay(foreground, 3), overlay(foreground, 8), c.selectionOverlay, active, down};
+        c.navigation = {c.hover, c.pressed, overlay(foreground, 10), overlay(foreground, 13), overlay(foreground, 19)};
+        c.toggles = {c.hover, c.pressed, overlay(foreground, 30), overlay(foreground, 35), overlay(foreground, 40)};
+        c.tabs = {c.hover, c.pressed, Qt::transparent, c.hover, c.pressed};
+    }
+    c.sidebarSelected = mix(c.sidebar, c.navigation.selected, qRound(100 * c.navigation.selected.alphaF()));
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     // The normal Adwaita button already contains about 10% foreground.
-    c.buttonHover = mix(c.button, c.text, 6);
-    c.buttonPressed = mix(c.button, c.text, 22);
+    c.buttonHover = mix(c.button, c.nativeControls && !highContrast ? foreground : c.text,
+                        c.nativeControls && !dark && !highContrast ? 5 : 6);
+    c.buttonPressed = mix(c.button, c.nativeControls && !highContrast ? foreground : c.text, 22);
     return c;
 }
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "base.h"
+#include "../common/cardshadow.h"
+#include <QGraphicsEffect>
 #include "extensions.h"
 #include <QStackedWidget>
 #include <QStyleOption>
@@ -19,6 +21,9 @@
 #include <QTreeView>
 #include <QPushButton>
 #include <QToolButton>
+#include <QToolBar>
+#include <QTabBar>
+#include <QMouseEvent>
 #include <QVariantAnimation>
 #include <QStyleFactory>
 #include <QWidget>
@@ -40,7 +45,8 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
 
     // Repaint in place. Replacing the active style can invalidate an open
     // combo popup or discard an application's own proxy style.
-    connect(&desktop, &ThemeBridgeTheme::changed, this, [this, previous = colors().styleId]() mutable {
+    connect(&desktop, &ThemeBridgeTheme::changed, this, [this, previous = colors().styleId,
+                                                              contrast = colors().highContrast]() mutable {
         if (QCoreApplication::closingDown())
             return;
         auto active = QApplication::style();
@@ -51,7 +57,8 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
         if (active != this)
             return;
         QApplication::setPalette(standardPalette());
-        if (previous != colors().styleId) {
+        if (previous != colors().styleId || contrast != colors().highContrast) {
+            contrast = colors().highContrast;
             previous = colors().styleId;
             // QPushButton and item views cache their size hints. Queue a style
             // change to refresh layouts without replacing the active QStyle.
@@ -116,6 +123,44 @@ void fade(QWidget *w, bool to, int duration)
 
 using ThemeBridgeExtension::Surface;
 
+// 样式本身的绘制边界止于控件边缘。仅对显式请求的卡片列表向外扩展投影，
+// 不接管程序自己的图形效果，也不改变视口的输入范围。
+class ListShadow final : public QGraphicsEffect
+{
+    int radius;
+public:
+    explicit ListShadow(int r) : radius(r) {}
+    QRectF boundingRectFor(const QRectF &rect) const override
+    {
+        constexpr int m = CardShadow::margin;
+        return rect.adjusted(-m, -m, m, m);
+    }
+    void draw(QPainter *p) override
+    {
+        CardShadow::paint(p, sourceBoundingRect(), radius);
+        drawSource(p);
+    }
+    void setRadius(int r)
+    {
+        if (radius != r) {
+            radius = r;
+            update();
+        }
+    }
+};
+
+void listShadow(QWidget *w, bool enabled, int radius)
+{
+    auto effect = w->graphicsEffect();
+    auto shadow = dynamic_cast<ListShadow *>(effect);
+    if (enabled && !effect)
+        w->setGraphicsEffect(new ListShadow(radius));
+    else if (shadow && !enabled)
+        w->setGraphicsEffect(nullptr);
+    else if (shadow)
+        shadow->setRadius(radius);
+}
+
 // Set only the roles the control needs. The application retains ownership
 // of the model, signals, custom drawing and the remaining palette.
 void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
@@ -128,7 +173,9 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
             for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
                 palette.setColor(group, color, source.color(group, color));
     } else if (role == Surface::Card) {
-        palette.setColor(QPalette::Base, c.base);
+        const auto view = static_cast<QListView *>(w);
+        listShadow(w, c.nativeControls && !c.highContrast && !view->viewport()->autoFillBackground(), c.cardRadius);
+        palette.setColor(QPalette::Base, c.card);
     } else if (role == Surface::Selection) {
         palette.setColor(QPalette::Highlight, c.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
@@ -242,6 +289,10 @@ void ThemeBridgeBase::polish(QWidget *w)
         view->viewport()->setAttribute(Qt::WA_Hover);
         view->viewport()->setProperty("_themeBridgeHover", true);
     }
+    if (auto view = qobject_cast<QListView *>(w))
+        view->viewport()->installEventFilter(this);
+    if (qobject_cast<QTabBar *>(w))
+        w->installEventFilter(this);
     // QMdiArea normally uses the Dark brush as its desktop. Keep explicit
     // brushes (including textures) and any later application overrides intact.
     if (auto area = qobject_cast<QMdiArea *>(w); area && !area->testAttribute(Qt::WA_SetPalette)
@@ -285,6 +336,7 @@ void ThemeBridgeBase::polish(QWidget *w)
 void ThemeBridgeBase::restoreSurface(QWidget *w)
 {
     if (auto saved = w->property("_themeBridgePalette"); saved.isValid()) {
+        listShadow(w, false, 0);
         disconnect(&desktop, nullptr, w, nullptr);
         if (auto edge = w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly)) {
             w->removeEventFilter(edge);
@@ -303,6 +355,8 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
 void ThemeBridgeBase::unpolish(QWidget *w)
 {
     restoreSurface(w);
+    if (auto view = qobject_cast<QListView *>(w))
+        view->viewport()->removeEventFilter(this);
     if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeHover").toBool()) {
         view->viewport()->setAttribute(Qt::WA_Hover, false);
         view->viewport()->setProperty("_themeBridgeHover", {});
@@ -344,8 +398,44 @@ int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWid
     return QProxyStyle::styleHint(hint, o, w, data);
 }
 
+bool ThemeBridgeBase::compactControl(const QWidget *w)
+{
+    if (const auto button = qobject_cast<const QAbstractButton *>(w); button && button->group())
+        return true;
+    for (; w && !w->isWindow(); w = w->parentWidget())
+        if (qobject_cast<const QToolBar *>(w) || qobject_cast<const QAbstractItemView *>(w))
+            return true;
+    return false;
+}
+
+bool ThemeBridgeBase::pressed(const QStyleOption *o, const QWidget *w) const
+{
+    if (!(o->state & State_Enabled)) return false;
+    if (o->state & State_Sunken) return true;
+    if (const auto view = qobject_cast<const QListView *>(w))
+        w = view->viewport();
+    return w && pressedWidget == w && o->rect.contains(pressedPoint);
+}
+
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+    // QListView 和部分 QTabBar 不会传 State_Sunken。保留命中位置，
+    // 让按下与松开在选中项不变时也能触发重绘。
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+        auto mouse = static_cast<QMouseEvent *>(event);
+        auto widget = qobject_cast<QWidget *>(obj);
+        if (widget && mouse->button() == Qt::LeftButton && colors().nativeControls
+            && (qobject_cast<QTabBar *>(widget) || qobject_cast<QListView *>(widget->parentWidget()))) {
+            pressedWidget = widget;
+            pressedPoint = mouse->pos();
+            widget->update();
+        }
+    } else if (pressedWidget == obj && (event->type() == QEvent::MouseButtonRelease
+               || event->type() == QEvent::Hide || event->type() == QEvent::UngrabMouse
+               || event->type() == QEvent::Leave)) {
+        pressedWidget->update();
+        pressedWidget.clear();
+    }
     if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
         if (auto area = qobject_cast<QAbstractScrollArea *>(obj)) {
             if (event->type() == QEvent::ParentChange)

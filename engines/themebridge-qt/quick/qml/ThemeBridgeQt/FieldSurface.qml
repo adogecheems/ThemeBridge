@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
 
 Rectangle {
@@ -8,9 +9,15 @@ Rectangle {
     property color fill: ThemeBridge.field
     readonly property bool highContrast: ThemeBridge.highContrast
 
-    implicitHeight: ThemeBridge.controlHeight
-    radius: ThemeBridge.radius
-    color: !focused && hovered && enabled ? ThemeBridge.buttonHover : fill
+    readonly property bool compact: {
+        for (let item = parent; item; item = item.parent)
+            if (item instanceof T.ToolBar)
+                return true
+        return false
+    }
+    implicitHeight: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
+    radius: compact ? ThemeBridge.compactRadius : ThemeBridge.radius
+    color: !ThemeBridge.nativeControls && !focused && hovered && enabled ? ThemeBridge.buttonHover : fill
     border.width: focused ? 2 : highContrast ? 1 : 0
     border.color: focused ? ThemeBridge.fieldFocus : ThemeBridge.text
     opacity: enabled ? 1 : 0.55

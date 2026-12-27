@@ -45,7 +45,7 @@
 - 引擎通过 GNOME 的 `gtk-theme` 识别主题桥选中的变体。导入主题的尺寸和色板取自主题目录中的 `themebridge.json`，固定强调色优先于系统强调色。开启高对比度时跳过导入配置。
 - 提供 GNOME 的蓝、青、绿、黄、橙、红、粉、紫、灰蓝九种强调色，响应 `accent-color`、`color-scheme`、`enable-animations`、`icon-theme` 与高对比度设置。默认跟随当前桌面，缺少对应设置时使用浅色与蓝色。
 - 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。
-- 默认变体的常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。主按钮悬停时混入 10% 白色，按下时混入 20% 近黑色。九种预设在这两种状态和常态下的白字对比度均达到 4.5∶1。高对比度下保留加深反馈和至少 7∶1 的白字对比度。滑块和开关使用直径 20 像素的圆钮和向下偏移 2 像素的投影。Widgets 和 Quick 共用同一条径向渐变曲线，Quick 按缩放比例缓存投影。高对比度下保留轮廓，禁用或开启高对比度时取消阴影。
+- 默认使用标准。常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。三个新模板在普通模式下直接使用系统强调色或主题明确指定的强调色绘制主按钮。悬停时混入 10% 白色，按下时混入 20% 近黑色。白字对比度随颜色变化，例如青色常态为 3.76∶1，黄色悬停为 2.67∶1。高对比度下三个状态均至少为 7∶1。旧模板仍按 4.5∶1 校正普通模式下的主按钮。滑块和开关使用直径 20 像素的圆钮和向下偏移 2 像素的投影。Widgets 和 Quick 共用同一条径向渐变曲线，Quick 按缩放比例缓存投影。高对比度下保留轮廓，禁用或开启高对比度时取消阴影。
 - Widgets 将未特别绘制的部分交给 Fusion。按钮、输入框、组合框、数字框、进度条、列表、菜单、表头、工具栏、滑块、滚动条及标签页都使用统一规则。普通复选框保留原语义。开发者可在显示控件之前用 `box->setProperty("themeBridgeSwitch", true)` 将双态 QCheckBox 绘制为开关，用 `list->setProperty("themeBridgeSidebar", true)` 设置 QListView 的侧栏背景。示例见 `tests/Preview.cpp`。
 - Qt Quick 覆盖 49 种公开控件，其余通过 Basic 补齐。使用 `import QtQuick.Controls` 即可按环境变量选取样式。自定义界面可通过 `import ThemeBridgeQt.Theme` 访问 `ThemeBridge.accent`、`ThemeBridge.ink`、`ThemeBridge.primary` 和 `ThemeBridge.duration` 等属性。
 - 窗口装饰、应用自行绘制的区域、明确指定其他样式的应用、部分 Kirigami 组件及隔离运行的应用可能保留原有外观。Qt 5 的支持范围为 Widgets。
@@ -59,15 +59,15 @@ Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应�
 | `themeBridgeApiVersion` | `ThemeBridge.apiVersion` | 引擎 API 版本 |
 | `themeBridgeRequestedDrawingStyle` | `ThemeBridge.requestedDrawingStyle` | 配置请求的绘制模板，缺省时为空 |
 | `themeBridgeDrawingStyle` | `ThemeBridge.drawingStyle` | 实际选用的绘制模板 |
-| `themeBridgeDrawingFallbackReason` | `ThemeBridge.drawingFallbackReason` | 未知模板返回 `unknown-drawing-style`，使用增强模板并保留原变体参数 |
+| `themeBridgeDrawingFallbackReason` | `ThemeBridge.drawingFallbackReason` | 未知模板返回 `unknown-drawing-style`，使用 `enhanced` 模板并保留原变体参数 |
 | `themeBridgeRequestedTheme` | `ThemeBridge.requestedTheme` | GNOME 请求的完整 GTK 主题名 |
 | `themeBridgeStyleId` | `ThemeBridge.styleId` | 引擎选用的变体标识 |
 | `themeBridgeFallbackReason` | `ThemeBridge.fallbackReason` | 正常加载时为空，否则说明回退或覆盖的原因 |
 | `themeBridgeValidationField` | `ThemeBridge.validationField` | 校验失败的 `themebridge.json` 字段路径，如 `metrics.radius` 或 `palette.dark.ink`。正常加载或无法定位具体字段时为空 |
 
-`missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到 `enhanced`。原有不带版本字段的部署配置仍按版本 1 读取。
+`missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到标准变体（`standard`）。原有不带版本字段的部署配置仍按版本 1 读取。
 
-`high-contrast` 表示系统高对比度优先，跳过导入配置。内置主题保留变体尺寸，导入主题使用标准增强的尺寸。修复配置后，重新运行诊断或重新打开应用检查结果。
+`high-contrast` 表示系统高对比度优先，跳过导入配置。内置与导入主题统一使用标准尺寸，栏位去除额外染色，焦点和选区使用高对比度颜色。修复配置后，重新运行诊断或重新打开应用检查结果。
 
 ## 通用控件扩展
 
@@ -81,7 +81,9 @@ Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应�
 - 多个按钮与同级页面栈一一对应、编号从零连续时，按钮高亮跟随当前页面。扩展不改动按钮组和页面栈的操作逻辑。
 - 工具栏、菜单、导航和标签页的小型单色图标按状态适配。普通文件列表只处理带 `-symbolic` 后缀的主题图标。多色图、缩略图和自定义图标内容保留。菜单在静止时简化常见的助记键后缀，快捷键仍然可用。
 - 标准进度条由样式直接绘制。对于两侧有标签、替换隐藏占位标签的固定高度只读横条，扩展保留原始绘图和完整鼠标区域，只调整轨道与外缘。其他自绘控件可能保留应用自己的风格。
-- Widgets 和 Qt Quick 的圆角、标题栏和侧栏染色随[当前变体](../../docs/architecture.md#adwaita-变体对照)变化。默认的标准增强混入 10% 强调色。普通滚动条静止时宽 4 像素，悬停时宽 8 像素，拖动时宽 10 像素。深色模式中，文档视图与卡片分别使用 `ThemeBridge.view` 和 `ThemeBridge.base`。
+- 标准（绘制模板 `native`）采用中性栏位。柔和（`relaxed`）在标题栏、工具栏和侧栏混入 4% 强调色，内容区按钮与输入框最小高度 40 像素，圆角 12 像素。普通单行卡片列表从 26 像素增加到 32 像素。标题栏、连体按钮和表格保持紧凑。大字号可以撑高控件。
+- 染色（`tinted`）保持标准尺寸，标题栏、工具栏、侧栏和标签栏混入 15% 强调色。导航项、列表、标签和切换按钮的悬停、选中、选中后悬停与按下分别叠加 12%、30%、38% 和 46% 强调色。滚动条使用中性前景色。文档视图与卡片分别使用 `ThemeBridge.view` 和 `ThemeBridge.card`。
+- Widgets 和 Qt Quick 按公开绘制模板选择规则。变体标识 `enhanced` 对应染色，仍使用原来的 GTK 目录名。个人主题使用旧绘制模板 `standard`、`soft` 和 `enhanced` 时继续沿用旧规则。
 - Qt Quick 的表头、表格和树形委托通过标准 Qt Quick Controls 样式生效。应用提供的自定义委托、编辑器和绘制代码仍由应用负责。
 
 在自行开发的 Widgets 程序里，如需指定控件角色，可在显示之前用 `setProperty` 设置下列布尔属性。普通应用无需填任何属性。
@@ -104,6 +106,6 @@ CHECK_EXTENSIONS=1 QT_SCALE_FACTOR=2 ./tests/test-widgets.sh
 /usr/lib/qt6/bin/qmllint -I build/qml quick/Preview.qml quick/qml/ThemeBridgeQt/*.qml
 ```
 
-实时测试使用临时 HOME、临时 XDG 目录和 GSettings 的 keyfile 后端，无需修改桌面的真实偏好。测试在窗口保持打开时检查 3 个内置变体的 54 种配色组合、动画开关、高对比度、主按钮及选区文字对比度与实际渲染的进度条像素。`test-widgets.sh` 需要 Qt Test 和 Adwaita 图标主题，使用普通 Qt 5/6 控件构建文件列表，检查图标对比度、菜单助记键、快捷键、排序、选中状态、导航、网格和标签切换。开启扩展检查后，还会测试长文本行内编辑、双向布局的勾选热区、多文档窗口的最大化与关闭。脚本默认将截图保存到 `build/screenshots`。静态检查命令中的工具路径适用于本机 Arch Linux。
+实时测试使用临时 HOME、临时 XDG 目录和 GSettings 的 keyfile 后端，无需修改桌面的真实偏好。测试在窗口保持打开时检查 3 个内置变体的 54 种配色组合、动画开关、高对比度、主按钮原色、栏位、列表、切换按钮和标签反馈、选区文字对比度与实际渲染的进度条像素。`test-widgets.sh` 需要 Qt Test 和 Adwaita 图标主题，使用普通 Qt 5/6 控件构建文件列表，检查图标对比度、菜单助记键、快捷键、排序、选中状态、导航、网格和标签切换。开启扩展检查后，还会测试长文本行内编辑、双向布局的勾选热区、多文档窗口的最大化与关闭。脚本默认将截图保存到 `build/screenshots`。静态检查命令中的工具路径适用于本机 Arch Linux。
 
 ThemeBridge Qt 源于本仓库原有的 QtAdwaita 引擎。项目采用 GPL-3.0-or-later，详见 [LICENSE](LICENSE)。

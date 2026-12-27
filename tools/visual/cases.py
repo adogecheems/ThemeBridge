@@ -4,10 +4,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 
-VARIANTS = ("standard", "enhanced", "soft")
+VARIANTS = ("standard", "soft", "enhanced")
 DEFAULT = (*VARIANTS, "contrast", "fallback")
 GROUPS = (*DEFAULT, "copies", "profiles", "drawings")
-DRAWINGS = (*VARIANTS, "future")
+DRAWINGS = ("standard", "enhanced", "soft", "future")
 HARBOR = "user-harbor-daybreak"
 
 
@@ -40,7 +40,7 @@ class Case:
             if self.contrast:
                 reason = "high-contrast"
             result = dict(requestedTheme=theme, highContrast=self.contrast, fallbackReason=reason,
-                          styleId="enhanced" if reason else self.style)
+                          styleId="standard" if reason else self.style)
             if self.drawing:
                 result.update(self.drawing_info())
             if fields:
@@ -48,15 +48,26 @@ class Case:
                 result["validationField"] = "" if self.contrast else paths.get(self.fault, "")
             return result
         result = dict(highContrast=self.contrast, dark=dark)
-        if framework != "adw" and not self.contrast:
+        if framework in ("gtk3", "gtk4") and not self.contrast:
             result["css"] = "ok"
             if self.fault == "missing":
                 result["css"] = "adwaita" if framework == "gtk3" else "invalid"
         return result
 
+    def libadwaita_reference(self, control):
+        # 对照同一原生画布。未指定改动的区域必须保持逐像素一致。
+        variant = self.equivalent or self.style
+        if self.contrast or variant == "standard":
+            return "official"
+        if variant not in VARIANTS:
+            return "native"
+        changed = {"header", "toolbar", "sidebar", "selected", "toggle"}
+        changed.update({"entry", "button", "suggested"} if variant == "soft" else {"tabs"})
+        return "distinct" if control in changed else "official"
+
     def reference(self, framework):
         if self.fault and not self.contrast and framework in ("qt5", "qt6", "quick"):
-            return "enhanced"
+            return "standard"
         return self.equivalent
 
 
@@ -64,12 +75,13 @@ def scenarios(groups):
     # 按依赖排序。每次修改海港的临时部署副本后恢复原字节，再启动新的进程。
     for variant in VARIANTS:
         if variant in groups or "copies" in groups or (
-                variant == "enhanced" and {"fallback", "profiles"}.intersection(groups)):
+                variant == "standard" and {"fallback", "profiles"}.intersection(groups)):
             yield Case(variant, variant)
         if "copies" in groups:
             yield Case("copy-" + variant, "user-copy-" + variant, equivalent=variant)
     if "contrast" in groups:
-        yield Case("contrast", "enhanced", contrast=True)
+        for variant in VARIANTS:
+            yield Case("contrast-" + variant, variant, contrast=True)
     if {"fallback", "profiles"}.intersection(groups):
         yield Case("harbor", HARBOR)
         if "fallback" in groups:

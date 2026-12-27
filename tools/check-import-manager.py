@@ -257,7 +257,7 @@ def run():
         assert report.get_heading() == warning.get_title()
         assert "海港 晨潮" in report.get_body() and "柔和" not in report.get_body()
         body = report.get_extra_child().get_text()
-        assert "Qt 5/6 Widgets　回退到“Adwaita 标准增强”，缺少 themebridge.json" in body, body
+        assert "Qt 5/6 Widgets　回退到“Adwaita 标准”，缺少 themebridge.json" in body, body
         assert "GTK 3　回退到系统 Adwaita" in body and "GTK 4　样式表不完整" in body, body
         assert not profile.exists() and not gtk3.exists() and gtk4.read_text() == "{"
         shot("details-narrow")
@@ -329,7 +329,18 @@ def run():
     button.emit("clicked")
     assert button.get_active() and win.style_label.get_label() == "潮汐 <&> 单色"
     win.reset.emit("clicked")
-    assert win.style_id == "enhanced" and not win.dirty and initial == desktop.explicit()
+    assert win.style_id == "standard" and not win.dirty and initial == desktop.explicit()
+    # 升级后仍按部署时的 GTK 名称识别旧选择。撤销草稿应回到该选择。
+    desktop.write({"gtk-theme": "ThemeBridge-pink"})
+    wait_for(lambda: win.style_id == "enhanced")
+    assert win.style_label.get_label() == "Adwaita 染色" and not win.dirty
+    library.select("standard")
+    assert win.dirty
+    win.reset.emit("clicked")
+    assert win.style_id == "enhanced" and not win.dirty
+    desktop.write({"gtk-theme": "ThemeBridge-user-missing-one-pink"})
+    wait_for(lambda: win.style_id == "standard")
+    assert not win.dirty and desktop.current()["gtk-theme"] == "ThemeBridge-user-missing-one-pink"
     # A second process can import and select a new family while the window is open.
     subprocess.run([ROOT / "bin/themebridge", "import", paper], check=True)
     desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
@@ -337,7 +348,7 @@ def run():
     assert library.name == "纸墨" and win.palette.get_visible() and not win.dirty
     snapshot()
     desktop.write(initial)
-    wait_for(lambda: win.style_id == "enhanced")
+    wait_for(lambda: win.style_id == "standard")
     win.close()
     assert not library.thumbnails.root.exists()
     print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、异常提示和复查、应用与恢复。")

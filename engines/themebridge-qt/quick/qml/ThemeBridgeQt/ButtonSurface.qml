@@ -9,19 +9,34 @@ Rectangle {
     property bool primary: false
     property bool selected: control.checked
 
-    implicitHeight: ThemeBridge.controlHeight
-    implicitWidth: ThemeBridge.controlHeight
-    radius: ThemeBridge.radius
+    readonly property bool compact: {
+        if (control instanceof T.ToolButton || control instanceof T.MenuBarItem)
+            return true
+        for (let item = control.parent; item; item = item.parent)
+            if (item instanceof T.ToolBar || item instanceof T.TabBar)
+                return true
+        return false
+    }
+
+    implicitHeight: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
+    implicitWidth: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
+    radius: compact ? ThemeBridge.compactRadius : ThemeBridge.radius
     color: {
         if (primary) {
             if (!control.enabled)
                 return ThemeBridge.highContrast ? ThemeBridge.primary : ThemeBridge.accent
             return control.down ? ThemeBridge.primaryPressed : control.hovered ? ThemeBridge.primaryHover : ThemeBridge.primary
         }
+        if (control instanceof T.TabButton)
+            return ThemeBridge.tabs.fill(selected, control.enabled && control.hovered, control.enabled && control.down)
+        if (control instanceof T.MenuBarItem && selected && ThemeBridge.nativeControls && !ThemeBridge.highContrast)
+            return control.down ? ThemeBridge.pressed : ThemeBridge.hover
+        if (selected || (ThemeBridge.tinted && control.checkable && (control.hovered || control.down))) {
+            const states = flat ? ThemeBridge.navigation : ThemeBridge.toggles
+            return states.fill(selected, control.enabled && control.hovered, control.enabled && control.down)
+        }
         if (!control.enabled)
             return flat ? "transparent" : ThemeBridge.button
-        if (selected)
-            return !ThemeBridge.highContrast && (control.hovered || control.down) ? ThemeBridge.pressed : ThemeBridge.selectionOverlay
         if (control.down)
             return flat ? ThemeBridge.pressed : ThemeBridge.buttonPressed
         if (control.hovered)
@@ -29,17 +44,17 @@ Rectangle {
         return flat ? "transparent" : ThemeBridge.button
     }
     opacity: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
-    border.width: control.visualFocus ? 2 : ThemeBridge.highContrast ? 1 : 0
+    border.width: control.visualFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
     border.color: !control.visualFocus ? ThemeBridge.text : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : ThemeBridge.focus
 
     Rectangle {
         visible: parent.primary && parent.control.visualFocus
         anchors.fill: parent
-        anchors.margins: 3
-        radius: Math.max(0, parent.radius - 3)
+        anchors.margins: ThemeBridge.nativeControls ? -3 : 3
+        radius: Math.max(0, parent.radius - anchors.margins)
         color: "transparent"
         border.width: 2
-        border.color: ThemeBridge.accentText
+        border.color: ThemeBridge.nativeControls ? ThemeBridge.focus : ThemeBridge.accentText
     }
     Behavior on color { ColorAnimation { duration: ThemeBridge.duration; easing.type: Easing.OutCubic } }
 }
