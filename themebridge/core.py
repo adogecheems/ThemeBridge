@@ -11,7 +11,7 @@ from .capabilities import drawing_style
 from .catalog import IMPORT_MARKER, load_catalog
 from .engines import ENGINES, QT_PLUGINS, QT_QML
 from .packages import load_themes, save_theme
-from .rules import VERSION, validate_profile
+from .rules import validate_profile
 
 
 def xdg(env, default):
@@ -73,15 +73,9 @@ def check_engine(bundle, style):
 def gtk_template(bundle, accent, dark, style):
     if is_imported(style):
         profile = CATALOG.profiles[style]
-        if "drawingStyle" in profile:
-            drawing = drawing_style(profile)
-            style = next((key for key, candidate in BUILTINS.profiles.items()
-                          if candidate.get("drawingStyle") == drawing), BUILTINS.default)
-        else:
-            # 未声明模板的旧主题沿用原先的 GTK 3 Sass 尺寸匹配规则。
-            style = next((key for key, candidate in BUILTINS.profiles.items()
-                          if candidate["metrics"] == profile["metrics"] and candidate["mix"] == profile["mix"]),
-                         BUILTINS.default)
+        drawing = drawing_style(profile)
+        style = next((key for key, candidate in BUILTINS.profiles.items()
+                      if candidate.get("drawingStyle") == drawing), BUILTINS.default)
     return bundle / "themes" / theme_name(accent, dark, style)
 
 
@@ -104,7 +98,7 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
                 render_overlay(source, folder, profile)
             else:
                 render_gtk(source, folder, dark, profile)
-                (folder / "themebridge.json").write_text(json.dumps({"version": VERSION, **profile}))
+                (folder / "themebridge.json").write_text(json.dumps(profile))
             folder.rename(target)
     return target
 

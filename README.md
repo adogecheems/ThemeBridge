@@ -23,7 +23,7 @@
 
 ## 先预览
 
-使用开发版时，在项目根目录执行以下命令。本机已构建时，直接运行最后一行即可。
+使用开发版时，在项目根目录执行以下命令。已构建当前版本时，直接运行最后一行即可。从版本 1 主题格式升级时，请重新构建，让管理器、内置主题和引擎一同更新。
 
 ```sh
 python3 tools/build.py
@@ -40,28 +40,30 @@ python3 tools/build.py --check
 
 ## 应用前检查引擎能力
 
-运行 `./bin/themebridge capabilities` 可查看六个框架支持的控件效果和回退方式。下面两条命令分别检查柔和变体在 Qt Quick 中的搜索框，以及引擎遇到未知绘制风格时的处理。
+运行 `./bin/themebridge capabilities` 可查看六个框架支持的控件效果和回退方式。下面两条命令分别查询普通按钮底色，以及引擎遇到未知绘制模板时的处理。
 
 ```sh
-./bin/themebridge capabilities --style soft --framework quick --effect search.inset
+./bin/themebridge capabilities --effect button.background --json
 ./bin/themebridge capabilities --drawing-style future --json
 ```
 
-查询使用[引擎 API 版本 1](docs/theme-format.md#绘制风格和引擎能力)，不读取桌面设置，也不要求先构建或安装主题包。`capabilities` 省略 `--style` 时查询标准。检查已部署的主题请使用 `status`。
+查询使用[引擎 API 版本 2](docs/theme-format.md#绘制风格和引擎能力)，不读取桌面设置，也不要求先构建或安装主题包。省略 `--style` 时查询 Adwaita 标准，使用 `native` 模板。检查已部署的主题请使用 `status`。
 
 ## 检查主题是否生效
 
 打开管理器、应用主题或进入“桌面集成”时，管理器会在后台检查当前已应用的 ThemeBridge 主题。未应用的预览草稿不参与检查。只有确认主题加载异常时，窗口顶部才显示提示。点击“查看详情”可了解哪些引擎受到影响及原因。修复后点击“重新检查”，问题解决后提示会消失。
 
-例如，已应用“海港 晨潮”时，如果缺少 `themebridge.json`，Qt 会回退到“Adwaita 标准”。如有备份，请将缺失的文件还原到对应的主题目录。检查不会改写主题文件或桌面设置。
+例如，已应用“海港 晨潮”时，如果个人主题的 `themebridge.json` 缺失或版本不受支持，Qt 会回退到“Adwaita 标准”。文件缺失时，如有备份，请将原文件还原到对应的主题目录。版本不受支持时，请导入版本 2 的主题并重新应用。检查不会改写主题文件或桌面设置。
 
-如果主题配置有效，只有 `drawingStyle` 未被识别，引擎会保留主题的色板和尺寸，改用旧版 `enhanced` 绘制模板。当前“染色”变体的命令行标识仍是 `enhanced`，绘制模板为 `tinted`。
+主题配置有效时，未指定 `drawingStyle` 的主题使用 `standard` 模板。指定了格式合法但未知的模板时，引擎保留主题参数，改用 `enhanced` 模板。内置“染色”变体的命令行标识是 `enhanced`，绘制模板是 `tinted`。
 
 随时运行 `./bin/themebridge status` 可查看完整诊断。它会列出桌面请求的主题、各引擎的加载结果和回退原因。系统高对比度优先、检查超时或无法实测时，命令行会说明情况，管理器不会因此提示主题加载失败。
 
 结果限于本次检查的 GTK 3、GTK 4 和 Qt 5/6 Widgets。没有图形显示时会提示 GTK 无法实测。已打开的应用可能沿用之前的主题，也可能自行指定样式。
 
 ## 导入主题
+
+**当前只接受版本 2 的 `.tbtheme`。** 导入版本 1 文件会提示版本不受支持，原文件保留。主题库会跳过个人目录里的旧文件，其他有效主题和桌面恢复仍可用。请按[升级步骤](docs/theme-format.md#从版本-1-升级)在副本上修改。`migrate` 只处理旧版自动安装的程序和桌面集成。
 
 在“主题库”标题栏左侧点击 **导入主题**，选择一个本地 `.tbtheme` 文件。窗口较窄时，按钮只显示加号。可以直接打开[海港](examples/harbor.tbtheme)体验独立的青绿色板，或打开[纸墨](examples/paper.tbtheme)让强调色跟随 GNOME。导入后立即显示第一个变体，选择“调整外观”可预览深浅色。无需编辑源码或重新编译。
 
@@ -70,9 +72,9 @@ python3 tools/build.py --check
 ./bin/themebridge preview gtk4 --style user-harbor-daybreak
 ```
 
-内置 [Adwaita](builtins/adwaita.tbtheme) 与个人主题使用同一种文件格式。可以复制它，修改顶层 `id` 和 `name`，按需调整色板、尺寸或混色比例，再[导入副本](docs/theme-format.md#从内置-adwaita-制作个人主题)。
+内置 [Adwaita](builtins/adwaita.tbtheme) 与个人主题使用同一种文件格式。可以复制它，修改顶层 `id` 和 `name`，在 `defaults` 设置主题默认值，在 `variants` 只填写各变体的差异，再[导入副本](docs/theme-format.md#从内置-adwaita-制作个人主题)。
 
-导入只保存配置。重复导入同一文件会选中已有主题，重名或格式错误会提示原因。主题作者可参考[文件格式与示例](docs/theme-format.md)定义窗口、列表、按钮和文字颜色，以及每个变体的圆角、尺寸与交互状态。
+导入只保存配置。重复导入同一文件会选中已有主题，重名或格式错误会提示原因。要单独调整普通文字按钮的浅色底色，可参考[湖畔示例](docs/theme-definition.md)设置 `controls.button.background.light`，保留输入框和主按钮的配色。删除该字段即可恢复继承。
 
 ## 应用和恢复
 
@@ -111,7 +113,7 @@ python3 tools/build.py --check
 
 迁移会先核对旧安装清单、菜单入口、主题链接和登录配置。通过后移除旧版自动复制的程序及其用户菜单入口，将 GTK、Qt 和同步路径改到新版，保留当前桌面选择、自动同步开关和最初的恢复记录。已有的开发版快捷方式不受影响。完成后请重新登录。没有旧副本时无需迁移。
 
-仅支持引擎更名后的第 2 版安装记录。更早版本请先用原管理器恢复桌面集成。检测到手动修改时会保留原文件并停止迁移。`apply` 和 `restore` 不会自动迁移。
+仅支持引擎更名后的第 2 版安装记录。更早版本或旧个人主题已不可用时，请先用原管理器恢复桌面集成。检测到手动修改时会保留原文件并停止迁移。`apply` 和 `restore` 不会自动迁移。当前[桌面恢复记录](docs/architecture.md#文件和接口版本)仍是版本 1，请保留原样。
 
 ### 默认写入范围
 
@@ -152,7 +154,7 @@ python3 tools/build.py --check
 
 开始协作前运行 `python3 tools/check_workflow.py`，核对[项目看板](AGENTS.md)及在制数量。查阅[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)了解如何复现某次提交、验证发布条件和处理升级。
 
-[共享参数](tokens.json) 定义九组系统强调色和默认尺寸、混色比例。[内置主题文件](builtins/) 定义明暗色板及各变体的差异。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后重新构建。libadwaita 的常规控件跟随变体，连体按钮、窗口控制按钮等保留原生形状。
+[共享参数](tokens.json) 定义九组系统强调色和默认尺寸、混色比例。[内置主题文件](builtins/) 定义明暗色板及各变体的差异。生成器输出 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css) 和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)。调整参数后运行 `python3 tools/tokens.py` 并重新构建。libadwaita 的常规控件跟随变体，连体按钮、窗口控制按钮等保留原生形状。
 
 [图形管理器](themebridge/gui.py) 和 [命令行](themebridge/cli.py) 共用 [桌面偏好](themebridge/core.py)、[桌面集成与恢复](themebridge/integration.py) 和 [同步逻辑](themebridge/sync.py)。原生控件绘制分别由 [ThemeBridge GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [ThemeBridge Qt](engines/themebridge-qt/README.md) 实现。两个引擎各自的独立安装脚本不属于 ThemeBridge 安装流程。
 
@@ -167,3 +169,5 @@ tools/check-runtime.sh
 ```
 
 先构建完整主题包再运行测试。管理器、缩略图和运行时测试需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，检查内置变体和[海港样例](examples/harbor.tbtheme)在九种强调色和两种明暗模式下的大图与小图，并比对 Adwaita 和导入副本的渲染结果。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。
+
+用 [`tools/check-visual.sh --buttons`](tools/visual/button-cases.md) 对照六个框架中普通按钮改色前、改色后和删除覆盖后的实际控件。各阶段报告的复核方法见[单字段影响检查](tools/visual/impact.md)。

@@ -34,8 +34,8 @@ class GtkProfileTests(unittest.TestCase):
     def test_native_drawing_accepts_individual_overrides(self):
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")
-        data["palette"]["dark"]["window"] = "#010101"
-        data["palette"]["light"]["button"] = "#abc123"
+        data["defaults"]["palette"]["dark"]["window"] = "#010101"
+        data["defaults"]["palette"]["light"]["button"] = "#abc123"
         for item in data["variants"].values():
             item["name"] += "副本"
         style = register(catalog, {**data, "name": "原生日夜", "id": "native-copy"})
@@ -62,6 +62,27 @@ class GtkProfileTests(unittest.TestCase):
         self.assertNotIn("var(--accent-bg-color) 32%, transparent", css)
         self.assertNotIn('url("tinted.css")', css)
         self.assertNotIn("background-color:", render_tokens(catalog.profiles["standard"]))
+
+    def test_override_is_scoped_to_the_selected_mode_and_independent_buttons(self):
+        catalog = load_catalog(ROOT)
+        for style in ("standard", "soft", "enhanced", register(catalog, read_theme(ROOT / "examples/paper.tbtheme"))):
+            with self.subTest(style=style):
+                original = catalog.profiles[style]
+                profile = original | {"controls": {"button": {"background": {"dark": "#ab12cd"}}}}
+                self.assertEqual(gtk3_overrides(profile, False), gtk3_overrides(original, False))
+                css3 = gtk3_overrides(profile, True)
+                prefix = gtk3_overrides(original, True)
+                self.assertTrue(css3.startswith(prefix))
+                css4 = render_tokens(profile)
+                dark = css4.split("prefers-color-scheme: dark")
+                self.assertEqual(len(dark), 2)
+                self.assertNotIn("#ab12cd", dark[0])
+                for css in (css3[len(prefix):], dark[1]):
+                    self.assertIn("background-color: #ab12cd;", css)
+                    self.assertIn(":not(.suggested-action)", css)
+                    self.assertIn(":not(.toggle)", css)
+                    self.assertIn(":not(:disabled)", css)
+                    self.assertNotIn("entry", css)
 
     def test_system_accent_replaces_fixed_profile_without_changing_template(self):
         catalog = load_catalog(ROOT)
@@ -110,12 +131,12 @@ class ImportedGtkTests(unittest.TestCase):
                         for sheet in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/tokens.css"):
                             self.assertEqual((original / sheet).read_bytes(), (copy / sheet).read_bytes(), sheet)
 
-    def test_legacy_changed_palette_keeps_its_own_entry_color(self):
+    def test_unspecified_template_changed_palette_keeps_its_own_entry_color(self):
         from themebridge import core
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")
         del data["variants"]["soft"]["drawingStyle"]
-        data["palette"]["light"]["button"] = "#ffeedd"
+        data["defaults"]["palette"]["light"]["button"] = "#ffeedd"
         register(catalog, {**data, "id": "custom", "name": "自定义色板"})
         self.enterContext(patch.object(core, "CATALOG", catalog))
         self.enterContext(patch.object(core, "theme_name", catalog.theme_name))

@@ -75,6 +75,9 @@ Module {
         Property { name: "hover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "pushButton"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "pushButtonHover"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "pushButtonPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectionOverlay"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "pressed"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selected"; type: "QColor"; isReadonly: true; notify: "changed" }

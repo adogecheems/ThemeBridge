@@ -2,7 +2,7 @@
 #pragma once
 
 namespace ThemeBridgeTokens {
-inline constexpr int apiVersion = 1;
+inline constexpr int apiVersion = 2;
 inline constexpr auto defaultDrawing = "enhanced";
 inline constexpr const char *drawingStyles[] = {"standard", "enhanced", "soft", "native", "relaxed", "tinted"};
 
@@ -23,6 +23,7 @@ struct Palette {
     unsigned int window, base, view, text, muted, button, border;
     bool fixed = false;
     unsigned int accent = 0, ink = 0;
+    int buttonBackground = -1;
 };
 
 struct Style {

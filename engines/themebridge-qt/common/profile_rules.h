@@ -4,7 +4,7 @@
 
 namespace ThemeBridgeRules {
 using ThemeBridgeTokens::Style;
-inline constexpr int version = 1;
+inline constexpr int version = 2;
 inline constexpr int idLimit = 32;
 inline constexpr auto identifier = R"(\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z)";
 inline constexpr auto rgb = R"(\A#[0-9a-fA-F]{6}\z)";

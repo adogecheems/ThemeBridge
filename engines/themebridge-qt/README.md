@@ -43,6 +43,7 @@
 ## 设计与覆盖
 
 - 引擎通过 GNOME 的 `gtk-theme` 识别主题桥选中的变体。导入主题的尺寸和色板取自主题目录中的 `themebridge.json`，固定强调色优先于系统强调色。开启高对比度时跳过导入配置。
+- `controls.button.background` 可以按 `light` 或 `dark` 覆盖可用的普通文字按钮底色。Widgets 和 Quick 从该底色计算悬停和按下颜色。省略的模式沿用共享色板，主按钮、禁用按钮、切换按钮、工具按钮、纯图标按钮和输入框保留各自的绘制。Quick 中 `ThemeBridge.pushButton` 表示普通按钮底色，`ThemeBridge.button` 仍表示共享色板中的按钮色。
 - 提供 GNOME 的蓝、青、绿、黄、橙、红、粉、紫、灰蓝九种强调色，响应 `accent-color`、`color-scheme`、`enable-animations`、`icon-theme` 与高对比度设置。默认跟随当前桌面，缺少对应设置时使用浅色与蓝色。
 - 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。
 - 默认使用标准。常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。三个新模板在普通模式下直接使用系统强调色或主题明确指定的强调色绘制主按钮。悬停时混入 10% 白色，按下时混入 20% 近黑色。白字对比度随颜色变化，例如青色常态为 3.76∶1，黄色悬停为 2.67∶1。高对比度下三个状态均至少为 7∶1。旧模板仍按 4.5∶1 校正普通模式下的主按钮。滑块和开关使用直径 20 像素的圆钮和向下偏移 2 像素的投影。Widgets 和 Quick 共用同一条径向渐变曲线，Quick 按缩放比例缓存投影。高对比度下保留轮廓，禁用或开启高对比度时取消阴影。
@@ -65,7 +66,7 @@ Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应�
 | `themeBridgeFallbackReason` | `ThemeBridge.fallbackReason` | 正常加载时为空，否则说明回退或覆盖的原因 |
 | `themeBridgeValidationField` | `ThemeBridge.validationField` | 校验失败的 `themebridge.json` 字段路径，如 `metrics.radius` 或 `palette.dark.ink`。正常加载或无法定位具体字段时为空 |
 
-`missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到标准变体（`standard`）。原有不带版本字段的部署配置仍按版本 1 读取。
+`missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到标准变体（`standard`）。部署配置必须带整数版本号 `"version": 2`。旧版配置和缺少版本号的配置均报告 `unsupported-version`，错误字段为 `version`。
 
 `high-contrast` 表示系统高对比度优先，跳过导入配置。内置与导入主题统一使用标准尺寸，栏位去除额外染色，焦点和选区使用高对比度颜色。修复配置后，重新运行诊断或重新打开应用检查结果。
 

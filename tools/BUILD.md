@@ -23,18 +23,18 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 
 ## 从风格定义到主题
 
-1. [风格目录](../themebridge/catalog.py) 解析 [tokens.json](../tokens.json) 的默认参数和 [内置主题文件](../builtins/adwaita.tbtheme) 的明暗色板及变体参数，校验风格标识、颜色、混色比例与控件尺寸。构建器和管理器使用同一个目录计算 GTK 主题名。每份 `builtins/<id>.tbtheme` 使用与个人主题相同的版本 1 格式。文件损坏、缺少默认变体或标识冲突都会中止构建。
-2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器使用 Dart Sass 生成 GTK 3 的明暗样式和 GTK 4 的调整规则，再写入每个变体的参数。GTK 4 的 `accent-widgets.css` 从 `tokens.css` 加载当前变体需要的规则。每份资源保留四张模板样式表，供个人主题选择。
+1. [风格目录](../themebridge/catalog.py) 载入 [tokens.json](../tokens.json) 和 [内置主题文件](../builtins/adwaita.tbtheme)。每份 `builtins/<id>.tbtheme` 使用与个人主题相同的[版本 2 格式](../docs/theme-format.md)。[解析器](../themebridge/definition.py)先校验 `defaults`，再合并各变体的参数，按模式保留显式控件色。文件损坏、版本错误、缺少默认变体或标识冲突都会中止构建。
+2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表和校验表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器使用 Dart Sass 生成 GTK 3 的明暗样式和 GTK 4 的调整规则，再写入每个变体的参数。GTK 4 的 `accent-widgets.css` 从 `tokens.css` 加载当前变体需要的规则。每份资源保留四张模板样式表，供个人主题选择。
 3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增主题或变体后，重新构建即可更新 Qt 内置色板和尺寸。无需逐个修改构建命令或复制 Qt 插件。
 4. 构建器核对所有注册主题的索引、强调色、GTK 3/4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
 
-[用户导入的主题](../docs/theme-format.md)在预览和应用时由已构建的引擎加载。构建脚本只读取项目内置定义，不打包个人主题。旧版引擎可能使用相同的内置定义，更新源码后需重新构建一次。
+[用户导入的主题](../docs/theme-format.md)在预览和应用时由已构建的引擎加载。构建脚本只读取项目内置定义，不打包个人主题。版本 2 直接替换版本 1，升级时须重新构建，并将管理器、内置主题与插件一同更新。个人主题请按[升级步骤](../docs/theme-format.md#从版本-1-升级)重新导入并应用。参数或生成器变更后先运行 `python3 tools/tokens.py`，将生成的源码与输入一起提交。
 
 ## 产物
 
 | 相对路径 | 内容 |
 | --- | --- |
-| `build/bundle/.themebridge-import-v1` | 标识引擎支持第 1 版主题配置 |
+| `build/bundle/.themebridge-import-v2` | 标识引擎支持版本 2 个人主题配置，打包时保留此隐藏文件 |
 | `build/bundle/themes/` | Adwaita 三种变体各有九种强调色，每种颜色含浅色与深色 GTK 3/4 主题，共 54 份 |
 | `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
 | `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
@@ -76,6 +76,16 @@ build/package/usr/bin/themebridge styles
 
 ### 导入主题的验证
 
+只读检查和解析单测可在构建前运行。命令从标准输入读取主题，输出[湖畔的继承结果](../docs/theme-definition.md)。导入版本 1 文件时会拒绝并保留原件。
+
+```sh
+python3 tools/check_theme_definition.py --variant water < tests/fixtures/lakeside.tbtheme
+python3 -m unittest discover -s tests -p 'test_*definition*.py' -v
+./bin/themebridge capabilities --effect button.background --json
+```
+
+能力查询的 `apiVersion` 应为 `2`，六个框架均列出 `button.background`。此查询读取源码中的能力清单。核对已编译插件时请完成构建，再运行下面的检查。
+
 ```sh
 python3 -m unittest discover -s tests -p test_theme_validation.py -v
 python3 -m unittest discover -s tests -p test_packages.py -v
@@ -84,8 +94,18 @@ tools/check-import-qt.sh
 python3 tools/check-import-manager.py
 ```
 
-第一项以同一批版本 1 样例核对 Python 与离屏 Qt 5/6 插件的校验结果和错误字段。修改 [共享规则](../themebridge/rules.py) 后，先运行 `python3 tools/tokens.py` 并重新构建，确保插件使用新的校验表。接下来的两项验证跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，比较海港、Adwaita 三个变体及其导入副本的实际控件色板与尺寸。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。所有测试都使用隔离目录。
+第一项以同一批版本 2 样例核对 Python 与离屏 Qt 5/6 插件的校验结果和错误字段。个人主题的 `themebridge.json` 缺少版本号或仍为版本 1 时，Qt 应报告 `unsupported-version`，回退到 Adwaita 标准。修改[共享规则](../themebridge/rules.py)后，请重新生成参数并构建插件。[桌面恢复记录](../docs/architecture.md#文件和接口版本)仍使用版本 1。
+
+接下来的两项验证旧文件的拒绝与保留、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，核对湖畔普通按钮、海港、纸墨、Adwaita 三个变体及其导入副本，覆盖明暗、双缩放、高对比度和回退。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。所有测试都使用隔离目录。
 
 ### 跨框架控件视觉回归
 
 运行 `tools/check-visual.sh --output build/visual`，用独立 Xvfb 与 Qt 离屏窗口对照 GTK 3、GTK 4、原生 libadwaita、Qt 5/6 Widgets 和 Qt 6 Quick。打开 `build/visual/index.html` 按控件和交互状态查看差异。依赖、历史基线与回退场景见[视觉检查说明](visual/README.md)。
+
+专门检查[普通按钮改色与还原](visual/button-cases.md)时，把 `--buttons` 放在首个参数位置，指定 `build/` 下尚不存在的目录。下面只改浅色字段，采集 1×，仍会复查深色模式。省略 `--scheme light --scale 1` 即覆盖两个改色字段和两种缩放。
+
+```sh
+tools/check-visual.sh --buttons --output build/buttons-light1 --scheme light --scale 1
+```
+
+先查看 `build/buttons-light1/summary.json` 中各阶段的 `errors` 和实测色值，再打开 `build/buttons-light1/light/after/index.html` 核对差异图。原始 `results.json` 会把预期改色也记为历史差异，详见[单字段影响检查](visual/impact.md)。整套主题在 API 切换前后的比对见[迁移基线](../docs/migration-baseline.md)。

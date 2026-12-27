@@ -94,11 +94,11 @@ class TokenTests(unittest.TestCase):
             self.assertIn(f'--themebridge-gtk-token-hover: {profile["mix"]["hover"]}%;', css)
 
     def test_both_palettes_reach_the_engines_and_fixed_accents_are_optional(self):
-        self.adwaita["palette"]["light"]["window"] = "#abcdef"
-        self.adwaita["palette"]["dark"]["window"] = "#123456"
+        self.adwaita["defaults"]["palette"]["light"]["window"] = "#abcdef"
+        self.adwaita["defaults"]["palette"]["dark"]["window"] = "#123456"
         catalog = self.catalog()
         harbor = read_theme(ROOT / "examples/harbor.tbtheme")
-        harbor["palette"]["light"]["accent"] = "#000000"
+        harbor["defaults"]["palette"]["light"]["accent"] = "#000000"
         style = register(catalog, harbor, builtin=True)
         rendered = tokens.render(catalog)
         css = rendered[tokens.GTK / "theme-light/gtk4/tokens.css"]
@@ -115,6 +115,27 @@ class TokenTests(unittest.TestCase):
                 if key == style:
                     values.extend(("true", "0x" + palette["accent"][1:], "0x" + palette["ink"][1:]))
                 self.assertIn("{" + ", ".join(values) + "}", entry)
+
+    def test_per_mode_button_override_reaches_both_engines_without_changing_palette(self):
+        self.adwaita["defaults"]["controls"] = {"button": {"background": {"light": "#123abc"}}}
+        standard = self.adwaita["variants"]["standard"]
+        standard["controls"] = {"button": {"background": {"light": "#000000"}}}
+        catalog = self.catalog()
+        rendered = tokens.render(catalog)
+        cpp = rendered[tokens.QT / "tokens.h"]
+        self.assertEqual(cpp.count(", false, 0, 0, 0x000000}"), 1)
+        self.assertEqual(cpp.count(", false, 0, 0, 0x123abc}"), 2)
+        css = rendered[tokens.GTK / "theme-light/gtk4/tokens.css"]
+        self.assertIn("background-color: #000000", css)
+        self.assertIn("prefers-contrast: no-preference", css)
+        self.assertNotIn("prefers-color-scheme: dark", css)
+        self.assertNotIn("entry", css)
+        self.assertNotIn("--tb-button:", css)
+        self.assertEqual(catalog.profiles["standard"]["palette"], self.adwaita["defaults"]["palette"])
+        fixed = read_theme(ROOT / "examples/harbor.tbtheme")
+        fixed["variants"]["swell"]["controls"] = {"button": {"background": {"dark": "#ffffff"}}}
+        register(catalog, fixed, builtin=True)
+        self.assertIn(", true, 0x087f81, 0x7ee1d4, 0xffffff}", tokens.render_qt(catalog))
 
     def test_invalid_data_rejected(self):
         for path, value in [(("accents", "pink", "fill"), "#ffooo0"),

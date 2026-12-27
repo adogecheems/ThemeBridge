@@ -124,6 +124,26 @@ grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.su
     return css
 
 
+def _button_css(profile, scheme, *, gtk3=False):
+    """只为显式指定的模式生成独立文字按钮规则，避免改变共用底色的输入框。"""
+    color = profile.get("controls", {}).get("button", {}).get("background", {}).get(scheme)
+    if color is None:
+        return ""
+    button = ("button.text-button:not(.flat):not(.suggested-action):not(.destructive-action)"
+              ":not(.opaque):not(.toggle):not(.circular):not(.pill):not(.card):not(.osd)"
+              ":not(.linked):not(:checked):not(:disabled)")
+    selectors = [f"{parent}:not(.linked) > {button}" for parent in ("box", "grid")]
+    rules = []
+    for state, percent in (("", 0), (":hover", 6), (":active", 22)):
+        fill = color
+        if percent:
+            fill = (f"mix({color}, @window_fg_color, {percent / 100})" if gtk3 else
+                    f"color-mix(in srgb, var(--window-fg-color) {percent}%, {color})")
+        selector = ",\n".join(item + state for item in selectors)
+        rules.append(f"{selector} {{ background-color: {fill}; }}\n")
+    return "".join(rules)
+
+
 def render_tokens(profile: dict) -> str:
     # This file is imported by both plain GTK 4 and the libadwaita overlay.
     # The latter uses one file across scheme and accent changes.
@@ -144,8 +164,9 @@ def render_tokens(profile: dict) -> str:
         css += _native_overrides(profile)
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
+        button = _button_css(profile, scheme)
         if drawing in NATIVE_DRAWINGS:
-            overrides = _native_palette(palette, scheme == "dark")
+            overrides = _native_palette(palette, scheme == "dark") + button
             if overrides:
                 css += f"@media (prefers-contrast: no-preference) and (prefers-color-scheme: {scheme}) {{\n"
                 css += overrides + "}\n"
@@ -156,7 +177,7 @@ def render_tokens(profile: dict) -> str:
         colors.update(border_color=palette["border"], tb_button=palette["button"], tb_muted=palette["muted"])
         for key, value in colors.items():
             css += f"  --{key.replace('_', '-')}: {value};\n"
-        css += "}\n}\n"
+        css += "}\n" + button + "}\n"
     return css
 
 
@@ -291,9 +312,7 @@ list.content:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not
     return css
 
 
-def gtk3_overrides(profile: dict, dark: bool) -> str:
-    if drawing_style(profile) in NATIVE_DRAWINGS:
-        return _gtk3_native(profile, dark)
+def _gtk3_profile(profile, dark):
     # GTK 3 has no CSS variables. Rebind named colors and specialize the
     # common controls without changing linked, circular or status buttons.
     palette = profile["palette"]["dark" if dark else "light"]
@@ -347,6 +366,11 @@ list:not(.osd) > row:selected:not(.expander) {{
 }}
 {_gtk3_cards(size)}
 """
+
+
+def gtk3_overrides(profile: dict, dark: bool) -> str:
+    render = _gtk3_native if drawing_style(profile) in NATIVE_DRAWINGS else _gtk3_profile
+    return render(profile, dark) + _button_css(profile, "dark" if dark else "light", gtk3=True)
 
 
 def render_gtk3(template: str, profile: dict, dark: bool) -> str:

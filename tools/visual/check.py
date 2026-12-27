@@ -261,20 +261,18 @@ def baseline_commit(root):
     return report.get("commit")
 
 
-def check(args):
-    home = Path.home()
-    previous = baseline_commit(args.baseline) if args.baseline else None
-    prepare(home, args.output, args.framework)
-    data = dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+def new_report(args, previous):
+    return dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
                 comparisons=[], deployments=[], normalOnly=args.normal_only, baselineCommit=previous)
-    if "drawings" in args.case:
-        data["drawings"] = prepare_drawings(args.output)
+
+
+def collect(args, home, data, scenes):
     for accent, mode, scale in dict.fromkeys(product(args.accent, args.scheme, args.scale)):
         group = Path(accent) / mode / f"{scale}x"
         dark = mode == "dark"
-        for scene in scenarios(args.case):
+        for scene in scenes:
             print(f"采集 {group / scene.name}", flush=True)
             folder = core.prepare_theme(core.BUNDLE, home / "preview", accent, dark, scene.style)
             settings(home, accent, dark, folder.name, scene.contrast)
@@ -291,6 +289,20 @@ def check(args):
                             measure(args, data, home, scene, group, framework, deployed, accent, dark, scale,
                                     applied=True)
                 data["deployments"].append(str(group / scene.name))
+
+
+def check(args):
+    home = Path.home()
+    previous = baseline_commit(args.baseline) if args.baseline else None
+    prepare(home, args.output, args.framework)
+    data = new_report(args, previous)
+    if {"examples", "examples-contrast"}.intersection(args.case):
+        paper = args.output / "paper.tbtheme"
+        shutil.copyfile(core.ROOT / "examples/paper.tbtheme", paper)
+        core.import_theme(paper)
+    if "drawings" in args.case:
+        data["drawings"] = prepare_drawings(args.output)
+    collect(args, home, data, tuple(scenarios(args.case)))
     (args.output / "results.json").write_text(json.dumps(data, ensure_ascii=False, indent=2))
     write_report(args.output, data)
     failed = sum(row["failed"] for row in data["comparisons"])
