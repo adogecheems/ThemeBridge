@@ -13,8 +13,8 @@ Basic.ItemDelegate {
     spacing: 8
     icon.width: 16
     icon.height: 16
-    palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.selectedText : ThemeBridge.text
-    palette.highlightedText: enabled ? ThemeBridge.selectedText : ThemeBridge.disabled
+    palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
+    palette.highlightedText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
     background: OptionRow {
         id: surface
         control: root

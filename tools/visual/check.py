@@ -20,6 +20,7 @@ from themebridge.preview import SAMPLES
 from themebridge.integration import DesktopIntegration
 from .cases import DEFAULT, GROUPS, VARIANTS, drawing_theme, inject, scenarios
 from .compare import frames, difference, read_image, search_inset
+from .consistency import deviations, held_like_hover
 from .report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -193,18 +194,29 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
                 (root / target).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(args.baseline / path, root / target)
             tolerance = 0 if kind in ("official", "canvas", "preview") else args.tolerance
-            metrics = difference(actual, read_image(root / target, scale), root / diff, tolerance)
-        except (OSError, ValueError, cairo.Error) as exc:
+            reference = read_image(root / target, scale)
+            metrics = difference(actual, reference, root / diff, tolerance)
+            problems = []
+            if kind == "variant":
+                if held_like_hover(root, path, target, actual, reference, scale):
+                    # 悬停帧另有完整的同变体检查。保留并单列未能表达的按下状态。
+                    metrics["limitation"] = "GTK 3 的按下帧与悬停帧相同，缺少独立的按下反馈"
+                else:
+                    problems = deviations(root, data["probes"], target, path, reference, actual,
+                                          framework, control, state, scale)
+        except (OSError, ValueError, KeyError, cairo.Error) as exc:
             data["errors"].append(f"{path} 与 {target} 对照失败，{exc}")
             continue
         limit = {"native": args.native_limit, "variant": None}.get(kind, 0)
-        failed = (metrics["changed"] == 0 if kind == "distinct" else
-                  limit is not None and metrics["changed"] > limit)
+        failed = bool(problems) or (metrics["changed"] == 0 if kind == "distinct" else
+                                    limit is not None and metrics["changed"] > limit)
         data["comparisons"].append(dict(case=str(case_id), framework=framework,
                                         control=control, state=state, kind=kind, actual=str(path),
-                                        reference=str(target), diff=str(diff), tolerance=tolerance, failed=failed, **metrics))
+                                        reference=str(target), diff=str(diff), tolerance=tolerance, failed=failed,
+                                        problems=problems, **metrics))
         if failed:
-            print(f"超限 {path} 对照 {target}，差异 {metrics['changed']} 像素", file=sys.stderr)
+            reason = "，".join(problems) or f"差异 {metrics['changed']} 像素"
+            print(f"超限 {path} 对照 {target}，{reason}", file=sys.stderr)
 
 
 def measure(args, data, home, scene, group, framework, folder, accent, dark, scale, *, applied=False):
@@ -323,6 +335,9 @@ def check(args):
     failed = sum(row["failed"] for row in data["comparisons"])
     for error in data["errors"]:
         print(error, file=sys.stderr)
+    limited = sum("limitation" in row for row in data["comparisons"])
+    if limited:
+        print(f"另有 {limited} 组按下反馈受框架限制，见报告中的差异图。")
     print(f"{len(data['probes'])} 次采集，{len(data['comparisons'])} 组对照，"
           f"超限 {failed} 组，错误 {len(data['errors'])} 条。报告见 {args.output / 'index.html'}")
     return int(bool(failed or data["errors"]))

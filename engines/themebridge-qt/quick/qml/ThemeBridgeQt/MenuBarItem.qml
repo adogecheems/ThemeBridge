@@ -9,7 +9,7 @@ Basic.MenuBarItem {
     rightPadding: 11
     icon.width: 16
     icon.height: 16
-    palette.buttonText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.selectedText : ThemeBridge.text
+    palette.buttonText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
     background: ButtonSurface {
         control: root
         implicitHeight: ThemeBridge.compactHeight - 4

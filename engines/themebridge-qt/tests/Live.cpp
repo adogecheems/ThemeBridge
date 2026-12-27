@@ -259,14 +259,22 @@ int main(int argc, char **argv)
                             channel(windowBase.greenF(), accent.greenF()),
                             channel(windowBase.blueF(), accent.blueF()));
         const QColor shade(0, 0, 6);
-        const QColor normal = !windowTint ? QColor::fromRgb(colors.button)
-                                          : dark ? tint(window, Qt::white, 10) : tint(window, shade, 8);
+        // 以原生常态、悬停、按下实测的 8 位预乘值独立核对窗口上的叠色。
+        const auto surface = [&](int opacity, int blue = 0) {
+            const auto over = [=](int background) {
+                return (dark ? opacity : 0) + qRound(background * (255 - opacity) / 255.0);
+            };
+            return QColor(over(window.red()), over(window.green()), over(window.blue()) + blue);
+        };
+        const QColor normal = contrast ? QColor::fromRgb(colors.button) : surface(dark ? 25 : 20);
         const QColor cardColor = dark ? QColor("#333337") : base;
         const QColor toolbar = tint(windowBase, accent, source.surface);
         const QColor tabBar = tinted ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
         const QColor sidebar = tint(dark ? base : tint(windowBase, shade, 6), accent, source.surface);
         const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
+        const QColor hovered = contrast ? tint(normal, feedback, 6) : surface(dark ? 38 : 30);
+        const QColor pressed = contrast ? tint(normal, feedback, 22) : surface(dark ? 76 : 61, dark ? 0 : 1);
         const int duration = animate ? 120 : 0;
         QElapsedTimer timer;
         timer.start();
@@ -317,6 +325,11 @@ int main(int argc, char **argv)
                     field->setProperty("themeBridgeSearch", search);
                     check(search ? "widget search" : "widget field", filledPixel(field->grab().toImage()), normal);
                 }
+                primary.state |= QStyle::State_MouseOver;
+                check("widget hover", controlPixel(*button, QStyle::CE_PushButtonBevel, primary, window), hovered);
+                primary.state |= QStyle::State_Sunken;
+                check("widget press", controlPixel(*button, QStyle::CE_PushButtonBevel, primary, window), pressed);
+                primary.state = QStyle::State_Enabled;
                 primary.features = QStyleOptionButton::DefaultButton;
                 check("widget primary", controlPixel(*button, QStyle::CE_PushButtonBevel, primary, window),
                       p.highlight().color());
@@ -422,8 +435,8 @@ int main(int argc, char **argv)
             check("Quick held row", closeColor(quick->property("heldFill").value<QColor>(),
                   selectedOn(window, tinted ? 46 : 39)), true);
             check("Quick neutral press", qRound(quick->property("pressed").value<QColor>().alphaF() * 100), 16);
-            check("Quick button hover", quick->property("buttonHover").value<QColor>(), tint(normal, feedback, !dark && !contrast ? 5 : 6));
-            check("Quick button press", quick->property("buttonPressed").value<QColor>(), tint(normal, feedback, 22));
+            check("Quick button hover", quick->property("buttonHover").value<QColor>(), hovered);
+            check("Quick button press", quick->property("buttonPressed").value<QColor>(), pressed);
             for (const auto &background : {view, base, sidebar})
                 for (const int percent : {source.selected, source.selectedHover})
                     check("selection contrast", contrastRatio(selectedOn(background, percent), selectionText) >= 4.5, true);

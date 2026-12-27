@@ -16,7 +16,7 @@ T.HeaderViewDelegate {
     font.weight: orientation === Qt.Horizontal ? Font.DemiBold : Font.Normal
     highlighted: selected
     palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.selectedText
+    palette.highlightedText: ThemeBridge.controlSelectedText
 
     contentItem: Text {
         text: root.headerView && root.model ? root.model[root.headerView.textRole] ?? "" : ""

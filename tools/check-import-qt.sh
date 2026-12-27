@@ -127,20 +127,20 @@ PY
 gsettings set org.gnome.desktop.interface accent-color teal
 for prefix in '' user-copy-; do
     verify prefer-light "${prefix}standard" '#fafafb' '#2190a4' 34 9 native '' '' '' '#e6e6e7'
-    verify prefer-light "${prefix}enhanced" '#edf4f6' '#2190a4' 34 9 tinted '' '' '' '#dae0e3'
-    verify prefer-light "${prefix}soft" '#f6f8fa' '#2190a4' 40 12 relaxed '' '' '' '#e2e4e6'
+    verify prefer-light "${prefix}enhanced" '#edf4f6' '#2190a4' 34 9 tinted '' '' '' '#dae1e3'
+    verify prefer-light "${prefix}soft" '#f6f8fa' '#2190a4' 40 12 relaxed '' '' '' '#e3e5e6'
     verify prefer-dark "${prefix}standard" '#222226' '#2190a4' 34 9 native '' '' '' '#38383b'
-    verify prefer-dark "${prefix}enhanced" '#22282d' '#2190a4' 34 9 tinted '' '' '' '#383e42'
-    verify prefer-dark "${prefix}soft" '#222428' '#2190a4' 40 12 relaxed '' '' '' '#383a3e'
+    verify prefer-dark "${prefix}enhanced" '#22282d' '#2190a4' 34 9 tinted '' '' '' '#383d42'
+    verify prefer-dark "${prefix}soft" '#222428' '#2190a4' 40 12 relaxed '' '' '' '#38393d'
 done
 verify prefer-light user-custom-chosen '#f6efdf' '#2190a4' 34 9 relaxed '' '' '' '#e6e6e7'
 verify prefer-dark user-custom-chosen '#222428' '#2190a4' 34 9 relaxed '' '' '' '#34404b'
-verify prefer-light user-custom-fixed '#f9f4f8' '#d56199' 34 9 tinted '' '' '' '#e5e0e5' '#b9def5'
-verify prefer-dark user-custom-fixed '#29242a' '#d56199' 34 9 tinted '' '' '' '#3e3a3f'
+verify prefer-light user-custom-fixed '#f9f4f8' '#d56199' 34 9 tinted '' '' '' '#e5e1e5' '#b9def5'
+verify prefer-dark user-custom-fixed '#29242a' '#d56199' 34 9 tinted '' '' '' '#3e393f'
 gsettings set org.gnome.desktop.a11y.interface high-contrast true
 probe standard '#222226' '#2190a4' 34 9 native high-contrast '' '' '#38383b'
 gsettings set org.gnome.desktop.a11y.interface high-contrast false
-probe user-custom-fixed '#29242a' '#d56199' 34 9 tinted '' '' '' '#3e3a3f'
+probe user-custom-fixed '#29242a' '#d56199' 34 9 tinted '' '' '' '#3e393f'
 verify prefer-light user-custom-neutral '#fafafb' '#2190a4' 34 9 native '' '' '' '#e6e6e7'
 ./bin/themebridge restore
 echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证湖畔、海港、纸墨、Adwaita 三种变体及其副本的明暗配色和两种缩放，含窗口染色、个人覆盖、回退原因、错误字段、高对比度和配置恢复。'

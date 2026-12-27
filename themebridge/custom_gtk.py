@@ -246,7 +246,8 @@ list.boxed-list > row:last-child:not(.expander), list.content > row:last-child:n
 
 def _gtk3_geometry(size, native):
     exclude = ":not(.flat)" if native else ""
-    return f"""
+    radius = size["radius"]
+    css = f"""
 headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decoration) {{ min-height: {size['barHeight']}px; }}
 box:not(.linked) > button.text-button{exclude}:not(.circular):not(.pill):not(.osd),
 grid:not(.linked) > button.text-button{exclude}:not(.circular):not(.pill):not(.osd),
@@ -254,7 +255,7 @@ box:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(
 grid:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd) {{
   min-height: {size['controlHeight'] - 10}px;
   border-radius: {size['radius']}px;
-  -gtk-outline-radius: {size['radius'] - 2}px;
+  -gtk-outline-radius: {radius if native else radius - 2}px;
 }}
 box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd),
 grid:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {{
@@ -266,6 +267,14 @@ grid:not(.linked) > entry:not(.flat):not(.osd) {{
   border-radius: {size['radius']}px;
 }}
 """
+    if native:
+        # 普通按钮向内描边，主按钮的焦点框在外侧，含 1px 间隙和 2px 描边。
+        css += f"""box:not(.linked) > button.suggested-action:focus:not(.flat):not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.suggested-action:focus:not(.flat):not(.circular):not(.pill):not(.osd) {{
+  -gtk-outline-radius: {radius + 3}px;
+}}
+"""
+    return css
 
 
 def _gtk3_native(profile, dark):
@@ -287,7 +296,7 @@ def _gtk3_native(profile, dark):
                   tb_navigation="@sidebar_bg_color" if surface else "transparent",
                   tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
     if "border" in changed:
-        colors.update(tb_border=changed["border"], tb_borders=changed["border"])
+        colors.update(tb_border=changed["border"], tb_borders=changed["border"], tb_linked_border=changed["border"])
     if "button" in changed:
         colors["tb_normal"] = changed["button"]
     for name, role in (("selected", "selected"), ("selected_hover", "selectedHover")):

@@ -140,7 +140,8 @@ def detail_controls():
         header.add_top_bar(Adw.HeaderBar(title_widget=Adw.WindowTitle(title="阅读清单"),
                                         show_start_title_buttons=False, show_end_title_buttons=False))
     elif gtk4:
-        header = styled(Gtk.HeaderBar(show_title_buttons=False, title_widget=Gtk.Label(label="阅读清单")), "titlebar")
+        title = styled(Gtk.Label(label="阅读清单"), "title")
+        header = styled(Gtk.HeaderBar(show_title_buttons=False, title_widget=title), "titlebar")
     else:
         header = styled(Gtk.HeaderBar(title="阅读清单", show_close_button=False), "titlebar")
 

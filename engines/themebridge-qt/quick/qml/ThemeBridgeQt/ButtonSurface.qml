@@ -49,7 +49,10 @@ Rectangle {
     }
     opacity: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
     border.width: control.visualFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
-    border.color: !control.visualFocus ? ThemeBridge.text : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : ThemeBridge.focus
+    // 内圈覆盖按钮当前底色，不能让半透明描边直接透出窗口底色。
+    border.color: !control.visualFocus ? ThemeBridge.text
+                  : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText
+                  : Qt.tint(color, ThemeBridge.focus)
 
     Rectangle {
         visible: parent.primary && parent.control.visualFocus

@@ -34,7 +34,7 @@ struct ThemeBridgeColors
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
-    QColor windowBase, search, card, header, tabBar;
+    QColor windowBase, search, card, header, tabBar, controlText, controlSelectedText;
     ThemeBridgeStates rows, navigation, tabs, toggles;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
     QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;
@@ -99,6 +99,8 @@ public:
     THEMEBRIDGE_ROLE(QColor, view)
     THEMEBRIDGE_ROLE(QColor, sidebarSelected)
     THEMEBRIDGE_ROLE(QColor, text)
+    THEMEBRIDGE_ROLE(QColor, controlText)
+    THEMEBRIDGE_ROLE(QColor, controlSelectedText)
     THEMEBRIDGE_ROLE(QColor, muted)
     THEMEBRIDGE_ROLE(QColor, disabled)
     THEMEBRIDGE_ROLE(QColor, button)

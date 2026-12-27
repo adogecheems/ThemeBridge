@@ -7,10 +7,10 @@ Basic.TextArea {
     id: area
 
     padding: 10
-    palette.text: enabled ? ThemeBridge.text : ThemeBridge.disabled
+    palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     palette.placeholderText: ThemeBridge.muted
     palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.selectedText
+    palette.highlightedText: ThemeBridge.controlSelectedText
 
     background: FieldSurface {
         focused: area.activeFocus

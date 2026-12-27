@@ -13,8 +13,8 @@ Basic.TreeViewDelegate {
     leftMargin: 6
     rightMargin: 6
     palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.selectedText
-    palette.windowText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.selectedText : ThemeBridge.text
+    palette.highlightedText: ThemeBridge.controlSelectedText
+    palette.windowText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
     background: CellSurface {
         control: root
         view: root.treeView

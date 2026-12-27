@@ -10,9 +10,9 @@ Basic.Button {
     icon.width: 16
     icon.height: 16
     font.weight: Font.DemiBold
-    palette.buttonText: enabled ? ThemeBridge.text : ThemeBridge.disabled
-    palette.windowText: enabled ? ThemeBridge.text : ThemeBridge.disabled
-    palette.brightText: !highlighted ? (enabled ? ThemeBridge.selectedText : ThemeBridge.disabled)
+    palette.buttonText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
+    palette.windowText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
+    palette.brightText: !highlighted ? (enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled)
                         : enabled ? ThemeBridge.accentText
                         : Qt.tint(ThemeBridge.window, ThemeBridge.accentText.alpha(ThemeBridge.highContrast ? 0.4 : 0.5))
     palette.highlight: ThemeBridge.ink
