@@ -46,6 +46,23 @@ class GtkProfileTests(unittest.TestCase):
         self.assertNotIn("--view-bg-color:", css)
         self.assertEqual(css.count("prefers-contrast: no-preference"), 2)
 
+    def test_native_copy_only_changes_requested_metrics_and_states(self):
+        catalog = load_catalog(ROOT)
+        data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+        standard = data["variants"]["standard"]
+        standard["metrics"] = dict(radius=11, controlHeight=38, barHeight=50, cardRadius=15)
+        standard["mix"]["selected"] = 40
+        style = register(catalog, {**data, "name": "大按钮", "id": "large-buttons"})
+        css = render_tokens(catalog.profiles[style])
+        self.assertIn('url("relaxed.css")', css)
+        self.assertIn("--themebridge-gtk-token-radius: 11px;", css)
+        self.assertIn("min-height: var(--themebridge-gtk-token-bar-height)", css)
+        self.assertIn("border-top-left-radius: var(--themebridge-gtk-token-card-radius)", css)
+        self.assertIn("var(--accent-bg-color) 40%, transparent", css)
+        self.assertNotIn("var(--accent-bg-color) 32%, transparent", css)
+        self.assertNotIn('url("tinted.css")', css)
+        self.assertNotIn("background-color:", render_tokens(catalog.profiles["standard"]))
+
     def test_system_accent_replaces_fixed_profile_without_changing_template(self):
         catalog = load_catalog(ROOT)
         fixed = register(catalog, read_theme(ROOT / "examples/harbor.tbtheme"))

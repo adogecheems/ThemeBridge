@@ -61,9 +61,44 @@ def overlay_sheets(profile):
     sheets = []
     if profile["mix"]["surface"]:
         sheets.append("surfaces.css")
-    if drawing in ("relaxed", "tinted"):
-        sheets.append(drawing + ".css")
+    size = profile["metrics"]
+    if drawing == "relaxed" or size["radius"] != 9 or size["controlHeight"] != 34:
+        sheets.append("relaxed.css")
+    if drawing == "tinted":
+        sheets.append("tinted.css")
     return tuple(sheets)
+
+
+def _native_overrides(profile):
+    """只给偏离原生值的项目出规则，保留 GTK 为其他状态提供的绘制。"""
+    size, mix = profile["metrics"], profile["mix"]
+    rules = []
+    if size["barHeight"] != 46:
+        rules.append("headerbar:not(.default-decoration) { min-height: var(--themebridge-gtk-token-bar-height); }")
+    if size["cardRadius"] != 12:
+        rules.append("""list.boxed-list, .card { border-radius: var(--themebridge-gtk-token-card-radius); }
+list.boxed-list > row:first-child:not(.expander) {
+  border-top-left-radius: var(--themebridge-gtk-token-card-radius);
+  border-top-right-radius: var(--themebridge-gtk-token-card-radius);
+}
+list.boxed-list > row:last-child:not(.expander) {
+  border-bottom-left-radius: var(--themebridge-gtk-token-card-radius);
+  border-bottom-right-radius: var(--themebridge-gtk-token-card-radius);
+}""")
+    row = "list:not(.osd) > row:not(.expander):not(:disabled)"
+    if drawing_style(profile) != "tinted":
+        for field, default, state in (("hover", 7, ".activatable:hover:not(:selected):not(:active)"),
+                                      ("selected", 25, ":selected:not(:hover):not(:active)"),
+                                      ("selectedHover", 32, ":selected:hover:not(:active)")):
+            if mix[field] != default:
+                rules.append(f"{row}{state} {{ background-color: color-mix(in srgb, "
+                             f"var(--accent-bg-color) {mix[field]}%, transparent); }}")
+    if mix["selectedText"]:
+        rules.append(f"{row}:selected {{ color: color-mix(in srgb, var(--accent-color) "
+                     "var(--themebridge-gtk-token-selected-text), var(--window-fg-color)); }")
+    if not rules:
+        return ""
+    return "@media (prefers-contrast: no-preference) {\n" + "\n".join(rules) + "\n}\n"
 
 
 def _native_palette(palette, dark):
@@ -105,6 +140,8 @@ def render_tokens(profile: dict) -> str:
     # 无视觉副作用的加载标记，可以区分原生继承和文件未加载。
     css += "@define-color tb_profile_loaded #010203;\n"
     css += ":root {\n" + "\n".join(tokens) + "\n}\n"
+    if drawing in NATIVE_DRAWINGS:
+        css += _native_overrides(profile)
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
         if drawing in NATIVE_DRAWINGS:
