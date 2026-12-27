@@ -368,7 +368,8 @@ int main(int argc, char **argv)
             check("Quick field", quick->property("entry").value<QColor>(), normal);
             check("Quick search", quick->property("searchFill").value<QColor>(), normal);
             check("Quick editor", quick->property("document").value<QColor>(), view);
-            check("Quick card", quick->property("cardFill").value<QColor>(), cardColor);
+            // lighter() 会保留高于 8 位的精度，按实际输出的 RGBA 逐通道核对。
+            check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());
             check("Quick text", quick->property("foreground").value<QColor>(), text);
             const auto primary = quick->property("primary").value<QColor>();
             const auto selection = quick->property("selection").value<QColor>();
