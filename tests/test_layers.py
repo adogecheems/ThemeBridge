@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""用最小反例检验分栏判定。真实窗口由 tools/check-visual.sh --layers 采集。"""
+"""用最小反例检验分栏判定。真实窗口由 tools/check-visual.sh --case layers 采集。"""
 import unittest
 
 import cairo
@@ -24,7 +24,7 @@ class LayerTests(unittest.TestCase):
         self.ctx.rectangle(x, y, w, h)
         self.ctx.fill()
 
-    def layout(self, state="layers"):
+    def layout(self, state="normal"):
         return measure(self.image, 620, 2, state, accent=0xd56199)
 
     def test_one_physical_pixel_in_divider(self):
@@ -43,6 +43,19 @@ class LayerTests(unittest.TestCase):
         self.assertIn("次侧栏底栏未延续分区底色", errors)
         self.assertIn("内嵌标签栏遮盖正文底色", errors)
 
+    def test_selected_tab_too_short_even_with_correct_underline(self):
+        self.fill(328, 43, 54, 33, 0xf3d0e1)
+        colors, reference, errors = self.layout()
+        self.assertFalse(errors)
+        self.fill(328, 43, 54, 3, 0xffffff)
+        current, boxes, errors = self.layout()
+        self.assertFalse(errors)
+        self.assertEqual(boxes["标签下划线"], reference["标签下划线"])
+        self.assertEqual(boxes["标签选中"], [328, 382, 46, 76])
+        issues = verify(current, boxes, colors, (colors, reference), "standard", "normal", 0xd56199)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("标签选中边界", issues[0])
+
     def test_switch_requires_new_selection(self):
         errors = self.layout("changed")[2]
         self.assertIn("主侧栏选中行错误或导航背景重复染色", errors)
@@ -51,7 +64,7 @@ class LayerTests(unittest.TestCase):
     def test_identical_but_wrong_reference(self):
         native, boxes, _ = self.layout()
         colors = dict(native, 主侧栏=0xebe6ea, 次侧栏=0xebe6ea)
-        issues = verify(colors, boxes, native, (colors, boxes), "soft", "layers", 0xd56199)
+        issues = verify(colors, boxes, native, (colors, boxes), "soft", "normal", 0xd56199)
         self.assertIn("主次侧栏层次不符", issues)
         self.assertTrue(any("按原生底色" in message for message in issues))
         independent = dict(native, 次侧栏=native["主侧栏"])

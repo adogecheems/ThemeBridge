@@ -90,6 +90,8 @@ class VisualTests(unittest.TestCase):
         self.assertEqual(soft.libadwaita_reference("button"), "distinct")
         self.assertEqual(tinted.libadwaita_reference("button"), "canvas")
         self.assertEqual(soft.libadwaita_reference("slider"), "canvas")
+        self.assertEqual(soft.libadwaita_reference("sidebar"), "canvas")
+        self.assertEqual(tinted.libadwaita_reference("sidebar"), "distinct")
         self.assertEqual([case.window_tint() for case in (standard, soft, tinted)], [0, 2, 6])
         self.assertEqual(Case("copy-soft", "user-copy-soft", equivalent="soft").window_tint(), 2)
         self.assertEqual(tinted.libadwaita_reference("selected"), "distinct")
@@ -144,6 +146,14 @@ class VisualTests(unittest.TestCase):
         covered = next(c for c in cases if c.name == "covered")
         self.assertEqual(covered.expected("quick", "theme", False)["fallbackReason"], "high-contrast")
         self.assertEqual(covered.expected("gtk3", "theme", False), {"highContrast": True, "dark": False})
+
+    def test_layer_matrix_keeps_native_references_separate(self):
+        cases = list(scenarios(["layers", "layers-contrast"]))
+        self.assertEqual(len({c.name for c in cases}), 12)
+        self.assertEqual({(c.layer_width, c.contrast) for c in cases},
+                         {(w, hc) for w in (760, 620) for hc in (False, True)})
+        self.assertEqual([c.style for c in cases], ["standard", "soft", "enhanced"] * 4)
+        self.assertFalse(any(c.window_tint() for c in cases))
 
     def test_drawings_use_identical_parameters_and_preserve_variant_on_fallback(self):
         source = Path(__file__).resolve().parents[1] / "builtins/adwaita.tbtheme"

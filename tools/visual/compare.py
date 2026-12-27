@@ -34,10 +34,10 @@ def frames(framework, drawing, *, normal_only=False):
     return result
 
 
-def read_image(path, scale):
+def read_image(path, scale, canvas=(256, 72)):
     image = cairo.ImageSurface.create_from_png(str(path))
     size = image.get_width(), image.get_height()
-    if size != (256 * scale, 72 * scale):
+    if size != (canvas[0] * scale, canvas[1] * scale):
         raise ValueError(f"{path} 画布尺寸不符 {size}")
     pixels = image.get_data().cast("I")
     if image.get_format() != cairo.FORMAT_RGB24 and (

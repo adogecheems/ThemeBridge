@@ -59,10 +59,21 @@ def measure(image, width, scale, state, *, contrast=False, accent=None):
     colors["标签栏"] = at(width - 3, 64)
     if not contrast and delta(colors["标签栏"], colors["正文"]) > 1:
         errors.append("内嵌标签栏遮盖正文底色")
-    if not contrast and state in ("layers", "changed") and accent is not None:
+    if not contrast and state in ("normal", "changed") and accent is not None:
         # 避开标签文字，逐个物理像素量取选中下划线，防止旧页仍残留选区。
         new, old = (398, 335) if state == "changed" else (335, 398)
         colors["标签选中"] = at(new, 55)
+        # 下划线对齐时，标签本身仍可能偏矮。只量取可见的选中底色。
+        if delta(colors["标签选中"], colors["正文"]) > 1:
+            xs = [x for x in range(320 * scale, 470 * scale)
+                  if pixel(x, 48 * scale) == colors["标签选中"]]
+            ys = [y for y in range(40 * scale, 80 * scale)
+                  if pixel(new * scale, y) == colors["标签选中"]]
+            if not xs:
+                errors.append("标签选中底色未覆盖上沿")
+            else:
+                geometry["标签选中"] = [min(xs) / scale, (max(xs) + 1) / scale,
+                                        min(ys) / scale, (max(ys) + 1) / scale]
         if delta(at(old, 55), colors["正文"]) > 1:
             errors.append("未选标签残留底色")
         ys = [y for y in range(72 * scale, 86 * scale) if delta(pixel(new * scale, y), accent) <= 1]
@@ -77,7 +88,7 @@ def measure(image, width, scale, state, *, contrast=False, accent=None):
     return colors, geometry, errors
 
 
-def verify(colors, geometry, native, reference, style, state, accent):
+def verify(colors, geometry, native, reference, style, state, accent, *, native_geometry=None):
     # 从未加载主题的同一布局取底色，防止六套引擎一起出错却互相通过。
     errors = []
     weight = {"standard": 0, "soft": 4, "enhanced": 15}[style]
@@ -87,12 +98,38 @@ def verify(colors, geometry, native, reference, style, state, accent):
             errors.append(f"{pane} #{colors[pane]:06x}，按原生底色预期 #{expected:06x}")
     if (delta(colors["主侧栏"], colors["次侧栏"]) <= 1) != (state == "isolated"):
         errors.append("主次侧栏层次不符")
+    boxes = native_geometry or {}
     if reference:
         fills, boxes = reference
         for name, value in fills.items():
             if delta(colors[name], value) > 1:
                 errors.append(f"{name} #{colors[name]:06x}，同变体参考 #{value:06x}")
-        for name, bounds in boxes.items():
-            if name not in geometry or any(abs(a - b) > 1 for a, b in zip(bounds, geometry[name])):
-                errors.append(f"{name}边界 {geometry.get(name)}，参考 {bounds}")
+    for name, bounds in boxes.items():
+        if name not in geometry or any(abs(a - b) > 1 for a, b in zip(bounds, geometry[name])):
+            errors.append(f"{name}边界 {geometry.get(name)}，参考 {bounds}")
     return errors
+
+
+def check_frame(image, reference, native, scale, scene, state, accent, *, original=None):
+    width = scene.layer_width
+
+    def layout(frame):
+        return measure(frame, width, scale, state, contrast=scene.contrast, accent=accent)
+
+    fills, boxes, errors = layout(image)
+    if not scene.contrast:
+        official, native_geometry, _ = layout(native)
+        target = layout(reference)[:2] if reference is not None else None
+        errors.extend(verify(fills, boxes, official, target, scene.style, state, accent,
+                             native_geometry=native_geometry))
+    if original is not None:
+        # 两组导航切换时，标签和正文也必须改变。
+        def region(frame, top, bottom):
+            line = frame.get_stride()
+            return [frame.get_data()[y * line + 320 * scale * 4:(y + 1) * line].tobytes()
+                    for y in range(top * scale, bottom * scale)]
+
+        for name, top, bottom in (("标签", 46, 84), ("正文", 130, 210)):
+            if region(image, top, bottom) == region(original, top, bottom):
+                errors.append(f"{name}没有响应切换")
+    return errors, dict(geometry=boxes, colors={k: f"#{v:06x}" for k, v in fills.items()})

@@ -48,6 +48,8 @@ const data = JSON.parse($("#results").textContent);
 const rows = data.comparisons.sort((a,b) => b.failed - a.failed);
 const names = {
     adw:"原生 libadwaita", gtk3:"GTK 3", gtk4:"GTK 4", qt5:"Qt 5 Widgets", qt6:"Qt 6 Widgets", quick:"Qt 6 Quick",
+    layers:"三栏分区", changed:"切换导航和标签", reverse:"侧栏内嵌分栏", isolated:"独立分栏",
+    rtl:"从右到左", contrast:"同框架高对比度标准",
     reading:"阅读清单", narrow:"窄窗", first:"首行", last:"末行", reset:"重置",
     button:"普通按钮", suggested:"主按钮", slider:"滑块", switch:"开关", search:"搜索框",
     entry:"输入框", selected:"选中行", toggle:"选中的切换按钮", header:"标题栏", toolbar:"工具栏",
@@ -102,7 +104,7 @@ function show(row) {
         link.title = row[key];
         link.href = parts.map(encodeURIComponent).join("/");
         const img = add(link, "img");
-        if (row.control !== "reading") img.style.maxWidth = "256px";
+        if (!["reading", "layers"].includes(row.control)) img.style.maxWidth = "256px";
         img.alt = title + "原图";
         img.src = link.href;
     }
