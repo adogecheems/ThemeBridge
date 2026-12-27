@@ -15,12 +15,35 @@ class PreviewTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {
-            "GSETTINGS_BACKEND": "memory", "XDG_CONFIG_HOME": str(self.tmp / "config"),
+            "HOME": str(self.tmp), "GSETTINGS_BACKEND": "memory",
+            **{f"XDG_{key}_HOME": str(self.tmp / key.lower()) for key in ("DATA", "CONFIG", "CACHE", "STATE")},
             "QT_STYLE_OVERRIDE": "Fusion", "GTK_THEME": "original",
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import preview
         self.preview = preview
+
+    def test_cli_preview_respects_existing_choice_and_explicit_override(self):
+        from themebridge import cli
+
+        for name, override, expected in (
+                ("Adwaita", None, "standard"),
+                ("ThemeBridge-user-missing-one-green", None, "standard"),
+                ("ThemeBridge-standard-green", None, "standard"),
+                ("ThemeBridge-soft-green", None, "soft"),
+                ("ThemeBridge-green", None, "enhanced"),
+                ("ThemeBridge-green", "standard", "standard")):
+            args = ["themebridge", "preview", "gtk4", "--scheme", "prefer-dark"]
+            if override:
+                args.extend(("--style", override))
+            with (self.subTest(name=name, override=override), patch.object(sys, "argv", args),
+                  patch.object(cli, "Desktop") as desktop, patch.object(self.preview, "launch") as launch):
+                desktop.return_value.current.return_value = {
+                    "gtk-theme": name, "accent-color": "green", "color-scheme": "default"}
+                launch.return_value.wait.return_value = 0
+                self.assertEqual(cli.main(), 0)
+                launch.assert_called_once_with(cli.BUNDLE, "gtk4", "green", True, expected)
+                desktop.return_value.write.assert_not_called()
 
     def test_private_settings_and_cleanup(self):
         result = self.tmp / "result"

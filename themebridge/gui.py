@@ -11,6 +11,7 @@ from gi.repository import Adw, Gdk, Gtk, Gio, GLib, GObject, Pango
 
 from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
+from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
 from .custom_gtk import suggested_color
@@ -70,6 +71,38 @@ def preview_css():
     .tb-hero .tb-preview-{key} {{ border-radius: {card_radius(key)}px; }}
     .tb-scene .tb-preview-{key} {{ border-radius: {round(card_radius(key) * CARD_SCALE)}px; }}
     """ for key in CATALOG.styles)
+
+
+def draft_css(style, fill):
+    # 原生模板只预览草稿强调色，主按钮和导航项的交互由 libadwaita 绘制。
+    profile = CATALOG.profiles[style]
+    overrides = ""
+    if drawing_style(profile) not in NATIVE_DRAWINGS:
+        overrides = f"""
+          window.tb-manager button.tb-choice .tb-check,
+          window.tb-manager button.suggested-action:not(:disabled) {{
+            background-color: {suggested_color(fill)};
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):hover {{
+            background-image: image(rgb(255 255 255 / 10%));
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):active {{
+            background-image: image(rgb(0 0 6 / 20%));
+          }}
+          window.tb-manager .tb-nav > row:selected {{
+            background-color: color-mix(in srgb, {fill} {profile['mix']['selected']}%, transparent);
+          }}
+        """
+    return f"""
+        .tb-fixed-tone {{ background-color: {fill}; border-radius: 50%; }}
+        @media (prefers-contrast: no-preference) {{
+          window.tb-manager {{
+            --accent-bg-color: {fill};
+            --accent-fg-color: white;
+          }}
+          {overrides}
+        }}
+    """
 
 
 def column(spacing=0, **props):
@@ -427,29 +460,7 @@ class Window(Adw.ApplicationWindow):
         label = "固定配色" if self.fixed else ACCENTS[self.accent]["label"]
         self.library.update_preview(self.accent, SCHEMES[self.scheme], self.dark, label)
         fill = self.fixed or ACCENTS[self.accent]["fill"]
-        selected = CATALOG.resolve(self.style_id)["mix"]["selected"]
-        self.css.load_from_string(CSS + preview_css() + f"""
-        .tb-fixed-tone {{ background-color: {fill}; border-radius: 50%; }}
-        @media (prefers-contrast: no-preference) {{
-          window.tb-manager {{
-            --accent-bg-color: {fill};
-            --accent-fg-color: white;
-          }}
-          window.tb-manager button.tb-choice .tb-check,
-          window.tb-manager button.suggested-action:not(:disabled) {{
-            background-color: {suggested_color(fill)};
-          }}
-          window.tb-manager button.suggested-action:not(:disabled):hover {{
-            background-image: image(rgb(255 255 255 / 10%));
-          }}
-          window.tb-manager button.suggested-action:not(:disabled):active {{
-            background-image: image(rgb(0 0 6 / 20%));
-          }}
-          window.tb-manager .tb-nav > row:selected {{
-            background-color: color-mix(in srgb, {fill} {selected}%, transparent);
-          }}
-        }}
-        """)
+        self.css.load_from_string(CSS + preview_css() + draft_css(self.style_id, fill))
         self.color_label.set_label(self.fixed or label)
         self.badge.set_label(f'{title}，{label}，{SCHEMES[self.scheme]}')
         current = self.store.desktop.current()
