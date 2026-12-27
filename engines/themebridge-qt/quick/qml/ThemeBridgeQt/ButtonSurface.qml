@@ -35,11 +35,12 @@ Rectangle {
             const states = flat ? ThemeBridge.navigation : ThemeBridge.toggles
             return states.fill(selected, control.enabled && control.hovered, control.enabled && control.down)
         }
-        if (!flat && !compact && !control.checkable && control instanceof T.Button && !(control instanceof T.RoundButton))
-            return !control.enabled ? ThemeBridge.pushButton : control.down ? ThemeBridge.pushButtonPressed
-                 : control.hovered ? ThemeBridge.pushButtonHover : ThemeBridge.pushButton
         if (!control.enabled)
             return flat ? "transparent" : ThemeBridge.button
+        if (!flat && !compact && !control.checkable && control instanceof T.Button && !(control instanceof T.RoundButton)
+            && control.text.length > 0 && control.display !== T.AbstractButton.IconOnly)
+            return control.down ? ThemeBridge.pushButtonPressed : control.hovered ? ThemeBridge.pushButtonHover
+                 : ThemeBridge.pushButton
         if (control.down)
             return flat ? ThemeBridge.pressed : ThemeBridge.buttonPressed
         if (control.hovered)

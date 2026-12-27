@@ -77,8 +77,9 @@ class ThemeBridgeStyle final : public ComplexStyle
                       : buttonFill(w, idle, states.fill(checked, true, false), hover);
             if (checked) fg = c.selectedText;
         } else {
-            const bool ordinary = !flat && !compact && !(button && button->isCheckable())
-                               && !(b.features & QStyleOptionButton::HasMenu) && bg == c.button;
+            const bool ordinary = enabled && !flat && !compact && !b.text.isEmpty()
+                               && !(button && button->isCheckable()) && !(b.features & QStyleOptionButton::HasMenu)
+                               && bg == c.button;
             if (ordinary)
                 bg = down ? c.pushButtonPressed : buttonFill(w, c.pushButton, c.pushButtonHover, hover);
             else
