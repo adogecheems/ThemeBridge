@@ -33,15 +33,16 @@ def watch(app):
 
 def run_loop(app):
     loop = GLib.MainLoop()
-    timer = None
+    pending = None
+    stopped = False
 
     def active():
         with app.lock():
             return app.autostart.is_file() and app.integrated and not app.paths_changed
 
     def update():
-        nonlocal timer
-        timer = None
+        nonlocal pending
+        pending = None
         try:
             if not active():
                 loop.quit()
@@ -52,20 +53,27 @@ def run_loop(app):
         return GLib.SOURCE_REMOVE
 
     def queue(*_args):
-        nonlocal timer
-        if timer is None:
-            timer = GLib.timeout_add(120, update)
+        nonlocal pending
+        # 合并本轮的文件和设置通知，主循环空闲时读取最新选择。
+        if pending is None and not stopped:
+            pending = GLib.idle_add(update)
 
     def stop():
         loop.quit()
-        return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
 
     if not active():
         return
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
     monitor = Gio.File.new_for_path(str(app.autostart)).monitor_file(Gio.FileMonitorFlags.NONE, None)
-    monitor.connect("changed", queue)
-    app.desktop.listen(queue)
-    queue()
-    loop.run()
-    monitor.cancel()
+    termination = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+    try:
+        monitor.connect("changed", queue)
+        app.desktop.listen(queue)
+        queue()
+        loop.run()
+    finally:
+        stopped = True
+        monitor.cancel()
+        GLib.source_remove(termination)
+        if pending is not None:
+            GLib.source_remove(pending)

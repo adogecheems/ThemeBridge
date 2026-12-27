@@ -316,6 +316,49 @@ class IntegrationTests(unittest.TestCase):
         self.app.restore()
         self.assertEqual(self.app.css.read_bytes(), b"")
 
+    def test_watch_syncs_latest_settings_once_at_idle(self):
+        from themebridge import sync
+
+        self.app.apply("blue", "prefer-light", style="soft")
+        glib = self.enterContext(patch.object(sync, "GLib"))
+        gio = self.enterContext(patch.object(sync, "Gio"))
+        monitor = gio.File.new_for_path.return_value.monitor_file.return_value
+        sync_now = self.enterContext(patch.object(self.app, "sync", wraps=self.app.sync))
+
+        def dispatch():
+            # 直接驱动空闲回调，避免用耗时阈值判断延迟。
+            glib.timeout_add.assert_not_called()
+            glib.idle_add.assert_called_once()
+            callback, = glib.idle_add.call_args.args
+            glib.idle_add.reset_mock()
+            sync_now.assert_not_called()
+            self.assertEqual(callback(), glib.SOURCE_REMOVE)
+            sync_now.assert_called_once()
+            sync_now.reset_mock()
+
+        def run():
+            dispatch()
+            self.desktop.write({"accent-color": "green"})
+            glib.idle_add.assert_called_once()
+            file_changed = monitor.connect.call_args.args[1]
+            file_changed(monitor, self.app.autostart, None, gio.FileMonitorEvent.CHANGED)
+            self.desktop.write({"accent-color": "pink", "color-scheme": "prefer-dark"})
+            dispatch()
+            self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-soft-pink-dark")
+
+            # 写回 gtk-theme 时产生的新通知排到下一轮，退出时应取消。
+            glib.idle_add.assert_called_once()
+            glib.unix_signal_add.call_args.args[2]()
+
+        glib.MainLoop.return_value.run.side_effect = run
+        sync.run_loop(self.app)
+        glib.MainLoop.return_value.quit.assert_called_once()
+        glib.source_remove.assert_any_call(glib.idle_add.return_value)
+        glib.source_remove.assert_any_call(glib.unix_signal_add.return_value)
+        monitor.cancel.assert_called_once()
+        self.desktop.write({"accent-color": "teal"})
+        glib.idle_add.assert_called_once()
+
     def test_sync_and_manual_user_choices(self):
         self.assertFalse(self.app.sync())
         self.app.apply("pink", "prefer-dark")
