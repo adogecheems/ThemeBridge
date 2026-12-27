@@ -1,0 +1,208 @@
+@use 'modules' as *;
+
+// 保留独立的原生绘制段。导入旧模板时生成器会连同此标记一并移除。
+/* ThemeBridge GTK 3 native */
+
+// 只对普通控件使用半透明底色，叠在工具栏或卡片时沿用当前背景。
+@if $variant == 'light' {
+  @define-color window_fg_color rgba(0, 0, 6, .8);
+  @each $role in (headerbar, view, sidebar, card, dialog, popover) {
+    @define-color #{$role}_fg_color @window_fg_color;
+  }
+}
+@define-color tb_suggested @accent_bg_color;
+@define-color tb_normal alpha(@window_fg_color, .10);
+@define-color tb_button_hover alpha(@window_fg_color, .15);
+@define-color tb_button_pressed alpha(@window_fg_color, .30);
+@define-color tb_hover alpha(@window_fg_color, .07);
+@define-color tb_state_hover @tb_hover;
+@define-color tb_checked alpha(@window_fg_color, .10);
+@define-color tb_checked_hover alpha(@window_fg_color, .13);
+@define-color tb_state_active alpha(@window_fg_color, .16);
+@define-color tb_checked_active alpha(@window_fg_color, .19);
+@define-color tb_toggle alpha(@window_fg_color, .30);
+@define-color tb_toggle_hover @tb_button_hover;
+@define-color tb_toggle_pressed @tb_button_pressed;
+@define-color tb_toggle_checked_hover alpha(@window_fg_color, .35);
+@define-color tb_toggle_active alpha(@window_fg_color, .40);
+@define-color tb_boxed_hover alpha(@window_fg_color, .03);
+@define-color tb_row_hover alpha(@window_fg_color, .04);
+@define-color tb_row_active alpha(@window_fg_color, .08);
+@define-color tb_selected_active alpha(@accent_bg_color, .39);
+@define-color tb_navigation transparent;
+@define-color tb_tab_bar transparent;
+@define-color tb_tab_active @tb_hover;
+@define-color tb_tab_checked transparent;
+@define-color tb_tab_checked_hover @tb_hover;
+
+box.vertical > label.heading:not(.error):not(.warning):not(.success):not(:disabled) {
+  color: inherit;
+}
+
+entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled) {
+  background-color: gtkcolor(tb_normal);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(.opaque):not(.titlebutton):not(.linked):not(:disabled) {
+  @at-root box > &, grid > & {
+    &.text-button, &.image-button {
+      background-color: gtkcolor(tb_normal);
+      &:hover { background-color: gtkcolor(tb_button_hover); }
+      &:active { background-color: gtkcolor(tb_button_pressed); }
+      &.toggle:hover { background-color: gtkcolor(tb_toggle_hover); }
+      &.toggle:active { background-color: gtkcolor(tb_toggle_pressed); }
+      &.toggle:checked { background-color: gtkcolor(tb_toggle); }
+      &.toggle:checked:hover { background-color: gtkcolor(tb_toggle_checked_hover); }
+      &.toggle:checked:active { background-color: gtkcolor(tb_toggle_active); }
+    }
+  }
+}
+
+headerbar:not(.selection-mode) {
+  border-bottom: 1px solid $headerbar_shade_color;
+  box-shadow: none;
+}
+
+// 嵌入内容的标题栏没有窗口装饰的顶角。
+box > headerbar.titlebar, grid > headerbar.titlebar { border-radius: 0; }
+
+headerbar button.titlebutton, .titlebar button.titlebutton {
+  border: none;
+  border-radius: 100%;
+  background-color: gtkalpha(currentColor, .10);
+  &:hover { background-color: gtkalpha(currentColor, .15); }
+  &:active { background-color: gtkalpha(currentColor, .30); }
+}
+
+button.flat:not(.suggested-action):not(.destructive-action):not(.osd):not(.titlebutton):not(:disabled) {
+  &:hover { background-color: gtkalpha(currentColor, .07); }
+  &:checked { background-color: gtkalpha(currentColor, .10); }
+  &:checked:hover { background-color: gtkalpha(currentColor, .13); }
+  &:checked:active { background-color: gtkalpha(currentColor, .19); }
+  &:not(:checked):active { background-color: gtkalpha(currentColor, .16); }
+  &.toggle {
+    &:hover { background-color: gtkcolor(tb_state_hover); }
+    &:checked { background-color: gtkcolor(tb_checked); }
+    &:checked:hover { background-color: gtkcolor(tb_checked_hover); }
+    &:checked:active { background-color: gtkcolor(tb_checked_active); }
+    &:not(:checked):active { background-color: gtkcolor(tb_state_active); }
+  }
+}
+
+list.boxed-list, list.content {
+  box-shadow: 0 0 0 1px rgba(0, 0, 6, .03), 0 1px 2px 1px rgba(0, 0, 6, .07),
+              0 2px 3px 2px rgba(0, 0, 6, .03);
+  > row:not(.expander) {
+    min-height: 0;
+    &.activatable:not(:selected):hover { background-color: gtkcolor(tb_boxed_hover); }
+    &.activatable:not(:selected):active { background-color: gtkcolor(tb_row_active); }
+    &:selected:not(:first-child) {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+      -gtk-outline-top-left-radius: 0;
+      -gtk-outline-top-right-radius: 0;
+    }
+    &:selected:not(:last-child) {
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+      -gtk-outline-bottom-left-radius: 0;
+      -gtk-outline-bottom-right-radius: 0;
+    }
+  }
+}
+
+list > row:not(.expander).activatable {
+  &:not(:selected):hover { background-color: gtkcolor(tb_row_hover); }
+  &:not(:selected):active { background-color: gtkcolor(tb_row_active); }
+  &:selected:hover { background-color: gtkcolor(tb_selected_hover); }
+  &:selected:active { background-color: gtkcolor(tb_selected_active); }
+}
+
+list.navigation-sidebar {
+  background-color: gtkcolor(tb_navigation);
+}
+list.navigation-sidebar > row, .sidebar row {
+  &:not(.expander).activatable:not(:selected):hover { background-color: gtkcolor(tb_state_hover); }
+  &:not(.expander).activatable:not(:selected):active { background-color: gtkcolor(tb_state_active); }
+  &:selected { background-color: gtkcolor(tb_checked); }
+  &:not(.expander).activatable:selected:hover { background-color: gtkcolor(tb_checked_hover); }
+  &:not(.expander).activatable:selected:active { background-color: gtkcolor(tb_checked_active); }
+}
+
+// 保留标签页的方向指示线，染色仅改变底色。
+notebook {
+  &.frame {
+    border-radius: 0;
+    > stack, > header.top + stack, > header.left + stack {
+      border-radius: 0;
+      border-width: 0;
+    }
+  }
+  @each $side, $opposite, $shadow in
+    (top, bottom, 0 -4px), (bottom, top, 0 4px),
+    (left, right, -4px 0), (right, left, 4px 0) {
+    > header.#{$side} {
+      background-color: gtkcolor(tb_tab_bar);
+      border-radius: 0;
+      > tabs > tab:not(.reorderable-page), > tabs > tab.reorderable-page {
+        border-radius: 0;
+        margin: 0 4px;
+        min-height: 30px;
+        padding: 3px 12px;
+        @if $side == top or $side == bottom { padding-#{$opposite}: 4px; }
+        @if $side == left or $side == right { margin: 4px 0; }
+        &:hover {
+          background-color: gtkcolor(tb_state_hover);
+          box-shadow: inset $shadow gtkalpha(currentColor, .15);
+        }
+        &:checked {
+          background-color: gtkcolor(tb_tab_checked);
+          box-shadow: inset $shadow $accent_bg_color;
+          &:hover { background-color: gtkcolor(tb_tab_checked_hover); }
+        }
+        &:active, &:checked:active { background-color: gtkcolor(tb_tab_active); }
+      }
+    }
+  }
+}
+
+menubar, .menubar { background-color: transparent; }
+
+// 与 GtkColumnView 的表头对齐。高亮文字时保留中性的列标题背景。
+treeview.view header button {
+  padding: 3px 6px;
+  border: none;
+  border-left: 1px solid transparent;
+  font-size: .82em;
+  color: gtkalpha($view_fg_color, .40);
+  &:first-child { border-left-width: 0; }
+  &:hover {
+    background-color: $view_bg_color;
+    color: gtkalpha($view_fg_color, .70);
+  }
+  &:active {
+    background-color: $view_bg_color;
+    color: $view_fg_color;
+  }
+}
+
+// 避免滚动条继承列表的选中或悬停色。
+scrollbar {
+  background-color: transparent;
+  @each $axis, $size, $sides in (vertical, width, (left, right)), (horizontal, height, (top, bottom)) {
+    &.#{$axis}:not(.overlay-indicator) {
+      @each $side in $sides { padding-#{$side}: 5px; }
+    }
+    &.#{$axis}:not(.overlay-indicator):not(:hover):not(.dragging) slider:not(:hover):not(:active),
+    &.#{$axis}:not(.overlay-indicator) slider:active {
+      min-#{$size}: 8px;
+      @each $side in $sides { border-#{$side}-width: 4px; }
+    }
+    &.#{$axis}.overlay-indicator:not(.dragging):not(.hovering) slider { min-#{$size}: 3px; }
+  }
+  &:hover slider:not(:active):not(:disabled), slider:not(:disabled) { background-color: gtkalpha(currentColor, .20); }
+  &:hover slider:hover:not(:active):not(:disabled) { background-color: gtkalpha(currentColor, .40); }
+  slider:active { background-color: gtkalpha(currentColor, .60); }
+}
+
+progressbar:not(.osd) trough { background-color: gtkalpha($window_fg_color, .15); }

@@ -3,12 +3,16 @@
 import json
 from itertools import product
 import os
+import re
 import shutil
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+
+OLD_IMPORT = '@import url("../../.local/share/themes/adw-gtk3/gtk-4.0/accent-widgets.css");'
 
 
 class IntegrationTests(unittest.TestCase):
@@ -20,6 +24,7 @@ class IntegrationTests(unittest.TestCase):
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import APP_ID, core, integration
+        from themebridge.custom_gtk import OVERLAY_TEMPLATES
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
@@ -50,7 +55,8 @@ class IntegrationTests(unittest.TestCase):
                 self.put(path)
             for framework in ("gtk3", "gtk4"):
                 self.put(files[framework].parent / "gtk-dark.css")
-            for name in ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css"):
+            for name in ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css",
+                         *OVERLAY_TEMPLATES):
                 self.put(files["gtk4"].parent / name)
 
     @staticmethod
@@ -92,10 +98,10 @@ class IntegrationTests(unittest.TestCase):
     def test_apply_reapply_restore(self):
         self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})
         before = self.snapshot()
-        self.assertEqual(self.app.apply("pink", "prefer-dark"), "ThemeBridge-pink-dark")
+        self.assertEqual(self.app.apply("pink", "prefer-dark"), "ThemeBridge-standard-pink-dark")
         self.assertTrue(self.app.integrated)
         self.assertEqual(self.desktop.current(), {"accent-color": "pink", "color-scheme": "prefer-dark",
-                                                 "gtk-theme": "ThemeBridge-pink-dark"})
+                                                 "gtk-theme": "ThemeBridge-standard-pink-dark"})
         self.assertEqual(len(self.core.THEMES), 18 * len(self.core.STYLES))
         for name in self.core.THEMES:
             link = self.app.data / "themes" / name
@@ -108,7 +114,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn(str(self.app.executable), self.app.autostart.read_text())
         self.assertIn(str(self.bundle / "qt/qt6"), self.app.environment.read_text())
         self.assertIn("watch", self.app.autostart.read_text())
-        self.assertEqual(self.app.apply("teal", "prefer-light", auto=False), "ThemeBridge-teal")
+        self.assertEqual(self.app.apply("teal", "prefer-light", auto=False), "ThemeBridge-standard-teal")
         self.assertFalse(self.app.autostart.exists())
         self.assertEqual(self.app.css.read_text().count(self.app.css_block()), 1)
         self.assertTrue(self.app.restore())
@@ -187,6 +193,94 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.app.css.read_bytes(), (original + more).encode())
         self.assertEqual(self.app.css.stat().st_mode & 0o777, 0o640)
 
+    def test_pause_standalone_imports_in_place_and_restore(self):
+        dark = self.app.data / "themes/adw-gtk3-dark/gtk-4.0/accent-widgets.css"
+        self.put(dark, "/* 单独安装的样式 */")
+        imports = [OLD_IMPORT, f"@import '{dark.as_uri()}';", f"@import url( {dark} );",
+                   "@import\nurl('../../.local/share/themes/themebridge-gtk/gtk-4.0/accent-widgets.css');",
+                   OLD_IMPORT.replace("../../", "./../../"), OLD_IMPORT]
+        original = '@import "personal.css";\r\n  ' + "\r\n\t".join(imports)
+        self.put(self.app.css, original)
+        self.app.css.chmod(0o640)
+        before = self.snapshot()
+        for style in (self.core.CATALOG.default, *self.core.STYLES):
+            self.app.apply(style=style)
+            css = self.integration.read(self.app.css)
+            self.assertTrue(css.startswith(self.app.css_block(style)))
+            remaining = css.removeprefix(self.app.css_block(style))
+            self.assertEqual(re.sub(r"/\*.*?\*/", "", remaining, flags=re.S),
+                             '@import "personal.css";\r\n  ' + "\r\n\t" * (len(imports) - 1))
+            self.assertFalse(self.app.sync())
+        self.app.restore()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_ignore_unrelated_paths_comments_and_strings(self):
+        original = "\n".join((
+            "/* 示例\n" + OLD_IMPORT + "\n*/",
+            "label { font-family: '" + OLD_IMPORT + "'; }",
+            "@media (prefers-contrast: more) { " + OLD_IMPORT + " }",
+            '@import "accent-widgets.css";',
+            OLD_IMPORT.replace("adw-gtk3", "private"),
+            OLD_IMPORT.replace("accent-widgets.css", "gtk.css"),
+            OLD_IMPORT.replace("../../.local/share", "https://example.org"),
+            OLD_IMPORT.replace("../../.local/share", "/tmp/custom"),
+            OLD_IMPORT.replace("../../.local/share", "file://other/home"),
+        ))
+        self.put(self.app.css, original)
+        self.app.apply()
+        self.assertEqual(self.integration.read(self.app.css), self.app.css_block() + original)
+        self.app.restore()
+        self.assertEqual(self.integration.read(self.app.css), original)
+
+    def test_old_deployment_sync_without_theme_change_and_later_edits(self):
+        self.app.apply()
+        block = self.app.state()["block"]
+        more = "\r\nbutton { color: red; }"
+        self.put(self.app.css, OLD_IMPORT + "\r\n" + block + OLD_IMPORT + more)
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=AssertionError):
+            self.assertTrue(self.app.sync())
+            self.assertFalse(self.app.sync())
+        css = self.integration.read(self.app.css)
+        self.assertEqual(re.sub(r"/\*.*?\*/", "", css, flags=re.S).count("@import"), 1)
+        self.assertEqual(self.snapshot()[0], before[0])
+        self.app.apply(style="soft")
+        self.app.restore()
+        self.assertEqual(self.integration.read(self.app.css), OLD_IMPORT + "\r\n" + OLD_IMPORT + more)
+
+    def test_restore_does_not_revive_removed_or_edited_comments(self):
+        self.put(self.app.css, OLD_IMPORT + "\n" + OLD_IMPORT)
+        self.app.apply()
+        paused = self.app.css.read_text().removeprefix(self.app.css_block()).splitlines()[0]
+        edited = paused.replace("adw-gtk3", "adw-gtk3-dark") + "\n/* 个人改动 */"
+        self.put(self.app.css, self.app.css_block() + edited)
+        self.app.apply()
+        self.app.restore()
+        self.assertEqual(self.app.css.read_text(), edited)
+
+    def test_sync_preserves_manual_choices_and_rolls_back_legacy_import(self):
+        target = self.app.apply("pink")
+        self.put(self.app.css, self.app.css_block() + OLD_IMPORT)
+        self.desktop.write({"gtk-theme": "other", "accent-color": "green"})
+        before = self.snapshot()
+        self.assertFalse(self.app.sync())
+        self.assertEqual(before, self.snapshot())
+        self.desktop.write({"gtk-theme": target})
+        self.desktop.a11y.set_boolean("high-contrast", True)
+        self.assertFalse(self.app.sync())
+        self.assertEqual(self.app.css.read_text(), self.app.css_block() + OLD_IMPORT)
+        self.desktop.a11y.set_boolean("high-contrast", False)
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=RuntimeError("locked")):
+            with self.assertRaisesRegex(RuntimeError, "locked"):
+                self.app.sync()
+        self.assertEqual(self.snapshot(), before)
+        self.put(self.app.css, OLD_IMPORT)
+        with self.assertRaisesRegex(RuntimeError, "导入规则"):
+            self.app.sync()
+        self.assertEqual(self.app.css.read_text(), OLD_IMPORT)
+        self.assertEqual(self.desktop.current()["gtk-theme"], target)
+
     def test_switch_style_sync_and_restore(self):
         self.put(self.app.css, "/* existing */")
         original = self.snapshot()
@@ -228,7 +322,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertFalse(self.app.sync())
         self.desktop.write({"accent-color": "purple", "color-scheme": "default"})
         self.assertTrue(self.app.sync())
-        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-purple")
+        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-standard-purple")
         self.assertFalse(self.app.sync())
         self.desktop.write({"gtk-theme": "Manual", "accent-color": "red"})
         self.assertFalse(self.app.sync())
@@ -239,7 +333,7 @@ class IntegrationTests(unittest.TestCase):
     def test_sync_rejects_foreign_theme_and_invalid_installation(self):
         self.app.apply("teal")
         self.desktop.write({"accent-color": "purple"})
-        link = self.app.data / "themes/ThemeBridge-purple"
+        link = self.app.data / "themes/ThemeBridge-standard-purple"
         target = link.readlink()
         other = self.bundle / "foreign-theme"
         self.put(other / "gtk-3.0/gtk.css")
@@ -271,10 +365,10 @@ class IntegrationTests(unittest.TestCase):
         self.desktop.a11y.set_boolean("high-contrast", True)
         self.desktop.write({"accent-color": "teal"})
         self.assertFalse(self.app.sync())
-        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-red")
+        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-standard-red")
         self.desktop.a11y.set_boolean("high-contrast", False)
         self.assertTrue(self.app.sync())
-        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-teal")
+        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-standard-teal")
 
     def test_external_files_and_symlinks_block_first_apply(self):
         target = self.bundle / "private"
@@ -351,7 +445,7 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), before)
 
     def test_partial_file_failure_restores_earlier_writes(self):
-        self.put(self.app.css, "/* original */\n")
+        self.put(self.app.css, OLD_IMPORT + "\r\n/* original */\n")
         before = self.snapshot()
         write = self.integration.write
 
@@ -365,7 +459,7 @@ class IntegrationTests(unittest.TestCase):
                 self.app.apply()
         self.assertEqual(self.snapshot(), before)
 
-    def create_legacy(self, auto=True):
+    def create_legacy(self, auto=True, style="soft"):
         from themebridge import APP_ID
         app = self.app
         runtime = app.runtime
@@ -385,22 +479,46 @@ class IntegrationTests(unittest.TestCase):
             if text:
                 self.put(path, text)
         with patch.object(self.integration, "BUNDLE", runtime):
-            block = app.css_block("soft")
+            block = app.css_block(style)
         self.put(app.css, block + "/* 我的样式 */\n")
-        last = {"gtk-theme": "ThemeBridge-soft-pink-dark", "accent-color": "pink",
+        last = {"gtk-theme": self.core.theme_name("pink", True, style), "accent-color": "pink",
                 "color-scheme": "prefer-dark"}
         record = dict(version=2, config=str(app.config), before=self.desktop.explicit(), last=last,
-                      auto=auto, css_existed=True, block=block, style="soft",
+                      auto=auto, css_existed=True, block=block, style=style,
                       files=self.integration.manifest(runtime))
         self.put(runtime / self.integration.LEGACY_MARKER, json.dumps(record))
         self.desktop.write(last)
         return record
+
+    def test_upgrade_keeps_enhanced_until_explicit_switch(self):
+        self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})
+        record = self.create_legacy(auto=False, style="enhanced")
+        self.assertEqual(record["last"]["gtk-theme"], "ThemeBridge-pink-dark")
+        self.assertTrue(self.app.migrate())
+        self.assertFalse(self.app.autostart.exists())
+        self.assertEqual(self.app.apply(auto=False), "ThemeBridge-pink-dark")
+        self.assertEqual(self.app.state()["style"], "enhanced")
+        self.assertIn("/themes/ThemeBridge-blue/gtk-4.0/", self.app.css.read_text())
+        self.desktop.write({"accent-color": "teal"})
+        self.assertTrue(self.app.sync())
+        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-teal-dark")
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=RuntimeError("设置已锁定")):
+            with self.assertRaisesRegex(RuntimeError, "设置已锁定"):
+                self.app.apply(style="standard")
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.app.apply(style="standard"), "ThemeBridge-standard-teal-dark")
+        self.assertIn("/themes/ThemeBridge-standard-blue/gtk-4.0/", self.app.css.read_text())
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.explicit(), record["before"] | {"accent-color": "teal"})
+        self.assertEqual(self.app.css.read_text(), "/* 我的样式 */\n")
 
     def test_explicit_migration_preserves_choices_and_restore_point(self):
         self.desktop.write({"gtk-theme": "之前的主题", "accent-color": "green"})
         dev = self.launcher.with_suffix(".Devel.desktop")
         self.put(dev, "开发版入口")
         record = self.create_legacy()
+        self.put(self.app.css, self.app.css.read_text() + OLD_IMPORT)
         self.desktop.write({"accent-color": "teal"})
         before = self.snapshot()
         for action in (self.app.apply, self.app.restore, self.app.sync):
@@ -413,6 +531,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.desktop.explicit(), before[0])
         self.assertEqual(self.app.state()["before"], record["before"])
         self.assertEqual(self.app.state()["last"], record["last"])
+        self.assertNotIn("\n" + OLD_IMPORT, self.app.css.read_text())
         self.assertEqual(list(self.app.runtime.iterdir()), [self.app.marker])
         self.assertFalse(self.launcher.exists())
         self.assertEqual(dev.read_text(), "开发版入口")
@@ -422,7 +541,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-soft-teal-dark")
         self.app.restore()
         self.assertEqual(self.desktop.explicit(), record["before"] | {"accent-color": "teal"})
-        self.assertEqual(self.app.css.read_text(), "/* 我的样式 */\n")
+        self.assertEqual(self.app.css.read_text(), "/* 我的样式 */\n" + OLD_IMPORT)
         self.assertFalse(self.app.runtime.exists())
 
     def test_migration_refuses_modified_files_and_rolls_back_on_failure(self):

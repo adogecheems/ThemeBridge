@@ -8,6 +8,8 @@
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QStyleOptionButton>
+#include <QStyleOptionTab>
 #include "../common/tokens.h"
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -72,17 +74,26 @@ static bool closeColor(const QColor &a, const QColor &b)
         && qAbs(a.blue() - b.blue()) <= 1 && a.alpha() == b.alpha();
 }
 
-static QColor selectedPixel(QListWidget &list, bool hover)
+static QColor rowPixel(QListWidget &list, QStyle::State state)
 {
     QImage image(120, 50, QImage::Format_ARGB32_Premultiplied);
     image.fill(list.viewport()->palette().base().color());
     QStyleOptionViewItem option;
     option.initFrom(&list);
     option.rect = image.rect();
-    option.state = QStyle::State_Enabled | QStyle::State_Selected;
-    if (hover) option.state |= QStyle::State_MouseOver;
+    option.state = QStyle::State_Enabled | state;
     QPainter painter(&image);
     list.style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &option, &painter, &list);
+    return filledPixel(image);
+}
+
+static QColor controlPixel(QWidget &widget, QStyle::ControlElement element, QStyleOption &option, QColor surface)
+{
+    QImage image(120, 40, QImage::Format_ARGB32_Premultiplied);
+    image.fill(surface);
+    option.rect = image.rect();
+    QPainter painter(&image);
+    widget.style()->drawControl(element, &option, &painter, &widget);
     return filledPixel(image);
 }
 
@@ -148,6 +159,33 @@ int main(int argc, char **argv)
                 ItemDelegate { id: row; highlighted: true; font.pixelSize: 10 }
             }
             SpinBox { id: spin; visible: false; font.pixelSize: 10 }
+            Pane {
+                id: pane
+                visible: false
+                ItemDelegate { id: nav; highlighted: true; font.pixelSize: 10 }
+            }
+            TabBar {
+                id: tabs
+                visible: false
+                TabButton { id: tab; checked: true; font.pixelSize: 10 }
+            }
+            ToolBar {
+                id: tools
+                visible: false
+                ToolButton { id: tool; font.pixelSize: 10 }
+            }
+            Button { id: toggle; visible: false; checkable: true; checked: true }
+            ItemDelegate { id: held; visible: false; down: true; highlighted: true }
+            readonly property string drawing: ThemeBridge.drawingStyle
+            readonly property color tabFill: Qt.tint(tabs.background.color, tab.background.color)
+            readonly property color tabBar: tabs.background.color
+            readonly property color toolbar: tools.background.color
+            readonly property color sidebar: pane.background.color
+            readonly property int toolHeight: tool.implicitHeight
+            readonly property int tabHeight: tab.implicitHeight
+            readonly property int navHeight: nav.implicitHeight
+            readonly property color toggleFill: Qt.tint(ThemeBridge.window, toggle.background.color)
+            readonly property color heldFill: Qt.tint(ThemeBridge.window, held.background.color)
             readonly property string variant: ThemeBridge.variant
             readonly property string styleId: ThemeBridge.styleId
             readonly property int buttonHeight: sample.implicitHeight
@@ -174,7 +212,7 @@ int main(int argc, char **argv)
             readonly property color selectionText: ThemeBridge.selectedText
             readonly property color selectionHover: ThemeBridge.selectedHover
             readonly property color cardSelection: Qt.tint(card.background.color, row.background.color)
-            readonly property color sidebarSelection: Qt.tint(ThemeBridge.sidebar, row.background.color)
+            readonly property color sidebarSelection: Qt.tint(ThemeBridge.sidebar, nav.background.color)
             readonly property color pressed: ThemeBridge.pressed
             readonly property color buttonHover: ThemeBridge.buttonHover
             readonly property int rowHeight: row.implicitHeight
@@ -199,8 +237,13 @@ int main(int argc, char **argv)
         const QColor window = QColor::fromRgb(colors.window);
         const QColor base = QColor::fromRgb(colors.base);
         const QColor view = QColor::fromRgb(colors.view);
-        const QColor sidebar = tint(window, accent, profile.surface);
+        const bool tinted = QLatin1String(source.drawingStyle) == "tinted";
+        const QColor cardColor = dark ? QColor("#333337") : base;
+        const QColor toolbar = tint(window, accent, source.surface);
+        const QColor tabBar = tinted ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
+        const QColor sidebar = tint(dark ? base : tint(window, QColor(0, 0, 6), 6), accent, source.surface);
+        const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(window, QColor(0, 0, 6), 80);
         const int duration = animate ? 120 : 0;
         QElapsedTimer timer;
         timer.start();
@@ -227,22 +270,49 @@ int main(int argc, char **argv)
                 const auto ink = colors.fixed ? colors.ink : (dark ? preset.dark : preset.light);
                 check("palette link", p.link().color(), QColor::fromRgb(ink));
                 check("selection tint", p.color(QPalette::Disabled, QPalette::Highlight),
-                      tint(QColor::fromRgb(colors.view), accent, profile.selected));
+                      tint(QColor::fromRgb(colors.view), accent, source.selected));
             }
             if (bar) {
-                check("widget button height", button->sizeHint().height(), profile.controlHeight);
-                check("widget card row height", card->sizeHintForRow(0), profile.controlHeight + 10);
+                check("widget button height", button->sizeHint().height(), source.controlHeight);
+                check("widget card row height", card->sizeHintForRow(0), source.controlHeight - 8);
                 check("widget hover delivery", card->viewport()->testAttribute(Qt::WA_Hover), true);
                 // The viewport corner must fall inside the card's one-pixel outline.
-                const int distance = qMax(0, profile.cardRadius + 1 - card->frameWidth());
-                const int innerRadius = profile.cardRadius - 1;
+                const int distance = qMax(0, source.cardRadius + 1 - card->frameWidth());
+                const int innerRadius = source.cardRadius - 1;
                 check("widget card outline", 2 * distance * distance <= innerRadius * innerRadius, true);
                 const int listHeight = reading->sizeHintForRow(0) * reading->count() + 2 * reading->frameWidth();
-                check("reading list height", listHeight, 3 * (profile.controlHeight + 10) + 2);
-                for (bool hover : {false, true}) {
-                    const auto expected = contrast ? p.highlight().color()
-                        : tint(base, accent, hover ? profile.selectedHover : profile.selected);
-                    check("widget card selection", closeColor(selectedPixel(*card, hover), expected), true);
+                check("reading list height", listHeight, 3 * (source.controlHeight - 8) + (contrast ? 2 : 0));
+                check("reading list shadow", bool(reading->graphicsEffect()), !contrast);
+                check("widget drawing", style->property("themeBridgeDrawingStyle").toString(),
+                      QString::fromLatin1(source.drawingStyle));
+                QStyleOptionButton primary;
+                primary.initFrom(button.get());
+                primary.features = QStyleOptionButton::DefaultButton;
+                primary.state = QStyle::State_Enabled;
+                check("widget primary", controlPixel(*button, QStyle::CE_PushButtonBevel, primary, window),
+                      p.highlight().color());
+                for (const QStyle::State state : {QStyle::State_None, QStyle::State_MouseOver, QStyle::State_Sunken}) {
+                    const bool down = state & QStyle::State_Sunken;
+                    const bool hover = state & QStyle::State_MouseOver;
+                    const int percent = down ? (tinted ? 46 : 39) : hover ? source.selectedHover : source.selected;
+                    const auto expected = contrast ? p.highlight().color() : tint(cardColor, accent, percent);
+                    check("widget card selection", closeColor(rowPixel(*card, state | QStyle::State_Selected), expected), true);
+                    if (contrast) continue;
+                    const auto flat = tinted ? tint(cardColor, accent, down ? 46 : hover ? 12 : 0)
+                                             : tint(cardColor, feedback, down ? 8 : hover ? 3 : 0);
+                    check("widget row", closeColor(rowPixel(*card, state), flat), true);
+                    QStyleOptionTab tab;
+                    tab.state = QStyle::State_Enabled | QStyle::State_Selected | state;
+                    const auto selectedTab = tinted ? tint(tabBar, accent, percent)
+                                                    : tint(tabBar, feedback, down ? 16 : hover ? 7 : 0);
+                    check("widget tab", closeColor(controlPixel(*button, QStyle::CE_TabBarTabShape, tab, tabBar),
+                          selectedTab), true);
+                    QStyleOptionButton toggle;
+                    toggle.state = QStyle::State_Enabled | QStyle::State_On | state;
+                    const auto on = tinted ? tint(window, accent, percent)
+                                           : tint(window, feedback, down ? 40 : hover ? 35 : 30);
+                    check("widget toggle", closeColor(controlPixel(*button, QStyle::CE_PushButtonBevel, toggle,
+                          window), on), true);
                 }
                 check("widget duration", style->styleHint(QStyle::SH_Widget_Animation_Duration), duration);
                 check("widget animations", bool(style->styleHint(QStyle::SH_Widget_Animate)), animate);
@@ -252,13 +322,20 @@ int main(int argc, char **argv)
             }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             check("Quick variant", quick->property("variant").toString(), variant);
-            check("Quick style", quick->property("styleId").toString(), QString::fromLatin1(profile.id));
-            check("Quick button height", quick->property("buttonHeight").toInt(), profile.controlHeight);
-            check("Quick button radius", quick->property("buttonRadius").toInt(), profile.radius);
-            check("Quick row height", quick->property("rowHeight").toInt(), profile.controlHeight + 4);
-            check("Quick stepper width", quick->property("stepWidth").toInt(), profile.controlHeight - 2);
-            check("Quick bar height", quick->property("barHeight").toInt(), profile.barHeight);
-            check("Quick card radius", quick->property("cardRadius").toInt(), profile.cardRadius);
+            check("Quick style", quick->property("styleId").toString(), QString::fromLatin1(source.id));
+            check("Quick drawing", quick->property("drawing").toString(), QString::fromLatin1(source.drawingStyle));
+            check("Quick toolbar", quick->property("toolbar").value<QColor>(), toolbar);
+            check("Quick sidebar", quick->property("sidebar").value<QColor>(), sidebar);
+            check("Quick tab bar", quick->property("tabBar").value<QColor>(), tabBar);
+            check("Quick tool height", quick->property("toolHeight").toInt(), 34);
+            check("Quick tab height", quick->property("tabHeight").toInt(), 37);
+            check("Quick nav height", quick->property("navHeight").toInt(), 38);
+            check("Quick button height", quick->property("buttonHeight").toInt(), source.controlHeight);
+            check("Quick button radius", quick->property("buttonRadius").toInt(), source.radius);
+            check("Quick row height", quick->property("rowHeight").toInt(), source.controlHeight - 8);
+            check("Quick stepper width", quick->property("stepWidth").toInt(), source.controlHeight - 2);
+            check("Quick bar height", quick->property("barHeight").toInt(), source.barHeight);
+            check("Quick card radius", quick->property("cardRadius").toInt(), source.cardRadius);
             check("Quick contrast", quick->property("contrast").toBool(), contrast);
             check("Quick duration", quick->property("duration").toInt(), duration);
             check("Quick window", quick->property("surface").value<QColor>(), window);
@@ -267,13 +344,16 @@ int main(int argc, char **argv)
             const auto selection = quick->property("selection").value<QColor>();
             const auto selectionText = quick->property("selectionText").value<QColor>();
             const QColor shade(0, 0, 6);
-            for (const auto role : {"primary", "primaryHover", "primaryPressed"}) {
-                const QColor fill = quick->property(role).value<QColor>();
-                check(role, contrastRatio(fill, Qt::white) >= (contrast ? 7.0 : 4.5), true);
-            }
-            if (!contrast)
+            if (contrast) {
+                for (const auto role : {"primary", "primaryHover", "primaryPressed"})
+                    check(role, contrastRatio(quick->property(role).value<QColor>(), Qt::white) >= 7, true);
+            } else {
+                check("primary", primary, accent);
                 check("primary hover", closeColor(quick->property("primaryHover").value<QColor>(),
                       tint(primary, Qt::white, 10)), true);
+                check("primary press", closeColor(quick->property("primaryPressed").value<QColor>(),
+                      tint(primary, shade, 20)), true);
+            }
             check("switch hover", closeColor(quick->property("accentHover").value<QColor>(),
                   tint(accent, Qt::white, 10)), true);
             check("switch press", closeColor(quick->property("accentPressed").value<QColor>(),
@@ -282,7 +362,7 @@ int main(int argc, char **argv)
                 check("handle", closeColor(quick->property("knob").value<QColor>(), tint(view, Qt::white, 80)), true);
                 auto checkTrack = [&](const char *role, int opacity) {
                     const auto track = quick->property(role).value<QColor>();
-                    check(role, track.rgb(), text.rgb());
+                    check(role, track.rgb(), feedback.rgb());
                     check(role, qRound(track.alphaF() * 100), opacity);
                 };
                 checkTrack("trough", 15);
@@ -292,20 +372,25 @@ int main(int argc, char **argv)
             const auto selectedOn = [&](QColor background, int percent) {
                 return contrast ? primary : tint(background, accent, percent);
             };
-            check("Quick view selection", selection, selectedOn(view, profile.selected));
+            check("Quick view selection", selection, selectedOn(view, source.selected));
             check("Quick view hover", quick->property("selectionHover").value<QColor>(),
-                  selectedOn(view, profile.selectedHover));
+                  selectedOn(view, source.selectedHover));
             check("Quick card selection", closeColor(quick->property("cardSelection").value<QColor>(),
-                  selectedOn(base, profile.selected)), true);
+                  selectedOn(cardColor, source.selected)), true);
             check("Quick sidebar selection", closeColor(quick->property("sidebarSelection").value<QColor>(),
-                  selectedOn(sidebar, profile.selected)), true);
-            check("Quick pressed tint", qRound(quick->property("pressed").value<QColor>().alphaF() * 100),
-                  profile.selectedHover);
+                  contrast || tinted ? selectedOn(sidebar, source.selected) : tint(sidebar, feedback, 10)), true);
+            check("Quick tab selection", closeColor(quick->property("tabFill").value<QColor>(),
+                  contrast || tinted ? selectedOn(tabBar, source.selected) : tabBar), true);
+            check("Quick toggle", closeColor(quick->property("toggleFill").value<QColor>(),
+                  contrast || tinted ? selectedOn(window, source.selected) : tint(window, feedback, 30)), true);
+            check("Quick held row", closeColor(quick->property("heldFill").value<QColor>(),
+                  selectedOn(window, tinted ? 46 : 39)), true);
+            check("Quick neutral press", qRound(quick->property("pressed").value<QColor>().alphaF() * 100), 16);
             const auto normal = QColor::fromRgb(colors.button);
-            check("Quick button hover", quick->property("buttonHover").value<QColor>(), tint(normal, text, 6));
-            check("Quick button press", quick->property("buttonPressed").value<QColor>(), tint(normal, text, 22));
+            check("Quick button hover", quick->property("buttonHover").value<QColor>(), tint(normal, feedback, !dark && !contrast ? 5 : 6));
+            check("Quick button press", quick->property("buttonPressed").value<QColor>(), tint(normal, feedback, 22));
             for (const auto &background : {view, base, sidebar})
-                for (const int percent : {profile.selected, profile.selectedHover})
+                for (const int percent : {source.selected, source.selectedHover})
                     check("selection contrast", contrastRatio(selectedOn(background, percent), selectionText) >= 4.5, true);
             check("workspace contrast", contrastRatio(quick->property("workspace").value<QColor>(), text) >= 7, true);
             if (contrast) {
@@ -345,6 +430,11 @@ int main(int argc, char **argv)
         verify(last, dark, false, false);
         set("high-contrast", "true");
         verify(last, dark, true, false);
+        for (const auto &profile : styles) {
+            set("gtk-theme", profile.themes[dark]);
+            verify(last, dark, true, false, profile);
+        }
+        set("gtk-theme", QString::fromLatin1(styles[0].themes[0]) + "-unknown");
         set("high-contrast", "false");
         verify(last, dark, false, false);
         set("enable-animations", "true");

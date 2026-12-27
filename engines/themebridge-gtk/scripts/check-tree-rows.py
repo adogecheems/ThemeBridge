@@ -11,6 +11,7 @@ gi.require_version("Gtk", "3.0")
 
 def check():
     from gi.repository import GLib, Gtk
+    from gtk3_snapshot import snapshot_window
 
     window = Gtk.OffscreenWindow()
     store = Gtk.ListStore(str, str, str)
@@ -43,11 +44,10 @@ def check():
             raise RuntimeError("Timed out waiting for a GTK frame")
         GLib.source_remove(timeout)
         clock.disconnect(hook)
-        pixbuf = window.get_pixbuf()
+        pixbuf, scale = snapshot_window(window)
         pixels = pixbuf.get_pixels()
-        # OffscreenWindow can return logical pixels even on HiDPI displays.
-        scale = pixbuf.get_width() // view.get_allocated_width()
-        assert scale >= 1
+        if "GDK_SCALE" in os.environ:
+            assert scale == int(os.environ["GDK_SCALE"]), scale
         cells = [view.get_background_area(paths[selected], c)
                  for c in view.get_columns() if c.get_visible()]
         cells.sort(key=lambda rect: rect.x)

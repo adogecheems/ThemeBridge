@@ -10,7 +10,7 @@ Basic.GroupBox {
         width: root.width
         text: root.title
         font.weight: Font.DemiBold
-        color: root.enabled ? ThemeBridge.ink : ThemeBridge.disabled
+        color: root.enabled ? (ThemeBridge.nativeControls ? ThemeBridge.text : ThemeBridge.ink) : ThemeBridge.disabled
         elide: Text.ElideRight
     }
     background: Card {

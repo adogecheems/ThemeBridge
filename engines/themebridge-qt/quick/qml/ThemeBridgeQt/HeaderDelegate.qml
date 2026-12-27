@@ -31,13 +31,13 @@ T.HeaderViewDelegate {
     background: Rectangle {
         id: section
         readonly property bool horizontal: root.orientation === Qt.Horizontal
-        implicitWidth: ThemeBridge.controlHeight
-        implicitHeight: ThemeBridge.controlHeight - (horizontal ? 2 : 6)
+        implicitWidth: ThemeBridge.compactHeight
+        implicitHeight: ThemeBridge.compactHeight - (horizontal ? 2 : 6)
         color: root.palette.base
         Rectangle {
             anchors.fill: parent
             anchors.margins: 2
-            radius: ThemeBridge.radius - 2
+            radius: ThemeBridge.compactRadius - 2
             color: root.highlighted ? root.palette.highlight : root.down ? ThemeBridge.pressed
                    : root.hovered ? ThemeBridge.hover : "transparent"
             border.width: root.visualFocus ? 2 : 0

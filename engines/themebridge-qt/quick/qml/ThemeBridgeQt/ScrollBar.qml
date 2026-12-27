@@ -26,19 +26,21 @@ Basic.ScrollBar {
 
         Rectangle {
             anchors.centerIn: parent
-            property real thickness: root.pressed ? 10 : thumb.emphatic || ThemeBridge.highContrast ? 8 : 4
+            property real thickness: ThemeBridge.nativeControls ? 8 : root.pressed ? 10 : thumb.emphatic || ThemeBridge.highContrast ? 8 : 4
             width: root.horizontal ? thumb.width : Math.min(thumb.width, thickness)
             height: root.horizontal ? Math.min(thumb.height, thickness) : thumb.height
             radius: Math.min(width, height) / 2
-            color: thumb.emphatic && !ThemeBridge.highContrast ? ThemeBridge.thumb : ThemeBridge.text
-            opacity: ThemeBridge.highContrast || root.pressed || root.visualFocus ? 1 : root.hovered ? 0.8 : 0.42
+            color: ThemeBridge.nativeControls || (thumb.emphatic && !ThemeBridge.highContrast) ? ThemeBridge.thumb : ThemeBridge.text
+            opacity: ThemeBridge.highContrast ? 1
+                     : ThemeBridge.nativeControls ? (root.pressed || root.visualFocus ? 0.60 : root.hovered ? 0.40 : 0.20)
+                     : root.pressed || root.visualFocus ? 1 : root.hovered ? 0.8 : 0.42
             Behavior on thickness { NumberAnimation { duration: ThemeBridge.duration } }
         }
     }
     background: Rectangle {
         radius: Math.min(width, height) / 2
         color: ThemeBridge.track
-        visible: root.hovered || root.pressed
+        visible: !ThemeBridge.nativeControls && (root.hovered || root.pressed)
         opacity: 0.55
     }
 }

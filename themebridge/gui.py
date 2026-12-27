@@ -11,23 +11,13 @@ from gi.repository import Adw, Gdk, Gtk, Gio, GLib, GObject, Pango
 
 from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
+from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
 from .custom_gtk import suggested_color
 from .integration import DesktopIntegration
 from .sync import start_watcher
 from .library import ThemeLibrary
-
-
-# 原生圆形反馈画在子图标上。只清除通用按钮样式叠在外层的底色。
-WINDOW_CONTROLS_CSS = """
-@media (prefers-contrast: no-preference) {
-  window.tb-manager windowcontrols > button.image-button:hover,
-  window.tb-manager windowcontrols > button.image-button:active {
-    background-color: transparent;
-  }
-}
-"""
 
 
 CSS = """
@@ -72,6 +62,38 @@ def preview_css():
     """ for key in CATALOG.styles)
 
 
+def draft_css(style, fill):
+    # 原生模板只预览草稿强调色，主按钮和导航项的交互由 libadwaita 绘制。
+    profile = CATALOG.profiles[style]
+    overrides = ""
+    if drawing_style(profile) not in NATIVE_DRAWINGS:
+        overrides = f"""
+          window.tb-manager button.tb-choice .tb-check,
+          window.tb-manager button.suggested-action:not(:disabled) {{
+            background-color: {suggested_color(fill)};
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):hover {{
+            background-image: image(rgb(255 255 255 / 10%));
+          }}
+          window.tb-manager button.suggested-action:not(:disabled):active {{
+            background-image: image(rgb(0 0 6 / 20%));
+          }}
+          window.tb-manager .tb-nav > row:selected {{
+            background-color: color-mix(in srgb, {fill} {profile['mix']['selected']}%, transparent);
+          }}
+        """
+    return f"""
+        .tb-fixed-tone {{ background-color: {fill}; border-radius: 50%; }}
+        @media (prefers-contrast: no-preference) {{
+          window.tb-manager {{
+            --accent-bg-color: {fill};
+            --accent-fg-color: white;
+          }}
+          {overrides}
+        }}
+    """
+
+
 def column(spacing=0, **props):
     return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **props)
 
@@ -96,14 +118,10 @@ class Window(Adw.ApplicationWindow):
         self.add_css_class("tb-manager")
         self.store = DesktopIntegration(Desktop())
         self.css = Gtk.CssProvider()
-        self.controls_css = Gtk.CssProvider()
-        self.controls_css.load_from_string(WINDOW_CONTROLS_CSS)
-        # 只有窗口按钮的规则需要盖过用户导入的样式，其他控件保持原有优先级。
-        for provider, priority in ((self.css, 670), (self.controls_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)):
-            if provider.find_property("prefers-contrast"):
-                self.get_settings().bind_property("gtk-interface-contrast", provider, "prefers-contrast",
-                                                  GObject.BindingFlags.SYNC_CREATE)
-            Gtk.StyleContext.add_provider_for_display(self.get_display(), provider, priority)
+        if self.css.find_property("prefers-contrast"):
+            self.get_settings().bind_property("gtk-interface-contrast", self.css, "prefers-contrast",
+                                              GObject.BindingFlags.SYNC_CREATE)
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css, 670)
         self.toast = Adw.ToastOverlay()
         self.set_content(self.toast)
         self.split = Adw.OverlaySplitView(min_sidebar_width=208, max_sidebar_width=232,
@@ -162,8 +180,7 @@ class Window(Adw.ApplicationWindow):
     def cleanup(self, *_):
         self._check_target = None
         self.library.thumbnails.close()
-        for provider in (self.css, self.controls_css):
-            Gtk.StyleContext.remove_provider_for_display(self.get_display(), provider)
+        Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
         return False
 
     def do_realize(self):
@@ -427,29 +444,7 @@ class Window(Adw.ApplicationWindow):
         label = "固定配色" if self.fixed else ACCENTS[self.accent]["label"]
         self.library.update_preview(self.accent, SCHEMES[self.scheme], self.dark, label)
         fill = self.fixed or ACCENTS[self.accent]["fill"]
-        selected = CATALOG.resolve(self.style_id)["mix"]["selected"]
-        self.css.load_from_string(CSS + preview_css() + f"""
-        .tb-fixed-tone {{ background-color: {fill}; border-radius: 50%; }}
-        @media (prefers-contrast: no-preference) {{
-          window.tb-manager {{
-            --accent-bg-color: {fill};
-            --accent-fg-color: white;
-          }}
-          window.tb-manager button.tb-choice .tb-check,
-          window.tb-manager button.suggested-action:not(:disabled) {{
-            background-color: {suggested_color(fill)};
-          }}
-          window.tb-manager button.suggested-action:not(:disabled):hover {{
-            background-image: image(rgb(255 255 255 / 10%));
-          }}
-          window.tb-manager button.suggested-action:not(:disabled):active {{
-            background-image: image(rgb(0 0 6 / 20%));
-          }}
-          window.tb-manager .tb-nav > row:selected {{
-            background-color: color-mix(in srgb, {fill} {selected}%, transparent);
-          }}
-        }}
-        """)
+        self.css.load_from_string(CSS + preview_css() + draft_css(self.style_id, fill))
         self.color_label.set_label(self.fixed or label)
         self.badge.set_label(f'{title}，{label}，{SCHEMES[self.scheme]}')
         current = self.store.desktop.current()

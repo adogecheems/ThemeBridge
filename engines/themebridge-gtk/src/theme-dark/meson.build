@@ -52,6 +52,10 @@ gtk4_css = [
   '../theme-light/gtk4/libadwaita.css',
   '../theme-light/gtk4/tokens.css',
   '../theme-light/gtk4/accent-widgets.css',
+  '../theme-light/gtk4/profile.css',
+  '../theme-light/gtk4/surfaces.css',
+  '../theme-light/gtk4/relaxed.css',
+  '../theme-light/gtk4/tinted.css',
 ]
 
 libadwaita_tweaks_target = custom_target('generate_libadwaita_tweaks_css',

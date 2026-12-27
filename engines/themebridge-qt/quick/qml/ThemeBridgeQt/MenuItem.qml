@@ -14,11 +14,11 @@ Basic.MenuItem {
 
     background: Rectangle {
         implicitWidth: 180
-        implicitHeight: ThemeBridge.controlHeight - 2
-        radius: ThemeBridge.radius
+        implicitHeight: ThemeBridge.compactHeight - 2
+        radius: ThemeBridge.compactRadius
         color: item.highlighted && ThemeBridge.highContrast ? ThemeBridge.primary
-             : item.down ? ThemeBridge.pressed : item.highlighted ? ThemeBridge.selectionOverlay
-             : item.hovered ? ThemeBridge.hover : "transparent"
+             : item.down ? ThemeBridge.pressed : item.highlighted && !ThemeBridge.nativeControls ? ThemeBridge.selectionOverlay
+             : item.highlighted || item.hovered ? ThemeBridge.hover : "transparent"
         border.width: item.highlighted && ThemeBridge.highContrast ? 1 : 0
         border.color: ThemeBridge.text
     }

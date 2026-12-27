@@ -13,7 +13,15 @@ Basic.TabButton {
     palette.windowText: enabled ? ThemeBridge.selectedText : ThemeBridge.disabled
     palette.brightText: enabled ? ThemeBridge.text : ThemeBridge.disabled
     background: ButtonSurface {
-        implicitHeight: ThemeBridge.controlHeight - 2
+        implicitHeight: ThemeBridge.compactHeight + (ThemeBridge.nativeControls ? 3 : -2)
+        radius: ThemeBridge.nativeControls ? 0 : ThemeBridge.compactRadius
+        Rectangle {
+            visible: root.checked && ThemeBridge.nativeControls && !ThemeBridge.highContrast
+            width: parent.width
+            height: 4
+            y: root.Basic.TabBar.position === Basic.TabBar.Header ? parent.height - height : 0
+            color: ThemeBridge.accent
+        }
         control: root
         flat: true
     }

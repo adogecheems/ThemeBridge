@@ -6,9 +6,11 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QSlider>
 #include <QStyle>
@@ -19,8 +21,10 @@
 #include <QQuickStyle>
 #endif
 
-static const QStringList names{"button", "suggested", "slider", "switch"};
+static const QStringList names{"button", "suggested", "slider", "switch", "entry", "selected", "toggle"};
+static constexpr int focusCount = 4;
 static constexpr int width = 256, height = 72;
+static QJsonObject geometry;
 static const bool search = qEnvironmentVariableIsSet("TB_VISUAL_SEARCH");
 
 static void require(bool ok, const QString &message)
@@ -40,7 +44,8 @@ static void report(QObject *plugin, bool quick)
     require(requested.isValid() && actual.isValid() && reason.isValid(), "Qt 插件未提供诊断信息");
     const bool contrast = quick ? plugin->property("highContrast").toBool() : reason == "high-contrast";
     QJsonObject result{{"requestedTheme", requested.toString()}, {"styleId", actual.toString()},
-                       {"fallbackReason", reason.toString()}, {"highContrast", contrast}};
+                       {"fallbackReason", reason.toString()}, {"highContrast", contrast},
+                       {"geometry", geometry}};
     // TB-40 之前无此属性，保留新版插件提供的空字符串。
     const auto field = plugin->property(quick ? "validationField" : "themeBridgeValidationField");
     if (field.isValid())
@@ -78,6 +83,18 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
     }
     for (int i = 0; i < controls.size(); ++i) {
         auto *control = controls[i];
+        geometry.insert(names[i], QJsonArray{control->property("width").toDouble(),
+                                             control->property("height").toDouble()});
+    }
+    if (qEnvironmentVariableIsSet("TB_VISUAL_NORMAL_ONLY")) {
+        for (int i = 0; i < controls.size(); ++i)
+            save(i, "normal");
+        return;
+    }
+    // 先取三种扩展控件，点击开关后再按原顺序检查四个控件的键盘焦点。
+    for (int n = 0; n < controls.size(); ++n) {
+        const int i = (n + focusCount) % controls.size();
+        auto *control = controls[i];
         auto *widget = qobject_cast<QWidget *>(control);
         const QPoint center(width / 2, i * height + height / 2);
         save(i, "normal");
@@ -87,7 +104,8 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
         save(i, "hover");
         QTest::mousePress(window, Qt::LeftButton, {}, center);
         const auto pressed = !widget ? "pressed" : (qobject_cast<QSlider *>(widget) ? "sliderDown" : "down");
-        require(control->property(pressed).toBool(), names[i] + " 未按下");
+        const bool mouseDown = QGuiApplication::mouseButtons().testFlag(Qt::LeftButton);
+        require(i >= focusCount ? mouseDown : control->property(pressed).toBool(), names[i] + " 未按下");
         save(i, "pressed");
         QTest::mouseRelease(window, Qt::LeftButton, {}, center);
         QTest::mouseMove(window, {1, 1});
@@ -98,17 +116,18 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
             control->setProperty("checked", true);
         }
     }
-    // 鼠标最后点过开关，Tab 应回到第一个按钮，再依次到达其他控件。
-    for (int i = 0; i < controls.size(); ++i) {
-        QTest::keyClick(window, Qt::Key_Tab);
+    // 开关之后有多个扩展控件，先用 Tab 回到普通按钮，再逐个核对原有焦点顺序。
+    for (int i = 0; i < focusCount; ++i) {
         auto *widget = qobject_cast<QWidget *>(controls[i]);
-        require(widget ? widget->hasFocus() : controls[i]->property("visualFocus").toBool(),
-                names[i] + " 未获得键盘焦点");
+        auto focused = [&] { return widget ? widget->hasFocus() : controls[i]->property("visualFocus").toBool(); };
+        for (int attempt = 0; attempt < (i == 0 ? 8 : 1) && !focused(); ++attempt)
+            QTest::keyClick(window, Qt::Key_Tab);
+        require(focused(), names[i] + " 未获得键盘焦点");
         save(i, "focus");
     }
     for (auto *control : controls)
         control->setProperty("enabled", false);
-    for (int i = 0; i < controls.size(); ++i)
+    for (int i = 0; i < focusCount; ++i)
         save(i, "disabled");
 }
 
@@ -141,7 +160,7 @@ int main(int argc, char **argv)
             ApplicationWindow {
                 visible: true
                 width: 256
-                height: 288
+                height: 504
                 readonly property QtObject inspectedTheme: ThemeBridge
                 Button { objectName: "button"; x: 72; y: 36 - height / 2; width: 112; text: "重置" }
                 Button {
@@ -150,11 +169,27 @@ int main(int argc, char **argv)
                 }
                 Slider {
                     objectName: "slider"; x: 16; y: 180 - height / 2; width: 224
-                    horizontalPadding: 2; verticalPadding: 7; to: 100; value: 50; stepSize: 1
+                    to: 100; value: 50; stepSize: 1
                 }
                 Switch {
                     objectName: "switch"; x: 128 - width / 2; y: 252 - height / 2
                     checked: true; padding: 0
+                }
+                TextField { objectName: "entry"; x: 16; y: 324 - height / 2; width: 224 }
+                Frame {
+                    id: card
+                    x: 16; y: 396 - height / 2; width: 224
+                    padding: ThemeBridge.nativeControls && !ThemeBridge.highContrast ? 0 : 1
+                    ItemDelegate {
+                        objectName: "selected"; width: card.availableWidth
+                        text: "收藏"; highlighted: true
+                        verticalPadding: 2; horizontalPadding: 15
+                        leftInset: 0; rightInset: 0; topInset: 0; bottomInset: 0
+                    }
+                }
+                Button {
+                    objectName: "toggle"; x: 72; y: 468 - height / 2; width: 112
+                    text: "收藏"; checkable: true; checked: true
                 }
             }
         )");
@@ -197,18 +232,31 @@ int main(int argc, char **argv)
     numbers.setProperty("themeBridgeSwitch", true);
     numbers.setFixedHeight(numbers.style()->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, &numbers));
     numbers.setChecked(true);
-    QList<QWidget *> controls{&reset, &finish, &slider, &numbers};
+    QLineEdit entry(&window);
+    QListWidget selected(&window);
+    selected.setProperty("themeBridgeCard", true);
+    selected.viewport()->setAutoFillBackground(false);
+    selected.addItem("收藏");
+    selected.setCurrentRow(0);
+    selected.ensurePolished();
+    selected.setFixedHeight(selected.sizeHintForRow(0) + 2 * selected.frameWidth());
+    QPushButton toggle("收藏", &window);
+    toggle.setCheckable(true);
+    toggle.setChecked(true);
+    QList<QWidget *> controls{&reset, &finish, &slider, &numbers, &entry, &selected, &toggle};
     for (int i = 0; i < controls.size(); ++i) {
         auto *control = controls[i];
         control->adjustSize();
-        // 与阅读清单一样，滑块行左右各留 12 像素。
-        if (control != &numbers)
-            control->setFixedWidth(control == &slider ? 224 - 2 * 12 : 112);
+        // 与阅读清单一样，左右外边距各 8 像素，样式在控件内另留 4 像素。
+        if (control == &entry || control == &selected)
+            control->setFixedWidth(224);
+        else if (control != &numbers)
+            control->setFixedWidth(control == &slider ? 224 - 2 * 8 : 112);
         control->move((width - control->width()) / 2, i * height + (height - control->height()) / 2);
     }
     window.setFocus();
     window.show();
-    capture(window.windowHandle(), {&reset, &finish, &slider, &numbers}, out,
+    capture(window.windowHandle(), QList<QObject *>(controls.cbegin(), controls.cend()), out,
             [&] { return window.grab().toImage(); });
     report(app.style(), false);
 }

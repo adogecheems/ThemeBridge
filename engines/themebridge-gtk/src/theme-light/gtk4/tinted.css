@@ -1,0 +1,67 @@
+/* 只改变交互底色，保留原生文字、焦点、标签下划线和控件轮廓。 */
+@media (prefers-contrast: no-preference) {
+  :root {
+    /* 按下时再增加一次从选中到选中悬停的色差。 */
+    --themebridge-gtk-press-weight: clamp(0%,
+        calc(2 * var(--themebridge-gtk-token-selected-hover) - var(--themebridge-gtk-token-selected)), 100%);
+  }
+
+  /* AdwTabBar 的 .box 同时承载固定页和普通页各自的滚动容器。 */
+  tabbar > revealer > .box:not(:disabled),
+  notebook > header:not(:disabled) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
+  }
+
+  /* list 也覆盖 AdwSidebar 的导航行，只有可交互行响应悬停和按下。
+   * 菜单和下拉框内部同样使用 button.toggle，保留它们自身的反馈。 */
+  list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):hover,
+  listview:not(.osd) > row.activatable:not(:disabled):hover,
+  .navigation-sidebar > child.activatable:not(:disabled):hover,
+  .navigation-sidebar > flowboxchild:not(:disabled):hover,
+  notebook > header > tabs > tab:not(:disabled):hover,
+  tabbar tabbox:not(.single-tab) tab:not(:disabled):hover,
+  toggle-group:not(.osd) > toggle:not(:disabled):hover,
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-hover), transparent);
+  }
+
+  list:not(.osd) > row:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):selected,
+  listview:not(.osd) > row:not(:disabled):selected,
+  .navigation-sidebar > child:not(:disabled):selected,
+  .navigation-sidebar > flowboxchild:not(:disabled):selected,
+  notebook > header > tabs > tab:not(:disabled):checked,
+  tabbar tabbox:not(.single-tab) tab:not(:disabled):selected,
+  toggle-group:not(.osd) > toggle:not(:disabled):checked,
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-selected), transparent);
+  }
+
+  list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):selected:hover:not(:active),
+  listview:not(.osd) > row.activatable:not(:disabled):selected:hover:not(:active),
+  .navigation-sidebar > child.activatable:not(:disabled):selected:hover:not(:active),
+  .navigation-sidebar > flowboxchild:not(:disabled):selected:hover:not(:active),
+  notebook > header > tabs > tab:not(:disabled):checked:hover:not(:active),
+  tabbar tabbox:not(.single-tab) tab:not(:disabled):selected:hover:not(:active),
+  toggle-group:not(.osd) > toggle:not(:disabled):checked:hover:not(:active):not(.keyboard-activating),
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked:hover:not(:active):not(.keyboard-activating) {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-selected-hover), transparent);
+  }
+
+  list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):active,
+  listview:not(.osd) > row.activatable:not(:disabled):active,
+  .navigation-sidebar > child.activatable:not(:disabled):active,
+  .navigation-sidebar > flowboxchild:not(:disabled):active,
+  notebook > header > tabs > tab:not(:disabled):active,
+  tabbar tabbox:not(.single-tab) tab:not(:disabled):active,
+  toggle-group:not(.osd) > toggle:not(:disabled):active,
+  toggle-group:not(.osd) > toggle:not(:disabled).keyboard-activating,
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active,
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled).keyboard-activating {
+    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-press-weight), transparent);
+  }
+}

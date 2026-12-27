@@ -7,13 +7,17 @@ Rectangle {
     required property T.ItemDelegate control
     property bool selected: control.highlighted
 
-    implicitHeight: ThemeBridge.controlHeight + 8
+    readonly property bool navigation: ThemeBridge.nativeControls && control.palette.window === ThemeBridge.sidebar
+    implicitHeight: navigation ? ThemeBridge.compactHeight + 2 : ThemeBridge.controlHeight + 8
     implicitWidth: 100
-    radius: ThemeBridge.radius
-    color: selected && ThemeBridge.highContrast ? ThemeBridge.primary
-           : control.down || (selected && control.hovered) ? ThemeBridge.pressed
-           : selected ? ThemeBridge.selectionOverlay
-           : control.hovered ? ThemeBridge.hover : "transparent"
+    readonly property bool boxed: ThemeBridge.nativeControls && !navigation && !control.leftInset && !control.rightInset
+    radius: navigation ? ThemeBridge.compactRadius : boxed ? ThemeBridge.cardRadius - (ThemeBridge.highContrast ? 1 : 0) : ThemeBridge.radius
+    topLeftRadius: !boxed || control.y <= 0 ? radius : 0
+    topRightRadius: topLeftRadius
+    bottomLeftRadius: !boxed || control.y + control.height >= (control.parent?.height ?? 0) ? radius : 0
+    bottomRightRadius: bottomLeftRadius
+    color: (navigation ? ThemeBridge.navigation : ThemeBridge.rows)
+           .fill(selected, control.enabled && control.hovered, control.enabled && control.down)
     border.width: control.visualFocus ? 2 : 0
     border.color: selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : ThemeBridge.focus
 }

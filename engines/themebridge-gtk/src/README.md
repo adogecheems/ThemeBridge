@@ -24,7 +24,7 @@
 )
 ```
 
-`check-theme.py` 解析 `themebridge-gtk` 和 `themebridge-gtk-dark` 的 GTK 3、GTK 4 明暗样式入口。`check-tree-rows.py` 在 GTK 3 离屏窗口中检查选区。无图形会话时，可在 Xvfb 中执行检查。运行独立安装脚本及对照原生控件的方法见[安装说明](../README.zh-CN.md)。
+`check-theme.py` 解析 `themebridge-gtk` 和 `themebridge-gtk-dark` 的 GTK 3、GTK 4 明暗样式入口。`check-tree-rows.py` 在 GTK 3 离屏窗口中检查选区，以 Pycairo 按设备缩放绘制，保留 2× 下的实际像素。无图形会话时，可在 Xvfb 中执行检查。运行独立安装脚本及对照原生控件的方法见[安装说明](../README.zh-CN.md)。
 
 ## 源文件
 

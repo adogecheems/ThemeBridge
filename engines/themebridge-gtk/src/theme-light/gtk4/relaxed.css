@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+@media (prefers-contrast: no-preference) {
+  :root {
+    --themebridge-gtk-relaxed-height: var(--themebridge-gtk-token-control-height);
+    --themebridge-gtk-relaxed-radius: var(--themebridge-gtk-token-radius);
+  }
+
+  /* GTK 的 :not() 不能匹配祖先。让这些区域内的多层容器继承原生尺寸。 */
+  headerbar, .titlebar, .toolbar, .top-bar, .bottom-bar, actionbar,
+  .navigation-sidebar, .sidebar-pane, popover, .osd, .linked,
+  columnview, treeview, .data-table, .compact, row > box, row > grid {
+    --themebridge-gtk-relaxed-height: 34px;
+    --themebridge-gtk-relaxed-radius: 9px;
+  }
+
+  /* 原生按钮四周已有内边距，上下合计 10 像素。 */
+  box:not(.linked) > button.text-button:not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  grid:not(.linked) > button.text-button:not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  box:not(.linked) > button.image-text-button:not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  grid:not(.linked) > button.image-text-button:not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  box:not(.linked) > button.image-button:not(.close):not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  grid:not(.linked) > button.image-button:not(.close):not(.flat):not(.circular):not(.pill):not(.card):not(.osd) {
+    min-height: calc(var(--themebridge-gtk-relaxed-height) - 10px);
+    border-radius: var(--themebridge-gtk-relaxed-radius);
+  }
+  box:not(.linked) > button.image-button:not(.close):not(.text-button):not(.flat):not(.circular):not(.pill):not(.card):not(.osd),
+  grid:not(.linked) > button.image-button:not(.close):not(.text-button):not(.flat):not(.circular):not(.pill):not(.card):not(.osd) {
+    min-width: calc(var(--themebridge-gtk-relaxed-height) - 10px);
+  }
+
+  /* 搜索框与普通输入框共用 entry 节点，保留原生图标间距。 */
+  box:not(.linked) > entry:not(.flat):not(.osd),
+  grid:not(.linked) > entry:not(.flat):not(.osd) {
+    min-height: var(--themebridge-gtk-relaxed-height);
+    border-radius: var(--themebridge-gtk-relaxed-radius);
+  }
+
+  /* 普通行在原生上下各 2 像素的基础上平分增量。保留应用指定的最小行高和首末行圆角。 */
+  list.boxed-list:not(.rich-list):not(.data-table):not(.navigation-sidebar) >
+    row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator) {
+    --themebridge-gtk-row-padding: max(2px, calc(2px + (var(--themebridge-gtk-relaxed-height) - 34px) / 2));
+    padding-top: var(--themebridge-gtk-row-padding);
+    padding-bottom: var(--themebridge-gtk-row-padding);
+  }
+}
