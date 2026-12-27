@@ -1,0 +1,32 @@
+{
+  "format": "ThemeBridge",
+  "version": 2,
+  "id": "lakeside",
+  "name": "湖畔",
+  "defaults": {
+    "palette": {
+      "light": {
+        "window": "#f6f8fa", "base": "#ffffff", "view": "#ffffff",
+        "text": "#172430", "muted": "#586675", "button": "#e6ebef", "border": "#ccd5dc"
+      },
+      "dark": {
+        "window": "#1e262e", "base": "#29343f", "view": "#192128",
+        "text": "#f1f5f9", "muted": "#b6c2cc", "button": "#34404b", "border": "#465361"
+      }
+    },
+    "metrics": {"radius": 10},
+    "mix": {"hover": 9},
+    "controls": {
+      "button": {"background": {"dark": "#314b60"}}
+    }
+  },
+  "variants": {
+    "mist": {"name": "薄雾"},
+    "water": {
+      "name": "湖水",
+      "controls": {
+        "button": {"background": {"light": "#b9def5"}}
+      }
+    }
+  }
+}
