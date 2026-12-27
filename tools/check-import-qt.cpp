@@ -42,12 +42,12 @@ int main(int argc, char **argv)
                      : palette.highlight().color() != accent))
         return 2;
     // 直接取样普通按钮和主按钮，并核对同色板的未选中切换按钮。
-    auto fill = [&](QStyleOptionButton::ButtonFeatures features) {
+    auto fill = [&](QStyleOptionButton::ButtonFeatures features, bool enabled = true) {
         QStyleOptionButton option;
         option.initFrom(&button);
         option.text = button.text();
         option.features = features;
-        option.state = QStyle::State_Enabled;
+        option.state.setFlag(QStyle::State_Enabled, enabled);
         QImage image(120, height, QImage::Format_ARGB32_Premultiplied);
         image.fill(window);
         option.rect = image.rect();
@@ -60,10 +60,15 @@ int main(int argc, char **argv)
     const QColor ordinary = *argv[12] ? QColor(argv[12]) : shared;
     if (palette.button().color() != shared || fill({}) != ordinary)
         return 6;
+    const auto disabled = fill({}, false);
     button.setCheckable(true);
-    if (fill({}) != shared)
+    if (fill({}) != shared || fill({}, false) != disabled)
         return 7;
     button.setCheckable(false);
+    button.setText({});
+    if (fill({}) != shared)
+        return 8;
+    button.setText("OK");
     const QColor primary = fill(QStyleOptionButton::DefaultButton);
     auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
     const double y = .2126 * linear(primary.redF()) + .7152 * linear(primary.greenF()) + .0722 * linear(primary.blueF());
@@ -81,6 +86,12 @@ int main(int argc, char **argv)
             readonly property int api: ThemeBridge.apiVersion
             readonly property color ordinary: background.color
             readonly property color shared: ThemeBridge.button
+            Button { id: unavailable; enabled: false; text: "OK" }
+            Button { id: iconOnly; display: Button.IconOnly; text: "OK" }
+            Button { id: toggle; checkable: true; text: "OK" }
+            readonly property bool isolated: unavailable.background.color === shared
+                                           && iconOnly.background.color === shared
+                                           && toggle.background.color === shared
             readonly property string requestedTheme: ThemeBridge.requestedTheme
             readonly property string styleId: ThemeBridge.styleId
             readonly property string drawing: ThemeBridge.drawingStyle
@@ -98,6 +109,7 @@ int main(int argc, char **argv)
     if (!quick || quick->property("api").toInt() != 2
         || quick->property("ordinary").value<QColor>() != ordinary
         || quick->property("shared").value<QColor>() != shared
+        || !quick->property("isolated").toBool()
         || quick->property("requestedTheme").toString() != requested
         || quick->property("styleId").toString() != argv[1]
         || quick->property("drawing").toString() != drawing
