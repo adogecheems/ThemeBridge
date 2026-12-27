@@ -3,7 +3,7 @@
 import sys
 import gi
 
-version = sys.argv[1]
+version = sys.argv[1] if __name__ == "__main__" else "4"
 gtk4 = version == "4"
 try:
     gi.require_version("Gtk", version + ".0")
@@ -35,7 +35,12 @@ def show(app):
     # portal may still be reporting the user's current scheme during a preview.
     settings = Gtk.Settings.get_default()
     ui = Gio.Settings.new("org.gnome.desktop.interface")
+    contrast = Gio.Settings.new("org.gnome.desktop.a11y.interface").get_boolean("high-contrast")
     settings.set_property("gtk-font-name", ui.get_string("font-name"))
+    settings.set_property("gtk-enable-animations", ui.get_boolean("enable-animations"))
+    if gtk4 and settings.find_property("gtk-interface-contrast"):
+        policy = Gtk.InterfaceContrast
+        settings.set_property("gtk-interface-contrast", policy.MORE if contrast else policy.NO_PREFERENCE)
     if gtk4 and settings.find_property("gtk-interface-color-scheme"):
         scheme = Gtk.InterfaceColorScheme
         dark = ui.get_string("color-scheme") == "prefer-dark"
@@ -56,7 +61,11 @@ def show(app):
     # 裸标签也为每行留出 40 像素，内边距交给主题，大字号仍可自然增高。
     styled(items, "reading-list")
     rules = Gtk.CssProvider()
-    rules.load_from_data(b"list.reading-list > row { border-bottom-color: transparent; }")
+    css = b"list.reading-list > row { border-bottom-color: transparent; }"
+    if not gtk4 and not contrast:
+        # GTK 3 的滑块中心可达轨道边界。向内收 2 像素，保留原生轨道的两端。
+        css += b"scale trough { padding: 0 2px; } scale highlight { margin: 0 -2px; }"
+    rules.load_from_data(css)
     if gtk4:
         Gtk.StyleContext.add_provider_for_display(items.get_display(), rules, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     else:
@@ -113,6 +122,7 @@ def show(app):
     window.present()
 
 
-app = Gtk.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
-app.connect("activate", show)
-sys.exit(app.run([]))
+if __name__ == "__main__":
+    app = Gtk.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app.connect("activate", show)
+    sys.exit(app.run([]))
