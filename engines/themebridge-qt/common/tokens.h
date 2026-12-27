@@ -4,7 +4,7 @@
 namespace ThemeBridgeTokens {
 inline constexpr int apiVersion = 1;
 inline constexpr auto defaultDrawing = "enhanced";
-inline constexpr const char *drawingStyles[] = {"standard", "enhanced", "soft"};
+inline constexpr const char *drawingStyles[] = {"standard", "enhanced", "soft", "native", "relaxed", "tinted"};
 
 struct Accent { const char *name; unsigned int fill, light, dark; };
 inline constexpr Accent presets[] = {
@@ -34,37 +34,7 @@ struct Style {
     const char *drawingStyle;
 };
 inline constexpr Style styles[] = {
-    {"enhanced", 9, 12, 34, 46, 10, 11, 25, 31, 54, {
-        "ThemeBridge-blue", "ThemeBridge-blue-dark",
-        "ThemeBridge-teal", "ThemeBridge-teal-dark",
-        "ThemeBridge-green", "ThemeBridge-green-dark",
-        "ThemeBridge-yellow", "ThemeBridge-yellow-dark",
-        "ThemeBridge-orange", "ThemeBridge-orange-dark",
-        "ThemeBridge-red", "ThemeBridge-red-dark",
-        "ThemeBridge-pink", "ThemeBridge-pink-dark",
-        "ThemeBridge-purple", "ThemeBridge-purple-dark",
-        "ThemeBridge-slate", "ThemeBridge-slate-dark",
-    },
-        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
-        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
-        "enhanced",
-    },
-    {"soft", 20, 22, 44, 56, 5, 8, 16, 21, 23, {
-        "ThemeBridge-soft-blue", "ThemeBridge-soft-blue-dark",
-        "ThemeBridge-soft-teal", "ThemeBridge-soft-teal-dark",
-        "ThemeBridge-soft-green", "ThemeBridge-soft-green-dark",
-        "ThemeBridge-soft-yellow", "ThemeBridge-soft-yellow-dark",
-        "ThemeBridge-soft-orange", "ThemeBridge-soft-orange-dark",
-        "ThemeBridge-soft-red", "ThemeBridge-soft-red-dark",
-        "ThemeBridge-soft-pink", "ThemeBridge-soft-pink-dark",
-        "ThemeBridge-soft-purple", "ThemeBridge-soft-purple-dark",
-        "ThemeBridge-soft-slate", "ThemeBridge-soft-slate-dark",
-    },
-        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
-        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
-        "soft",
-    },
-    {"standard", 5, 9, 34, 46, 0, 6, 11, 16, 0, {
+    {"standard", 9, 12, 34, 46, 0, 7, 25, 32, 0, {
         "ThemeBridge-standard-blue", "ThemeBridge-standard-blue-dark",
         "ThemeBridge-standard-teal", "ThemeBridge-standard-teal-dark",
         "ThemeBridge-standard-green", "ThemeBridge-standard-green-dark",
@@ -77,7 +47,37 @@ inline constexpr Style styles[] = {
     },
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
-        "standard",
+        "native",
+    },
+    {"enhanced", 9, 12, 34, 46, 15, 12, 30, 38, 0, {
+        "ThemeBridge-blue", "ThemeBridge-blue-dark",
+        "ThemeBridge-teal", "ThemeBridge-teal-dark",
+        "ThemeBridge-green", "ThemeBridge-green-dark",
+        "ThemeBridge-yellow", "ThemeBridge-yellow-dark",
+        "ThemeBridge-orange", "ThemeBridge-orange-dark",
+        "ThemeBridge-red", "ThemeBridge-red-dark",
+        "ThemeBridge-pink", "ThemeBridge-pink-dark",
+        "ThemeBridge-purple", "ThemeBridge-purple-dark",
+        "ThemeBridge-slate", "ThemeBridge-slate-dark",
+    },
+        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
+        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+        "tinted",
+    },
+    {"soft", 12, 12, 40, 46, 4, 7, 25, 32, 0, {
+        "ThemeBridge-soft-blue", "ThemeBridge-soft-blue-dark",
+        "ThemeBridge-soft-teal", "ThemeBridge-soft-teal-dark",
+        "ThemeBridge-soft-green", "ThemeBridge-soft-green-dark",
+        "ThemeBridge-soft-yellow", "ThemeBridge-soft-yellow-dark",
+        "ThemeBridge-soft-orange", "ThemeBridge-soft-orange-dark",
+        "ThemeBridge-soft-red", "ThemeBridge-soft-red-dark",
+        "ThemeBridge-soft-pink", "ThemeBridge-soft-pink-dark",
+        "ThemeBridge-soft-purple", "ThemeBridge-soft-purple-dark",
+        "ThemeBridge-soft-slate", "ThemeBridge-soft-slate-dark",
+    },
+        {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
+        {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
+        "relaxed",
     },
 };
 } // namespace ThemeBridgeTokens
