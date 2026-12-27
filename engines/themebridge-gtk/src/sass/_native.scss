@@ -12,6 +12,7 @@
 }
 @define-color tb_suggested @accent_bg_color;
 @define-color tb_normal alpha(@window_fg_color, .10);
+@define-color tb_linked_border alpha(currentColor, .10);
 @define-color tb_button_hover alpha(@window_fg_color, .15);
 @define-color tb_button_pressed alpha(@window_fg_color, .30);
 @define-color tb_hover alpha(@window_fg_color, .07);
@@ -58,13 +59,51 @@ button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(
   }
 }
 
+// 与原生一样，对文字和底色一起降低不透明度，让下层窗口或卡片透出。
+button:disabled:not(.flat):not(.osd):not(.titlebutton) {
+  &:not(.suggested-action):not(.destructive-action):not(.opaque):not(:checked) {
+    @at-root box:not(.linked) > &, grid:not(.linked) > & {
+      &.text-button, &.image-button {
+        color: $window_fg_color;
+        background-color: gtkalpha($window_fg_color, .10);
+        opacity: $disabled_opacity;
+      }
+    }
+  }
+  &.suggested-action {
+    color: $accent_fg_color;
+    background-color: gtkcolor(tb_suggested);
+    opacity: $disabled_opacity;
+  }
+}
+
+.linked.horizontal > button:not(:first-child) { border-left-color: gtkcolor(tb_linked_border); }
+.linked.vertical > button:not(:first-child) { border-top-color: gtkcolor(tb_linked_border); }
+
+// GTK 3 将焦点画在轨道和开关滑钮上。改在可移动的滑块与整个开关外描边。
+scale:not(.color):not(.osd):focus {
+  trough { outline: none; }
+  slider:not(:active) { box-shadow: 0 0 0 2px $focus_border_color, $slider_border, $slider_shadow; }
+}
+
+switch {
+  // 用透明边距留出 1px 间隙，不改变控件占用的尺寸。
+  margin: -1px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  &:focus {
+    box-shadow: 0 0 0 2px $focus_border_color;
+    slider { outline: none; }
+  }
+}
+
 headerbar:not(.selection-mode) {
   border-bottom: 1px solid $headerbar_shade_color;
   box-shadow: none;
 }
 
 // 嵌入内容的标题栏没有窗口装饰的顶角。
-box > headerbar.titlebar, grid > headerbar.titlebar { border-radius: 0; }
+window.background box > headerbar.titlebar, window.background grid > headerbar.titlebar { border-radius: 0; }
 
 headerbar button.titlebutton, .titlebar button.titlebutton {
   border: none;
@@ -132,6 +171,7 @@ list.navigation-sidebar > row, .sidebar row {
 // 保留标签页的方向指示线，染色仅改变底色。
 notebook {
   &.frame {
+    border-color: $border_color;
     border-radius: 0;
     > stack, > header.top + stack, > header.left + stack {
       border-radius: 0;
@@ -166,7 +206,10 @@ notebook {
   }
 }
 
-menubar, .menubar { background-color: transparent; }
+menubar, .menubar {
+  background-color: transparent;
+  box-shadow: inset 0 -1px $border_color;
+}
 
 // 与 GtkColumnView 的表头对齐。高亮文字时保留中性的列标题背景。
 treeview.view header button {
