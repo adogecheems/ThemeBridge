@@ -165,11 +165,13 @@ def environment():
 
 
 def visual_command(output, accent, matrix, baseline):
-    cases = ["copies", "contrast", "fallback"] if matrix else ["standard"]
+    cases = ["copies", "contrast", "examples", "examples-contrast", "fallback"] if matrix else ["standard"]
     schemes = ["light", "dark"] if matrix else ["light"]
     scales = ["1", "2"] if matrix else ["1"]
     command = ["tools/check-visual.sh", "--output", str(output / "visual"), "--accent", accent,
                "--case", *cases, "--scheme", *schemes, "--scale", *scales]
+    if matrix:
+        command.extend(["--apply", "--tolerance", "0"])
     if baseline:
         previous = json.loads((baseline / "report.json").read_text())
         if previous.get("status") != "ok" or not previous.get("visual"):

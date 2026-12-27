@@ -58,6 +58,20 @@ class MigrationBaselineTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=True), self.assertRaisesRegex(RuntimeError, "独立临时环境"):
                 baseline.measure(None, "standard", "teal", "light")
 
+    def test_identical_frames_still_write_empty_heatmaps_at_both_scales(self):
+        import cairo
+        from tools.visual.compare import difference
+        for scale in (1, 2):
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 256 * scale, 72 * scale)
+            image.get_data().cast("I")[12] = 0x123456
+            image.mark_dirty()
+            path = self.work / f"{scale}.png"
+            pixels = 256 * 72 * scale ** 2
+            self.assertEqual(difference(image, image, path, 0), {"changed": 0, "maxDelta": 0, "pixels": pixels})
+            heatmap = cairo.ImageSurface.create_from_png(str(path))
+            self.assertEqual((heatmap.get_width(), heatmap.get_height()), (256 * scale, 72 * scale))
+            self.assertFalse(any(pixel & 0xffffff for pixel in heatmap.get_data().cast("I")))
+
     def test_medians_are_separate_and_preserve_order(self):
         rows = [dict(prepare_theme=n, apply=10 - n, restore=0.5) for n in (4, 1, 9, 2)]
         runs = [dict(gtkTheme="theme", ms=row) for row in rows]
@@ -117,8 +131,20 @@ class MigrationBaselineTests(unittest.TestCase):
                               [(style, mode) for style in styles for mode in ("light", "dark")])
         self.assertEqual(report["visual"]["command"], [
             "tools/check-visual.sh", "--output", str(self.output / "visual"), "--accent", "teal",
-            "--case", "copies", "contrast", "fallback", "--scheme", "light", "dark", "--scale", "1", "2",
+            "--case", "copies", "contrast", "examples", "examples-contrast", "fallback",
+            "--scheme", "light", "dark", "--scale", "1", "2", "--apply", "--tolerance", "0",
             "--baseline", str(args.baseline / "visual")])
+
+    def test_matrix_covers_all_timings_in_normal_and_high_contrast(self):
+        from tools.visual.cases import scenarios
+        command = baseline.visual_command(self.output, "teal", True, None)
+        cases = list(scenarios(command[command.index("--case") + 1:command.index("--scheme")]))
+        self.assertEqual(len(cases), len({case.name for case in cases}))
+        themes = baseline.snapshot_themes(self.work / "themes")
+        styles = {key for theme in themes.values() for key in theme["styles"]}
+        for contrast in (False, True):
+            captured = {case.style for case in cases if case.contrast == contrast and not case.fault}
+            self.assertEqual(captured, styles)
 
     def test_failed_or_timing_only_capture_is_not_a_reference(self):
         for status, visual in (("failed", {"command": []}), ("ok", None)):

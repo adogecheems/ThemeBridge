@@ -6,9 +6,10 @@ import json
 
 VARIANTS = ("standard", "soft", "enhanced")
 DEFAULT = (*VARIANTS, "contrast", "fallback")
-GROUPS = (*DEFAULT, "copies", "profiles", "drawings")
+GROUPS = (*DEFAULT, "copies", "profiles", "drawings", "examples", "examples-contrast")
 DRAWINGS = ("standard", "enhanced", "soft", "future")
 HARBOR = "user-harbor-daybreak"
+EXAMPLES = {"harbor": HARBOR, "swell": "user-harbor-swell", "paper": "user-paper-reading"}
 
 
 @dataclass(frozen=True)
@@ -82,8 +83,19 @@ def scenarios(groups):
     if "contrast" in groups:
         for variant in VARIANTS:
             yield Case("contrast-" + variant, variant, contrast=True)
-    if {"fallback", "profiles"}.intersection(groups):
+    if {"fallback", "profiles", "examples"}.intersection(groups):
         yield Case("harbor", HARBOR)
+    if "examples" in groups:
+        for name, style in EXAMPLES.items():
+            if style != HARBOR:
+                yield Case(name, style)
+    if "examples-contrast" in groups:
+        for name, style in EXAMPLES.items():
+            yield Case("contrast-" + name, style, contrast=True)
+        if "copies" in groups:
+            for variant in VARIANTS:
+                yield Case("contrast-copy-" + variant, "user-copy-" + variant, contrast=True)
+    if {"fallback", "profiles"}.intersection(groups):
         if "fallback" in groups:
             yield Case("missing", HARBOR, fault="missing")
         if "profiles" in groups:

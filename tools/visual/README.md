@@ -39,6 +39,8 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 | `standard`、`enhanced`、`soft` | 分别检查标准、染色、柔和 |
 | `copies` | 按 TB-33 改名导入三种变体，并采集同一套内置变体作参考 |
 | `contrast` | 三个变体均开启高对比度。Qt 回退到标准，并报告 `high-contrast`。GTK 3 使用 HighContrast 或 HighContrastInverse，GTK 4 使用 Default 和更高对比度，原生 libadwaita 读隔离的无障碍设置 |
+| `examples` | 导入海港和纸墨，采集晨潮、涌浪和阅读 |
+| `examples-contrast` | 以高对比度采集海港和纸墨的全部变体，与 `copies` 一同使用时还包括三个改名副本 |
 | `fallback` | 按 TB-39 先采集海港晨潮，再移走 Qt 配置和 GTK 3 样式表，向 GTK 4 样式表追加一条无效声明。分别检查 Qt 回退、GTK 3 回退到系统 Adwaita、GTK 4 解析失败。恢复原文件后重测 |
 | `profiles` | 海港的 Qt 配置依次损坏、深色墨色无效、版本不兼容、标识不符，再开启高对比度覆盖损坏的配置，最后恢复。GTK 样式表保持正常 |
 | `drawings` | 单独采集搜索框常态，检查绘制标识、未知标识回退及不支持的效果，详见下文 |

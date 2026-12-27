@@ -269,6 +269,10 @@ def check(args):
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
                 comparisons=[], deployments=[], normalOnly=args.normal_only, baselineCommit=previous)
+    if {"examples", "examples-contrast"}.intersection(args.case):
+        paper = args.output / "paper.tbtheme"
+        shutil.copyfile(core.ROOT / "examples/paper.tbtheme", paper)
+        core.import_theme(paper)
     if "drawings" in args.case:
         data["drawings"] = prepare_drawings(args.output)
     for accent, mode, scale in dict.fromkeys(product(args.accent, args.scheme, args.scale)):
