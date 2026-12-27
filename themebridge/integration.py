@@ -11,7 +11,7 @@ from contextlib import contextmanager, ExitStack
 
 from . import theme_cache
 from .core import (ROOT, BUNDLE, BUILTINS, THEMES, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
-                   is_imported, selected_style, theme_folder, theme_name, validate, xdg)
+                   applied_style, is_imported, theme_folder, theme_name, validate, xdg)
 from .engines import QT_STYLE
 from .gtk_imports import update_standalone_imports
 from .packages import load_themes
@@ -28,7 +28,14 @@ def manifest(runtime, marker=MARKER):
 def read(path):
     if path.is_symlink():
         raise RuntimeError(f"不会覆盖符号链接 {path}")
-    return path.read_bytes().decode() if path.exists() else None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise RuntimeError(f"已有特殊文件，已保留 {path}")
+        return stream.read().decode()
 
 
 def write(path, text):
@@ -48,14 +55,64 @@ def write(path, text):
             name.unlink(missing_ok=True)
 
 
-def move_into_place(new, runtime, scratch, rollback):
-    if runtime.exists():
-        saved = scratch / "previous"
-        runtime.rename(saved)
-        rollback.callback(saved.rename, runtime)
-    if new is not None:
-        new.rename(runtime)
-        rollback.callback(runtime.rename, new)
+def change_file(path, before, after, rollback):
+    if read(path) != before:
+        raise RuntimeError(f"配置已更改，已保留 {path}")
+    if before == after:
+        return
+    mode = stat.S_IMODE(path.stat().st_mode) if before is not None else None
+
+    def undo():
+        # 写入后仍可能收到中断。只撤回本次写入，不覆盖期间出现的用户修改。
+        if read(path) == after:
+            write(path, before)
+            if mode is not None:
+                path.chmod(mode)
+
+    rollback.callback(undo)
+    write(path, after)
+
+
+def check_link(path, source):
+    if source is not None:
+        if not path.is_symlink() or path.readlink() != source:
+            raise RuntimeError(f"主题路径已改变，已保留 {path}")
+    elif path.is_symlink() or path.exists():
+        raise RuntimeError(f"主题路径已被占用，已保留 {path}")
+
+
+def change_link(path, source, target, rollback):
+    check_link(path, source)
+    if source == target:
+        return
+    if target is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    def undo():
+        if target is not None:
+            if not path.is_symlink() or path.readlink() != target:
+                return
+            path.unlink()
+        if source and not (path.is_symlink() or path.exists()):
+            path.symlink_to(source, target_is_directory=True)
+
+    rollback.callback(undo)
+    if target is None:
+        path.unlink()
+    elif source is None:
+        path.symlink_to(target, target_is_directory=True)
+    else:
+        # 同名入口换来源时，旧链接持续可读直到新链接准备好。
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            link = Path(tmp) / path.name
+            link.symlink_to(target, target_is_directory=True)
+            check_link(path, source)
+            link.replace(path)
+
+
+def move(source, target, rollback):
+    source.rename(target)
+    rollback.callback(target.rename, source)
 
 
 def theme_path(bundle, runtime, name):
@@ -98,11 +155,11 @@ def read_state(runtime, config):
         raise RuntimeError(f"集成目录是符号链接，已保留 {runtime}")
     if (runtime / LEGACY_MARKER).is_file():
         raise RuntimeError("检测到旧版自动安装的副本。请从新版运行 themebridge migrate 迁移桌面集成。")
-    if not runtime.exists():
+    # 首次应用时，资源就绪与设置写完之间没有已发布的选择。
+    record = read(runtime / MARKER)
+    if record is None:
         return None
-    if not (runtime / MARKER).is_file():
-        raise RuntimeError(f"已有未受管理的目录，已保留 {runtime}")
-    state = json.loads(read(runtime / MARKER))
+    state = json.loads(record)
     if not isinstance(state, dict) or state.get("version") != INTEGRATION_VERSION:
         raise RuntimeError("桌面集成记录版本不匹配，请先用原管理器恢复桌面集成。")
     check_restore_data(state, config)
@@ -153,11 +210,26 @@ class DesktopIntegration:
 
     @contextmanager
     def lock(self, purpose="modify"):
-        cache = xdg("XDG_CACHE_HOME", ".cache") / "themebridge"
-        cache.mkdir(parents=True, exist_ok=True)
-        with (cache / (purpose + ".lock")).open("a") as stream:
-            flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if purpose == "watch" else 0)
-            fcntl.flock(stream, flags)
+        # 不随部署目录轮换，也不因用户清理缓存而失去互斥。
+        watch = purpose == "watch"
+        directory = self.data / "themes" if watch else self.data
+        directory.mkdir(parents=True, exist_ok=True)
+        flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if watch else 0)
+        with ExitStack() as stack:
+            fd = os.open(directory, os.O_DIRECTORY | (os.O_NOFOLLOW if watch else 0))
+            stack.callback(os.close, fd)
+            fcntl.flock(fd, flags)
+            # 同时和仍在运行的旧版互斥。新部署自身不依赖缓存可用。
+            try:
+                cache = theme_cache.cache_root()
+                cache.mkdir(parents=True, exist_ok=True)
+                legacy = os.open(cache / (purpose + ".lock"),
+                                 os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            except OSError:
+                pass
+            else:
+                stack.callback(os.close, legacy)
+                fcntl.flock(legacy, flags)
             yield
 
     def state(self):
@@ -220,45 +292,67 @@ class DesktopIntegration:
             path = self.data / "themes" / name
             source = theme_path(Path(old["bundle"]), self.runtime, name) if name in before else None
             target = theme_path(BUNDLE, self.runtime, name) if name in after else None
-            if source:
-                if not path.is_symlink() or path.readlink() != source:
-                    raise RuntimeError(f"主题路径已改变，已保留 {path}")
-            elif path.is_symlink() or path.exists():
-                raise RuntimeError(f"主题路径已被占用，已保留 {path}")
+            check_link(path, source)
             if source != target:
                 links.append((path, source, target))
         return changes, links
 
     def _write_preferences(self, changes, values, rollback):
         for path, before, after in changes:
-            if before != after:
-                if read(path) != before:
-                    raise RuntimeError(f"配置已更改，已保留 {path}")
-                write(path, after)
-                rollback.callback(write, path, before)
+            change_file(path, before, after, rollback)
         if values:
             before = self.desktop.explicit()
-            self.desktop.write(values)
-            rollback.callback(self.desktop.write, {k: before[k] for k in values})
 
-    def deploy(self, new, changes, links, values, *, previous_resources=None):
+            def undo():
+                current = self.desktop.explicit()
+                revert = {k: before[k] for k, v in values.items()
+                          if current[k] == v and before[k] != v}
+                if revert:
+                    self.desktop.write(revert)
+
+            rollback.callback(undo)
+            self.desktop.write(values)
+
+    def _publish(self, old, new, rollback):
+        previous = read(self.marker)
+        if (json.loads(previous) if previous is not None else None) != old:
+            raise RuntimeError("桌面恢复记录已改变，已停止操作")
+        change_file(self.marker, previous, json.dumps(new, indent=2), rollback)
+
+    def deploy(self, old, new, changes, links, values, *, stage=None):
+        """在同一把锁内切换资源、入口和设置。最后才原子发布已应用的选择。"""
         with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-backup-") as tmp:
+            backup = Path(tmp) / "previous"
+            legacy = old and old["version"] != INTEGRATION_VERSION
             with ExitStack() as rollback:
-                if new is not None and new != self.runtime:
-                    move_into_place(new, self.runtime, Path(tmp), rollback)
+                if legacy:
+                    # 旧版自动安装目录还含可执行文件，不能按个人资源处理。
+                    move(self.runtime, backup, rollback)
+                if not old or legacy:
+                    move(stage, self.runtime, rollback)
+                elif stage is not None:
+                    # 不移动现有记录。读者在整个切换期间始终能读取上一次选择。
+                    backup.mkdir()
+                    if (self.runtime / "themes").exists():
+                        move(self.runtime / "themes", backup / "themes", rollback)
+                    if (stage / "themes").exists():
+                        move(stage / "themes", self.runtime / "themes", rollback)
                 for path, source, target in links:
-                    if source:
-                        path.unlink()
-                        rollback.callback(path.symlink_to, source, target_is_directory=True)
                     if target:
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        path.symlink_to(target, target_is_directory=True)
-                        rollback.callback(path.unlink)
+                        change_link(path, source, target, rollback)
                 self._write_preferences(changes, values, rollback)
+                for path, source, target in links:
+                    if not target:
+                        change_link(path, source, target, rollback)
                 if new is None:
-                    move_into_place(None, self.runtime, Path(tmp), rollback)
+                    if self.state() != old:
+                        raise RuntimeError("桌面恢复记录已改变，已停止操作")
+                    move(self.runtime, backup, rollback)
+                else:
+                    self._publish(None if legacy else old, new, rollback)
                 rollback.pop_all()
-            theme_cache.put(Path(tmp) / "previous", previous_resources)
+            if old and not legacy and backup.exists():
+                theme_cache.put(backup, old.get("resources"))
 
     def _configure(self, old, style, auto, values, *, extra_changes=()):
         validate(BUNDLE, style)
@@ -272,7 +366,7 @@ class DesktopIntegration:
                     before=old["before"] if old else self.desktop.explicit(),
                     last=(old["last"] if old else {}) | values, auto=auto,
                     css_existed=old["css_existed"] if old else False, block=self.css_block(style),
-                    style=style, themes=names)
+                    style=style, selection=CATALOG.selection(style), themes=names)
         changes, links = self.plan(old, data)
         changes.extend(extra_changes)
         key = None
@@ -284,8 +378,7 @@ class DesktopIntegration:
             if old and old["style"] == style and old.get("resources") == theme_cache.stamp(key, old["files"]):
                 # 已在锁内核对当前文件。切换配色只需随桌面设置一起更新恢复记录。
                 data.update(files=old["files"], resources=old["resources"])
-                changes.append((self.marker, read(self.marker), json.dumps(data, indent=2)))
-                self.deploy(self.runtime, changes, links, values)
+                self.deploy(old, data, changes, links, values)
                 return
 
         self.data.mkdir(parents=True, exist_ok=True)
@@ -305,12 +398,13 @@ class DesktopIntegration:
                             prepare_theme(BUNDLE, stage, tone, dark, style)
                     data["files"] = manifest(stage)
                     data["resources"] = theme_cache.stamp(key, data["files"])
-            write(stage / MARKER, json.dumps(data, indent=2))
-            self.deploy(stage, changes, links, values, previous_resources=old and old.get("resources"))
+            self.deploy(old, data, changes, links, values, stage=stage)
             rollback.pop_all()
 
     def _checked_state(self):
         old = self.state()
+        if not old and self.runtime.exists():
+            raise RuntimeError(f"已有未受管理的目录，已保留 {self.runtime}")
         if old and manifest(self.runtime) != old["files"]:
             raise RuntimeError("集成目录中的文件有本地修改，已停止操作以保留改动")
         return old
@@ -326,7 +420,7 @@ class DesktopIntegration:
             if scheme not in SCHEMES:
                 raise ValueError("无法识别外观模式")
             if style is None:
-                style = selected_style(current["gtk-theme"])
+                style = applied_style(old, current, catalog=CATALOG) or CATALOG.default
             target = theme_name(accent, scheme == "prefer-dark", style)
             values = {"gtk-theme": target}
             for key, value in (("accent-color", accent), ("color-scheme", scheme)):
@@ -353,52 +447,60 @@ class DesktopIntegration:
             current = self.desktop.current()
             values = {k: old["before"][k] for k, v in old["last"].items()
                       if current[k] == v or (k == "gtk-theme" and current[k] in old["themes"])}
-            self.deploy(None, changes, links, values, previous_resources=old.get("resources"))
+            self.deploy(old, None, changes, links, values)
             return True
 
-    def sync(self):
+    def sync(self, *, automatic=False):
         with self.lock():
             old = self.state()
             if not old or self.desktop.high_contrast:
                 return False
+            if automatic and (not old["auto"] or not self.autostart.is_file()
+                              or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))):
+                return False
             now = self.desktop.current()
-            managed = old["themes"]
+            name = now["gtk-theme"]
+            if name not in old["themes"]:
+                return False
             catalog = CATALOG
-            entry = catalog.identify(now["gtk-theme"])
-            if not entry and now["gtk-theme"].startswith("ThemeBridge-user-"):
+            if name.startswith("ThemeBridge-user-"):
                 # 监听进程可能比刚导入的主题更早启动。
                 catalog = load_themes(BUILTINS, theme_folder())
-                entry = catalog.identify(now["gtk-theme"])
-            if entry is None or now["gtk-theme"] not in managed:
+            style = applied_style(old, now, catalog=catalog)
+            if name != old["last"]["gtk-theme"]:
+                # 仅对显式换到受管链接的旧版多入口部署接受外部变体选择。
+                entry = catalog.identify(name)
+                style = entry[0] if entry else None
+            if not style:
                 return False
-            target = catalog.theme_name(now["accent-color"], now["color-scheme"] == "prefer-dark", entry[0])
-            if target not in managed:
+            target = catalog.theme_name(now["accent-color"], now["color-scheme"] == "prefer-dark", style)
+            if target not in old["themes"]:
                 return False
+            bundle = Path(old["bundle"])
+            for item in {name, target}:
+                check_link(self.data / "themes" / item, theme_path(bundle, self.runtime, item))
             link = self.data / "themes" / target
-            source = theme_path(Path(old["bundle"]), self.runtime, target)
-            if not link.is_symlink() or link.readlink() != source:
-                raise RuntimeError("主题链接已改变，暂停同步")
             if not all((link / toolkit / "gtk.css").is_file() for toolkit in ("gtk-3.0", "gtk-4.0")):
                 raise RuntimeError("主题文件不完整，暂停同步")
-            # 其他工具也能在已部署的变体之间切换，GTK 4 的用户导入须一起切换。
-            new = old
-            changes = []
-            if entry[0] != old["style"]:
-                sheet = overlay_path(Path(old["bundle"]), self.runtime, catalog, entry[0])
+            new = dict(old, last=old["last"] | {"gtk-theme": target})
+            if style != old["style"] or "selection" not in old:
+                sheet = overlay_path(bundle, self.runtime, catalog, style)
                 if not sheet.is_file() or not sheet.stat().st_size:
                     raise RuntimeError("主题文件不完整，暂停同步")
-                new = dict(old, style=entry[0], block=overlay_block(sheet))
-                record = read(self.marker)
-                if not record or json.loads(record) != old:
-                    raise RuntimeError("桌面恢复记录已改变，暂停同步")
-                changes.append((self.marker, record, json.dumps(new, indent=2)))
-            # 旧版已应用的主题即使配色未变，也可能仍有独立引擎的导入。
-            path, before, after = self._css_change(old, new)
-            values = {"gtk-theme": target} if now["gtk-theme"] != target else {}
-            if not values and not changes and before == after:
+                selection = catalog.selection(style)
+                if style not in BUILTINS.styles:
+                    profile = read(link / "themebridge.json")
+                    if not profile or json.loads(profile) != selection["profile"]:
+                        raise RuntimeError("个人主题已更改或不可用，请重新应用")
+                new.update(style=style, selection=selection, block=overlay_block(sheet))
+            # 配色未变时也修复旧的独立引擎导入。
+            change = self._css_change(old, new)
+            values = {"gtk-theme": target} if name != target else {}
+            if not values and new == old and change[1] == change[2]:
                 return False
-            changes.append((path, before, after))
             with ExitStack() as rollback:
-                self._write_preferences(changes, values, rollback)
+                self._write_preferences([change], values, rollback)
+                if new != old:
+                    self._publish(old, new, rollback)
                 rollback.pop_all()
             return True

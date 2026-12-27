@@ -26,18 +26,27 @@ class PreviewTests(unittest.TestCase):
     def test_cli_preview_respects_existing_choice_and_explicit_override(self):
         from themebridge import cli
 
-        for name, override, expected in (
-                ("Adwaita", None, "standard"),
-                ("ThemeBridge-user-missing-one-green", None, "standard"),
-                ("ThemeBridge-standard-green", None, "standard"),
-                ("ThemeBridge-soft-green", None, "soft"),
-                ("ThemeBridge-green", None, "enhanced"),
-                ("ThemeBridge-green", "standard", "standard")):
+        # 单独改 GNOME 的主题名不能发布选择。旧记录仍可用于默认预览。
+        soft = {"style": "soft", "themes": ["ThemeBridge-soft-green"]}
+        selected = dict(soft, selection=cli.CATALOG.selection("enhanced"))
+        for name, state, override, expected in (
+                ("Adwaita", None, None, "standard"),
+                ("ThemeBridge-user-missing-one-green", None, None, "standard"),
+                ("ThemeBridge-soft-green", None, None, "standard"),
+                ("ThemeBridge-soft-green", soft, None, "soft"),
+                ("ThemeBridge-green", selected, None, "enhanced"),
+                ("Adwaita", selected, None, "enhanced"),
+                ("ThemeBridge-green", selected, "standard", "standard")):
             args = ["themebridge", "preview", "gtk4", "--scheme", "prefer-dark"]
             if override:
                 args.extend(("--style", override))
             with (self.subTest(name=name, override=override), patch.object(sys, "argv", args),
-                  patch.object(cli, "Desktop") as desktop, patch.object(self.preview, "launch") as launch):
+                  patch.object(cli, "DesktopIntegration") as integration, patch.object(cli, "Desktop") as desktop,
+                  patch.object(self.preview, "launch") as launch):
+                integration.return_value.desktop = desktop.return_value
+                integration.return_value.integrated = state is not None
+                integration.return_value.legacy = False
+                integration.return_value.state.return_value = state
                 desktop.return_value.current.return_value = {
                     "gtk-theme": name, "accent-color": "green", "color-scheme": "default"}
                 launch.return_value.wait.return_value = 0

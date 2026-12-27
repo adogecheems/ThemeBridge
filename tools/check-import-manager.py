@@ -341,7 +341,8 @@ def run():
         desktop.write({"gtk-theme": initial["gtk-theme"]})
         desktop.a11y.set_boolean("high-contrast", False)
         wait_for(lambda: win.apply_button.get_sensitive())
-        assert win.active.get_subtitle() == "未应用" and not warning.get_revealed()
+        assert "海港 晨潮" in win.active.get_subtitle() and not warning.get_revealed()
+        assert "GTK 同步已暂停" in win.active.get_subtitle()
         check.assert_called_once()
     win.set_default_size(930, 730)
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)
@@ -369,23 +370,35 @@ def run():
     assert button.get_active() and win.style_label.get_label() == "潮汐 <&> 单色"
     win.reset.emit("clicked")
     assert win.style_id == "standard" and not win.dirty and initial == desktop.explicit()
-    # 升级后仍按部署时的 GTK 名称识别旧选择。撤销草稿应回到该选择。
+    # 单独设置 GTK 主题名不会发布新选择。旧记录仍可按已保存的风格撤销草稿。
     desktop.write({"gtk-theme": "ThemeBridge-pink"})
+    wait_for(lambda: "ThemeBridge-pink" in win.gnome.get_subtitle())
+    assert win.style_id == "standard" and not store.integrated
+    desktop.write(initial)
+    store.apply("pink", style="enhanced", auto=False)
+    record = store.state()
+    del record["selection"]
+    store.marker.write_text(json.dumps(record))
+    app.activate()
     wait_for(lambda: win.style_id == "enhanced")
     assert win.style_label.get_label() == "Adwaita 染色" and not win.dirty
     library.select("standard")
     assert win.dirty
     win.reset.emit("clicked")
     assert win.style_id == "enhanced" and not win.dirty
+    store.restore()
     desktop.write({"gtk-theme": "ThemeBridge-user-missing-one-pink"})
     wait_for(lambda: win.style_id == "standard")
     assert not win.dirty and desktop.current()["gtk-theme"] == "ThemeBridge-user-missing-one-pink"
-    # A second process can import and select a new family while the window is open.
+    # 子进程发布新主题。内存后端不能跨进程共享，手动送达对应的设置变更。
     subprocess.run([ROOT / "bin/themebridge", "import", paper], check=True)
+    subprocess.run([ROOT / "bin/themebridge", "apply", "--style", "user-paper-reading",
+                    "--accent", "pink", "--no-sync"], check=True)
     desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
     wait_for(lambda: win.style_id == "user-paper-reading")
     assert library.name == "纸墨" and win.palette.get_visible() and not win.dirty
     snapshot()
+    store.restore()
     desktop.write(initial)
     wait_for(lambda: win.style_id == "standard")
     win.close()

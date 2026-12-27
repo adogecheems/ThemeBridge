@@ -76,6 +76,10 @@ build/package/usr/bin/themebridge styles
 
 构建完成后，可用 `python3 -m unittest discover -s tests -p test_build.py -v` 在临时目录中测试缺少风格文件、GTK 参数不匹配等情况。
 
+### 已应用变体与预览草稿
+
+在图形会话中运行 `python3 tools/check-transitions.py`，或使用 `GDK_BACKEND=x11 xvfb-run -a python3 tools/check-transitions.py`。脚本使用独立用户目录和 GSettings 键文件，重复从标准切到柔和、染色、标准、海港晨潮、标准。每次对照管理器、命令行、引擎加载结果与首次应用前的设置。随后在另一个进程中应用个人主题，复测取消确认、清缓存、外部改色、切换明暗、保留草稿与恢复。
+
 ### 导入主题的验证
 
 只读检查和解析单测可在构建前运行。命令从标准输入读取主题，输出[湖畔的继承结果](../docs/theme-definition.md)。导入版本 1 文件时会拒绝并保留原件。

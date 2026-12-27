@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One source of GNOME preferences for the CLI, desktop app and sync process."""
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -49,8 +50,12 @@ def import_theme(path):
     return first
 
 
+def read_themes():
+    return load_themes(BUILTINS, theme_folder())
+
+
 def reload_themes():
-    CATALOG.refresh(load_themes(BUILTINS, theme_folder()))
+    CATALOG.refresh(read_themes())
 
 
 def supports_imports(bundle):
@@ -103,9 +108,48 @@ def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
     return target
 
 
-def selected_style(gtk_theme):
-    entry = CATALOG.identify(gtk_theme)
-    return entry[0] if entry else CATALOG.default
+def applied_style(state, current, *, catalog=CATALOG):
+    """读取已发布且仍能在主题库中选择的变体。外部 GTK 选择只影响同步。"""
+    if not state:
+        return None
+    if "selection" not in state:
+        # 旧部署保留已记录的选择。仅在没有标识时检查受管入口。
+        style = state.get("style")
+        if style is None and current["gtk-theme"] in state.get("themes", ()):
+            entry = catalog.identify(current["gtk-theme"])
+            return entry[0] if entry else None
+        return style if isinstance(style, str) and style in catalog.styles else None
+    selection = state["selection"]
+    if not isinstance(selection, dict):
+        return None
+    style = selection.get("style")
+    item = catalog.styles.get(style) if isinstance(style, str) else None
+    profile = selection.get("profile")
+    if (item and selection.get("theme") == item["theme_id"]
+            and selection.get("variant") == item["variant_id"]
+            and isinstance(profile, dict) and profile.get("style") == style):
+        return style
+    return None
+
+
+@dataclass(frozen=True)
+class AppliedTheme:
+    """已应用选择与当前 GTK 请求可以不同，后者只决定是否同步。"""
+    style: str | None = None
+    name: str = ""
+    gtk_managed: bool = False
+
+    @property
+    def preview_style(self):
+        return self.style or CATALOG.default
+
+
+def applied_theme(state, current, *, catalog=CATALOG):
+    style = applied_style(state, current, catalog=catalog)
+    if not state:
+        return AppliedTheme()
+    name = catalog.styles[style]["name"] if style else "主题库中缺少已应用的变体"
+    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"])
 
 
 def components(bundle, accent, dark, style=CATALOG.default):

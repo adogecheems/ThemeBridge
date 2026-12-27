@@ -53,7 +53,7 @@ python3 tools/build.py --check
 
 ## 检查主题是否生效
 
-打开管理器、应用主题或进入“桌面集成”时，管理器会在后台检查当前已应用的 ThemeBridge 主题。未应用的预览草稿不参与检查。只有确认主题加载异常时，窗口顶部才显示提示。点击“查看详情”可了解哪些引擎受到影响及原因。修复后点击“重新检查”，问题解决后提示会消失。
+打开管理器、应用主题或进入“桌面集成”时，管理器会在后台检查当前已应用的 ThemeBridge 主题。“桌面集成”和 `status` 会单独列出上次成功应用的主题与变体。浏览主题、打开预览、取消确认或应用失败时，这项记录都保持不变。只有确认主题加载异常时，窗口顶部才显示提示。点击“查看详情”可了解哪些引擎受到影响及原因。修复后点击“重新检查”，问题解决后提示会消失。
 
 例如，已应用“海港 晨潮”时，如果个人主题的 `themebridge.json` 缺失或版本不受支持，Qt 会回退到“Adwaita 标准”。文件缺失时，如有备份，请将原文件还原到对应的主题目录。版本不受支持时，请导入版本 2 的主题并重新应用。检查不会改写主题文件或桌面设置。
 
@@ -109,7 +109,7 @@ python3 tools/build.py --check
 ./bin/themebridge restore
 ```
 
-用 `styles` 列出变体标识。`preview` 和 `apply` 省略 `--style` 时沿用当前可用的 ThemeBridge 变体，无法识别当前选择时使用“Adwaita 标准”。省略颜色或模式时沿用 GNOME 当前值。预览目标包括 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。给 `apply` 传入 `--no-sync` 可关闭 GTK 自动同步。使用 `./bin/themebridge --help` 查看命令。
+用 `styles` 列出变体标识。`preview` 和 `apply` 省略 `--style` 时沿用上次成功应用且仍在主题库中的变体。没有可用记录时使用“Adwaita 标准”。如果在其他工具中换成了外部 GTK 主题，ThemeBridge 会保留上次选择和恢复记录，暂停 GTK 同步。再次执行 `apply` 会重新启用所选主题。省略颜色或模式时沿用 GNOME 当前值。预览目标包括 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。给 `apply` 传入 `--no-sync` 可关闭 GTK 自动同步。使用 `./bin/themebridge --help` 查看命令。
 
 ### 迁移旧版自动安装的副本
 
@@ -129,13 +129,13 @@ python3 tools/build.py --check
 
 | 位置 | 用途 |
 | --- | --- |
-| `~/.local/share/themebridge/` | 桌面集成记录 `.themebridge-integration.json` 和所选个人变体的生成资源 |
+| `~/.local/share/themebridge/` | 桌面集成记录 `.themebridge-integration.json`，包括已应用选择、绘制参数、恢复信息，以及独立存放的个人变体资源 |
 | `~/.local/share/themes/ThemeBridge-*` | 指向当前程序的内置主题或已生成个人主题的链接 |
 | `~/.config/themebridge/themes/` | 导入的个人主题配置，恢复桌面设置后仍保留 |
 | `~/.config/gtk-4.0/gtk.css` | 为 libadwaita 应用导入所选变体的样式，标准沿用原生绘制 |
 | `~/.config/environment.d/99-themebridge.conf` | Qt Widgets 与 Qt Quick 共用的样式键 `ThemeBridgeQt` 和插件搜索路径 |
 | `~/.config/autostart/themebridge-sync.desktop` | 启用同步时在 GNOME 登录后监听设置 |
-| `~/.cache/themebridge/` | 避免并发部署或重复启动的锁文件，`variants/` 缓存最近切走的个人变体 |
+| `~/.cache/themebridge/` | 与旧版互斥的锁文件，`variants/` 缓存最近切走的个人变体 |
 | `org.gnome.desktop.interface` | 按需设置 gtk-theme、accent-color、color-scheme |
 
 显式指定其他样式的应用、自绘控件、部分沙箱程序和 Qt 5 Quick 可能保留各自的外观。当前版本未接管系统登录脚本或覆盖应用自定义启动参数。
@@ -173,6 +173,7 @@ tools/check-import-qt.sh
 python3 tools/check-import-manager.py
 python3 tools/check-thumbnails.py
 python3 tools/check-manager.py
+python3 tools/check-transitions.py
 tools/check-runtime.sh
 tools/check-visual.sh --reading --output build/reading
 ```

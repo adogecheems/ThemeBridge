@@ -8,7 +8,7 @@ from gi.repository import GLib
 
 from . import __version__, capabilities
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
-                   STYLES, import_theme, selected_style)
+                   STYLES, applied_theme, import_theme)
 from .diagnostics import diagnose
 from .engines import ENGINES
 from .integration import DesktopIntegration
@@ -90,9 +90,14 @@ def main():
             return 0
         app = DesktopIntegration(Desktop())
         current = app.desktop.current()
+        if args.command == "status" or (args.command == "preview" and args.style is None):
+            state = app.state() if app.integrated and not app.legacy else None
+            applied = applied_theme(state, current)
         if args.command == "status":
             print("GNOME", current["accent-color"], current["color-scheme"])
-            entry = CATALOG.identify(current["gtk-theme"])
+            print("已应用　" + (applied.name or "无"))
+            if state and not applied.gtk_managed:
+                print("当前使用其他 GTK 主题，GTK 同步已暂停")
             print("主题诊断（独立进程，按当前桌面设置检查）")
             print(diagnose(current, app.desktop.high_contrast))
             print("GTK", current["gtk-theme"])
@@ -103,7 +108,7 @@ def main():
             else:
                 print("桌面集成", "已配置" if app.integrated else "未配置")
             print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
-            validate(BUNDLE, entry[0] if entry else None)
+            validate(BUNDLE, applied.style)
             print("本地引擎", "、".join(ENGINES))
             print("主题包检查通过", BUNDLE)
         elif args.command == "preview":
@@ -111,7 +116,7 @@ def main():
             return launch(BUNDLE, args.framework,
                           args.accent or current["accent-color"],
                           (args.scheme or current["color-scheme"]) == "prefer-dark",
-                          args.style or selected_style(current["gtk-theme"])).wait()
+                          args.style or applied.preview_style).wait()
         elif args.command == "apply":
             relogin = app.paths_changed
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
