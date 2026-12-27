@@ -24,7 +24,7 @@
       "drawingStyle": "relaxed",
       "name": "柔和",
       "description": "控件更宽松，边角更圆润，工具栏和侧栏带有淡淡的强调色。",
-      "metrics": {"radius": 12, "controlHeight": 40},
+      "metrics": {"radius": 12, "cardRadius": 12, "controlHeight": 40},
       "mix": {"surface": 4, "hover": 7, "selected": 25, "selectedHover": 32, "selectedText": 0}
     },
     "enhanced": {

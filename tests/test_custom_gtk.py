@@ -22,9 +22,29 @@ class GtkProfileTests(unittest.TestCase):
         profile = catalog.profiles[catalog.default]
         css = render_tokens(profile)
         self.assertNotIn("--accent-bg-color:", css)
-        for mode, palette in profile["palette"].items():
-            self.assertIn(f"(prefers-contrast: no-preference) and (prefers-color-scheme: {mode})", css)
-            self.assertIn(f"--window-bg-color: {palette['window']};", css)
+        self.assertNotIn("--window-bg-color:", css)
+        self.assertNotIn("@import", css)
+        self.assertIn("tb_profile_loaded", css)
+        for variant in ("soft", "enhanced"):
+            overlay = render_tokens(catalog.profiles[variant])
+            self.assertIn('url("surfaces.css")', overlay)
+            self.assertNotIn('url("profile.css")', overlay)
+            self.assertNotIn("--window-bg-color:", overlay)
+
+    def test_native_drawing_accepts_individual_overrides(self):
+        catalog = load_catalog(ROOT)
+        data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+        data["palette"]["dark"]["window"] = "#010101"
+        data["palette"]["light"]["button"] = "#abc123"
+        for item in data["variants"].values():
+            item["name"] += "副本"
+        style = register(catalog, {**data, "name": "原生日夜", "id": "native-copy"})
+        css = render_tokens(catalog.profiles[style])
+        self.assertIn("background-color: #abc123", css)
+        self.assertIn("--window-bg-color: #010101;", css)
+        self.assertNotIn("--window-fg-color:", css)
+        self.assertNotIn("--view-bg-color:", css)
+        self.assertEqual(css.count("prefers-contrast: no-preference"), 2)
 
     def test_system_accent_replaces_fixed_profile_without_changing_template(self):
         catalog = load_catalog(ROOT)

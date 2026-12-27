@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import shutil
 
-from .capabilities import drawing_style
+from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
@@ -18,11 +18,15 @@ def _colors(palette):
     for key, role in (("window", "window"), ("dialog", "window"), ("view", "view"),
                       ("card", "base"), ("popover", "base"), ("headerbar", "base"),
                       ("sidebar", "window"), ("secondary_sidebar", "window")):
-        colors[key + "_bg_color"] = palette[role]
-        colors[key + "_fg_color"] = palette["text"]
-    colors["sidebar_backdrop_color"] = palette["window"]
-    colors["sidebar_border_color"] = palette["border"]
-    colors["headerbar_border_color"] = palette["border"]
+        if role in palette:
+            colors[key + "_bg_color"] = palette[role]
+        if "text" in palette:
+            colors[key + "_fg_color"] = palette["text"]
+    if "window" in palette:
+        colors["sidebar_backdrop_color"] = palette["window"]
+    if "border" in palette:
+        colors["sidebar_border_color"] = palette["border"]
+        colors["headerbar_border_color"] = palette["border"]
     if "accent" in palette:
         colors.update(accent_bg_color=palette["accent"], accent_color=palette["ink"])
     return colors
@@ -30,6 +34,59 @@ def _colors(palette):
 
 def _named(colors):
     return "".join(f"@define-color {name} {value};\n" for name, value in colors.items())
+
+
+# 原生模板中这些参考值代表“随系统”。逐字段比较，以便个人色板只覆盖改变的角色。
+_NATIVE_COLORS = (
+    dict(window="#fafafb", base="#ffffff", view="#ffffff", text="#2e2e32",
+         muted="#606066", button="#e6e6e7", border="#dddddd"),
+    dict(window="#222226", base="#2e2e32", view="#1d1d20", text="#f5f5f6",
+         muted="#c2c2c6", button="#38383b", border="#434346"),
+)
+
+
+def native_colors(palette, dark):
+    defaults = _NATIVE_COLORS[dark]
+    return {key: color for key, color in palette.items() if color.lower() != defaults.get(key)}
+
+
+OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
+
+
+def overlay_sheets(profile):
+    """静态文件名只由引擎提供，不接受主题内的路径。"""
+    drawing = drawing_style(profile)
+    if drawing not in NATIVE_DRAWINGS:
+        return ("profile.css",)
+    sheets = []
+    if profile["mix"]["surface"]:
+        sheets.append("surfaces.css")
+    if drawing in ("relaxed", "tinted"):
+        sheets.append(drawing + ".css")
+    return tuple(sheets)
+
+
+def _native_palette(palette, dark):
+    changed = native_colors(palette, dark)
+    if not changed:
+        return ""
+    # 调色仅作用于明确修改的角色，不能把参考色板整个盖到系统上。
+    names = _colors(changed)
+    if "border" in changed:
+        names["border_color"] = changed["border"]
+    css = _named(names)
+    if names:
+        variables = "".join(f"  --{key.replace('_', '-')}: {value};\n" for key, value in names.items())
+        css += ":root {\n" + variables + "}\n"
+    if "button" in changed:
+        css += """box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
+grid:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
+box:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled)"""
+        css += " { background-color: " + changed["button"] + "; }\n"
+    if "muted" in changed:
+        css += "label.dim-label { opacity: 1; color: " + changed["muted"] + "; }\n"
+    return css
 
 
 def render_tokens(profile: dict) -> str:
@@ -44,9 +101,18 @@ def render_tokens(profile: dict) -> str:
     if drawing in _SEARCH_INSET:
         tokens.append("  --tb-search-bg: color-mix(in srgb, currentColor 10%, transparent);")
         tokens.append(f"  --tb-search-inset: {_SEARCH_INSET[drawing]}px;")
-    css = ":root {\n" + "\n".join(tokens) + "\n}\n"
+    css = "".join(f'@import url("{name}");\n' for name in overlay_sheets(profile))
+    # 无视觉副作用的加载标记，可以区分原生继承和文件未加载。
+    css += "@define-color tb_profile_loaded #010203;\n"
+    css += ":root {\n" + "\n".join(tokens) + "\n}\n"
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
+        if drawing in NATIVE_DRAWINGS:
+            overrides = _native_palette(palette, scheme == "dark")
+            if overrides:
+                css += f"@media (prefers-contrast: no-preference) and (prefers-color-scheme: {scheme}) {{\n"
+                css += overrides + "}\n"
+            continue
         colors = _colors(palette)
         css += f"@media (prefers-contrast: no-preference) and (prefers-color-scheme: {scheme}) {{\n"
         css += _named(colors) + ":root {\n"
@@ -61,7 +127,8 @@ def render_overlay(source: Path, target: Path, profile: dict):
     """A libadwaita thumbnail only needs the overlay and its profile variables."""
     css = target / "gtk-4.0"
     css.mkdir()
-    shutil.copyfile(source / "gtk-4.0/accent-widgets.css", css / "accent-widgets.css")
+    for name in ("accent-widgets.css", *overlay_sheets(profile)):
+        shutil.copyfile(source / "gtk-4.0" / name, css / name)
     (css / "tokens.css").write_text(render_tokens(profile))
 
 

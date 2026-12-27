@@ -20,6 +20,7 @@ class IntegrationTests(unittest.TestCase):
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import APP_ID, core, integration
+        from themebridge.custom_gtk import OVERLAY_TEMPLATES
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
@@ -50,7 +51,8 @@ class IntegrationTests(unittest.TestCase):
                 self.put(path)
             for framework in ("gtk3", "gtk4"):
                 self.put(files[framework].parent / "gtk-dark.css")
-            for name in ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css"):
+            for name in ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css",
+                         *OVERLAY_TEMPLATES):
                 self.put(files["gtk4"].parent / name)
 
     @staticmethod

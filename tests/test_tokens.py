@@ -107,7 +107,7 @@ class TokenTests(unittest.TestCase):
             self.assertIn(f"--window-bg-color: {color};", css)
         self.assertNotIn("--accent-bg-color:", css)
         for key in (catalog.default, style):
-            entry = cpp.split('{"' + key + '", ', 1)[1].split('\n    {"', 1)[0]
+            entry = cpp.split("Style styles[] = {")[1].split('{"' + key + '", ', 1)[1].split('\n    {"', 1)[0]
             for mode in ("light", "dark"):
                 palette = catalog.profiles[key]["palette"][mode]
                 roles = ("window", "base", "view", "text", "muted", "button", "border")

@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
-from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
+from themebridge.custom_gtk import OVERLAY_TEMPLATES, gtk3_overrides, render_gtk3, render_tokens
 from themebridge.engines import QT_PLUGINS
 from tools import tokens
 
@@ -146,7 +146,7 @@ def verify(out):
                     if name.startswith("gtk-3.0/") and not content.endswith(
                             gtk3_overrides(profile, dark or name.endswith("gtk-dark.css"))):
                         raise SystemExit(f"GTK 3 风格参数不符 {theme / name}")
-                for name in ("gtk.css", "gtk-dark.css", "libadwaita.css", "accent-widgets.css"):
+                for name in ("gtk.css", "gtk-dark.css", "libadwaita.css", "accent-widgets.css", *OVERLAY_TEMPLATES):
                     if not (theme / "gtk-4.0" / name).stat().st_size:
                         raise SystemExit(f"GTK 4 样式表为空 {theme / 'gtk-4.0' / name}")
     print(f"已检查 {len(catalog.themes)} 个 GTK 主题、Qt 5/6 Widgets 和 Qt 6 Quick。")
