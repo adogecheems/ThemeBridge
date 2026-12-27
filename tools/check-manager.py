@@ -140,6 +140,10 @@ def run():
     flush("library")
     check_window_controls(win, flush)
 
+    def row_height():
+        return win.library.next.measure(Gtk.Orientation.VERTICAL, -1).minimum
+
+    standard_height = row_height()
     name = app.get_application_id()
     assert win.logo.get_icon_name() == name and win.logo.get_pixel_size() == 28
     assert (win.get_icon_name() or Gtk.Window.get_default_icon_name()) == name
@@ -384,6 +388,7 @@ def run():
     dialog.close()
     flush()
     assert initial == settings.explicit() and not win.store.integrated
+    assert row_height() == standard_height and not win.store.css.exists()
     settings.a11y.set_boolean("high-contrast", True)
     if gtk_settings.find_property("gtk-interface-contrast"):
         gtk_settings.set_property("gtk-interface-contrast", Gtk.InterfaceContrast.MORE)
@@ -396,6 +401,16 @@ def run():
     settings.a11y.set_boolean("high-contrast", False)
     if gtk_settings.find_property("gtk-interface-contrast"):
         gtk_settings.reset_property("gtk-interface-contrast")
+    flush()
+
+    # 部署失败时保留原窗口样式和未应用的选择。
+    with patch.object(win.store, "apply", side_effect=RuntimeError("测试应用失败")), \
+            patch.object(app, "reload_user_css") as refresh:
+        win.commit(False)
+        refresh.assert_not_called()
+    assert win.dirty and win.style_id == "soft" and row_height() == standard_height
+    assert win.get_visible_dialog().get_body() == "测试应用失败"
+    win.get_visible_dialog().close()
     flush()
 
     def confirm():
@@ -414,6 +429,7 @@ def run():
         confirm()
         start.assert_called_once_with(win.store)
     assert win.store.integrated and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
+    assert win.stack.get_visible_child_name() == "0" and row_height() == standard_height + 6
     check_menu()
     assert f'Exec="{win.store.executable}" watch' in win.store.autostart.read_text()
     if shutil.which("desktop-file-validate"):
@@ -441,10 +457,13 @@ def run():
     assert "卸载" not in win.get_visible_dialog().get_body()
     confirm()
     assert initial == settings.explicit() and not win.store.integrated
+    assert win.stack.get_visible_child_name() == "3" and not win.store.css.exists()
     check_menu()
     assert not win.restore_button.get_visible()
     assert app.get_active_window() == win and win.get_visible()
     win.go_to(0)
+    flush()
+    assert row_height() == standard_height
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
