@@ -14,7 +14,7 @@ namespace {
 using namespace ThemeBridgeRules;
 
 // QJsonDocument 会合并重复键，也会把 1.0、1e0 转成与整数 1 相同的值。
-// 仅在 JSON 解析成功后核对这两类原始记号。版本 1 只允许对象和标量。
+// 仅在 JSON 解析成功后核对这两类原始记号。部署配置只允许对象和标量。
 QString checkTokens(const QByteArray &data, QString &field)
 {
     static const QRegularExpression token(
@@ -72,11 +72,49 @@ bool validStyle(const QString &style)
     return false;
 }
 
+QString validateControls(QJsonValue value, Style &candidate)
+{
+    // 个人主题缺省时使用自己的共享色板，不能沿用内置标准的控件覆盖。
+    candidate.light.buttonBackground = candidate.dark.buttonBackground = -1;
+    if (value.isUndefined())
+        return {};
+    QString path = QStringLiteral("controls");
+    for (const char *key : {"button", "background"}) {
+        if (!value.isObject())
+            return path;
+        auto object = value.toObject();
+        value = object.take(key);
+        if (value.isUndefined())
+            return path + '.' + key;
+        if (!object.isEmpty())
+            return path + '.' + object.constBegin().key();
+        path = path + '.' + key;
+    }
+    if (!value.isObject())
+        return path;
+    static const QRegularExpression color(rgb);
+    auto background = value.toObject();
+    for (auto mode : modes) {
+        const auto entry = background.take(mode);
+        if (entry.isUndefined())
+            continue;
+        const auto text = entry.toString();
+        if (!color.match(text).hasMatch())
+            return path + '.' + mode;
+        auto &scheme = QLatin1String(mode) == QLatin1String("dark") ? candidate.dark : candidate.light;
+        scheme.buttonBackground = text.mid(1).toInt(nullptr, 16);
+    }
+    return background.isEmpty() ? QString() : path + '.' + background.constBegin().key();
+}
+
 QString validateFields(QJsonObject obj, Style &candidate)
 {
     for (auto name : fields)
         if (!obj.contains(name))
             return name;
+    const auto controls = validateControls(obj.take("controls"), candidate);
+    if (!controls.isEmpty())
+        return controls;
     const auto palette = obj.take("palette");
     obj.remove("style");
     for (auto group : groups) {
@@ -171,9 +209,7 @@ QString ThemeBridgeProfile::load(const QString &gtkTheme, ThemeBridgeTokens::Sty
     const auto error = checkTokens(data, field);
     if (!error.isEmpty())
         return error;
-    // 早期的版本 1 配置未写入版本号。
-    const auto version = obj.take("version");
-    if (!version.isUndefined() && version.toInt() != ThemeBridgeRules::version) {
+    if (obj.take("version").toInt() != ThemeBridgeRules::version) {
         field = "version";
         return "unsupported-version";
     }
