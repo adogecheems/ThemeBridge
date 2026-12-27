@@ -251,7 +251,13 @@ int main(int argc, char **argv)
         const QColor view = QColor::fromRgb(colors.view);
         const bool tinted = QLatin1String(source.drawingStyle) == "tinted";
         const int windowTint = tinted ? 6 : QLatin1String(source.drawingStyle) == "relaxed" ? 2 : 0;
-        const QColor window = tint(windowBase, accent, windowTint);
+        // 以 GTK 实际绘制的 16 位通道高字节为准。
+        const auto channel = [=](double a, double b) {
+            return qRound((a + (b - a) * windowTint / 100.0) * 65535) >> 8;
+        };
+        const QColor window(channel(windowBase.redF(), accent.redF()),
+                            channel(windowBase.greenF(), accent.greenF()),
+                            channel(windowBase.blueF(), accent.blueF()));
         const QColor shade(0, 0, 6);
         const QColor normal = !windowTint ? QColor::fromRgb(colors.button)
                                           : dark ? tint(window, Qt::white, 10) : tint(window, shade, 8);
