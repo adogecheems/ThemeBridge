@@ -9,7 +9,7 @@ import gi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from themebridge.catalog import load_catalog
-from themebridge.custom_gtk import suggested_color
+from themebridge.capabilities import drawing_style
 
 api = sys.argv[1]
 gtk4 = api == "4"
@@ -90,17 +90,24 @@ def check(catalog, style, dark):
     pressed = Gtk.Button(label="C")
     append(pressed)
     pressed.set_state_flags(Gtk.StateFlags.ACTIVE, False)
-    for kind in ("navigation-sidebar", "boxed-list"):
-        items = Gtk.ListBox()
-        if gtk4:
-            items.add_css_class(kind)
-            items.append(Gtk.Label(label="D"))
-        else:
-            items.get_style_context().add_class(kind)
-            items.add(Gtk.Label(label="D"))
-        items.select_row(items.get_row_at_index(0))
-        append(items)
 
+    def add_lists(selected, state):
+        for kind in ("navigation-sidebar", "boxed-list"):
+            items = Gtk.ListBox()
+            label = Gtk.Label(label="D", height_request=40 if kind == "boxed-list" else -1)
+            if gtk4:
+                items.add_css_class(kind)
+                items.append(label)
+            else:
+                items.get_style_context().add_class(kind)
+                items.add(label)
+            append(items)
+            row = items.get_row_at_index(0)
+            if selected:
+                items.select_row(row)
+            row.set_state_flags(state, False)
+
+    add_lists(True, Gtk.StateFlags.NORMAL)
     for state in (Gtk.StateFlags.NORMAL, Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.ACTIVE):
         primary = Gtk.Button(label="E")
         if gtk4:
@@ -120,6 +127,27 @@ def check(catalog, style, dark):
             if hovering:
                 control.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
 
+    for checked, state in ((False, Gtk.StateFlags.PRELIGHT), (True, Gtk.StateFlags.PRELIGHT),
+                           (True, Gtk.StateFlags.ACTIVE | Gtk.StateFlags.PRELIGHT)):
+        toggle = Gtk.ToggleButton(label="T", active=checked)
+        append(toggle)
+        toggle.set_state_flags(state, False)
+        add_lists(checked, state)
+
+    joined = Gtk.Box(homogeneous=True)
+    if gtk4:
+        joined.add_css_class("linked")
+    else:
+        joined.get_style_context().add_class("linked")
+    for text in ("L", "R"):
+        (joined.append if gtk4 else joined.add)(Gtk.Button(label=text))
+    append(joined)
+
+    tabs = Gtk.Notebook()
+    for text in ("X", "Y"):
+        tabs.append_page(Gtk.Label(height_request=40), Gtk.Label(label=text))
+    append(tabs)
+
     controls = []
     if gtk4:
         # 挂接到窗口后才会创建最小化、最大化和关闭按钮。
@@ -135,18 +163,35 @@ def check(catalog, style, dark):
             append(row)
             controls.append((row, opacity))
 
+    header = Gtk.HeaderBar()
+    if gtk4:
+        header.add_css_class("titlebar")
+    else:
+        header.get_style_context().add_class("titlebar")
+    append(header)
     data, stride, channels, scale = snapshot(column)
     profile = catalog.profiles[style]
     palette = profile["palette"]["dark" if dark else "light"]
     fill = catalog.tokens["accents"]["teal"]["fill"]
     accent = bytes.fromhex(fill[1:])
-    suggested = bytes.fromhex(suggested_color(fill)[1:])
+    tinted = drawing_style(profile) == "tinted"
+    white = (255, 255, 255)
+    ink = white if dark else (0, 0, 6)
 
     def blend(base, color, amount):
-        return [a + (b - a) * amount for a, b in zip(base, color)]
+        # Cairo 先对透明层预乘，再与目标像素混合，逐层舍入。
+        alpha = round(amount * 65535) >> 8
+        return [(round(b * amount * 257) >> 8) + round(a * (255 - alpha) / 255)
+                for a, b in zip(base, color)]
 
     def mix(base, role):
-        return blend(base, accent, profile["mix"][role] / 100)
+        amount = profile["mix"][role] / 100
+        if role == "surface":
+            return [round(a + (b - a) * amount) for a, b in zip(base, accent)]
+        return blend(base, accent, amount)
+
+    def shade(base, alpha):
+        return blend(base, ink, alpha if dark else alpha * .8)
 
     def pixel(x, y):
         offset = (y * stride + x * channels) * scale
@@ -154,22 +199,21 @@ def check(catalog, style, dark):
 
     def sample(x, y, color):
         actual = pixel(x, y)
-        assert max(abs(a - b) for a, b in zip(actual, color)) <= 2, (name, x, y, actual, color)
+        assert max(abs(a - b) for a, b in zip(actual, color)) <= 1, (name, x, y, actual, color)
 
-    button, window, card, ink, view = (bytes.fromhex(palette[key][1:]) for key in
-                                       ("button", "window", "base", "text", "view"))
+    window, view, bar = (bytes.fromhex(palette[key][1:]) for key in ("window", "view", "base"))
     h = profile["metrics"]["controlHeight"]
-    # 导航行及行距共 h + 4，列表的上下内边距沿用各框架默认值。
-    navigation = h + 4 + (12 if gtk4 else 10)
-    # 有色工具栏应透过搜索框，普通输入框仍使用按钮底色。
-    search_bg = button
-    if style != "standard":
-        search_bg = blend(mix(window, "surface"), ink, .10)
-    white = (255, 255, 255)
-    expected = [(h, button), (h, search_bg), (h, blend(button, ink, .06)), (h, mix(window, "selected")),
-                (h, blend(button, ink, .22)),
-                (navigation, mix(mix(window, "surface"), "selected")), (h + 10, mix(card, "selected")),
-                (h, suggested), (h, blend(suggested, white, .10)), (h, blend(suggested, (0, 0, 6), .20))]
+    card = blend(window, white, .08) if dark else white
+    row_height = 50 if drawing_style(profile) == "relaxed" else 44
+    sidebar = (46, 46, 50) if dark else (235, 235, 237)
+    nav = mix(sidebar, "surface") if profile["mix"]["surface"] else window
+    # 36 像素导航行，底部间距 2，上下各留 6 和 4 像素。卡片里的标签高 40。
+    expected = [(h, shade(window, .10)), (h, shade(mix(window, "surface"), .10)),
+                (h, shade(window, .15)), (h, mix(window, "selected") if tinted else shade(window, .30)),
+                (h, shade(window, .30)),
+                (48, mix(nav, "selected") if tinted else shade(nav, .10)),
+                (row_height, mix(card, "selected")), (h, accent), (h, blend(accent, white, .10)),
+                (h, blend(accent, (0, 0, 6), .20))]
     y = 0
     for height, color in expected:
         # 避开圆角、文字和轮廓。允许透明叠加与分步混色的舍入差异。
@@ -179,7 +223,7 @@ def check(catalog, style, dark):
     # 以中心为准，分别核对滑块、关闭开关、开启开关的轨道和圆钮。
     for hovering in (False, True):
         active = blend(accent, white, .10) if hovering else accent
-        inactive = blend(window, ink, .20 if hovering else .15)
+        inactive = shade(window, .20 if hovering else .15)
         knob = white if hovering else blend(view, white, .80)
         sample(48, y + 17, active)
         sample(252, y + 17, inactive)
@@ -195,6 +239,29 @@ def check(catalog, style, dark):
         sample(160, y + 39, white)
         y += 52
 
+    # 未选悬停、选中悬停和选中按下。正文里的普通按钮仍保持原生交互色。
+    for toggle_opacity, nav_opacity, row_color, weight in (
+        (.15, .07, shade(card, .03), .12),
+        (.35, .13, mix(card, "selectedHover"), .38),
+        (.40, .19, blend(card, accent, .39), .46),
+    ):
+        sample(48, y + h // 2, blend(window, accent, weight) if tinted else shade(window, toggle_opacity))
+        y += h
+        sample(48, y + 24, blend(nav, accent, weight) if tinted else shade(nav, nav_opacity))
+        y += 48
+        sample(48, y + row_height // 2, blend(card, accent, weight) if tinted else row_color)
+        y += row_height
+
+    # 连体按钮和标签页不随柔和布局放大。标签页保留下划线和中性内容区。
+    sample(48, y + 17, shade(window, .10))
+    y += 34
+    tab_bar = mix(window, "surface") if tinted else window
+    sample(240, y + 18, tab_bar)
+    sample(14, y + 18, mix(tab_bar, "selected") if tinted else window)
+    sample(14, y + 36, accent)
+    sample(14, y + 60, view)
+    y += 79
+
     for row, opacity in controls:
         assert len(list(row)) == 3, name
         center = y + row.get_height() // 2
@@ -204,8 +271,10 @@ def check(catalog, style, dark):
             # 沿水平中线分别取外层留白和圆形内部的颜色，避开图标。
             x = round(bounds.get_x())
             sample(x + 2, center, window)
-            sample(x + 7, center, blend(window, ink, opacity))
+            sample(x + 7, center, shade(window, opacity))
         y += row.get_height()
+    sample(48, y + 23, mix(bar, "surface"))
+    y += 47
     assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
 
 
