@@ -772,10 +772,6 @@ class Manager(Adw.Application):
     def _queue_change(self, source, *_args):
         if self._pending_change is not None:
             return
-        win = self.get_active_window()
-        if win and win.busy:
-            # 成功与回滚回调都会读取最终设置，无需再排一次刷新。
-            return
         if source == self._monitor and self._css_version == self._deployment_version():
             return
 
@@ -808,6 +804,10 @@ class Manager(Adw.Application):
         return True
 
     def reload_user_css(self):
+        # 主线程马上会读取最新设置，合并之前排队的通知。
+        if self._pending_change is not None:
+            GLib.source_remove(self._pending_change)
+            self._pending_change = None
         self._css_version = self._deployment_version()
         if self.user_css is None:
             return False
