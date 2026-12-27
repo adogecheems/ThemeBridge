@@ -12,7 +12,7 @@
 
 首次使用时默认选中“标准”。升级后仍沿用当前可用的变体。原“标准增强”改名为“染色”，命令行标识和 GTK 主题名保持不变。例如，`ThemeBridge-pink` 仍对应染色，`ThemeBridge-standard-pink` 对应标准。
 
-[外观页](docs/manager.png)　[标准变体](docs/standard.png)　[架构和扩展方法](docs/architecture.md)　[深色主题库](docs/library-dark.png)　[深色预览](docs/manager-dark.png)　[项目看板和开发流程](AGENTS.md)　[构建依赖与运行时测试](tools/BUILD.md)
+[外观页](docs/manager.png)　[标准变体](docs/standard.png)　[染色变体](docs/library-multiple.png)　[架构和扩展方法](docs/architecture.md)　[深色主题库](docs/library-dark.png)　[深色预览](docs/manager-dark.png)　[项目看板和开发流程](AGENTS.md)　[构建依赖与运行时测试](tools/BUILD.md)
 
 ## 安装和启动
 
