@@ -16,6 +16,7 @@ for version in 5 6; do
 done
 ./bin/themebridge import examples/harbor.tbtheme
 ./bin/themebridge import examples/paper.tbtheme
+./bin/themebridge import tests/fixtures/lakeside.tbtheme
 probe() (
     requested=$(gsettings get org.gnome.desktop.interface gtk-theme | tr -d "'")
     # Use the manager's actual configuration inside this disposable home.
@@ -25,7 +26,8 @@ probe() (
     set +a
     for version in 5 6; do
         for scale in 1 2; do
-            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:6}" "$requested" "${7:-}" "${8:-}" "${9:-}" || {
+            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:6}" "$requested" "${7:-}" "${8:-}" "${9:-}" \
+                "${10:-}" "${11:-}" || {
                 echo "Qt $version 在 ${scale}× 下检查 $requested 失败（$?），预期 $1，${7:-正常加载}${8:+，字段 $8}，模板 $6。" >&2
                 exit 1
             }
@@ -61,9 +63,12 @@ from pathlib import Path
 import sys
 root = Path(sys.argv[1])
 data = json.loads((root / "saved.json").read_text())
-for key, changes in (("unsupported-version", {"version": 2}), ("mismatch", {"style": "user-harbor-swell"}),
+for key, changes in (("unsupported-version", {"version": 3}), ("mismatch", {"style": "user-harbor-swell"}),
                      ("future", {"drawingStyle": "future"}), ("v1", {"version": 1})):
     (root / key).write_text(json.dumps(data | changes))
+(root / "unversioned").write_text(json.dumps({k: v for k, v in data.items() if k != "version"}))
+bad_color = {"button": {"background": {"dark": "red"}}}
+(root / "bad-color").write_text(json.dumps(data | {"controls": bad_color}))
 data["palette"]["dark"]["ink"] = "red"
 (root / "invalid").write_text(json.dumps(data))
 PYTHON
@@ -75,13 +80,26 @@ cp "$tmp/invalid" "$profile"
 probe "${fallback[@]}" invalid palette.dark.ink
 cp "$tmp/future" "$profile"
 probe "${harbor[@]:0:5}" enhanced "" "" unknown-drawing-style
-cp "$tmp/v1" "$profile"
-probe "${harbor[@]}"
+for input in v1 unversioned; do
+    cp "$tmp/$input" "$profile"
+    probe "${fallback[@]}" unsupported-version version
+done
+cp "$tmp/bad-color" "$profile"
+probe "${fallback[@]}" invalid controls.button.background.dark
 mv "$tmp/saved.json" "$profile"
 probe "${harbor[@]}"
 verify prefer-dark user-harbor-swell '#10272e' '#087f81' 42 16 standard
 verify prefer-light user-paper-reading '#f6efdf' '#3584e4' 38 12 standard
 verify prefer-dark user-paper-reading '#282420' '#3584e4' 38 12 standard
+
+# 湖畔的薄雾只继承深色覆盖，湖水再单独指定浅色普通按钮。
+verify prefer-light user-lakeside-mist '#f6f8fa' '#3584e4' 34 10 standard '' '' '' '#e6ebef'
+verify prefer-light user-lakeside-water '#f6f8fa' '#3584e4' 34 10 standard '' '' '' '#e6ebef' '#b9def5'
+gsettings set org.gnome.desktop.a11y.interface high-contrast true
+probe "${fallback[@]}" high-contrast '' '' '#e6e6e7'
+gsettings set org.gnome.desktop.a11y.interface high-contrast false
+probe user-lakeside-water '#f6f8fa' '#3584e4' 34 10 standard '' '' '' '#e6ebef' '#b9def5'
+verify prefer-dark user-lakeside-water '#1e262e' '#3584e4' 34 10 standard '' '' '' '#34404b' '#314b60'
 
 # A renamed copy takes the runtime path while the original is compiled into Qt.
 python3 - "$tmp/copy.tbtheme" <<'PY'
@@ -103,4 +121,4 @@ for prefix in '' user-copy-; do
     done
 done
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、纸墨、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退原因、错误字段、高对比度和配置恢复。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证湖畔普通按钮独立改色、海港、纸墨、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退原因、错误字段、高对比度和配置恢复。'
