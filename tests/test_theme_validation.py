@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""用相同的版本 1 配置核对导入、运行时校验和实际 Qt 插件的字段诊断。"""
+"""用相同的版本 2 配置核对导入、运行时校验和实际 Qt 插件的字段诊断。"""
 from copy import deepcopy
 import json
 import os
@@ -30,7 +30,7 @@ INVALID = (
     ("palette.dark.view", "#10272e\n"), ("palette.light.extra", "#ffffff"),
     ("drawingStyle", None), ("drawingStyle", 2), ("drawingStyle", "soft\n"),
     ("drawingStyle", "bad--id"), ("drawingStyle", "a" * 33),
-    ("version", 2), ("version", 1.0), ("version", True),
+    ("version", 1), ("version", 3), ("version", 2.0), ("version", True),
 )
 
 
@@ -70,6 +70,8 @@ class ThemeValidationTests(unittest.TestCase):
         library = self.home / "themes"
         for field, value in INVALID:
             path = "variants.swell." + field if field.startswith(("metrics", "mix", "drawingStyle")) else field
+            if field.startswith("palette."):
+                path = "defaults." + field
             with self.subTest(path=path, value=value):
                 self.source.write_text(json.dumps(changed(self.harbor, path, value)))
                 with self.assertRaisesRegex(ValueError, re.escape(path)):
@@ -103,8 +105,16 @@ class ThemeValidationTests(unittest.TestCase):
         yield STYLE, dict(profile, style="user-harbor-daybreak"), "mismatch", "style"
         for drawing in ("soft", "future", "a" * 32):
             yield STYLE, dict(profile, drawingStyle=drawing), "", ""
-        yield STYLE, dict(profile, version=1), "", ""
-        yield STYLE, {key: value for key, value in profile.items() if key != "version"}, "", ""
+        yield STYLE, changed(profile, "version", DELETE), "unsupported-version", "version"
+        for override in ({"light": "#aBBcCe"}, {"dark": "#123456"}, {"light": "#000000", "dark": "#ffffff"}):
+            yield STYLE, dict(profile, controls={"button": {"background": override}}), "", ""
+        controls = dict(profile, controls={"button": {"background": {"light": "#abcdef"}}})
+        for field, value in (("controls", []), ("controls.button", DELETE), ("controls.button", None),
+                             ("controls.button.background", DELETE), ("controls.button.background", []),
+                             ("controls.button.background.light", "#gggggg"),
+                             ("controls.button.background.dark", 1), ("controls.button.background.dim", "#abc123"),
+                             ("controls.button.text", "#001122"), ("controls.entry", {})):
+            yield STYLE, changed(controls, field, value), "invalid", field
 
     def test_resolved_profiles(self):
         for style, profile, reason, field in self.profiles():
@@ -145,8 +155,8 @@ class ThemeValidationTests(unittest.TestCase):
         for style, profile, reason, field in self.profiles():
             check(style, json.dumps(profile), reason, field)
         check(STYLE, duplicate_ink(self.profile), "invalid", "palette.light.ink")
-        body = json.dumps(self.profile)[1:]
-        check(STYLE, '{"version": 1, "version": 1, ' + body, "invalid", "version")
-        check(STYLE, '{"version": 1e0, ' + body, "unsupported-version", "version")
-        check(STYLE, '{"": 1, ' + body, "invalid", "''")
+        body = json.dumps(changed(self.profile, "version", DELETE))[1:]
+        check(STYLE, '{"version": 1, "version": 2, ' + body, "invalid", "version")
+        check(STYLE, '{"version": 2e0, ' + body, "unsupported-version", "version")
+        check(STYLE, '{"version": 2, "": 1, ' + body, "invalid", "''")
         check(STYLE, json.dumps(self.profile), "", "")

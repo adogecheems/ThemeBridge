@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""从标准输入检查版本 2 主题草稿，输出继承后的参数，不导入主题。"""
+"""从标准输入检查版本 2 主题，输出继承后的参数，不导入主题。"""
 import argparse
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from themebridge.packages import LIMIT
 from themebridge.rules import parse_json
-from tools.theme_definition import resolve_theme
+from themebridge.definition import resolve_theme
 
 
 def main():

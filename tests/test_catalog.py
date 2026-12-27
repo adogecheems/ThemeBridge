@@ -73,7 +73,7 @@ class CatalogTest(unittest.TestCase):
             imported = "user-copy-" + key
             self.assertEqual(catalog.resolve(imported), self.base.resolve(key))
             self.assertEqual(catalog.profiles[imported], {**self.base.profiles[key], "style": imported})
-            self.assertEqual(catalog.profiles[key]["palette"], data["palette"])
+            self.assertEqual(catalog.profiles[key]["palette"], data["defaults"]["palette"])
             self.assertNotIn(imported, self.base.styles)
 
     def test_add_builtin_with_its_own_palette_and_sparse_overrides(self):
@@ -84,7 +84,7 @@ class CatalogTest(unittest.TestCase):
         catalog = load_catalog(root)
         style = "harbor-standard"
         self.assertEqual(catalog.families["海港"], {style: "标准"})
-        self.assertEqual(catalog.profiles[style]["palette"], data["palette"])
+        self.assertEqual(catalog.profiles[style]["palette"], data["defaults"]["palette"])
         self.assertEqual(catalog.identify("ThemeBridge-harbor-standard-purple"), (style, "purple", False))
         tokens = catalog.resolve(style)
         self.assertEqual(tokens["metrics"]["radius"], 6)
@@ -128,7 +128,7 @@ class CatalogTest(unittest.TestCase):
         path.write_text(json.dumps({**data, "id": "other"}))
         with self.assertRaisesRegex(ValueError, "文件名"):
             load_catalog(root)
-        path.write_text(json.dumps({**data, "palette": {}}))
+        path.write_text(json.dumps({**data, "defaults": {"palette": {}}}))
         with self.assertRaisesRegex(ValueError, "palette"):
             load_catalog(root)
         del data["variants"]["standard"]

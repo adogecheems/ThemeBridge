@@ -41,7 +41,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(first, FIRST)
         self.assertNotIn(first, self.builtins.styles)
         self.assertEqual(catalog.families["海港"], {FIRST: "晨潮", SECOND: "涌浪"})
-        self.assertEqual(catalog.profiles[FIRST]["palette"], self.data["palette"])
+        self.assertEqual(catalog.profiles[FIRST]["palette"], self.data["defaults"]["palette"])
         self.assertEqual(catalog.resolve(SECOND)["metrics"]["radius"], 16)
         self.assertEqual(catalog.identify("ThemeBridge-user-harbor-swell-pink-dark"), (SECOND, "pink", True))
         saved = self.library / "harbor.tbtheme"
@@ -51,7 +51,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(load_themes(self.builtins, self.library).profiles, catalog.profiles)
 
     def test_custom_palette_with_system_accent_and_inherited_sizes(self):
-        for colors in self.data["palette"].values():
+        for colors in self.data["defaults"]["palette"].values():
             del colors["accent"], colors["ink"]
         self.data["variants"] = {"regular": {"name": "常规", "mix": {"surface": 29}}}
         catalog, first = self.save(self.data)
@@ -71,11 +71,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual([saved], list(self.library.iterdir()))
 
     def test_invalid_theme_does_not_publish_any_variant(self):
-        for key, value in (("format", "Other"), ("version", 2), ("version", True), ("id", "../bad"),
+        for key, value in (("format", "Other"), ("version", 1), ("version", True), ("id", "../bad"),
                            ("name", "bad\nname"), ("variants", {}), ("variants.swell.name", "晨潮"),
                            ("variants.swell.metrics.radius", True), ("variants.swell.mix.selected", 101),
                            ("variants.swell.css", "@import url(file:///tmp/theme.css)"),
-                           ("palette.light.window", "red"), ("palette.dark.ink", None)):
+                           ("defaults.palette.light.window", "red"), ("defaults.palette.dark.ink", None)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 data = deepcopy(self.data)
                 path = key.split(".")

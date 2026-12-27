@@ -94,11 +94,11 @@ class TokenTests(unittest.TestCase):
             self.assertIn(f'--themebridge-gtk-token-hover: {profile["mix"]["hover"]}%;', css)
 
     def test_both_palettes_reach_the_engines_and_fixed_accents_are_optional(self):
-        self.adwaita["palette"]["light"]["window"] = "#abcdef"
-        self.adwaita["palette"]["dark"]["window"] = "#123456"
+        self.adwaita["defaults"]["palette"]["light"]["window"] = "#abcdef"
+        self.adwaita["defaults"]["palette"]["dark"]["window"] = "#123456"
         catalog = self.catalog()
         harbor = read_theme(ROOT / "examples/harbor.tbtheme")
-        harbor["palette"]["light"]["accent"] = "#000000"
+        harbor["defaults"]["palette"]["light"]["accent"] = "#000000"
         style = register(catalog, harbor, builtin=True)
         rendered = tokens.render(catalog)
         css = rendered[tokens.GTK / "theme-light/gtk4/tokens.css"]

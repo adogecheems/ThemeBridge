@@ -3,30 +3,13 @@
 from copy import deepcopy
 from itertools import product
 from pathlib import Path
-import re
 
 from .packages import register_file
-from .rules import NUMBERS, RGB, keys, parse_json, validate_parameters
+from .rules import ACCENTS, COLORS, NUMBERS, VERSION, parse_json, validate_tokens
 
-ACCENTS = "blue teal green yellow orange red pink purple slate".split()
-COLORS = ("fill", "light", "dark")
 METRICS = tuple(NUMBERS["metrics"])
 MIX = tuple(NUMBERS["mix"])
-IMPORT_MARKER = ".themebridge-import-v1"
-
-
-def validate_tokens(data):
-    keys(data, ("accents", "metrics", "mix"), "tokens.json")
-    keys(data["accents"], ACCENTS, "accents")
-    for name, entry in data["accents"].items():
-        keys(entry, ("label", *COLORS), name)
-        if not isinstance(entry["label"], str) or not entry["label"].strip():
-            raise ValueError(f"{name}.label 不能为空")
-        for role in COLORS:
-            value = entry[role]
-            if not isinstance(value, str) or not re.fullmatch(RGB, value):
-                raise ValueError(f"{name}.{role} 应为 #RRGGBB")
-    validate_parameters(data)
+IMPORT_MARKER = f".themebridge-import-v{VERSION}"
 
 
 class Catalog:
@@ -41,42 +24,30 @@ class Catalog:
         self.families = {}
         self._index = {}
 
-    def add_styles(self, family, styles, palette, prefix=""):
-        """Validate the entire family before making any variant visible."""
+    def add_styles(self, family, resolved, prefix="", *, builtin=False):
+        """先检查全部标识，再一起公布变体及独立的部署参数。"""
         if family in self.families:
             raise ValueError(f"主题名称已存在 “{family}”")
-        variants = {}
-        profiles = {}
-        for key, item in styles.items():
-            path = "variants." + key.removeprefix(prefix)
+        styles, variants, profiles = {}, {}, {}
+        for variant, item in resolved.items():
+            key = prefix + variant
+            if builtin and (key == "user" or key.startswith("user-")):
+                raise ValueError(f"variants.{variant} 内置风格不能使用个人主题的 user- 前缀")
             if key in self.styles:
-                raise ValueError(f"{path} 风格标识已存在 {key}")
-            title = item["variant"]
-            if title in variants.values():
-                raise ValueError(f"{path}.name 在该主题下存在同名变体 {title}")
+                raise ValueError(f"variants.{variant} 风格标识已存在 {key}")
+            title = item["name"]
             variants[key] = title
-            values = {}
-            for group in NUMBERS:
-                if not isinstance(item[group], dict):
-                    raise ValueError(f"{path}.{group} 应为对象")
-                values[group] = self.tokens[group] | item[group]
-            validate_parameters(values, path + ".")
-            profiles[key] = dict(style=key, metrics=values["metrics"], mix=values["mix"], palette=palette)
-            if "drawingStyle" in item:
-                profiles[key]["drawingStyle"] = item["drawingStyle"]
-            elif key.startswith("user-"):
-                # 仅为缺少绘制标识的旧版完整副本恢复原来的搜索框样式。
-                for original, base in self.profiles.items():
-                    if not original.startswith("user-") and "drawingStyle" in base and all(
-                            base[group] == profiles[key][group] for group in ("metrics", "mix", "palette")):
-                        profiles[key]["drawingStyle"] = base["drawingStyle"]
-                        break
-        self.styles.update(deepcopy(styles))
+            styles[key] = dict(family=family, variant=title, name=f"{family} {title}",
+                               description=item.get("description", title))
+            profiles[key] = dict(version=VERSION, style=key)
+            profiles[key].update((k, v) for k, v in item.items() if k not in ("name", "description"))
+        self.styles.update(styles)
         self.families[family] = variants
-        self.profiles.update(deepcopy(profiles))
+        self.profiles.update(profiles)
         for style, accent, dark in product(styles, ACCENTS, (False, True)):
             self._index[self.theme_name(accent, dark, style)] = (style, accent, dark)
         self.themes = tuple(self._index)
+        return next(iter(styles))
 
     def refresh(self, catalog):
         """Keep references held by an open library and its preview worker valid."""

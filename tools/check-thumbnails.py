@@ -57,8 +57,8 @@ def check_native_copy(root):
     from themebridge.samples import thumbnail
 
     data = read_theme(ROOT / "builtins/adwaita.tbtheme")
-    data["palette"]["light"]["button"] = "#bddceb"
-    data["palette"]["dark"]["button"] = "#41526b"
+    data["defaults"]["palette"]["light"]["button"] = "#bddceb"
+    data["defaults"]["palette"]["dark"]["button"] = "#41526b"
     data["variants"]["standard"]["metrics"] = dict(controlHeight=38, radius=11)
     data["variants"]["standard"]["mix"]["selected"] = 40
     style = register(CATALOG, {**data, "id": "adjusted", "name": "自定义按钮"})
@@ -68,7 +68,7 @@ def check_native_copy(root):
         thumbnail.main(root, "Adwaita Sans 11", dark, paths)
         custom, standard = [cairo.ImageSurface.create_from_png(str(root / f"{path.name}-small.png"))
                             for path in paths]
-        fill = int(data["palette"][scheme]["button"][1:], 16)
+        fill = int(data["defaults"]["palette"][scheme]["button"][1:], 16)
         for image, expected in ((custom, True), (standard, False)):
             offset = image.get_height() // 5 * image.get_stride() // 4 + image.get_width() // 2
             assert (image.get_data().cast("I")[offset] & 0xffffff == fill) == expected, (scheme, expected)

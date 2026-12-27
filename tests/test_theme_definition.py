@@ -6,7 +6,7 @@ import re
 import unittest
 
 from themebridge.rules import parse_json
-from tools.theme_definition import resolve_theme
+from themebridge.definition import resolve_theme
 
 ROOT = Path(__file__).resolve().parents[1]
 DELETE = object()

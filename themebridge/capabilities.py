@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """引擎 API 的静态契约。查询不需要主题包、图形会话或桌面设置。"""
 from .engines import ENGINES
+from .rules import VERSION as API_VERSION
 
-API_VERSION = 1
 NATIVE_DRAWINGS = ("native", "relaxed", "tinted")
 DRAWING_STYLES = ("standard", "enhanced", "soft", *NATIVE_DRAWINGS)
 DEFAULT_DRAWING = "enhanced"
 
 # 只列引擎提供的控件效果。主题文件可配置的字段由主题格式单独规定。
-_COMMON = ("button.radius", "button.hover", "button.pressed", "entry.focus",
+_COMMON = ("button.background", "button.radius", "button.hover", "button.pressed", "entry.focus",
            "row.selected", "slider.accent", "switch.accent", "search.translucent")
 _TARGETS = {key: (engine, name) for engine, group in ENGINES.items() for key, name in group.items()}
 _TARGETS["libadwaita"] = (_TARGETS["gtk4"][0], "libadwaita")
@@ -25,7 +25,7 @@ FRAMEWORKS = tuple(_TARGETS)
 
 
 def drawing_style(profile):
-    # 旧版个人主题的搜索框使用普通输入框底色。
+    # 未声明绘制模板时，搜索框使用普通输入框底色。
     requested = profile.get("drawingStyle", "standard")
     return requested if requested in DRAWING_STYLES else DEFAULT_DRAWING
 

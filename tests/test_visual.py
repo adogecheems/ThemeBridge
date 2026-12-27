@@ -208,7 +208,7 @@ class VisualTests(unittest.TestCase):
                         self.assertEqual(expected["validationField"], "palette.dark.ink")
                         self.assertEqual(expected["fallbackReason"], "invalid")
                     elif case.fault == "unsupported-version":
-                        self.assertEqual(json.loads(profile.read_text())["version"], 2)
+                        self.assertEqual(json.loads(profile.read_text())["version"], 1)
                     else:
                         self.assertNotEqual(json.loads(profile.read_text())["style"], HARBOR)
                     raise RuntimeError("中断")

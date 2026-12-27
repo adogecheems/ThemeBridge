@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """解析版本 2 主题定义，按变体返回独立的参数字典。"""
-import re
-
-from themebridge.catalog import validate_tokens
-from themebridge.packages import identifier, label
-from themebridge.rules import FIXED, MODES, NUMBERS, RGB, ROLES, field_path, keys, validate_parameters
+from .rules import (MODES, NUMBERS, field_path, identifier, keys, label, validate_colors,
+                    validate_palette, validate_parameters, validate_tokens, validate_version)
 
 
 def _merge_group(base, overrides, group, path):
@@ -14,20 +11,10 @@ def _merge_group(base, overrides, group, path):
     return base.get(group, {}) | fields
 
 
-def _colors(colors, path, required, optional=()):
-    keys(colors, required, path, optional)
-    for name, value in colors.items():
-        if not isinstance(value, str) or not re.fullmatch(RGB, value):
-            raise ValueError(f"{path}.{name} 应为 #RRGGBB")
-
-
 def _palette(base, overrides, path):
     keys(overrides, () if base else MODES, path, MODES)
     palette = {mode: _merge_group(base, overrides, mode, path) for mode in MODES}
-    fixed = any(role in colors for colors in palette.values() for role in FIXED)
-    roles = ROLES + FIXED if fixed else ROLES
-    for mode, colors in palette.items():
-        _colors(colors, f"{path}.{mode}", roles)
+    validate_palette(palette, path)
     return palette
 
 
@@ -37,7 +24,7 @@ def _button_background(data, path):
     button = controls.get("button", {})
     keys(button, (), path + ".controls.button", ("background",))
     background = button.get("background", {})
-    _colors(background, path + ".controls.button.background", (), MODES)
+    validate_colors(background, path + ".controls.button.background", (), MODES)
     return background
 
 
@@ -52,16 +39,19 @@ def _settings(base, data, path):
     return settings
 
 
-def resolve_theme(data, tokens):
-    """在应用变体覆盖前单独校验默认值，保留原始变体标识和顺序。"""
+def validate_header(data):
     if isinstance(data, dict) and "version" in data:
-        if type(data["version"]) is not int or data["version"] != 2:
-            raise ValueError("version 不受支持，请使用整数 2")
+        validate_version(data["version"])
     keys(data, ("format", "version", "id", "name", "defaults", "variants"), "")
     if data["format"] != "ThemeBridge":
         raise ValueError("format 应为 ThemeBridge")
     identifier(data["id"])
     label(data["name"])
+
+
+def resolve_theme(data, tokens, *, explicit_controls=False):
+    """目录只传递显式控件值。作者检查时也展示从最终色板继承的值。"""
+    validate_header(data)
     validate_tokens(tokens)
 
     optional = ("drawingStyle", *NUMBERS, "controls")
@@ -88,10 +78,10 @@ def resolve_theme(data, tokens):
         if "description" in item:
             variant["description"] = label(item["description"], path + ".description", 240)
 
-        # 只继承显式指定的控件颜色，缺省模式从本变体合并后的色板取值。
-        background = {mode: variant["palette"][mode]["button"] for mode in MODES}
-        background.update(default_background)
-        background.update(_button_background(item, path))
-        variant["controls"] = {"button": {"background": background}}
+        background = default_background | _button_background(item, path)
+        if not explicit_controls:
+            background = {mode: variant["palette"][mode]["button"] for mode in MODES} | background
+        if background:
+            variant["controls"] = {"button": {"background": background}}
         result[key] = variant
     return result

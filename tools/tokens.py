@@ -41,6 +41,7 @@ def render_qt(catalog):
                 "    unsigned int " + ", ".join(rules.ROLES) + ";",
                 "    bool fixed = false;",
                 "    unsigned int accent = 0, ink = 0;",
+                "    int buttonBackground = -1;",
                 "};", "", "struct Style {", "    const char *id;",
                 "    int " + ", ".join(METRICS) + ";",
                 "    int " + ", ".join(MIX) + ";",
@@ -62,6 +63,11 @@ def render_qt(catalog):
             values = rgb_values(colors, rules.ROLES)
             if "accent" in colors:
                 values += ", true, " + rgb_values(colors, ("accent", "ink"))
+            background = profile.get("controls", {}).get("button", {}).get("background", {})
+            if mode in background:
+                if "accent" not in colors:
+                    values += ", false, 0, 0"
+                values += ", 0x" + background[mode][1:]
             cpp.append(f"        {{{values}}},")
         cpp.append(f'        "{profile.get("drawingStyle", "")}",')
         cpp.append("    },")
