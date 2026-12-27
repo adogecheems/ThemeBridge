@@ -3,12 +3,16 @@
 import json
 from itertools import product
 import os
+import re
 import shutil
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+
+OLD_IMPORT = '@import url("../../.local/share/themes/adw-gtk3/gtk-4.0/accent-widgets.css");'
 
 
 class IntegrationTests(unittest.TestCase):
@@ -187,6 +191,94 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.app.css.read_bytes(), (original + more).encode())
         self.assertEqual(self.app.css.stat().st_mode & 0o777, 0o640)
 
+    def test_pause_standalone_imports_in_place_and_restore(self):
+        dark = self.app.data / "themes/adw-gtk3-dark/gtk-4.0/accent-widgets.css"
+        self.put(dark, "/* 单独安装的样式 */")
+        imports = [OLD_IMPORT, f"@import '{dark.as_uri()}';", f"@import url( {dark} );",
+                   "@import\nurl('../../.local/share/themes/themebridge-gtk/gtk-4.0/accent-widgets.css');",
+                   OLD_IMPORT.replace("../../", "./../../"), OLD_IMPORT]
+        original = '@import "personal.css";\r\n  ' + "\r\n\t".join(imports)
+        self.put(self.app.css, original)
+        self.app.css.chmod(0o640)
+        before = self.snapshot()
+        for style in (self.core.CATALOG.default, *self.core.STYLES):
+            self.app.apply(style=style)
+            css = self.integration.read(self.app.css)
+            self.assertTrue(css.startswith(self.app.css_block(style)))
+            remaining = css.removeprefix(self.app.css_block(style))
+            self.assertEqual(re.sub(r"/\*.*?\*/", "", remaining, flags=re.S),
+                             '@import "personal.css";\r\n  ' + "\r\n\t" * (len(imports) - 1))
+            self.assertFalse(self.app.sync())
+        self.app.restore()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_ignore_unrelated_paths_comments_and_strings(self):
+        original = "\n".join((
+            "/* 示例\n" + OLD_IMPORT + "\n*/",
+            "label { font-family: '" + OLD_IMPORT + "'; }",
+            "@media (prefers-contrast: more) { " + OLD_IMPORT + " }",
+            '@import "accent-widgets.css";',
+            OLD_IMPORT.replace("adw-gtk3", "private"),
+            OLD_IMPORT.replace("accent-widgets.css", "gtk.css"),
+            OLD_IMPORT.replace("../../.local/share", "https://example.org"),
+            OLD_IMPORT.replace("../../.local/share", "/tmp/custom"),
+            OLD_IMPORT.replace("../../.local/share", "file://other/home"),
+        ))
+        self.put(self.app.css, original)
+        self.app.apply()
+        self.assertEqual(self.integration.read(self.app.css), self.app.css_block() + original)
+        self.app.restore()
+        self.assertEqual(self.integration.read(self.app.css), original)
+
+    def test_old_deployment_sync_without_theme_change_and_later_edits(self):
+        self.app.apply()
+        block = self.app.state()["block"]
+        more = "\r\nbutton { color: red; }"
+        self.put(self.app.css, OLD_IMPORT + "\r\n" + block + OLD_IMPORT + more)
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=AssertionError):
+            self.assertTrue(self.app.sync())
+            self.assertFalse(self.app.sync())
+        css = self.integration.read(self.app.css)
+        self.assertEqual(re.sub(r"/\*.*?\*/", "", css, flags=re.S).count("@import"), 1)
+        self.assertEqual(self.snapshot()[0], before[0])
+        self.app.apply(style="soft")
+        self.app.restore()
+        self.assertEqual(self.integration.read(self.app.css), OLD_IMPORT + "\r\n" + OLD_IMPORT + more)
+
+    def test_restore_does_not_revive_removed_or_edited_comments(self):
+        self.put(self.app.css, OLD_IMPORT + "\n" + OLD_IMPORT)
+        self.app.apply()
+        paused = self.app.css.read_text().removeprefix(self.app.css_block()).splitlines()[0]
+        edited = paused.replace("adw-gtk3", "adw-gtk3-dark") + "\n/* 个人改动 */"
+        self.put(self.app.css, self.app.css_block() + edited)
+        self.app.apply()
+        self.app.restore()
+        self.assertEqual(self.app.css.read_text(), edited)
+
+    def test_sync_preserves_manual_choices_and_rolls_back_legacy_import(self):
+        target = self.app.apply("pink")
+        self.put(self.app.css, self.app.css_block() + OLD_IMPORT)
+        self.desktop.write({"gtk-theme": "other", "accent-color": "green"})
+        before = self.snapshot()
+        self.assertFalse(self.app.sync())
+        self.assertEqual(before, self.snapshot())
+        self.desktop.write({"gtk-theme": target})
+        self.desktop.a11y.set_boolean("high-contrast", True)
+        self.assertFalse(self.app.sync())
+        self.assertEqual(self.app.css.read_text(), self.app.css_block() + OLD_IMPORT)
+        self.desktop.a11y.set_boolean("high-contrast", False)
+        before = self.snapshot()
+        with patch.object(self.desktop, "write", side_effect=RuntimeError("locked")):
+            with self.assertRaisesRegex(RuntimeError, "locked"):
+                self.app.sync()
+        self.assertEqual(self.snapshot(), before)
+        self.put(self.app.css, OLD_IMPORT)
+        with self.assertRaisesRegex(RuntimeError, "导入规则"):
+            self.app.sync()
+        self.assertEqual(self.app.css.read_text(), OLD_IMPORT)
+        self.assertEqual(self.desktop.current()["gtk-theme"], target)
+
     def test_switch_style_sync_and_restore(self):
         self.put(self.app.css, "/* existing */")
         original = self.snapshot()
@@ -351,7 +443,7 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), before)
 
     def test_partial_file_failure_restores_earlier_writes(self):
-        self.put(self.app.css, "/* original */\n")
+        self.put(self.app.css, OLD_IMPORT + "\r\n/* original */\n")
         before = self.snapshot()
         write = self.integration.write
 
@@ -401,6 +493,7 @@ class IntegrationTests(unittest.TestCase):
         dev = self.launcher.with_suffix(".Devel.desktop")
         self.put(dev, "开发版入口")
         record = self.create_legacy()
+        self.put(self.app.css, self.app.css.read_text() + OLD_IMPORT)
         self.desktop.write({"accent-color": "teal"})
         before = self.snapshot()
         for action in (self.app.apply, self.app.restore, self.app.sync):
@@ -413,6 +506,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.desktop.explicit(), before[0])
         self.assertEqual(self.app.state()["before"], record["before"])
         self.assertEqual(self.app.state()["last"], record["last"])
+        self.assertNotIn("\n" + OLD_IMPORT, self.app.css.read_text())
         self.assertEqual(list(self.app.runtime.iterdir()), [self.app.marker])
         self.assertFalse(self.launcher.exists())
         self.assertEqual(dev.read_text(), "开发版入口")
@@ -422,7 +516,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-soft-teal-dark")
         self.app.restore()
         self.assertEqual(self.desktop.explicit(), record["before"] | {"accent-color": "teal"})
-        self.assertEqual(self.app.css.read_text(), "/* 我的样式 */\n")
+        self.assertEqual(self.app.css.read_text(), "/* 我的样式 */\n" + OLD_IMPORT)
         self.assertFalse(self.app.runtime.exists())
 
     def test_migration_refuses_modified_files_and_rolls_back_on_failure(self):
