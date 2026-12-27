@@ -194,6 +194,11 @@ class ThemeIntegrationTest(unittest.TestCase):
         self.assertEqual(setting("get", "gtk-theme"), "'ThemeBridge-soft-pink'")
         saved = home / "config/themebridge/themes/harbor.tbtheme"
         self.assertTrue(saved.is_file())
+
+        def identities():
+            return {p.parent.name: (p.stat().st_ino, p.stat().st_mtime_ns)
+                    for p in (integration / "themes").glob("*/themebridge.json")}
+
         for choice in (FIRST, None, SECOND):
             style = choice or FIRST
             args = ("--style", choice) if choice else ()
@@ -212,6 +217,11 @@ class ThemeIntegrationTest(unittest.TestCase):
             self.assertEqual(json.loads((folder / "themebridge.json").read_text())["style"], style)
             self.assertIn("#10272e", (folder / "gtk-4.0/tokens.css").read_text())
             self.assertIn("#10272e", (folder / "gtk-3.0/gtk.css").read_text())
+            if choice == FIRST:
+                first_files = identities()
+                self.assertEqual(len(first_files), 18)
+            elif choice is None:
+                self.assertEqual(identities(), first_files)
         setting("set", "color-scheme", "prefer-light")
         deadline = time.monotonic() + 10
         while setting("get", "gtk-theme") != f"'ThemeBridge-{SECOND}-pink'":
@@ -221,6 +231,7 @@ class ThemeIntegrationTest(unittest.TestCase):
         self.assertFalse(list(links.glob("ThemeBridge-user-*")))
         self.assertEqual({p.name for p in integration.iterdir()}, {marker.name})
         run(cli, "apply", "--style", FIRST)
+        self.assertEqual(identities(), first_files)
         run(cli, "restore")
         self.assertEqual(watcher.wait(timeout=10), 0)
         self.assertFalse(integration.exists())
