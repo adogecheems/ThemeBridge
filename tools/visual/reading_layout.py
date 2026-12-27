@@ -41,11 +41,12 @@ def measure(image, scale):
     selection = vertical(w - 80, 52, 230, selected)
     middle = int(sum(selection) / 2)
     colors = {"背景": at(4, 4), "卡片": base, "选区": selected,
-              "开关": at(w - 56, 35), "开关右侧": at(w - 37, 35),
-              "重置": at(w - 181, h - 41), "主按钮": at(w - 35, h - 41)}
+              "开关": at(w - 56, 35), "开关右侧": at(w - 37, 35)}
     geometry = {"列表": card, "选中行": selection,
                 "列表左右": horizontal(middle, 0, w, selected)}
-    for name, x, left, right in (("重置", w - 181, w - 210, w - 123), ("主按钮", w - 35, w - 121, w)):
+    # 取样线需避开柔和按钮的 12 像素圆角和中央文字。
+    for name, x, left, right in (("重置", w - 177, w - 210, w - 123), ("主按钮", w - 38, w - 121, w)):
+        colors[name] = at(x, h - 41)
         top, bottom = vertical(x, h - 70, h, colors[name])
         geometry[name] = [top, bottom, *horizontal(int((top + bottom) / 2), left, right, colors[name])]
 
