@@ -16,6 +16,12 @@ ApplicationWindow {
     property int selected: 1
     property var progress: [24, 68, 45]
 
+    function setProgress(value: int) {
+        let values = progress.slice()
+        values[selected] = value
+        progress = values
+    }
+
     // Pango 保留分数像素，Qt 的字形按整数像素布局。补回每个全角字的间距。
     readonly property real em: window.font.pointSize > 0 ? window.font.pointSize * 96 / 72 : window.font.pixelSize
     readonly property real spacingCorrection: em - Math.round(em)
@@ -50,12 +56,13 @@ ApplicationWindow {
             }
         }
         Frame {
+            id: card
             Layout.fillWidth: true
             Layout.fillHeight: false
             padding: ThemeBridge.nativeControls && !ThemeBridge.highContrast ? 0 : 1
             ColumnLayout {
                 anchors.fill: parent
-                spacing: ThemeBridge.nativeControls ? 1 : 0
+                spacing: 1
                 Repeater {
                     id: rows
                     model: ["设计中的留白", "色彩与构图", "版式的节奏"]
@@ -65,19 +72,21 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         // 与原生列表相同，40 像素只约束内容，大字号和主题留白另外计算。
                         Layout.minimumHeight: ThemeBridge.nativeControls
-                            ? Math.max(40, implicitContentHeight) + 2 * verticalPadding
-                            : Math.max(implicitHeight, ThemeBridge.controlHeight + 10)
+                            ? Math.max(40, implicitContentHeight) + topPadding + bottomPadding
+                            : Math.max(40, implicitContentHeight, ThemeBridge.controlHeight + 6) + topPadding + bottomPadding
                         verticalPadding: 2 + (ThemeBridge.nativeControls ? Math.max(0, ThemeBridge.controlHeight - 34) / 2 : 0)
+                        topPadding: verticalPadding - (index === 0 ? card.padding : 0)
+                        bottomPadding: verticalPadding - (index === rows.count - 1 ? card.padding : 0)
                         font.letterSpacing: window.spacingCorrection
                         font.wordSpacing: -window.spacingCorrection
-                        horizontalPadding: ThemeBridge.nativeControls ? 16 : 15
+                        horizontalPadding: 16 - card.padding
                         leftInset: 0
                         rightInset: 0
                         topInset: 0
                         bottomInset: 0
                         text: (numbers.checked ? "0" + (index + 1) + "      " : "") + modelData
                         highlighted: window.selected === index
-                        focusPolicy: highlighted ? Qt.StrongFocus : Qt.ClickFocus
+                        focusPolicy: highlighted || activeFocus ? Qt.StrongFocus : Qt.ClickFocus
                         onClicked: window.selected = index
                         function selectRow(target: int) {
                             if (target >= 0 && target < rows.count) {
@@ -116,10 +125,23 @@ ApplicationWindow {
             Accessible.name: "阅读进度"
             Layout.fillWidth: true
             Layout.preferredWidth: implicitHeight
+            // 两端滑块中心离边缘 14 像素，轨道保留 12 像素的边距。
+            horizontalPadding: 4
+            Binding {
+                target: slider.background
+                property: "width"
+                value: slider.availableWidth - slider.implicitHandleWidth + 4
+            }
             to: 100
             stepSize: 1
             value: window.progress[window.selected]
             onMoved: window.progress[window.selected] = Math.round(value)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                    window.setProgress(event.key === Qt.Key_Home ? from : to)
+                    event.accepted = true
+                }
+            }
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight
@@ -139,11 +161,7 @@ ApplicationWindow {
                 text: "标为已读"
                 highlighted: true
                 enabled: slider.value < 100
-                onClicked: {
-                    let values = window.progress.slice()
-                    values[window.selected] = 100
-                    window.progress = values
-                }
+                onClicked: window.setProgress(100)
             }
         }
     }

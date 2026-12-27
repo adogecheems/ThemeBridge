@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // All changes to this reading list are in-memory.
-#include <QtWidgets>
+#include <QApplication>
+#include <QCheckBox>
+#include <QFocusEvent>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSlider>
+#include <QStylePainter>
+#include <QStyledItemDelegate>
+#include <QVBoxLayout>
 
 // Qt 5 can round the fallback font's ascent and descent up separately.
 // Absorb a single pixel of leading, but let larger labels grow naturally.
@@ -30,13 +41,19 @@ public:
             QStyle::CT_PushButton, &button, QSize(0, 0)).height();
         const int padding = 4 + qMax(0, height - 34);
         const int label = option.fontMetrics.size(Qt::TextSingleLine, index.data().toString()).height();
-        size.setHeight(qMax(size.height(), qMax(40, label) + padding) + separator(index));
+        // 有描边时，首尾两行的外侧留白已由列表边框占据。
+        const auto *list = qobject_cast<const QListWidget *>(option.widget);
+        const int edge = list && (!index.row() || !separator(index)) ? list->frameWidth() : 0;
+        size.setHeight(qMax(size.height(), qMax(40, label) + padding) + separator(index) - edge);
         return size;
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         auto row = option;
+        // Fusion 的默认委托会为鼠标点击也绘制键盘焦点。
+        if (!row.widget || !row.widget->testAttribute(Qt::WA_KeyboardFocusChange))
+            row.state &= ~QStyle::State_HasFocus;
         row.rect.adjust(0, 0, 0, -separator(index));
         QStyledItemDelegate::paint(painter, row, index);
     }
@@ -55,6 +72,25 @@ public:
     }
 
 protected:
+    void focusInEvent(QFocusEvent *event) override
+    {
+        QListWidget::focusInEvent(event);
+        setAttribute(Qt::WA_KeyboardFocusChange,
+                     event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        setAttribute(Qt::WA_KeyboardFocusChange, false);
+        QListWidget::mousePressEvent(event);
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        setAttribute(Qt::WA_KeyboardFocusChange);
+        QListWidget::keyPressEvent(event);
+    }
+
     void changeEvent(QEvent *event) override
     {
         QListWidget::changeEvent(event);
