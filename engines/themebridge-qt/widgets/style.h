@@ -413,7 +413,9 @@ public:
     {
         switch (metric) {
         case PM_FocusFrameHMargin: case PM_FocusFrameVMargin:
-            if (focusFrame && focusFrame == w) return 3;
+            // Qt 5 和 Qt 6 查询留白时可能省略控件，或传焦点框的目标控件。
+            if (focusFrame && focusFrame->widget() && (!w || focusFrame == w || externalFocus(w)))
+                return 3;
             break;
         case PM_IndicatorHeight: case PM_IndicatorWidth:
             if (isSwitch(w))
