@@ -52,6 +52,7 @@ const names = {
     sidebar:"导航侧栏", tabs:"标签页", menu:"菜单栏", columns:"表头", scrollbar:"滚动条", linked:"连体按钮",
     titlebuttons:"窗口按钮", minimize:"最小化", maximize:"最大化", close:"关闭窗口",
     libadwaita:"libadwaita 叠加样式", distinct:"应有差异", official:"官方原图（零容差）", variant:"同变体 libadwaita",
+    canvas:"同底色原生控件（零容差）",
     normal:"常态", hover:"悬停", pressed:"按下", focus:"键盘焦点", disabled:"禁用", off:"关闭",
     preview:"隔离预览", native:"原生 libadwaita", baseline:"历史基线", equivalent:"同样式参考"
 };

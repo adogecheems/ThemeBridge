@@ -81,18 +81,22 @@ class VisualTests(unittest.TestCase):
         data = {"comparisons": []}
         with redirect_stderr(io.StringIO()):
             compare_frame(args, data, path, case, "libadwaita", "button", "normal", 1,
-                          {"official": ref, "preview": ref, "native": ref})
-        self.assertEqual([row["failed"] for row in data["comparisons"]], [True, True, False])
+                          {"official": ref, "canvas": ref, "preview": ref, "native": ref})
+        self.assertEqual([row["failed"] for row in data["comparisons"]], [True, True, True, False])
 
     def test_variants_and_loading_failures_use_distinct_references(self):
         standard, soft, tinted = scenarios(["standard", "soft", "enhanced"])
         self.assertEqual(standard.libadwaita_reference("button"), "official")
         self.assertEqual(soft.libadwaita_reference("button"), "distinct")
-        self.assertEqual(tinted.libadwaita_reference("button"), "official")
+        self.assertEqual(tinted.libadwaita_reference("button"), "canvas")
+        self.assertEqual(soft.libadwaita_reference("slider"), "canvas")
+        self.assertEqual([case.window_tint() for case in (standard, soft, tinted)], [0, 2, 6])
+        self.assertEqual(Case("copy-soft", "user-copy-soft", equivalent="soft").window_tint(), 2)
         self.assertEqual(tinted.libadwaita_reference("selected"), "distinct")
         contrast = list(scenarios(["contrast"]))
         self.assertEqual([c.style for c in contrast], ["standard", "soft", "enhanced"])
         for case in contrast:
+            self.assertEqual(case.window_tint(), 0)
             self.assertEqual(case.libadwaita_reference("selected"), "official")
             self.assertEqual(case.expected("qt6", "test", False)["styleId"], "standard")
         missing = Case("missing", HARBOR, fault="missing")

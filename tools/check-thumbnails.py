@@ -29,15 +29,18 @@ def check_card(surface, profile, palette, fill, dark):
     def mix(base, foreground, percent):
         return [round(a + (b - a) * percent / 100) for a, b in zip(base, foreground)]
 
-    def check_pixel(x, y, role, expected):
+    def check_pixel(x, y, role, expected, tolerance=2):
         rgb = pixels[y * surface.get_stride() // 4 + x]
         actual = [(rgb >> shift) & 255 for shift in (16, 8, 0)]
         # Allow for rounding in premultiplied alpha and Cairo compositing.
-        assert max(abs(a - b) for a, b in zip(actual, expected)) <= 2, (
+        assert max(abs(a - b) for a, b in zip(actual, expected)) <= tolerance, (
             profile["style"], role, fill, actual, expected)
 
     toolbar = mix(color("window"), accent, profile["mix"]["surface"])
     check_pixel(0, 0, "surface", toolbar)
+    # 卡片旁的留白显示窗口底色，工具栏不可在它的基础上再叠一层。
+    tint = {"standard": 0, "soft": 2, "enhanced": 6}[profile["style"]]
+    check_pixel(0, height * 3 // 4, "window", mix(color("window"), accent, tint), tolerance=1)
     # 在搜索框中间的空白处取样，避开放大镜和圆角。
     search = mix(toolbar, (255, 255, 255), 10) if dark else mix(toolbar, (0, 0, 6), 8)
     check_pixel(width // 2, height // 5, "search", search)
