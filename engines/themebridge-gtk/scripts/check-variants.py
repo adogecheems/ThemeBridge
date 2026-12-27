@@ -91,7 +91,8 @@ def panes():
     append(panel, sidebar)
     append(sidebar, box("top-bar", child=box(child=box("primary-toolbar", height=46))))
     append(sidebar, box("bottom-bar", child=box("primary-toolbar", height=46)))
-    append(sidebar, styled(Gtk.ListBox(height_request=46), "navigation-sidebar"))
+    for widget in (Gtk.ListBox, Gtk.FlowBox, Gtk.ListView if gtk4 else Gtk.TreeView):
+        append(sidebar, styled(widget(height_request=46), "view", "navigation-sidebar"))
     append(sidebar, box(child=box("content-pane", height=46)))
     append(sidebar, box("view", child=box("sidebar-pane", height=46)))
     append(sidebar, box("bottom-bar", "raised", child=box("primary-toolbar", height=46)))
@@ -357,9 +358,11 @@ def check(catalog, style, dark):
     inactive = (40, 40, 44) if dark else (242, 242, 244)
     inactive_secondary = (37, 37, 41) if dark else (246, 246, 250)
     y = 166
-    for fill, edge in ((primary, 255), (primary, 255), (primary, 255), (secondary, 255),
-                       (view, 255), (mix(bar, "surface"), None), (secondary, 255), (primary, 0),
-                       (inactive_secondary, 255), (inactive, 255)):
+    # 平坦顶底栏与三种导航控件均透出主侧栏，边线也不能被中断。
+    sections = [(primary, 255)] * 5
+    sections += [(secondary, 255), (view, 255), (mix(bar, "surface"), None),
+                 (secondary, 255), (primary, 0), (inactive_secondary, 255), (inactive, 255)]
+    for fill, edge in sections:
         sample(204, y + 23, fill)
         if edge is not None:
             sample(edge, y + 23, blend(fill, (0, 0, 6), .36 if dark else .07))

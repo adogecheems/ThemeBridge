@@ -107,10 +107,13 @@ separator.sidebar {
   }
 }
 
-// Standalone navigation lists without GtkStackSidebar.
+// 视图也可以充当导航。显式使用 background 时保留窗口底色。
+.navigation-sidebar {
+  &, &.view, &.view:disabled { background-color: transparent; }
+  &.background, &.background:disabled { background-color: $window_bg_color; }
+}
+
 list.navigation-sidebar {
-  background-color: transparent;
-  &.background { background-color: $window_bg_color; }
   padding: 6px 0 4px;
   > row {
     border-radius: $button_radius;
