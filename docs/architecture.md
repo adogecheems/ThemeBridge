@@ -9,7 +9,7 @@
 | 主题 | Adwaita | [内置文件](../builtins/adwaita.tbtheme) 的顶层 `name`，用于在主题库中分组 |
 | 变体 | 柔和 | `variants.soft.name` 是显示名，配置键 `soft` 是稳定标识 |
 | 强调色 | 粉色 | GNOME 的 `accent-color`，支持九个枚举值 |
-| 明暗偏好 | 深色 | GNOME 的 `color-scheme`。构建时只有浅色与深色两种资源，默认和偏好浅色共用浅色资源 |
+| 明暗偏好 | 深色 | GNOME 的 `color-scheme`。构建时只有浅色与深色两种资源，“跟随系统”（`default`）和“浅色”（`prefer-light`）共用浅色资源 |
 
 同一个变体只需要一份定义。示例中的组合使用 `ThemeBridge-soft-pink-dark` 作为 GTK 主题名。把粉色换为绿色后，名称变为 `ThemeBridge-soft-green-dark`，控件尺寸保持不变。目录名与默认选择分开处理。染色沿用早期的 `ThemeBridge-pink-dark`，标准对应 `ThemeBridge-standard-pink-dark`，升级后仍可识别已应用的组合。
 

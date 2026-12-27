@@ -244,6 +244,10 @@ def run():
     assert win.stack.get_visible_child_name() == "1"
     assert not win.import_button.get_visible()
     assert win.style_label.get_label() == "Adwaita 标准"
+    assert win.modes.get_active_name() == "default"
+    assert win.modes.get_toggle_by_name("default").get_label() == "跟随系统"
+    assert all("跟随系统" in text for text in (
+        win.library.summary.get_label(), win.badge.get_label(), win.gnome.get_subtitle()))
     assert win.library.hero.large and isinstance(win.library.hero.get_child(), Gtk.DrawingArea)
     # 只隐藏提示行时，高度为零的列表仍会在色块上方绘制阴影。
     assert win.palette.get_mapped() and not win.fixed_row.get_ancestor(Gtk.ListBox).get_mapped()
