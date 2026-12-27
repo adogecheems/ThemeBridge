@@ -408,6 +408,21 @@ class ThemeBridgeStyle final : public ComplexStyle
 public:
     using ComplexStyle::ComplexStyle;
 
+    void drawItemText(QPainter *p, const QRect &rect, int flags, const QPalette &palette,
+                      bool enabled, const QString &text, QPalette::ColorRole role) const override
+    {
+        // 标签依实际背景叠色，保留应用指定的文字颜色以及调色板对外提供的角色。
+        const auto &c = colors();
+        if (enabled && role == QPalette::WindowText && c.controlText != c.text
+            && palette.color(role) == c.text) {
+            auto labels = palette;
+            labels.setColor(role, c.controlText);
+            ComplexStyle::drawItemText(p, rect, flags, labels, enabled, text, role);
+            return;
+        }
+        ComplexStyle::drawItemText(p, rect, flags, palette, enabled, text, role);
+    }
+
     int pixelMetric(PixelMetric metric, const QStyleOption *o = nullptr,
                     const QWidget *w = nullptr) const override
     {
