@@ -48,7 +48,7 @@
 - 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。
 - 默认使用标准。常规按钮高度 34 像素、圆角 9 像素，卡片圆角 12 像素，开关 46 × 26 像素。工具栏的默认图标为 16 像素，按钮间隔为 6 像素，普通文本按钮左右各留 17 像素。无文字进度条的轨道为 8 像素。三个新模板在普通模式下直接使用系统强调色或主题明确指定的强调色绘制主按钮。悬停时混入 10% 白色，按下时混入 20% 近黑色。白字对比度随颜色变化，例如青色常态为 3.76∶1，黄色悬停为 2.67∶1。高对比度下三个状态均至少为 7∶1。旧模板仍按 4.5∶1 校正普通模式下的主按钮。滑块和开关使用直径 20 像素的圆钮和向下偏移 2 像素的投影。Widgets 和 Quick 共用同一条径向渐变曲线，Quick 按缩放比例缓存投影。高对比度下保留轮廓，禁用或开启高对比度时取消阴影。
 - Widgets 将未特别绘制的部分交给 Fusion。按钮、输入框、组合框、数字框、进度条、列表、菜单、表头、工具栏、滑块、滚动条及标签页都使用统一规则。普通复选框保留原语义。开发者可在显示控件之前用 `box->setProperty("themeBridgeSwitch", true)` 将双态 QCheckBox 绘制为开关，用 `list->setProperty("themeBridgeSidebar", true)` 设置 QListView 的侧栏背景。示例见 `tests/Preview.cpp`。
-- Qt Quick 覆盖 49 种公开控件，其余通过 Basic 补齐。使用 `import QtQuick.Controls` 即可按环境变量选取样式。自定义界面可通过 `import ThemeBridgeQt.Theme` 访问 `ThemeBridge.accent`、`ThemeBridge.ink`、`ThemeBridge.primary` 和 `ThemeBridge.duration` 等属性。
+- Qt Quick 覆盖 50 种公开控件，其余通过 Basic 补齐。使用 `import QtQuick.Controls` 即可按环境变量选取样式。自定义界面可通过 `import ThemeBridgeQt.Theme` 访问 `ThemeBridge.accent`、`ThemeBridge.ink`、`ThemeBridge.primary` 和 `ThemeBridge.duration` 等属性。
 - 窗口装饰、应用自行绘制的区域、明确指定其他样式的应用、部分 Kirigami 组件及隔离运行的应用可能保留原有外观。Qt 5 的支持范围为 Widgets。
 
 ## 查询主题加载结果
@@ -75,6 +75,8 @@ Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应�
 扩展随 ThemeBridge Qt 样式一起加载。对已使用该主题的程序，无需修改启动器或安装单独皮肤。控件识别逻辑在 `widgets/extensions.cpp`，只依据 Qt 控件类型、属性、布局和模型关系，应用程序名、控件名称和翻译文本不参与判断。
 
 - 导航列表根据水平分隔面板、停靠面板或相邻的页面栈识别。展开按钮与无边框列表组成的多组导航可以共用外层滚动条。已有的列表多选、行数据和快捷键由应用处理。
+- Widgets 的水平 QSplitter 支持单列导航和带工具栏的纵向导航面板。Quick 的水平 SplitView 可用 Pane 放导航，Page 放正文。主次侧栏分别从原始底色染色一次，内嵌工具栏、菜单栏、底栏和标签栏透出所属分区，分隔线沿侧栏边缘连续绘制。窗口独立工具栏仍保留栏位底色，正文视图保持中性。
+- 同一分栏可以并列两个导航区，也可以把子分栏嵌在导航侧或正文侧。Quick 的 Pane 可用 `themeBridgeSecondary` 显式指定次侧栏，ToolBar、MenuBar 和 TabBar 可用 `themeBridgeFlat` 指定是否沿用容器底色。指定自己的 `background` 时仍由应用绘制。
 - 列表、树、多行输入框和普通无网格表格使用圆角边框。整行选择时，从可见行的两头绘制圆角，列之间连续。带网格的表格保留原边距，避免影响紧凑编辑器。
 - 使用旧式 `QItemDelegate` 的单选树和表格会沿用应用的委托绘制逻辑，尽量统一选中项配色。自行绘制的选区可能保留直角。文本编辑器与表格尊重控件显式设置的调色板。
 - 多文档区域的画布和内部标题栏分别使用工作区与标题栏配色，保留应用自定义画布与原有按钮热区。标签页会检查标签栏是否可见、是否已有卡片边框。
@@ -93,6 +95,7 @@ Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应�
 | 属性 | 作用 |
 | --- | --- |
 | `themeBridgeSidebar` | 为单列导航视图启用或禁用侧栏配色和行间距 |
+| `themeBridgeFlat` | 为工具栏、菜单栏、状态栏和标签栏显式指定平坦或独立绘制。未指定时根据分栏和父控件判断 |
 | `themeBridgeCard` | 为带标准边框的滚动视图启用或禁用卡片外框。显式启用时，普通单列列表还会采用卡片底色和行间距 |
 | `themeBridgeSymbolic` | 在对应控件上启用或禁用小型单色图标的配色适配 |
 | `themeBridgeProgressTrack` | 为无文字的被动横条启用或禁用轨道与外缘处理 |

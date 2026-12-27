@@ -74,6 +74,9 @@ Module {
         Property { name: "border"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "bar"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "sidebar"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "secondarySidebar"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "sidebarBorder"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "secondarySidebarBorder"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "hover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonPressed"; type: "QColor"; isReadonly: true; notify: "changed" }

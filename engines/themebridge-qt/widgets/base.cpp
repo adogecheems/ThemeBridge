@@ -183,8 +183,10 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
         palette.setColor(QPalette::Base, c.track);
         palette.setColor(QPalette::Dark, c.highContrast ? c.text : c.track);
     } else {
-        palette.setColor(QPalette::Base, c.sidebar);
-        palette.setColor(QPalette::Window, c.sidebar);
+        const auto &fill = ThemeBridgeExtension::secondarySidebar(w) ? c.secondarySidebar : c.sidebar;
+        if (role != Surface::SidebarPane)
+            palette.setColor(QPalette::Base, fill);
+        palette.setColor(QPalette::Window, fill);
     }
     w->setPalette(palette);
 }
@@ -260,6 +262,13 @@ void ThemeBridgeBase::polishSurface(QWidget *w)
     if (w->property("_themeBridgePalette").isValid()) return;
     const auto role = ThemeBridgeExtension::surfaceFor(w);
     if (role != Surface::None) {
+        // 表单常在插入分栏前就查询尺寸，导致外层容器先于列表完成 polish。
+        if (role == Surface::Navigation && ThemeBridgeExtension::surfaceFor(w->parentWidget()) == Surface::SidebarPane)
+            polishSurface(w->parentWidget());
+        if (role == Surface::SidebarPane) {
+            w->setProperty("_themeBridgeSidebarPane", w->autoFillBackground());
+            w->setAutoFillBackground(true);
+        }
         if (role == Surface::Panel) {
             w->setProperty("_themeBridgePanel", true);
             // Leave explicit size constraints and splitter ratios in control.
@@ -348,6 +357,10 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
         }
         if (w->property("_themeBridgeMinWidth").isValid() && w->minimumWidth() == w->property("_themeBridgeMinWidth").toInt())
             w->setMinimumWidth(0);
+        if (auto fill = w->property("_themeBridgeSidebarPane"); fill.isValid()) {
+            w->setAutoFillBackground(fill.toBool());
+            w->setProperty("_themeBridgeSidebarPane", {});
+        }
         for (auto key : {"_themeBridgeMinWidth", "_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette"})
             w->setProperty(key, {});
         w->setPalette(saved.value<QPalette>());

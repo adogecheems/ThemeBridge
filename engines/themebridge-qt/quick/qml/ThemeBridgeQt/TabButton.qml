@@ -9,11 +9,12 @@ Basic.TabButton {
     horizontalPadding: 12
     icon.width: 16
     icon.height: 16
-    font.weight: checked ? Font.DemiBold : Font.Normal
+    readonly property bool embedded: (Basic.TabBar.tabBar as TabBar)?.themeBridgeFlat ?? false
+    font.weight: checked && !embedded ? Font.DemiBold : Font.Normal
     palette.windowText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
     palette.brightText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     background: ButtonSurface {
-        implicitHeight: ThemeBridge.compactHeight + (ThemeBridge.nativeControls ? 3 : -2)
+        implicitHeight: ThemeBridge.compactHeight + (root.embedded ? 0 : ThemeBridge.nativeControls ? 3 : -2)
         radius: ThemeBridge.nativeControls ? 0 : ThemeBridge.compactRadius
         Rectangle {
             visible: root.checked && ThemeBridge.nativeControls && !ThemeBridge.highContrast

@@ -35,6 +35,17 @@ class ThemeBridgeStyle final : public ComplexStyle
         return (o->state & State_HasFocus) && (o->state & State_KeyboardFocusChange);
     }
 
+    static QRect flatTab(const QStyleOptionTab &tab)
+    {
+        switch (tab.shape) {
+        case QTabBar::RoundedWest: case QTabBar::TriangularWest:
+        case QTabBar::RoundedEast: case QTabBar::TriangularEast:
+            return tab.rect.adjusted(0, 8, 0, 0);
+        default:
+            return visualRect(tab.direction, tab.rect, tab.rect.adjusted(8, 0, 0, 0));
+        }
+    }
+
     static void surface(QPainter *p, QRectF r, qreal radius, const QColor &fill,
                         const QColor &line = Qt::transparent, qreal stroke = 0)
     {
@@ -157,7 +168,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         }
         QStyleOptionViewItem copy(item);
         if (ThemeBridgeExtension::symbols(w)) ThemeBridgeSymbols::adapt(copy, p, c, true);
-        const int padding = c.nativeControls ? 12 : 9;
+        const int padding = c.nativeControls ? (item.icon.isNull() ? 19 : 12) : 9;
         copy.rect.adjust(padding, 0, -padding, 0);
         copy.state &= ~(State_HasFocus | State_Selected | State_MouseOver);
         copy.backgroundBrush = QBrush();
@@ -510,8 +521,17 @@ public:
                 const bool vertical = tab->shape == QTabBar::RoundedWest || tab->shape == QTabBar::RoundedEast
                                    || tab->shape == QTabBar::TriangularWest || tab->shape == QTabBar::TriangularEast;
                 if (vertical) s.transpose();
-                s.setHeight(qMax(c.compactHeight + (c.nativeControls ? 3 : 6), s.height() + 4));
-                s.rwidth() += 4;
+                const bool flat = c.nativeControls && ThemeBridgeExtension::flatBar(w);
+                if (flat) {
+                    s.setHeight(qMax(c.compactHeight, s.height() + 2));
+                    s.rwidth() += 8;
+                    // 纯文字标签两侧各 12 像素，标签之间再留 8 像素。
+                    if (tab->icon.isNull() && tab->leftButtonSize.isEmpty() && tab->rightButtonSize.isEmpty())
+                        s.setWidth(qMax(contents.width(), tab->fontMetrics.horizontalAdvance(tab->text) + 32));
+                } else {
+                    s.setHeight(qMax(c.compactHeight + (c.nativeControls ? 3 : 6), s.height() + 4));
+                    s.rwidth() += 4;
+                }
                 if (vertical) s.transpose();
             }
             break;
@@ -594,7 +614,7 @@ public:
                             QPainter *p, const QWidget *w = nullptr) const override
     {
         if (control == CC_ScrollBar && ThemeBridgeExtension::sidebarScrollBar(w))
-            p->fillRect(o->rect, colors().sidebar);
+            p->fillRect(o->rect, w->palette().window());
         if (control == CC_ToolButton && ThemeBridgeExtension::symbols(w)) {
             if (auto b = qstyleoption_cast<const QStyleOptionToolButton *>(o)) {
                 QStyleOptionToolButton copy(*b);
@@ -672,6 +692,7 @@ public:
                 // A full-page item view already paints its own card.
                 const bool nested = ThemeBridgeExtension::card(tabs->currentWidget());
                 if (!nested) surface(p, frame, c.cardRadius, c.view, c.border, 1);
+                if (ThemeBridgeExtension::flatBar(bar)) return;
                 QRect strip = frame;
                 switch (tabs->tabPosition()) {
                 case QTabWidget::North: strip.setBottom(bar->geometry().bottom()); break;
@@ -690,8 +711,12 @@ public:
             // Standalone tab bars have no QTabWidget to paint the strip.
             if (auto bar = qobject_cast<const QTabBar *>(w); bar && !bar->documentMode()
                 && !qobject_cast<QTabWidget *>(bar->parentWidget())
-                && !bar->testAttribute(Qt::WA_StyleSheetTarget))
-                surface(p, bar->rect(), c.cardRadius, c.tabBar, c.border, 1);
+                && !bar->testAttribute(Qt::WA_StyleSheetTarget)) {
+                if (!ThemeBridgeExtension::flatBar(bar))
+                    surface(p, bar->rect(), c.cardRadius, c.tabBar, c.border, 1);
+                else if (bar->shape() == QTabBar::RoundedNorth || bar->shape() == QTabBar::TriangularNorth)
+                    p->fillRect(0, bar->height() - 1, bar->width(), 1, c.border);
+            }
             return;
         case PE_FrameWindow:
             if (qobject_cast<const QMdiSubWindow *>(w)) {
@@ -726,9 +751,10 @@ public:
             }
             break;
         case PE_PanelMenuBar: case PE_PanelToolBar:
-            p->fillRect(r, c.bar);
+            if (!ThemeBridgeExtension::flatBar(w)) p->fillRect(r, c.bar);
             return;
         case PE_PanelStatusBar:
+            if (ThemeBridgeExtension::flatBar(w)) return;
             p->fillRect(r, c.windowBase);
             p->fillRect(r.left(), r.top(), r.width(), 1, c.border);
             return;
@@ -836,11 +862,22 @@ public:
                 && !(o->state & State_MouseOver)) return;
             break;
         case CE_Splitter:
+            // QSplitter 作为样式参数传入，实际绘制设备才是对应的手柄。
+            if (auto pane = ThemeBridgeExtension::sidebarBefore(dynamic_cast<const QWidget *>(p->device()))) {
+                const bool secondary = ThemeBridgeExtension::secondarySidebar(pane);
+                const auto &border = secondary ? c.secondarySidebarBorder : c.sidebarBorder;
+                p->fillRect(r, secondary ? c.secondarySidebar : c.sidebar);
+                const bool active = o->state & (State_MouseOver | State_Sunken);
+                const int edge = o->direction == Qt::RightToLeft ? r.left() : r.right();
+                p->fillRect(edge, r.top(), 1, r.height(), active ? c.thumb : border);
+                return;
+            }
             p->fillRect(r, c.window);
             if (o->state & (State_MouseOver | State_Sunken) || c.highContrast)
                 surface(p, r, 3, c.thumb);
             return;
         case CE_ToolBar: case CE_MenuBarEmptyArea:
+            if (ThemeBridgeExtension::flatBar(w)) return;
             p->fillRect(r, c.bar);
             if (ce == CE_ToolBar) p->fillRect(r.left(), r.bottom(), r.width(), 1, c.border);
             return;
@@ -848,13 +885,14 @@ public:
             const bool selected = o->state & State_Selected;
             const bool hover = o->state & State_MouseOver;
             const bool down = pressed(o, w);
-            const QRect inset = c.nativeControls ? r : r.adjusted(2, 4, -2, -4);
+            const auto tab = qstyleoption_cast<const QStyleOptionTab *>(o);
+            const bool flat = c.nativeControls && tab && ThemeBridgeExtension::flatBar(w);
+            const QRect inset = flat ? flatTab(*tab) : c.nativeControls ? r : r.adjusted(2, 4, -2, -4);
             if (selected || hover || down || keyboardFocus(o))
                 surface(p, inset, c.nativeControls ? 0 : c.compactRadius, c.tabs.fill(selected, hover, down),
                         selected && c.highContrast ? c.accentText : c.focus, keyboardFocus(o) ? 2 : 0);
             if (c.nativeControls && selected && !c.highContrast) {
-                auto tab = qstyleoption_cast<const QStyleOptionTab *>(o);
-                auto line = r;
+                auto line = inset;
                 switch (tab ? tab->shape : QTabBar::RoundedNorth) {
                 case QTabBar::RoundedWest: case QTabBar::TriangularWest: line.setLeft(r.right() - 3); break;
                 case QTabBar::RoundedEast: case QTabBar::TriangularEast: line.setWidth(4); break;
@@ -868,6 +906,7 @@ public:
         case CE_TabBarTabLabel:
             if (auto *tab = qstyleoption_cast<const QStyleOptionTab *>(o)) {
                 QStyleOptionTab copy(*tab);
+                if (c.nativeControls && ThemeBridgeExtension::flatBar(w)) copy.rect = flatTab(*tab);
                 copy.state &= ~State_HasFocus;
                 if (ThemeBridgeExtension::symbols(w))
                     ThemeBridgeSymbols::recolor(copy.icon, copy.iconSize, p, c, copy.state);
@@ -908,7 +947,7 @@ public:
             if (auto *menu = qstyleoption_cast<const QStyleOptionMenuItem *>(o)) {
                 const bool active = o->state & (State_Selected | State_Sunken);
                 const bool enabled = o->state & State_Enabled;
-                p->fillRect(r, c.bar);
+                if (!ThemeBridgeExtension::flatBar(w)) p->fillRect(r, c.bar);
                 if (active && enabled)
                     surface(p, r, c.compactRadius, c.nativeControls && !c.highContrast ? c.hover : c.selectionOverlay);
                 if (!menu->icon.isNull()) {
