@@ -257,7 +257,7 @@ int main(int argc, char **argv)
                                           : dark ? tint(window, Qt::white, 10) : tint(window, shade, 8);
         const QColor cardColor = dark ? QColor("#333337") : base;
         const QColor toolbar = tint(windowBase, accent, source.surface);
-        const QColor tabBar = tinted ? toolbar : windowBase;
+        const QColor tabBar = tinted ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
         const QColor sidebar = tint(dark ? base : tint(windowBase, shade, 6), accent, source.surface);
         const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
