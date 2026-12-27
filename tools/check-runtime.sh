@@ -61,3 +61,9 @@ with ThreadPoolExecutor(max_workers=max(1, int(os.environ.get("JOBS") or "4"))) 
 print(f"GTK 3 的 {len(catalog.themes)} 个主题均已通过 1× 与 2× 选区测试。")
 PY
 bash engines/themebridge-qt/tests/test-live.sh build/bundle/qt
+# 即使独立控件通过，也要检查五个真实预览窗口使用的布局。
+if command -v xvfb-run >/dev/null; then
+    tools/check-visual.sh --reading --scheme light --scale 1 --normal-only --output "$tmp/reading"
+else
+    echo "找不到 xvfb-run，跳过阅读清单整窗检查。可在具备 Xvfb 的环境运行 tools/check-visual.sh --reading --output build/reading。" >&2
+fi

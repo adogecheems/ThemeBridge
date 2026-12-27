@@ -131,7 +131,7 @@ class Window:
         self.x.XResizeWindow(self.display, self.xid, width * self.scale, height * self.scale)
         self.x.XSync(self.display, False)
 
-    def capture(self, path, size, *, changed_at=None):
+    def capture(self, path, size, *, changed_at=None, ready=None):
         width, height = (v * self.scale for v in size)
         previous = None
 
@@ -156,12 +156,22 @@ class Window:
                 offset = (y * width + x) * self.scale * 4
                 if pixels[offset:offset + 3] == self.previous[offset:offset + 3]:
                     return
+            if ready:
+                def at(x, y):
+                    offset = (y * width + x) * self.scale * 4
+                    return pixels[offset:offset + 3]
+                if not ready(at):
+                    return
             if pixels == previous and pixels != pixels[:4] * (width * height):
                 return pixels
             previous = pixels
 
         # 先给客户端一次事件循环的时间，再比较连续两帧。
         time.sleep(.10)
-        self.previous = bytearray(self.wait(stable))
+        try:
+            self.previous = bytearray(self.wait(stable))
+        except RuntimeError as error:
+            raise RuntimeError(f"{path.name} {error}") from error
         surface = cairo.ImageSurface.create_for_data(self.previous, cairo.FORMAT_RGB24, width, height)
         surface.write_to_png(str(path))
+        return surface

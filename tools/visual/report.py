@@ -47,7 +47,7 @@ const data = JSON.parse($("#results").textContent);
 const rows = data.comparisons.sort((a,b) => b.failed - a.failed);
 const names = {
     adw:"原生 libadwaita", gtk3:"GTK 3", gtk4:"GTK 4", qt5:"Qt 5 Widgets", qt6:"Qt 6 Widgets", quick:"Qt 6 Quick",
-    reading:"阅读清单", narrow:"窄窗", first:"首行", last:"末行",
+    reading:"阅读清单", narrow:"窄窗", first:"首行", last:"末行", reset:"重置",
     button:"普通按钮", suggested:"主按钮", slider:"滑块", switch:"开关", search:"搜索框",
     entry:"输入框", selected:"选中行", toggle:"选中的切换按钮", header:"标题栏", toolbar:"工具栏",
     sidebar:"导航侧栏", tabs:"标签页", menu:"菜单栏", columns:"表头", scrollbar:"滚动条", linked:"连体按钮",

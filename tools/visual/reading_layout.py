@@ -52,6 +52,12 @@ def measure(image, scale):
     # 开关启用时左侧为强调色，关闭时右侧为轨道色。取较长的纵截面。
     switch = [vertical(w - n, 12, 55, colors[k]) for n, k in ((56, "开关"), (37, "开关右侧"))]
     geometry["开关"] = max(switch, key=lambda pair: pair[1] - pair[0])
+    # 开关两端有阴影，沿中心线量取轨道外沿。
+    track = [x for x in range((w - 76) * scale, (w - 18) * scale)
+             if pixels[35 * scale * width + x] & 0xffffff != colors["背景"]]
+    if not track:
+        raise ValueError("缺少开关")
+    geometry["开关左右"] = [track[0] / scale, (track[-1] + 1) / scale]
     # 读取轨道中段，避开滑块圆钮、阴影和圆角端点。
     band = [y for y in range(h - 105, h - 78) if at(60, y) != colors["背景"]]
     if not band:
@@ -60,6 +66,22 @@ def measure(image, scale):
     colors["滑块"] = at(60, y)
     geometry["滑块"] = vertical(60, h - 107, h - 76, colors["滑块"])
     geometry["已读进度"] = horizontal(y, 12, w - 12, colors["滑块"])
+
+    # 由已读区域终点定位圆钮，100% 时圆钮覆盖了剩余轨道。
+    center = round(geometry["已读进度"][1]) + 13
+    if center >= w - 20:
+        raise ValueError("滑块位置超出轨道")
+    knob = colors["滑块圆钮"] = at(center, y)
+    if knob in (colors["背景"], colors["滑块"]):
+        raise ValueError("缺少滑块圆钮")
+    geometry["滑块圆钮"] = [*vertical(center, y - 13, y + 13, knob),
+                            *horizontal(y, center - 13, center + 13, knob)]
+    if center < w - 60:
+        trough = colors["未读轨道"] = at(w - 60, y)
+        if trough == colors["背景"]:
+            raise ValueError("缺少未读轨道")
+        geometry["未读轨道"] = [*vertical(w - 60, y - 6, y + 6, trough),
+                                *horizontal(y, center, w - 20, trough)]
 
     # 标题、三行正文、进度标签分别量取墨迹范围。允许字形光栅不同，不能缺行。
     dark = colors["背景"] < 0x808080
@@ -75,6 +97,32 @@ def measure(image, scale):
     if len(ink) != 5:
         raise ValueError(f"应有 5 行文字，实测 {len(ink)} 行")
     text = [[a / scale, (b + 1) / scale, 25 + l / scale, 25 + (r + 1) / scale] for a, b, l, r in ink]
+
+    # 右侧文字和按钮标签单独量取，禁用态也要能辨认。
+    def label(name, left, top, right, bottom, bg):
+        points = []
+        brightest = 0
+        for y in range(top * scale, bottom * scale):
+            line = pixels[y * width + left * scale:y * width + right * scale]
+            for x, color in enumerate(line):
+                color &= 0xffffff
+                if color != bg and (abs((color & 255) - (bg & 255)) > 36
+                                    or abs((color >> 8 & 255) - (bg >> 8 & 255)) > 36
+                                    or abs((color >> 16) - (bg >> 16)) > 36):
+                    points.append((y, x))
+                    brightest = max(color, brightest)
+        if name == "主按钮":
+            colors["主按钮文字"] = brightest
+        if len(points) < 12 * scale * scale:
+            raise ValueError(f"缺少{name}文字")
+        ys, xs = zip(*points)
+        text.append([min(ys) / scale, (max(ys) + 1) / scale, left + min(xs) / scale, left + (max(xs) + 1) / scale])
+
+    label("显示序号", w - 151, 17, w - 75, 52, colors["背景"])
+    label("百分数", w - 78, h - 153, w - 18, h - 116, colors["背景"])
+    for name in ("重置", "主按钮"):
+        top, bottom, left, right = map(round, geometry[name])
+        label(name, left + 9, top + 5, right - 9, bottom - 5, colors[name])
     return dict(geometry=geometry, colors={k: f"{v:06x}" for k, v in colors.items()}, text=text)
 
 
@@ -82,10 +130,15 @@ def deviations(reference, actual):
     """独立检查各个边界和纯色，不用整图平均误差掩盖局部退化。"""
     errors = []
     for key, bounds in reference["geometry"].items():
+        if key not in actual["geometry"]:
+            errors.append(f"缺少{key}")
+            continue
         other = actual["geometry"][key]
         if any(abs(a - b) > 1 for a, b in zip(bounds, other)):
             errors.append(f"{key}坐标 {other}，参考 {bounds}")
     for key, value in reference["colors"].items():
+        if key not in actual["colors"]:
+            continue
         other = actual["colors"][key]
         if any(abs(a - b) > 1 for a, b in zip(bytes.fromhex(value), bytes.fromhex(other))):
             errors.append(f"{key}颜色 #{other}，参考 #{value}")
@@ -93,3 +146,23 @@ def deviations(reference, actual):
         if any(abs(a - b) > 2 for a, b in zip(bounds, other)):
             errors.append(f"第 {i} 行文字 {other}，参考 {bounds}")
     return errors
+
+
+def focus_ring(before, after, scale, bounds):
+    """检查 Tab 后主按钮四边外的焦点线，忽略按钮内部文字和背景变化。"""
+    top, bottom, left, right = map(round, bounds)
+    width = before.get_width()
+    first = before.get_data().cast("I")
+    last = after.get_data().cast("I")
+
+    def changed(x, y):
+        index = (y * width + x) * scale
+        return first[index] != last[index]
+
+    for y in (top - 2, bottom + 1):
+        if not all(changed(x, y) for x in range(left + 18, right - 18, 5)):
+            return False
+    for x in (left - 2, right + 1):
+        if not all(changed(x, y) for y in range(top + 12, bottom - 12, 3)):
+            return False
+    return True

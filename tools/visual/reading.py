@@ -15,11 +15,11 @@ from themebridge import core, preview
 from . import check, x11
 from .cases import VARIANTS
 from .compare import difference
-from .reading_layout import deviations, measure
+from .reading_layout import deviations, focus_ring, measure
 from .report import write_report
 
 
-STATES = ("normal", "narrow", "hover", "pressed", "first", "last", "disabled", "off", "focus")
+STATES = ("normal", "narrow", "hover", "pressed", "first", "last", "disabled", "off", "reset", "focus")
 
 
 def collect(connection, dest, key, style, accent, dark, scale, normal_only):
@@ -40,7 +40,12 @@ def collect(connection, dest, key, style, accent, dark, scale, normal_only):
         minimum = win.wait(win.minimum)
         if not normal_only:
             win.resize(340, 416)
-            win.capture(dest / f"{key}-narrow.png", (340, 416))
+            # X 已确认新尺寸时，客户区仍可能只有旧窗口的左上角。
+            narrow = win.capture(dest / f"{key}-narrow.png", (340, 416),
+                                 ready=lambda at: at(305, 375) != at(4, 4) == at(335, 375))
+            offset = (127 * narrow.get_width() + 240) * scale * 4
+            selected = bytes(narrow.get_data()[offset:offset + 3])
+
             win.move(164, 127)
             win.capture(dest / f"{key}-hover.png", (340, 416), changed_at=(240, 127))
             win.button(True)
@@ -51,21 +56,28 @@ def collect(connection, dest, key, style, accent, dark, scale, normal_only):
             win.move(2, 2)
             time.sleep(.10)
             win.click(160, 82)
-            win.capture(dest / f"{key}-first.png", (340, 416), changed_at=(240, 82))
+            win.capture(dest / f"{key}-first.png", (340, 416), ready=lambda at: at(240, 82) == selected)
             win.click(160, 178)
-            win.capture(dest / f"{key}-last.png", (340, 416), changed_at=(240, 178))
+            win.capture(dest / f"{key}-last.png", (340, 416), ready=lambda at: at(240, 178) == selected)
             win.click(269, 375)
             win.capture(dest / f"{key}-disabled.png", (340, 416), changed_at=(305, 375))
             win.click(290, 35)
             win.capture(dest / f"{key}-off.png", (340, 416), changed_at=(282, 35))
             win.click(175, 374)
-            time.sleep(.10)
+            reset = win.capture(dest / f"{key}-reset.png", (340, 416),
+                                ready=lambda at: at(240, 127) == selected)
+            left = round(measure(reset, scale)["geometry"]["主按钮"][2])
             win.tab()
-            win.capture(dest / f"{key}-focus.png", (340, 416))
+            win.capture(dest / f"{key}-focus.png", (340, 416), changed_at=(left - 2, 374))
         return minimum
     finally:
         child.terminate()
-        child.wait(timeout=5)
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+            raise
 
 
 def compare(root, group, key, state, scale, info, data):
@@ -88,15 +100,11 @@ def compare(root, group, key, state, scale, info, data):
         expected = data["probes"][str(group / "adw")]["minimum"]
         if any(abs(a - b) > 1 for a, b in zip(expected, info["minimum"])):
             problems.append(f"最小尺寸 {info['minimum']}，参考 {expected}")
-    if state == "focus":
-        previous = cairo.ImageSurface.create_from_png(str(root / group / f"{key}-narrow.png"))
-        # 忽略其他区域的变化，Tab 应从重置移至主按钮。
-        def primary(frame):
-            stride = frame.get_stride()
-            return b"".join(frame.get_data()[y*stride + 216*scale*4:y*stride + 322*scale*4]
-                            for y in range(344*scale, 402*scale))
-        if primary(previous) == primary(image):
-            problems.append("Tab 后未显示焦点")
+    if state == "focus" and state in info["frames"]:
+        previous = cairo.ImageSurface.create_from_png(str(root / group / f"{key}-reset.png"))
+        bounds = info["frames"][state]["geometry"]["主按钮"]
+        if not focus_ring(previous, image, scale, bounds):
+            problems.append("Tab 后主按钮外侧焦点线不完整")
     data["comparisons"].append(dict(case=str(group), framework=key, control="reading", state=state,
                                     kind="native" if group.name == "standard" else "variant",
                                     actual=str(path), reference=str(reference), diff=str(diff), tolerance=1,

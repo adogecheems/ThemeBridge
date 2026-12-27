@@ -72,6 +72,8 @@ build/package/usr/bin/themebridge styles
 
 测试用 GTK 3 和 GTK 4 解析所有注册主题入口，并在 1× 与 2× 下[实测三个变体](../engines/themebridge-gtk/scripts/check-variants.py)的输入框、按钮、导航和卡片行。GTK 4 还会检查最小化、最大化和关闭按钮在常态、悬停和按下时的圆形底色与外层留白。再用 GTK 3 离屏窗口检查每个主题的表格选区。可通过 `JOBS` 限制窗口测试并行度。Qt 5、Qt 6 Widgets 和 Qt 6 Quick 测试在临时用户目录中切换 GNOME 设置，检查每个风格的运行时配色、动画和高对比度响应。
 
+检测到 `xvfb-run` 时，运行时验证还会在专用 Xvfb 上自动对照三个变体的浅色 1× 阅读清单常态。完整的明暗、双缩放、窄窗和交互使用[阅读清单整窗检查](visual/README.md#阅读清单整窗检查)。运行前确保有 Qt 5/6 XCB 平台插件和 `qml6`。
+
 构建完成后，可用 `python3 -m unittest discover -s tests -p test_build.py -v` 在临时目录中测试缺少风格文件、GTK 参数不匹配等情况。
 
 ### 导入主题的验证

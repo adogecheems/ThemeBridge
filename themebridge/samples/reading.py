@@ -65,6 +65,9 @@ def show(app):
     if not gtk4 and not contrast:
         # GTK 3 的滑块中心可达轨道边界。向内收 2 像素，保留原生轨道的两端。
         css += b"scale trough { padding: 0 2px; } scale highlight { margin: 0 -2px; }"
+        # GTK 3 分别混合文字与背景，原生禁用态把整颗按钮作为一层。
+        css += (b"button.suggested-action:disabled { color: @accent_fg_color;"
+                b" background-color: @accent_bg_color; opacity: 0.5; }")
     rules.load_from_data(css)
     if gtk4:
         Gtk.StyleContext.add_provider_for_display(items.get_display(), rules, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
