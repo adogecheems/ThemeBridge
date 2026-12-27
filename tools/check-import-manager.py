@@ -102,6 +102,17 @@ def run():
     choose()
     assert win.get_visible_dialog() is None and not theme_folder().exists()
     invalid = Path.home() / "invalid.tbtheme"
+    old = json.loads(sample.read_text())
+    old["version"] = 1
+    old["palette"] = old.pop("defaults")["palette"]
+    raw = json.dumps(old).encode()
+    invalid.write_bytes(raw)
+    choose(invalid)
+    error = win.get_visible_dialog()
+    assert "version 不受支持" in error.get_body()
+    error.close()
+    wait_for(lambda: win.get_visible_dialog() is None)
+    assert invalid.read_bytes() == raw and not theme_folder().exists() and win.style_id == "soft"
     broken = json.loads(sample.read_text())
     broken["variants"]["swell"]["metrics"]["radius"] = 16.0
     invalid.write_text(json.dumps(broken))
