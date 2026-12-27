@@ -604,9 +604,12 @@ public:
                         QPainterPath card, row;
                         card.addRoundedRect(list->viewport()->rect().adjusted(1, 1, -1, -1), radius, radius);
                         row.addRect(r.adjusted(1, 1, -1, -1));
+                        // 求交只保证填充区域，描边前须闭合末行的上沿。
+                        auto outline = card.intersected(row);
+                        outline.closeSubpath();
                         p->save();
                         p->setRenderHint(QPainter::Antialiasing);
-                        p->strokePath(card.intersected(row), QPen(c.focus, 2));
+                        p->strokePath(outline, QPen(c.focus, 2));
                         p->restore();
                         return;
                     }
