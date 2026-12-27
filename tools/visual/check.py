@@ -165,7 +165,9 @@ def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied,
             cmd = [sys.executable, HERE / "gtk.py", framework, dest, core.ACCENTS[accent]["fill"]]
         else:
             version = "qt5" if framework == "qt5" else "qt6"
-            env.update(QT_SCALE_FACTOR=str(scale), QT_FONT_DPI="96", QT_STYLE_OVERRIDE=QT_STYLE,
+            # Qt 引擎只在 GNOME 会话读取键文件中的桌面字体。
+            env.update(XDG_CURRENT_DESKTOP="GNOME", QT_SCALE_FACTOR=str(scale),
+                       QT_FONT_DPI="96", QT_STYLE_OVERRIDE=QT_STYLE,
                        THEMEBRIDGE_PREVIEW_FONT="1", QT_QUICK_CONTROLS_STYLE=QT_STYLE,
                        QT_PLUGIN_PATH=str(core.BUNDLE / "qt" / version),
                        QML_IMPORT_PATH=str(core.BUNDLE / "qt/qml"))
