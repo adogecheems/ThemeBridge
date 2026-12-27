@@ -177,9 +177,12 @@ int main(int argc, char **argv)
                 }
                 TextField { objectName: "entry"; x: 16; y: 324 - height / 2; width: 224 }
                 Frame {
-                    x: 16; y: 396 - height / 2; width: 224; padding: 1
+                    id: card
+                    x: 16; y: 396 - height / 2; width: 224
+                    padding: ThemeBridge.nativeControls && !ThemeBridge.highContrast ? 0 : 1
                     ItemDelegate {
-                        objectName: "selected"; width: 222; text: "收藏"; highlighted: true
+                        objectName: "selected"; width: card.availableWidth
+                        text: "收藏"; highlighted: true
                         verticalPadding: 2; horizontalPadding: 15
                         leftInset: 0; rightInset: 0; topInset: 0; bottomInset: 0
                     }
