@@ -5,6 +5,7 @@ import ThemeBridgeQt.Theme
 
 Basic.Pane {
     id: root
+    palette.window: ThemeBridge.sidebar
     background: Rectangle {
         // Leave a corner square only where both edges meet the container.
         readonly property bool leftEdge: root.x <= 0

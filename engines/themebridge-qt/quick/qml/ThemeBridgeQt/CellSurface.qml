@@ -50,8 +50,8 @@ Rectangle {
                                            ? ThemeBridge.selectedHover : cell.control.palette.highlight)
                : cell.control.down ? ThemeBridge.pressed : cell.control.hovered || cell.pointerOnly ? ThemeBridge.hover
                : cell.control.palette.alternateBase
-        topLeftRadius: cell.single || cell.first ? ThemeBridge.radius : 0
-        topRightRadius: cell.single || cell.last ? ThemeBridge.radius : 0
+        topLeftRadius: cell.single || cell.first ? ThemeBridge.compactRadius : 0
+        topRightRadius: cell.single || cell.last ? ThemeBridge.compactRadius : 0
         bottomLeftRadius: topLeftRadius
         bottomRightRadius: topRightRadius
     }
@@ -64,7 +64,7 @@ Rectangle {
         anchors.leftMargin: cell.cutLeft + 1
         anchors.rightMargin: cell.cutRight + 1
         color: "transparent"
-        radius: ThemeBridge.radius - 1
+        radius: ThemeBridge.compactRadius - 1
         border.width: cell.focused && ThemeBridge.highContrast ? 2 : 1
         border.color: cell.control.highlighted && ThemeBridge.highContrast ? cell.control.palette.highlightedText : ThemeBridge.focus
     }

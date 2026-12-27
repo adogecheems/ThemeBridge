@@ -15,6 +15,7 @@ for version in 5 6; do
         $(pkg-config --cflags --libs "${modules[@]}")
 done
 ./bin/themebridge import examples/harbor.tbtheme
+./bin/themebridge import examples/paper.tbtheme
 probe() (
     requested=$(gsettings get org.gnome.desktop.interface gtk-theme | tr -d "'")
     # Use the manager's actual configuration inside this disposable home.
@@ -24,8 +25,8 @@ probe() (
     set +a
     for version in 5 6; do
         for scale in 1 2; do
-            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:5}" "$requested" "${6:-}" "${7:-}" || {
-                echo "Qt $version 在 ${scale}× 下检查 $requested 失败（$?），预期 $1，${6:-正常加载}${7:+，字段 $7}。" >&2
+            QT_SCALE_FACTOR=$scale "$tmp/qt$version" "${@:1:6}" "$requested" "${7:-}" "${8:-}" "${9:-}" || {
+                echo "Qt $version 在 ${scale}× 下检查 $requested 失败（$?），预期 $1，${7:-正常加载}${8:+，字段 $8}，模板 $6。" >&2
                 exit 1
             }
         done
@@ -37,8 +38,8 @@ verify() {
     probe "$@"
 }
 gsettings set org.gnome.desktop.interface accent-color blue
-harbor=(user-harbor-daybreak '#e4f1ef' '#006d70' 32 5)
-fallback=(enhanced '#fafafb' '#3584e4' 34 9)
+harbor=(user-harbor-daybreak '#e4f1ef' '#006d70' 32 5 standard)
+fallback=(standard '#fafafb' '#3584e4' 34 9 native)
 verify prefer-light "${harbor[@]}"
 
 # 仅修改临时目录中的部署副本。保留原文件，恢复后再测试下一轮应用。
@@ -61,7 +62,7 @@ import sys
 root = Path(sys.argv[1])
 data = json.loads((root / "saved.json").read_text())
 for key, changes in (("unsupported-version", {"version": 2}), ("mismatch", {"style": "user-harbor-swell"}),
-                     ("v1", {"version": 1})):
+                     ("future", {"drawingStyle": "future"}), ("v1", {"version": 1})):
     (root / key).write_text(json.dumps(data | changes))
 data["palette"]["dark"]["ink"] = "red"
 (root / "invalid").write_text(json.dumps(data))
@@ -72,11 +73,15 @@ cp "$tmp/mismatch" "$profile"
 probe "${fallback[@]}" mismatch style
 cp "$tmp/invalid" "$profile"
 probe "${fallback[@]}" invalid palette.dark.ink
+cp "$tmp/future" "$profile"
+probe "${harbor[@]:0:5}" enhanced "" "" unknown-drawing-style
 cp "$tmp/v1" "$profile"
 probe "${harbor[@]}"
 mv "$tmp/saved.json" "$profile"
 probe "${harbor[@]}"
-verify prefer-dark user-harbor-swell '#10272e' '#087f81' 42 16
+verify prefer-dark user-harbor-swell '#10272e' '#087f81' 42 16 standard
+verify prefer-light user-paper-reading '#f6efdf' '#3584e4' 38 12 standard
+verify prefer-dark user-paper-reading '#282420' '#3584e4' 38 12 standard
 
 # A renamed copy takes the runtime path while the original is compiled into Qt.
 python3 - "$tmp/copy.tbtheme" <<'PY'
@@ -92,10 +97,10 @@ gsettings set org.gnome.desktop.interface accent-color teal
 for prefix in '' user-copy-; do
     for mode in prefer-light prefer-dark; do
         if [[ $mode == prefer-light ]]; then window='#fafafb'; else window='#222226'; fi
-        verify "$mode" "${prefix}standard" "$window" '#2190a4' 34 5
-        verify "$mode" "${prefix}enhanced" "$window" '#2190a4' 34 9
-        verify "$mode" "${prefix}soft" "$window" '#2190a4' 44 20
+        verify "$mode" "${prefix}standard" "$window" '#2190a4' 34 9 native
+        verify "$mode" "${prefix}enhanced" "$window" '#2190a4' 34 9 tinted
+        verify "$mode" "${prefix}soft" "$window" '#2190a4' 40 12 relaxed
     done
 done
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退原因、错误字段、高对比度和配置恢复。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证海港、纸墨、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退原因、错误字段、高对比度和配置恢复。'

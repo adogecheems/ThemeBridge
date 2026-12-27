@@ -9,8 +9,8 @@ Basic.ToolButton {
     icon.width: 16
     icon.height: 16
     palette.buttonText: !enabled ? ThemeBridge.disabled : checked || highlighted ? ThemeBridge.selectedText
-                        : hovered || down ? ThemeBridge.ink : ThemeBridge.text
-    palette.highlight: checked || highlighted ? ThemeBridge.selectedText : ThemeBridge.ink
+                        : !ThemeBridge.nativeControls && (hovered || down) ? ThemeBridge.ink : ThemeBridge.text
+    palette.highlight: checked || highlighted ? ThemeBridge.selectedText : ThemeBridge.nativeControls ? ThemeBridge.text : ThemeBridge.ink
     background: ButtonSurface {
         control: root
         flat: true
