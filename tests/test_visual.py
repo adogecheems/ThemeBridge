@@ -12,7 +12,7 @@ import cairo
 
 from tools.visual.cases import HARBOR, Case, drawing_theme, inject, scenarios
 from tools.visual.check import baseline_commit, compare_frame
-from tools.visual.compare import FRAMES, difference, read_image, search_inset
+from tools.visual.compare import FRAMES, difference, frames, read_image, search_inset
 
 
 class VisualTests(unittest.TestCase):
@@ -71,6 +71,49 @@ class VisualTests(unittest.TestCase):
         self.assertEqual((b["framework"], b["control"], b["state"]), ("quick", "slider", "focus"))
         self.assertTrue((self.root / b["diff"]).is_file())
         self.assertEqual((self.root / b["reference"]).read_bytes(), (args.baseline / path).read_bytes())
+
+    def test_official_and_applied_comparisons_ignore_relaxed_tolerance(self):
+        case = Path("teal/light/1x/standard")
+        path, ref = case / "libadwaita/button-normal.png", case / "adw/button-normal.png"
+        self.draw(self.root / path, 0x204080)
+        self.draw(self.root / ref, 0x204081)
+        args = Namespace(output=self.root, baseline=None, tolerance=2, native_limit=100)
+        data = {"comparisons": []}
+        with redirect_stderr(io.StringIO()):
+            compare_frame(args, data, path, case, "libadwaita", "button", "normal", 1,
+                          {"official": ref, "preview": ref, "native": ref})
+        self.assertEqual([row["failed"] for row in data["comparisons"]], [True, True, False])
+
+    def test_variants_and_loading_failures_use_distinct_references(self):
+        standard, soft, tinted = scenarios(["standard", "soft", "enhanced"])
+        self.assertEqual(standard.libadwaita_reference("button"), "official")
+        self.assertEqual(soft.libadwaita_reference("button"), "distinct")
+        self.assertEqual(tinted.libadwaita_reference("button"), "official")
+        self.assertEqual(tinted.libadwaita_reference("selected"), "distinct")
+        contrast = list(scenarios(["contrast"]))
+        self.assertEqual([c.style for c in contrast], ["standard", "soft", "enhanced"])
+        for case in contrast:
+            self.assertEqual(case.libadwaita_reference("selected"), "official")
+            self.assertEqual(case.expected("qt6", "test", False)["styleId"], "standard")
+        missing = Case("missing", HARBOR, fault="missing")
+        self.assertEqual(missing.reference("quick"), "standard")
+        self.assertEqual(missing.expected("quick", "test", False)["styleId"], "standard")
+
+    def test_loaded_and_native_have_the_same_frames(self):
+        native = frames("adw", "")
+        self.assertEqual(native, frames("libadwaita", ""))
+        self.assertEqual(len(set(native)), len(native))
+        for framework in ("gtk3", "gtk4", "qt5", "qt6", "quick"):
+            targets = frames(framework, "")
+            self.assertEqual(frames(framework, "", normal_only=True),
+                             [pair for pair in targets if pair[1] == "normal"])
+            self.assertTrue(set(targets) <= set(native))
+            for key in ("entry", "selected", "toggle"):
+                self.assertIn((key, "hover"), targets)
+                self.assertIn((key, "pressed"), targets)
+        self.assertIn(("close", "pressed"), native)
+        self.assertIn(("columns", "normal"), native)
+        self.assertEqual(frames("libadwaita", "future"), [("search", "normal")])
 
     def test_reject_failed_or_incomplete_baseline(self):
         path = self.root / "results.json"

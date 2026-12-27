@@ -17,9 +17,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 
 
-def check_card(surface, profile, palette, fill):
+def check_card(surface, profile, palette, fill, dark):
     """实测工具栏、搜索框和卡片选中行的底色。"""
-    from themebridge.custom_gtk import suggested_color
     accent = bytes.fromhex(fill[1:])
     pixels = surface.get_data().cast("I")
     width, height = surface.get_width(), surface.get_height()
@@ -40,14 +39,41 @@ def check_card(surface, profile, palette, fill):
     toolbar = mix(color("window"), accent, profile["mix"]["surface"])
     check_pixel(0, 0, "surface", toolbar)
     # 在搜索框中间的空白处取样，避开放大镜和圆角。
-    search = color("button") if profile["style"] == "standard" else mix(toolbar, color("text"), 10)
+    search = mix(toolbar, (255, 255, 255), 10) if dark else mix(toolbar, (0, 0, 6), 8)
     check_pixel(width // 2, height // 5, "search", search)
     # 2× 缩略图中取加号右侧的底色，验证原生 libadwaita 的动态强调色。
     center_y = 18 + profile["metrics"]["controlHeight"]
-    check_pixel(width - 30, center_y, "primary", bytes.fromhex(suggested_color(fill)[1:]))
+    check_pixel(width - 30, center_y, "primary", accent)
     # The unlabelled end of the selected row, clear of its rounded edges.
-    selected = mix(color("base"), accent, profile["mix"]["selected"])
+    card = mix(color("window"), (255, 255, 255), 8) if dark else color("base")
+    selected = mix(card, accent, profile["mix"]["selected"])
     check_pixel(width * 4 // 5, height * 3 // 4, "selected", selected)
+
+
+def check_native_copy(root):
+    """个人主题可以覆盖原生控件，卸载后不留下颜色或尺寸。"""
+    from themebridge.core import CATALOG, ROOT, prepare_theme
+    from themebridge.packages import read_theme, register
+    from themebridge.samples import thumbnail
+
+    data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+    data["palette"]["light"]["button"] = "#bddceb"
+    data["palette"]["dark"]["button"] = "#41526b"
+    data["variants"]["standard"]["metrics"] = dict(controlHeight=38, radius=11)
+    data["variants"]["standard"]["mix"]["selected"] = 40
+    style = register(CATALOG, {**data, "id": "adjusted", "name": "自定义按钮"})
+    for dark, scheme in ((False, "light"), (True, "dark")):
+        paths = [prepare_theme(root, root, "blue", dark, key, overlay_only=True)
+                 for key in (style, "standard")]
+        thumbnail.main(root, "Adwaita Sans 11", dark, paths)
+        custom, standard = [cairo.ImageSurface.create_from_png(str(root / f"{path.name}-small.png"))
+                            for path in paths]
+        fill = int(data["palette"][scheme]["button"][1:], 16)
+        for image, expected in ((custom, True), (standard, False)):
+            offset = image.get_height() // 5 * image.get_stride() // 4 + image.get_width() // 2
+            assert (image.get_data().cast("I")[offset] & 0xffffff == fill) == expected, (scheme, expected)
+        # 搜索框和列表行分别增加 4 逻辑像素，缩略图按两倍分辨率输出。
+        assert custom.get_height() == standard.get_height() + 16
 
 
 def check_contrast(root, variants):
@@ -76,26 +102,46 @@ def check(root):
     from themebridge.core import ACCENTS, BUNDLE, CATALOG, ROOT, STYLES, theme_name
     from themebridge.packages import read_theme, register
 
-    # A libadwaita app uses its native base style. Only supply the two
-    # stylesheets imported by ThemeBridge, without GTK 3 or a full GTK 4 theme.
+    from themebridge.custom_gtk import OVERLAY_TEMPLATES
+    # 只提供 libadwaita 叠加样式，排除普通 GTK 4 主题和 GTK 3 的影响。
     for name in CATALOG.themes:
         rel = Path("themes") / name / "gtk-4.0"
         (root / rel).mkdir(parents=True)
-        for sheet in ("accent-widgets.css", "tokens.css"):
+        for sheet in ("accent-widgets.css", "tokens.css", *OVERLAY_TEMPLATES):
             (root / rel / sheet).symlink_to(BUNDLE / rel / sheet)
 
     register(CATALOG, read_theme(ROOT / "examples/harbor.tbtheme"))
     adwaita = read_theme(ROOT / "builtins/adwaita.tbtheme")
     register(CATALOG, {**adwaita, "id": "copy", "name": "Adwaita 副本"})
-    with patch.object(thumbnails, "BUNDLE", root):
+    # 将无样式的原生参考放在同一批次末尾，验证各变体卸载后没有残留。
+    reference = root / "native"
+    (reference / "gtk-4.0").mkdir(parents=True)
+    for name in ("tokens.css", "accent-widgets.css"):
+        (reference / "gtk-4.0" / name).write_text("/* 原生 */")
+    prepare = thumbnails.prepare_theme
+
+    def with_reference(bundle, target, accent, dark, style, **kwargs):
+        if style == "reference":
+            return reference
+        return prepare(bundle, target, accent, dark, style, **kwargs)
+
+    with (patch.object(thumbnails, "BUNDLE", root),
+          patch.object(thumbnails, "STYLES", (*STYLES, "reference")),
+          patch.object(thumbnails, "prepare_theme", with_reference)):
         cards = thumbnails.Thumbnails(lambda: None)
         variants = {}
         try:
             for accent, dark in product(ACCENTS, (False, True)):
+                for name in ("native.png", "native-small.png"):
+                    (cards.root / name).unlink(missing_ok=True)
                 cards.request(accent, dark, CATALOG.default)
                 while cards.source:
                     GLib.MainContext.default().iteration(True)
-                assert set(cards.images) == set(STYLES), (accent, dark, cards.images.keys())
+                assert set(cards.images) == set(thumbnails.STYLES), (accent, dark, cards.images.keys())
+                standard = theme_name(accent, dark, "standard")
+                for suffix in (".png", "-small.png"):
+                    assert (cards.root / (standard + suffix)).read_bytes() == (
+                        cards.root / ("native" + suffix)).read_bytes(), (standard, "标准偏离原生外观", suffix)
                 for key in adwaita["variants"]:
                     builtin = theme_name(accent, dark, key)
                     copy = theme_name(accent, dark, f"user-copy-{key}")
@@ -114,19 +160,19 @@ def check(root):
                         rgb = int.from_bytes(data[:4], sys.byteorder) & 0xffffff
                         assert ((rgb >> 16) < 128) == dark, (theme, suffix, hex(rgb))
                         if suffix == ".png":
-                            # The switch uses the raw accent. Suggested buttons
-                            # adjust its lightness to keep the icon legible.
+                            # 开关始终使用原始强调色。
                             assert data.count(pixel) > 100, (theme, fill)
                         elif "accent" not in palette:
                             if style in adwaita["variants"]:
-                                check_card(surface, CATALOG.profiles[style], palette, fill)
+                                check_card(surface, CATALOG.profiles[style], palette, fill, dark)
                             seen = variants.setdefault((style, dark), set())
                             assert crc32(data) not in seen, (theme, "变体预览未随强调色变化")
                             seen.add(crc32(data))
-                print(f"{accent} {'深色' if dark else '浅色'} {len(cards.images)} 个变体通过")
+                print(f"{accent} {'深色' if dark else '浅色'} {len(STYLES)} 个变体及原生对照通过")
         finally:
             cards.close()
         assert not cards.root.exists()
+    check_native_copy(root)
     check_contrast(root, adwaita["variants"])
 
 

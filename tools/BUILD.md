@@ -24,7 +24,7 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 ## 从风格定义到主题
 
 1. [风格目录](../themebridge/catalog.py) 解析 [tokens.json](../tokens.json) 的默认参数和 [内置主题文件](../builtins/adwaita.tbtheme) 的明暗色板及变体参数，校验风格标识、颜色、混色比例与控件尺寸。构建器和管理器使用同一个目录计算 GTK 主题名。每份 `builtins/<id>.tbtheme` 使用与个人主题相同的版本 1 格式。文件损坏、缺少默认变体或标识冲突都会中止构建。
-2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器为每个风格、每种强调色调用一次 Dart Sass，同时生成 GTK 3 的浅色及深色样式和 GTK 4 的调整规则。
+2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器使用 Dart Sass 生成 GTK 3 的明暗样式和 GTK 4 的调整规则，再写入每个变体的参数。GTK 4 的 `accent-widgets.css` 从 `tokens.css` 加载当前变体需要的规则。每份资源保留四张模板样式表，供个人主题选择。
 3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增主题或变体后，重新构建即可更新 Qt 内置色板和尺寸。无需逐个修改构建命令或复制 Qt 插件。
 4. 构建器核对所有注册主题的索引、强调色、GTK 3/4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
 

@@ -42,7 +42,7 @@ ApplicationWindow {
         Frame {
             Layout.fillWidth: true
             Layout.fillHeight: false
-            padding: 1
+            padding: ThemeBridge.nativeControls && !ThemeBridge.highContrast ? 0 : 1
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
@@ -52,7 +52,7 @@ ApplicationWindow {
                         required property int index
                         required property string modelData
                         Layout.fillWidth: true
-                        Layout.minimumHeight: ThemeBridge.controlHeight + 10
+                        Layout.minimumHeight: ThemeBridge.nativeControls ? implicitHeight : ThemeBridge.controlHeight + 10
                         verticalPadding: 2
                         horizontalPadding: 15
                         leftInset: 0

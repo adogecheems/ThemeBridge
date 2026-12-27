@@ -10,7 +10,7 @@ Basic.ToolTip {
     palette.toolTipBase: "#242426"
     palette.toolTipText: "#ffffff"
     background: Rectangle {
-        radius: ThemeBridge.radius
+        radius: ThemeBridge.compactRadius
         color: tip.palette.toolTipBase
     }
 }

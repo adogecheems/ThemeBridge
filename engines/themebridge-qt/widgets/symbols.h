@@ -28,7 +28,7 @@ inline QColor inkFor(QRgb fill, const ThemeBridgeColors &c, QStyle::State state,
         if (hue < 200 || hue >= 222) return {};
     }
     if (selected) return c.selectedText;
-    if (state & (QStyle::State_MouseOver | QStyle::State_Sunken)) return c.ink;
+    if (!c.nativeControls && (state & (QStyle::State_MouseOver | QStyle::State_Sunken))) return c.ink;
     return c.text;
 }
 

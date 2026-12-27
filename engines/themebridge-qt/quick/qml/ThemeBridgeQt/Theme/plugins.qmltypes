@@ -3,6 +3,26 @@
 import QtQuick.tooling 1.2
 Module {
     Component {
+        name: "CardShadowItem"
+        prototype: "QQuickPaintedItem"
+        exports: ["ThemeBridgeQt.Theme/CardShadowItem 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "radius"; type: "double"; notify: "radiusChanged" }
+        Signal { name: "radiusChanged" }
+    }
+    Component {
+        name: "ThemeBridgeStates"
+        accessSemantics: "value"
+        Method {
+            name: "fill"
+            type: "QColor"
+            isMethodConstant: true
+            Parameter { name: "active"; type: "bool" }
+            Parameter { name: "hovered"; type: "bool" }
+            Parameter { name: "down"; type: "bool" }
+        }
+    }
+    Component {
         name: "ThemeBridgeTheme"
         prototype: "QObject"
         exports: ["ThemeBridgeQt.Theme/ThemeBridge 1.0"]
@@ -21,6 +41,16 @@ Module {
         Property { name: "validationField"; type: "QString"; isReadonly: true; notify: "changed" }
         Property { name: "dark"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "highContrast"; type: "bool"; isReadonly: true; notify: "changed" }
+        Property { name: "nativeControls"; type: "bool"; isReadonly: true; notify: "changed" }
+        Property { name: "tinted"; type: "bool"; isReadonly: true; notify: "changed" }
+        Property { name: "compactHeight"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "compactRadius"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "rows"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
+        Property { name: "navigation"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
+        Property { name: "tabs"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
+        Property { name: "toggles"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
+        Property { name: "card"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "tabBar"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "duration"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "radius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "cardRadius"; type: "int"; isReadonly: true; notify: "changed" }

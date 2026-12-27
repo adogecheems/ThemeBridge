@@ -3,16 +3,21 @@
 #include "../common/theme.h"
 #include <QProxyStyle>
 #include <QHash>
+#include <QPointer>
 
 class ThemeBridgeBase : public QProxyStyle
 {
     ThemeBridgeTheme desktop;
     std::optional<QFont> originalFont, appliedFont;
     QHash<QWidget *, QMetaObject::Connection> pageUpdates;
+    QPointer<QWidget> pressedWidget;
+    QPoint pressedPoint;
     void polishSurface(QWidget *widget);
     void restoreSurface(QWidget *widget);
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
+    static bool compactControl(const QWidget *widget);
+    bool pressed(const QStyleOption *option, const QWidget *widget) const;
     QColor buttonFill(const QWidget *widget, QColor normal, QColor hover, bool hovered) const;
     qreal switchPosition(const QWidget *widget, bool checked) const;
     const ThemeBridgeColors &colors() const { return desktop.colors(); }
