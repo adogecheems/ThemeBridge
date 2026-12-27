@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+module=tools.visual.check
+if [[ "${1:-}" == --buttons ]]; then
+    module=tools.visual.buttons
+    shift
+fi
 mkdir -p build
 home=$(mktemp -d "$PWD/build/.visual-XXXXXXXX")
 trap 'rm -rf -- "$home"' EXIT
@@ -18,4 +23,4 @@ env -i PATH="$PATH" LANG=C.UTF-8 CXX="${CXX:-c++}" HOME="$home" TMPDIR="$home" \
     DBUS_SESSION_BUS_ADDRESS=disabled: GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
     GDK_DISABLE=gl,vulkan QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=generic \
     QT_QUICK_BACKEND=software xvfb-run "$display" -f "$home/Xauthority" -s '-screen 0 1280x2048x24 -noreset' \
-    python3 -m tools.visual.check "$@"
+    python3 -m "$module" "$@"
