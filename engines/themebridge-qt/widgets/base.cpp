@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "base.h"
+#include "../common/cardshadow.h"
+#include <QGraphicsEffect>
 #include "extensions.h"
 #include <QStackedWidget>
 #include <QStyleOption>
@@ -43,7 +45,8 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
 
     // Repaint in place. Replacing the active style can invalidate an open
     // combo popup or discard an application's own proxy style.
-    connect(&desktop, &ThemeBridgeTheme::changed, this, [this, previous = colors().styleId]() mutable {
+    connect(&desktop, &ThemeBridgeTheme::changed, this, [this, previous = colors().styleId,
+                                                              contrast = colors().highContrast]() mutable {
         if (QCoreApplication::closingDown())
             return;
         auto active = QApplication::style();
@@ -54,7 +57,8 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
         if (active != this)
             return;
         QApplication::setPalette(standardPalette());
-        if (previous != colors().styleId) {
+        if (previous != colors().styleId || contrast != colors().highContrast) {
+            contrast = colors().highContrast;
             previous = colors().styleId;
             // QPushButton and item views cache their size hints. Queue a style
             // change to refresh layouts without replacing the active QStyle.
@@ -119,6 +123,44 @@ void fade(QWidget *w, bool to, int duration)
 
 using ThemeBridgeExtension::Surface;
 
+// 样式本身的绘制边界止于控件边缘。仅对显式请求的卡片列表向外扩展投影，
+// 不接管程序自己的图形效果，也不改变视口的输入范围。
+class ListShadow final : public QGraphicsEffect
+{
+    int radius;
+public:
+    explicit ListShadow(int r) : radius(r) {}
+    QRectF boundingRectFor(const QRectF &rect) const override
+    {
+        constexpr int m = CardShadow::margin;
+        return rect.adjusted(-m, -m, m, m);
+    }
+    void draw(QPainter *p) override
+    {
+        CardShadow::paint(p, sourceBoundingRect(), radius);
+        drawSource(p);
+    }
+    void setRadius(int r)
+    {
+        if (radius != r) {
+            radius = r;
+            update();
+        }
+    }
+};
+
+void listShadow(QWidget *w, bool enabled, int radius)
+{
+    auto effect = w->graphicsEffect();
+    auto shadow = dynamic_cast<ListShadow *>(effect);
+    if (enabled && !effect)
+        w->setGraphicsEffect(new ListShadow(radius));
+    else if (shadow && !enabled)
+        w->setGraphicsEffect(nullptr);
+    else if (shadow)
+        shadow->setRadius(radius);
+}
+
 // Set only the roles the control needs. The application retains ownership
 // of the model, signals, custom drawing and the remaining palette.
 void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
@@ -131,6 +173,8 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
             for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
                 palette.setColor(group, color, source.color(group, color));
     } else if (role == Surface::Card) {
+        const auto view = static_cast<QListView *>(w);
+        listShadow(w, c.nativeControls && !c.highContrast && !view->viewport()->autoFillBackground(), c.cardRadius);
         palette.setColor(QPalette::Base, c.card);
     } else if (role == Surface::Selection) {
         palette.setColor(QPalette::Highlight, c.selected);
@@ -292,6 +336,7 @@ void ThemeBridgeBase::polish(QWidget *w)
 void ThemeBridgeBase::restoreSurface(QWidget *w)
 {
     if (auto saved = w->property("_themeBridgePalette"); saved.isValid()) {
+        listShadow(w, false, 0);
         disconnect(&desktop, nullptr, w, nullptr);
         if (auto edge = w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly)) {
             w->removeEventFilter(edge);

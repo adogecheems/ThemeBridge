@@ -238,7 +238,7 @@ int main(int argc, char **argv)
         const QColor base = QColor::fromRgb(colors.base);
         const QColor view = QColor::fromRgb(colors.view);
         const bool tinted = QLatin1String(source.drawingStyle) == "tinted";
-        const QColor cardColor = dark ? tint(base, Qt::white, 3) : base;
+        const QColor cardColor = dark ? QColor("#333337") : base;
         const QColor toolbar = tint(window, accent, source.surface);
         const QColor tabBar = tinted ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
@@ -281,7 +281,8 @@ int main(int argc, char **argv)
                 const int innerRadius = source.cardRadius - 1;
                 check("widget card outline", 2 * distance * distance <= innerRadius * innerRadius, true);
                 const int listHeight = reading->sizeHintForRow(0) * reading->count() + 2 * reading->frameWidth();
-                check("reading list height", listHeight, 3 * (source.controlHeight - 8) + 2);
+                check("reading list height", listHeight, 3 * (source.controlHeight - 8) + (contrast ? 2 : 0));
+                check("reading list shadow", bool(reading->graphicsEffect()), !contrast);
                 check("widget drawing", style->property("themeBridgeDrawingStyle").toString(),
                       QString::fromLatin1(source.drawingStyle));
                 QStyleOptionButton primary;

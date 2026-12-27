@@ -1,10 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../common/theme.h"
 #include "../../common/knobshadow.h"
+#include "../../common/cardshadow.h"
 #include <QQuickImageProvider>
+#include <QQuickPaintedItem>
 #include <QGuiApplication>
 #include <QQmlExtensionPlugin>
 #include <QQmlEngine>
+
+class CardShadowItem : public QQuickPaintedItem
+{
+    Q_OBJECT
+    Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged)
+    qreal corner = 0;
+public:
+    qreal radius() const { return corner; }
+    void setRadius(qreal value)
+    {
+        if (value == corner) return;
+        corner = value;
+        update();
+        emit radiusChanged();
+    }
+    void paint(QPainter *p) override
+    {
+        constexpr int m = CardShadow::margin;
+        CardShadow::paint(p, boundingRect().adjusted(m, m, -m, -m), corner);
+    }
+signals:
+    void radiusChanged();
+};
 
 class ShadowProvider final : public QQuickImageProvider
 {
@@ -43,6 +68,7 @@ public:
 
     void registerTypes(const char *uri) override
     {
+        qmlRegisterType<CardShadowItem>(uri, 1, 0, "CardShadowItem");
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {
             auto theme = new ThemeBridgeTheme;
             // A pure QGuiApplication has no QStyle. Keep SystemPalette and

@@ -42,7 +42,7 @@ ApplicationWindow {
         Frame {
             Layout.fillWidth: true
             Layout.fillHeight: false
-            padding: 1
+            padding: ThemeBridge.nativeControls && !ThemeBridge.highContrast ? 0 : 1
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
