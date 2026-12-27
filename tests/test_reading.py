@@ -37,6 +37,10 @@ def sample(scale=1, row=44, gap=1, fill=0xc7e3e8, show_title=True, omit=""):
         box(297, 285, 20, 20, 0xffffff)
     box(289, 326, 64, 34, 0xe6e6e7)
     box(363, 326, 93, 34, 0x2190a4)
+    # 模拟大圆角在顶边和底边占用的区域。
+    for y in (326, 359):
+        box(289, y, 12, 1, 0xfafafb)
+        box(444, y, 12, 1, 0xfafafb)
     box(308, 336, 26, 14, 0)
     if omit != "主按钮":
         box(380, 336, 58, 14, 0xffffff)
@@ -48,6 +52,8 @@ class ReadingTests(unittest.TestCase):
         for scale in (1, 2):
             native = sample(scale)
             self.assertEqual(native["geometry"]["列表"], [62, 196])
+            for button in ("主按钮", "重置"):
+                self.assertEqual(native["geometry"][button][:2], [326, 360])
             old = sample(scale, row=26, gap=0)
             self.assertEqual(old["geometry"]["列表"], [62, 140])
             self.assertTrue(any("列表坐标" in msg for msg in deviations(native, old)))
