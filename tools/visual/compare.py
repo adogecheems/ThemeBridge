@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """按原始物理像素对照同一控件的两个不透明画布。"""
+from functools import lru_cache
+from io import BytesIO
 import sys
 
 import cairo
@@ -58,11 +60,23 @@ def search_inset(image, scale):
     return None
 
 
+@lru_cache(maxsize=2)
+def _empty_heatmap(width, height):
+    png = BytesIO()
+    cairo.ImageSurface(cairo.FORMAT_RGB24, width, height).write_to_png(png)
+    return png.getvalue()
+
+
 def difference(actual, reference, output, tolerance):
     """以最大通道差计数。小差异也提高亮度，便于在黑底上辨认阴影轮廓。"""
     width, height = actual.get_width(), actual.get_height()
     if (width, height) != (reference.get_width(), reference.get_height()):
         raise ValueError("两幅画布尺寸不符")
+    # 迁移前后、预览与应用通常完全一致。保留每帧差异图，避免反复压缩同一幅黑图。
+    if (actual.get_format() == reference.get_format()
+            and actual.get_data().tobytes() == reference.get_data().tobytes()):
+        output.write_bytes(_empty_heatmap(width, height))
+        return {"changed": 0, "pixels": width * height, "maxDelta": 0}
     heat = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
     ctx = cairo.Context(heat)
     ctx.set_source_surface(actual)

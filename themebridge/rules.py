@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""版本 1 的公共字段规则。Python 直接使用，tools/tokens.py 同步生成 Qt 校验表。"""
+"""版本 2 的公共字段规则。Python 直接使用，tools/tokens.py 同步生成 Qt 校验表。"""
 import json
 import re
 
-VERSION = 1
+VERSION = 2
+ACCENTS = "blue teal green yellow orange red pink purple slate".split()
+COLORS = ("fill", "light", "dark")
 IDENTIFIER = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
 ID_LIMIT = 32
 RGB = r"#[0-9a-fA-F]{6}"
@@ -36,7 +38,7 @@ def parse_json(text):
 
     def unpack(value, path):
         if not isinstance(value, Pairs):
-            return value  # 版本 1 的字段均不接受数组。
+            return value  # 版本 2 的字段均不接受数组。
         data = {}
         for key, item in value:
             field = field_path(path, key)
@@ -61,21 +63,23 @@ def keys(data, required, section, optional=()):
 
 def validate_version(version):
     if type(version) is not int or version != VERSION:
-        raise ValueError(f"version 只支持整数 {VERSION}")
+        raise ValueError(f"version 不受支持，请使用整数 {VERSION}")
 
 
-def validate_palette(palette):
-    keys(palette, MODES, "palette")
+def validate_colors(colors, path, required, optional=()):
+    keys(colors, required, path, optional)
+    for name, value in colors.items():
+        if not isinstance(value, str) or not re.fullmatch(RGB, value):
+            raise ValueError(f"{path}.{name} 应为 #RRGGBB")
+
+
+def validate_palette(palette, path="palette"):
+    keys(palette, MODES, path)
     fixed = any(isinstance(colors, dict) and any(role in colors for role in FIXED)
                 for colors in palette.values())
     roles = ROLES + FIXED if fixed else ROLES
     for mode in MODES:
-        colors = palette[mode]
-        keys(colors, roles, f"palette.{mode}")
-        for role in roles:
-            value = colors[role]
-            if not isinstance(value, str) or not re.fullmatch(RGB, value):
-                raise ValueError(f"palette.{mode}.{role} 应为 #RRGGBB")
+        validate_colors(palette[mode], f"{path}.{mode}", roles)
 
 
 def validate_parameters(data, prefix=""):
@@ -98,11 +102,38 @@ def valid_id(value):
     return isinstance(value, str) and len(value) <= ID_LIMIT and re.fullmatch(IDENTIFIER, value) is not None
 
 
+def validate_tokens(data):
+    keys(data, ("accents", "metrics", "mix"), "tokens.json")
+    keys(data["accents"], ACCENTS, "accents")
+    for name, entry in data["accents"].items():
+        keys(entry, ("label", *COLORS), name)
+        if not isinstance(entry["label"], str) or not entry["label"].strip():
+            raise ValueError(f"{name}.label 不能为空")
+        for role in COLORS:
+            value = entry[role]
+            if not isinstance(value, str) or not re.fullmatch(RGB, value):
+                raise ValueError(f"{name}.{role} 应为 #RRGGBB")
+    validate_parameters(data)
+
+
+def identifier(value, path="id"):
+    if not valid_id(value):
+        raise ValueError(f"{path} 应以小写字母开头，最多 {ID_LIMIT} 位，只能包含小写字母、数字和分隔用的连字符")
+    return value
+
+
+def label(value, path="name", limit=40):
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or len(value) > limit or not value.isprintable()):
+        raise ValueError(f"{path} 应为 1 到 {limit} 个可显示字符，首尾不能有空格")
+    return value
+
+
 def validate_profile(profile, expected_style=None):
-    """检查交给引擎的个人主题配置。早期部署的版本 1 配置省略了 version。"""
+    """检查交给引擎的个人主题配置。"""
     if isinstance(profile, dict) and "version" in profile:
         validate_version(profile["version"])
-    keys(profile, PROFILE_FIELDS, "", ("version", "drawingStyle"))
+    keys(profile, ("version", *PROFILE_FIELDS), "", ("drawingStyle", "controls"))
     if "drawingStyle" in profile and not valid_id(profile["drawingStyle"]):
         raise ValueError("drawingStyle 应为有效的绘制风格标识")
     style = profile["style"]
@@ -116,3 +147,8 @@ def validate_profile(profile, expected_style=None):
         raise ValueError("style 与请求的风格标识不符")
     validate_parameters(profile)
     validate_palette(profile["palette"])
+    if "controls" in profile:
+        controls = profile["controls"]
+        keys(controls, ("button",), "controls")
+        keys(controls["button"], ("background",), "controls.button")
+        validate_colors(controls["button"]["background"], "controls.button.background", (), MODES)
