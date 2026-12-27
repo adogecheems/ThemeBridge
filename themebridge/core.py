@@ -10,7 +10,7 @@ from gi.repository import Gio, GLib
 
 from .capabilities import drawing_style
 from .catalog import IMPORT_MARKER, load_catalog
-from .engines import ENGINES, QT_PLUGINS, QT_QML
+from .engines import REGISTRY, artifacts, present
 from .packages import load_themes, save_theme
 from .rules import validate_profile
 
@@ -40,7 +40,7 @@ THEMES = BUILTINS.themes
 theme_name = CATALOG.theme_name
 ACCENTS = TOKENS["accents"]
 SCHEMES = {"default": "跟随系统", "prefer-light": "浅色", "prefer-dark": "深色"}
-FRAMEWORKS = {key: name for group in ENGINES.values() for key, name in group.items()}
+FRAMEWORKS = {key: item.name for key, item in REGISTRY.items() if "preview" in item.actions}
 KEYS = ("accent-color", "color-scheme", "gtk-theme")
 
 
@@ -153,16 +153,16 @@ def applied_theme(state, current, *, catalog=CATALOG):
 
 
 def components(bundle, accent, dark, style=CATALOG.default):
-    theme = gtk_template(bundle, accent, dark, style)
-    return {
-        "gtk3": theme / "gtk-3.0/gtk.css",
-        "gtk4": theme / "gtk-4.0/gtk.css",
-        **{key: bundle / path for key, path in QT_PLUGINS.items()},
-    }
+    theme = gtk_template(bundle, accent, dark, style).name
+    return {key: REGISTRY[key].paths(bundle, theme)[0] for key in FRAMEWORKS}
+
+
+def framework_report(bundle, accent="blue", dark=False, style=CATALOG.default):
+    theme = gtk_template(bundle, accent, dark, style).name
+    return {key: item.probe(bundle, theme) for key, item in REGISTRY.items()}
 
 
 def validate(bundle, style=None):
-    from .custom_gtk import OVERLAY_TEMPLATES
     message = "请在项目根目录运行 python3 tools/build.py"
     try:
         built = load_catalog(bundle)
@@ -172,20 +172,9 @@ def validate(bundle, style=None):
             or built.profiles != BUILTINS.profiles or built.themes != BUILTINS.themes):
         raise RuntimeError(f"设计参数已经更新。{message}")
     check_engine(bundle, style)
-    required = [bundle / QT_QML / file
-                for file in ("qmldir", "Theme/qmldir", "Button.qml")]
-    for theme in THEMES:
-        folder = bundle / "themes" / theme
-        for toolkit in ("gtk-3.0", "gtk-4.0"):
-            required.extend(folder / toolkit / name for name in ("gtk.css", "gtk-dark.css"))
-        required.extend(folder / "gtk-4.0" / name for name in
-                        ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css",
-                         *OVERLAY_TEMPLATES))
-    required.extend(p for key, p in components(bundle, "blue", False).items()
-                    if key not in ("gtk3", "gtk4"))
-    for path in required:
-        if not path.is_file() or not path.stat().st_size:
-            raise RuntimeError(f"缺少 {path.relative_to(bundle)}。{message}")
+    for name in artifacts(THEMES):
+        if not present(bundle / name):
+            raise RuntimeError(f"缺少 {name}。{message}")
 
 
 def settings(schema, keys):

@@ -1,14 +1,136 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Engine names and artifact paths shared by the builder and installed manager."""
+"""框架注册表。构建、打包和运行时均可查询，无需启动桌面。"""
+from dataclasses import dataclass
+from pathlib import Path
 
-ENGINES = {
-    "ThemeBridge GTK": {"gtk3": "GTK 3", "gtk4": "GTK 4"},
-    "ThemeBridge Qt": {"qt5": "Qt 5 Widgets", "qt6": "Qt 6 Widgets", "quick": "Qt Quick 6"},
-}
 QT_STYLE = "ThemeBridgeQt"
 QT_QML = f"qt/qml/{QT_STYLE}"
-QT_PLUGINS = {
-    "qt5": "qt/qt5/styles/libthemebridgeqt5.so",
-    "qt6": "qt/qt6/styles/libthemebridgeqt6.so",
-    "quick": f"{QT_QML}/Theme/libthemebridgeqttheme.so",
-}
+OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
+ACTIONS = {"generate": "生成", "preview": "预览", "deploy": "应用", "refresh": "同步",
+           "diagnose": "诊断", "export": "导出"}
+STATUS = {"ready": "文件就绪", "missing": "缺少文件", "absent": "未安装"}
+_COMMON = ("button.background", "button.radius", "button.hover", "button.pressed", "entry.focus",
+           "row.selected", "slider.accent", "switch.accent", "search.translucent")
+_GTK_EFFECTS = (*_COMMON, "search.inset", "switch.animation")
+_GTK = ("generate", "deploy", "refresh", "diagnose")
+_QT = ("deploy", "refresh", "diagnose")
+
+
+@dataclass(frozen=True)
+class Framework:
+    key: str
+    name: str
+    engine: str
+    provider: str
+    actions: tuple[str, ...]
+    files: tuple[str, ...] = ()
+    preview: str = ""
+    sample: str = ""
+    effects: tuple[str, ...] = ()
+    fallback: str = ""
+
+    def __post_init__(self):
+        if not set(self.actions) <= ACTIONS.keys() or bool(self.preview) != ("preview" in self.actions):
+            raise ValueError(f"{self.key} 操作声明无效")
+
+    def require(self, action):
+        if action not in self.actions:
+            raise RuntimeError(f"{self.name} 不支持{ACTIONS.get(action, action)}")
+        return self.provider
+
+    def paths(self, bundle, theme):
+        return tuple(Path(bundle) / name.format(theme=theme) for name in self.files)
+
+    def probe(self, bundle, theme):
+        """只判定本地文件，运行中的加载情况由适配器诊断。"""
+        paths = self.paths(bundle, theme)
+        missing = [p for p in paths if not present(p)]
+        state = "ready"
+        available = list(self.actions)
+        if missing:
+            state = "missing" if paths[0].parent.is_dir() else "absent"
+            available = []
+        elif self.sample and not present(Path(bundle) / self.sample):
+            state = "missing"
+            missing.append(Path(bundle) / self.sample)
+            available.remove("preview")
+        return dict(name=self.name, engine=self.engine, status=state, actions=available,
+                    missing=[str(p.relative_to(bundle)) for p in missing])
+
+
+def present(path):
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def registry(*items):
+    result = {item.key: item for item in items}
+    if len(result) != len(items):
+        raise ValueError("重复的框架标识")
+    return result
+
+
+def _gtk(key, name, folder, files, fallback, preview=""):
+    return Framework(key, name, "ThemeBridge GTK", "gtk", _GTK + (("preview",) if preview else ()),
+                     tuple(f"themes/{{theme}}/{folder}/{file}" for file in files),
+                     preview, effects=_GTK_EFFECTS, fallback=fallback)
+
+
+def _widgets(key, name):
+    return Framework(key, name, "ThemeBridge Qt", "qt", (*_QT, "preview"),
+                     (f"qt/{key}/styles/libthemebridge{key}.so",), "widgets", f"samples/{key}",
+                     _COMMON, "保留 Widgets 样式的默认效果")
+
+
+REGISTRY = registry(
+    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css"), "保留 GTK 3 模板的默认效果", "gtk3"),
+    _gtk("gtk4", "GTK 4", "gtk-4.0", ("gtk.css", "gtk-dark.css", "accent-widgets.css",
+         "libadwaita-tweaks.css", "tokens.css", *OVERLAY_TEMPLATES), "保留 GTK 4 模板的默认效果", "gtk4"),
+    _gtk("libadwaita", "libadwaita", "gtk-4.0", ("libadwaita.css", "libadwaita-tweaks.css",
+         "tokens.css", *OVERLAY_TEMPLATES), "保留 libadwaita 原生效果"),
+    _widgets("qt5", "Qt 5 Widgets"),
+    _widgets("qt6", "Qt 6 Widgets"),
+    Framework("quick", "Qt Quick 6", "ThemeBridge Qt", "qt", (*_QT, "preview"),
+              tuple(f"{QT_QML}/{file}" for file in
+                    ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml")),
+              "quick", effects=(*_COMMON, "switch.animation"), fallback="保留 Quick 样式的默认效果"),
+)
+ENGINES = tuple(dict.fromkeys(item.engine for item in REGISTRY.values()))
+QT_PLUGINS = {item.key: item.files[0] for item in REGISTRY.values() if item.provider == "qt"}
+
+
+def plan(action, frameworks=None):
+    """同一适配器只调用一次，按声明顺序提供本次操作的目标框架。"""
+    selected = {}
+    for item in (REGISTRY if frameworks is None else frameworks).values():
+        if action in item.actions:
+            selected.setdefault(item.provider, []).append(item.key)
+    return selected
+
+
+def artifacts(themes, *, gtk=None, qt=None):
+    """应用检查必需文件。构建和打包另取预览程序、主题索引、图片及声明式控件。"""
+    files = set()
+    for item in REGISTRY.values():
+        for name in item.files:
+            if "{theme}" in name:
+                files.update(name.format(theme=theme) for theme in themes)
+            else:
+                files.add(name)
+        if qt and item.sample:
+            files.add(item.sample)
+    if gtk:
+        extra = {"index.theme", "gtk-3.0/thumbnail.png"}
+        for asset in (gtk / "src/assets").iterdir():
+            if asset.suffix in (".png", ".svg"):
+                extra.add(f"gtk-3.0/assets/{asset.name}")
+            if asset.suffix == ".svg":
+                extra.add(f"gtk-4.0/assets/{asset.name}")
+        files.update(f"themes/{theme}/{name}" for theme in themes for name in extra)
+    if qt:
+        for source in (qt / "quick/qml").rglob("*"):
+            if source.name == "qmldir" or source.suffix in (".qml", ".qmltypes"):
+                files.add(f"qt/{source.relative_to(qt / 'quick')}")
+    return sorted(files)
