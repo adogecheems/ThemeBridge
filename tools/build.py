@@ -14,6 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
 from themebridge.custom_gtk import OVERLAY_TEMPLATES, gtk3_overrides, render_gtk3, render_tokens
 from themebridge.engines import QT_PLUGINS
@@ -61,20 +62,31 @@ def build_gtk(work, out, catalog):
     run("meson", "compile", "-C", obj, "-j", str(jobs))
     run("meson", "install", "-C", obj, "--quiet", "--no-rebuild", "--destdir", stage)
 
-    templates = {key: tokens.render_sass(catalog.resolve(key)) for key in catalog.styles}
+    # 原生系列共用 Sass，独立控件尺寸和交互色在 GTK 3 的配置段中生效。
+    # 菜单、连体按钮、表格等始终保留基础尺寸。旧模板仍按各自参数编译。
+    templates = {}
+    for key in catalog.styles:
+        native = drawing_style(catalog.profiles[key]) in NATIVE_DRAWINGS
+        data = catalog.tokens if native else catalog.resolve(key)
+        templates.setdefault(tokens.render_sass(data), []).append(key)
     sass = source / "src/sass"
 
     def compile_pair(pair):
-        key, accent = pair
-        print(f"GTK 3/4 {key} {accent}", flush=True)
-        dest = work / catalog.theme_name(accent, False, key)
+        template, accent = pair
+        keys = templates[template]
+        print(f"GTK 3/4 {', '.join(keys)} {accent}", flush=True)
+        dest = work / catalog.theme_name(accent, False, keys[0])
         dest.mkdir()
-        (dest / "_accent.scss").write_text(templates[key].replace("@ACCENT@", accent))
+        (dest / "_accent.scss").write_text(template.replace("@ACCENT@", accent))
         # One Dart Sass process compiles all unique entry points for a pair.
         run("sass", "--no-source-map", "--load-path", dest,
             f"{sass}/gtk.scss:{dest}/gtk.css",
             f"{sass}/gtk-dark.scss:{dest}/gtk-dark.css",
             f"{sass}/gtk4/libadwaita-tweaks.scss:{dest}/libadwaita-tweaks.css")
+        for key in keys:
+            install_pair(dest, key, accent)
+
+    def install_pair(dest, key, accent):
         for dark in (False, True):
             template = GTK.name + ("-dark" if dark else "")
             name = catalog.theme_name(accent, dark, key)
@@ -89,7 +101,7 @@ def build_gtk(work, out, catalog):
             shutil.copyfile(dest / "libadwaita-tweaks.css", theme / "gtk-4.0/libadwaita-tweaks.css")
             (theme / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
 
-    pairs = [(style, accent) for style in catalog.styles for accent in catalog.tokens["accents"]]
+    pairs = [(template, accent) for template in templates for accent in catalog.tokens["accents"]]
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(compile_pair, pairs))
 

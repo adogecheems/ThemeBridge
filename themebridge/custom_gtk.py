@@ -186,7 +186,114 @@ def suggested_color(accent: str) -> str:
     return "#" + "".join(f"{encode(c * limit / y):02x}" for c in rgb)
 
 
+def _gtk3_cards(size):
+    return f"""list.boxed-list, list.content, popover.background {{ border-radius: {size['cardRadius']}px; }}
+list.boxed-list > row:first-child:not(.expander), list.content > row:first-child:not(.expander) {{
+  border-top-left-radius: {size['cardRadius']}px;
+  border-top-right-radius: {size['cardRadius']}px;
+  -gtk-outline-top-left-radius: {size['cardRadius']}px;
+  -gtk-outline-top-right-radius: {size['cardRadius']}px;
+}}
+list.boxed-list > row:last-child:not(.expander), list.content > row:last-child:not(.expander) {{
+  border-bottom-left-radius: {size['cardRadius']}px;
+  border-bottom-right-radius: {size['cardRadius']}px;
+  -gtk-outline-bottom-left-radius: {size['cardRadius']}px;
+  -gtk-outline-bottom-right-radius: {size['cardRadius']}px;
+}}"""
+
+
+def _gtk3_geometry(size, native):
+    exclude = ":not(.flat)" if native else ""
+    return f"""
+headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decoration) {{ min-height: {size['barHeight']}px; }}
+box:not(.linked) > button.text-button{exclude}:not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.text-button{exclude}:not(.circular):not(.pill):not(.osd),
+box:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd) {{
+  min-height: {size['controlHeight'] - 10}px;
+  border-radius: {size['radius']}px;
+  -gtk-outline-radius: {size['radius'] - 2}px;
+}}
+box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd),
+grid:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {{
+  min-width: {size['controlHeight'] - 10}px;
+}}
+box:not(.linked) > entry:not(.flat):not(.osd),
+grid:not(.linked) > entry:not(.flat):not(.osd) {{
+  min-height: {size['controlHeight'] - 2}px;
+  border-radius: {size['radius']}px;
+}}
+"""
+
+
+def _gtk3_native(profile, dark):
+    # GTK 3 用命名色模拟半透明前景，不能先把文字色混到窗口底色再叠到卡片上。
+    palette = profile["palette"]["dark" if dark else "light"]
+    changed = native_colors(palette, dark)
+    changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
+    colors = _colors(changed)
+    size, mix = profile["metrics"], profile["mix"]
+    drawing = drawing_style(profile)
+    surface = mix["surface"] / 100
+    sidebar = changed.get("window", "#2e2e32" if dark else "#ebebed")
+    colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
+                  sidebar_bg_color=f"mix({sidebar}, @accent_bg_color, {surface})",
+                  tb_toolbar=f"mix(@window_bg_color, @accent_bg_color, {surface})",
+                  tb_navigation="@sidebar_bg_color" if surface else "transparent",
+                  tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
+    if "border" in changed:
+        colors.update(tb_border=changed["border"], tb_borders=changed["border"])
+    if "button" in changed:
+        colors["tb_normal"] = changed["button"]
+    for name, role in (("selected", "selected"), ("selected_hover", "selectedHover")):
+        ratio = mix[role] / 100
+        colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
+        colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
+    colors["tb_tree_hover"] = f"mix(@view_bg_color, @window_fg_color, {0.04 if dark else 0.032})"
+    if drawing == "tinted" or mix["hover"] != 7:
+        colors.update(tb_state_hover=f"alpha(@accent_bg_color, {mix['hover'] / 100})",
+                      tb_tree_hover=f"mix(@view_bg_color, @accent_bg_color, {mix['hover'] / 100})",
+                      tb_row_hover="@tb_state_hover", tb_boxed_hover="@tb_state_hover",
+                      tb_toggle_hover="@tb_state_hover")
+    if drawing == "tinted":
+        pressed = min(100, max(0, 2 * mix["selectedHover"] - mix["selected"])) / 100
+        colors.update(tb_state_active=f"alpha(@accent_bg_color, {pressed})",
+                      tb_row_active="@tb_state_active", tb_tab_active="@tb_state_active",
+                      tb_checked="@tb_selected", tb_checked_hover="@tb_selected_hover",
+                      tb_checked_active="@tb_state_active", tb_selected_active="@tb_state_active",
+                      tb_toggle_pressed="@tb_state_active",
+                      tb_toggle="@tb_selected", tb_toggle_checked_hover="@tb_selected_hover",
+                      tb_toggle_active="@tb_state_active", tb_tab_bar="@tb_toolbar",
+                      tb_tab_checked="@tb_selected", tb_tab_checked_hover="@tb_selected_hover")
+
+    css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
+    if size["cardRadius"] != 12:
+        css += _gtk3_cards(size) + "\n"
+    if "muted" in changed:
+        css += f"label.dim-label {{ color: {changed['muted']}; opacity: 1; }}\n"
+    if drawing != "tinted":
+        # 显式修改列表状态时，导航行和普通行使用同一参数。
+        for field, default, state, color in (("selected", 25, ":not(:hover)", "tb_selected"),
+                                              ("selectedHover", 32, ":hover", "tb_selected_hover")):
+            if mix[field] != default:
+                css += (f"list.navigation-sidebar > row:selected:not(:active):not(:disabled){state} "
+                        f"{{ background-color: @{color}; }}\n")
+    if mix["selectedText"]:
+        css += "list:not(.osd) > row:selected:not(.expander):not(:disabled) { color: @tb_selected_ink; }\n"
+    if drawing == "relaxed" or size["controlHeight"] != 34:
+        padding = max(2, 2 + (size["controlHeight"] - 34) / 2)
+        css += f"""list.boxed-list:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator),
+list.content:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator) {{
+  padding-top: {padding:g}px;
+  padding-bottom: {padding:g}px;
+}}
+"""
+    return css
+
+
 def gtk3_overrides(profile: dict, dark: bool) -> str:
+    if drawing_style(profile) in NATIVE_DRAWINGS:
+        return _gtk3_native(profile, dark)
     # GTK 3 has no CSS variables. Rebind named colors and specialize the
     # common controls without changing linked, circular or status buttons.
     palette = profile["palette"]["dark" if dark else "light"]
@@ -219,26 +326,7 @@ grid:not(.linked) > entry.search:not(.flat):not(.osd):not(.error):not(.warning):
   padding-right: {inset}px;
 }}
 """
-    return _GTK3_MARKER + _named(colors) + f"""
-headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decoration) {{ min-height: {size['barHeight']}px; }}
-box:not(.linked) > button.text-button:not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.text-button:not(.circular):not(.pill):not(.osd),
-box:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd) {{
-  min-height: {size['controlHeight'] - 10}px;
-  border-radius: {size['radius']}px;
-  -gtk-outline-radius: {size['radius'] - 2}px;
-}}
-box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {{
-  min-width: {size['controlHeight'] - 10}px;
-}}
-box:not(.linked) > entry:not(.flat):not(.osd),
-grid:not(.linked) > entry:not(.flat):not(.osd) {{
-  min-height: {size['controlHeight'] - 2}px;
-  border-radius: {size['radius']}px;
-}}
-box:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
+    return _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=False) + f"""box:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
 grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled),
 box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
 grid:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled) {{
@@ -250,7 +338,6 @@ list.navigation-sidebar > row, stacksidebar row {{
   border-radius: {size['radius']}px;
   -gtk-outline-radius: {size['radius']}px;
 }}
-list.boxed-list, list.content, popover.background {{ border-radius: {size['cardRadius']}px; }}
 list.boxed-list > row:not(.expander), list.content > row:not(.expander) {{
   min-height: {size['controlHeight'] + 6}px;
 }}
@@ -258,25 +345,17 @@ list:not(.osd) > row:selected:not(.expander) {{
   border-radius: {size['radius']}px;
   -gtk-outline-radius: {size['radius']}px;
 }}
-list.boxed-list > row:first-child:not(.expander), list.content > row:first-child:not(.expander) {{
-  border-top-left-radius: {size['cardRadius']}px;
-  border-top-right-radius: {size['cardRadius']}px;
-  -gtk-outline-top-left-radius: {size['cardRadius']}px;
-  -gtk-outline-top-right-radius: {size['cardRadius']}px;
-}}
-list.boxed-list > row:last-child:not(.expander), list.content > row:last-child:not(.expander) {{
-  border-bottom-left-radius: {size['cardRadius']}px;
-  border-bottom-right-radius: {size['cardRadius']}px;
-  -gtk-outline-bottom-left-radius: {size['cardRadius']}px;
-  -gtk-outline-bottom-right-radius: {size['cardRadius']}px;
-}}
+{_gtk3_cards(size)}
 """
 
 
 def render_gtk3(template: str, profile: dict, dark: bool) -> str:
     # The bundled template already has its own profile. Remove it so a fixed
     # accent cannot leak into a theme that follows the desktop accent.
-    return template.partition(_GTK3_MARKER)[0] + gtk3_overrides(profile, dark)
+    base = template.partition(_GTK3_MARKER)[0]
+    if drawing_style(profile) not in NATIVE_DRAWINGS:
+        base = base.partition("/* ThemeBridge GTK 3 native */")[0]
+    return base + gtk3_overrides(profile, dark)
 
 
 def render_gtk(source: Path, target: Path, dark: bool, profile: dict):

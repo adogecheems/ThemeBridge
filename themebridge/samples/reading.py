@@ -53,8 +53,7 @@ def show(app):
 
     titles = ["设计中的留白", "色彩与构图", "版式的节奏"]
     items = add(column, styled(Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE), "boxed-list"))
-    # Leave the native row spacing and focus ring intact. The rounded selection
-    # already separates entries in this preview.
+    # 裸标签也为每行留出 40 像素，内边距交给主题，大字号仍可自然增高。
     styled(items, "reading-list")
     rules = Gtk.CssProvider()
     rules.load_from_data(b"list.reading-list > row { border-bottom-color: transparent; }")
@@ -62,7 +61,7 @@ def show(app):
         Gtk.StyleContext.add_provider_for_display(items.get_display(), rules, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     else:
         Gtk.StyleContext.add_provider_for_screen(items.get_screen(), rules, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-    labels = [add(items, Gtk.Label(xalign=0, margin_start=14)) for _ in titles]
+    labels = [add(items, Gtk.Label(xalign=0, margin_start=14, height_request=40)) for _ in titles]
 
     def renumber(*_):
         for i, (label, title) in enumerate(zip(labels, titles), 1):
