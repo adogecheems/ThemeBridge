@@ -18,6 +18,62 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
+def check_window_controls(win, flush):
+    """外部通用按钮配色应保留在导入按钮上，不应盖住原生窗口按钮。"""
+    from gi.repository import Gtk
+
+    def controls(widget):
+        if isinstance(widget, Gtk.WindowControls) and widget.get_mapped():
+            yield from (child for child in widget if isinstance(child, Gtk.Button))
+            return
+        for child in widget:
+            yield from controls(child)
+
+    def sample(button):
+        paintable = Gtk.WidgetPaintable.new(button)
+        width, height = paintable.get_intrinsic_width(), paintable.get_intrinsic_height()
+        snapshot = Gtk.Snapshot()
+        paintable.snapshot(snapshot, width, height)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+        snapshot.to_node().draw(cairo.Context(surface))
+        pixels = surface.get_data().cast("I")
+        center = height // 2 * width
+        # 水平中线上的外层留白和圆内底色，避开图标。
+        return pixels[center + 2], pixels[center + 7] >> 24
+
+    settings = win.get_settings()
+    settings.set_property("gtk-decoration-layout", "icon,menu:minimize,maximize,close")
+    extra = Gtk.CssProvider()
+    extra.load_from_string("button:hover { background-color: red; } button:active { background-color: lime; }")
+    Gtk.StyleContext.add_provider_for_display(win.get_display(), extra, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    buttons = []
+    hover = Gtk.StateFlags.PRELIGHT
+    pressed = hover | Gtk.StateFlags.ACTIVE
+    levels = []
+    try:
+        flush()
+        buttons = list(controls(win))
+        assert len(buttons) == 3
+        for role in ("minimize", "maximize", "close"):
+            assert any(button.has_css_class(role) for button in buttons), role
+        for state, color in ((Gtk.StateFlags.NORMAL, None), (hover, 0xffff0000), (pressed, 0xff00ff00)):
+            for button in [*buttons, win.import_button]:
+                button.set_state_flags(state, False)
+            flush()
+            if color is not None:
+                assert sample(win.import_button)[0] == color
+            samples = [sample(button) for button in buttons]
+            assert all(outer == 0 for outer, _ in samples), (state, samples)
+            levels.append([alpha for _, alpha in samples])
+        assert all(0 < normal < hovered < active for normal, hovered, active in zip(*levels)), levels
+    finally:
+        for button in [*buttons, win.import_button]:
+            button.unset_state_flags(pressed)
+        Gtk.StyleContext.remove_provider_for_display(win.get_display(), extra)
+        settings.reset_property("gtk-decoration-layout")
+        flush()
+
+
 def run():
     from themebridge.gui import Manager
     from gi.repository import Adw, Gio, Gtk, GLib, Gdk
@@ -74,6 +130,7 @@ def run():
         tone.parse(ACCENTS["pink"]["fill"])
         gtk_settings.set_property("gtk-accent-color", tone)
     flush("library")
+    check_window_controls(win, flush)
 
     name = app.get_application_id()
     assert win.logo.get_icon_name() == name and win.logo.get_pixel_size() == 28
@@ -309,8 +366,9 @@ def run():
     win.set_focus_visible(True)
     assert theme.grab_focus() and theme.get_active() and win.get_focus() == theme
     flush("contrast")
-    if win.css.find_property("prefers-contrast"):
-        assert win.css.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
+    for provider in (win.css, win.controls_css):
+        if provider.find_property("prefers-contrast"):
+            assert provider.get_property("prefers-contrast") == Gtk.InterfaceContrast.MORE
     assert not win.apply_button.get_sensitive()
     settings.a11y.set_boolean("high-contrast", False)
     if gtk_settings.find_property("gtk-interface-contrast"):
@@ -367,7 +425,7 @@ def run():
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
+    print("管理器检查通过，已验证窗口按钮与外部样式共存、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、应用、恢复及菜单入口保留。")
 
 
 if __name__ == "__main__":
