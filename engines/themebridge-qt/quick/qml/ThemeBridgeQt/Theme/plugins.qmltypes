@@ -51,6 +51,7 @@ Module {
         Property { name: "toggles"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
         Property { name: "card"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "tabBar"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "buttonEasing"; type: "QVariantList"; isReadonly: true; isConstant: true }
         Property { name: "duration"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "radius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "cardRadius"; type: "int"; isReadonly: true; notify: "changed" }

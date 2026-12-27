@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""对齐 libadwaita 的绘制基准。GTK 直接读取，Qt 由 tools/tokens.py 生成。"""
+
+# 原生模板保留未修改的系统颜色。判断覆盖时独立比较每个角色和每种明暗模式，
+# 避免修改某个主题（包括内置主题）的参数影响其他主题的继承。
+NATIVE_PALETTE = (
+    dict(window="#fafafb", base="#ffffff", view="#ffffff", text="#2e2e32",
+         muted="#606066", button="#e6e6e7", border="#dddddd"),
+    dict(window="#222226", base="#2e2e32", view="#1d1d20", text="#f5f5f6",
+         muted="#c2c2c6", button="#38383b", border="#434346"),
+)
+NATIVE_METRICS = dict(radius=9, cardRadius=12, controlHeight=34, barHeight=46)
+NATIVE_STATES = dict(hover=7, selected=25, selectedHover=32)
+SIDEBARS = (("#ebebed", "#f3f3f5"), ("#2e2e32", "#28282c"))
+DARK_CARD = "#333337"
+BUTTON_HOVER = 6
+BUTTON_PRESS = 22
+WINDOW_SHARE = 40
+PRIMARY_LIMIT = .134
+BUTTON_DURATION = 200
+BUTTON_EASING = (.25, .46, .45, .94)
+
+
+def native_colors(palette, dark):
+    defaults = NATIVE_PALETTE[dark]
+    return {key: color for key, color in palette.items() if color.lower() != defaults.get(key)}
+
+
+def window_tint(surface):
+    """窗口与栏位使用同一原色，按整数百分比四舍五入。"""
+    return (surface * WINDOW_SHARE + 50) // 100
+
+
+def pressed_weight(selected, selected_hover):
+    """按下时再走一次选中到选中悬停的色差，保持在可用范围。"""
+    return min(100, max(0, selected_hover + (selected_hover - selected)))

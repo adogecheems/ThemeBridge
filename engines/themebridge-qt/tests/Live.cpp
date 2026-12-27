@@ -307,7 +307,7 @@ int main(int argc, char **argv)
         const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
         const QColor hovered = contrast ? tint(normal, feedback, 6) : surface(dark ? 38 : 30);
         const QColor pressed = contrast ? tint(normal, feedback, 22) : surface(dark ? 76 : 61, dark ? 0 : 1);
-        const int duration = animate ? 120 : 0;
+        const int duration = animate ? 200 : 0;
         QElapsedTimer timer;
         timer.start();
         QStringList errors;
@@ -426,7 +426,6 @@ int main(int argc, char **argv)
             check("Quick field", quick->property("entry").value<QColor>(), normal);
             check("Quick search", quick->property("searchFill").value<QColor>(), normal);
             check("Quick editor", quick->property("document").value<QColor>(), view);
-            // lighter() 会保留高于 8 位的精度，按实际输出的 RGBA 逐通道核对。
             check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());
             check("Quick text", quick->property("foreground").value<QColor>(), text);
             const auto primary = quick->property("primary").value<QColor>();
