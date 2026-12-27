@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""核对湖畔三阶段主题输入，并注入改色失效和无关字段变化。"""
+"""核对湖畔三阶段主题输入和部署结果，并注入改色失效和无关字段变化。"""
 from copy import deepcopy
+import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -46,6 +48,91 @@ class ButtonCasesTests(unittest.TestCase):
                 button[mode] = color
                 self.assertEqual(resolve_theme(after, self.tokens), values)
         self.assertEqual(parse_json(SAMPLE.read_text(encoding="utf-8")), self.source)
+
+    def deploy_case(self, source, overrides):
+        # 六份输入共用标识。每次使用独立主题库和部署目录，避免复用上个阶段的文件。
+        home = source.parent
+        style = "user-lakeside-water"
+        defaults = self.source["defaults"]
+        shared = dict(version=2, palette=defaults["palette"],
+                      metrics=self.tokens["metrics"] | defaults["metrics"],
+                      mix=self.tokens["mix"] | defaults["mix"])
+        expected = dict(shared, style=style, controls={"button": {"background": overrides}})
+        with patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / "config"),
+                        XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"),
+                        GSETTINGS_BACKEND="memory"):
+            from themebridge import core
+
+            catalog = deepcopy(core.BUILTINS)
+            with patch.object(core, "CATALOG", catalog), patch.object(core, "theme_name", catalog.theme_name):
+                mist = core.import_theme(source)
+                self.assertEqual(mist, "user-lakeside-mist")
+                self.assertEqual(catalog.profiles[style], expected)
+                core.reload_themes()
+                core.check_engine(core.BUNDLE, style)
+                self.assertEqual(catalog.profiles[mist], dict(shared, style=mist, controls=defaults["controls"]))
+                self.assertEqual(catalog.profiles[style], expected)
+                folders = {mode: core.prepare_theme(core.BUNDLE, home / "data", "teal", mode == "dark", style)
+                           for mode in ("light", "dark")}
+
+        for folder in folders.values():
+            self.assertEqual(parse_json((folder / "themebridge.json").read_text()), expected)
+        return folders, self.check_gtk(folders, expected)
+
+    def check_gtk(self, folders, expected):
+        tokens = (folders["light"] / "gtk-4.0/tokens.css").read_text()
+        self.assertEqual((folders["dark"] / "gtk-4.0/tokens.css").read_text(), tokens)
+        self.assertIn('@import url("profile.css");', tokens)
+        profile = (folders["light"] / "gtk-4.0/profile.css").read_text()
+        self.assertEqual((folders["dark"] / "gtk-4.0/profile.css").read_text(), profile)
+        self.assertRegex(profile, r"entry:not\(\.flat\)[^{]*\{\s*background-color: var\(--tb-button\);")
+        selected, hover = expected["mix"]["selected"], expected["mix"]["selectedHover"]
+        self.assertIn(f"--themebridge-gtk-token-selected: {selected}%;", tokens)
+        self.assertIn(f"--themebridge-gtk-token-selected-hover: {hover}%;", tokens)
+        overrides = expected["controls"]["button"]["background"]
+        _, light, dark = tokens.split("prefers-color-scheme: ")
+        sheets = {}
+        for mode, gtk4 in (("light", light), ("dark", dark)):
+            self.assertTrue(gtk4.startswith(mode + ")"))
+            css3 = (folders[mode] / "gtk-3.0/gtk.css").read_text()
+            sheets[mode] = (css3, gtk4)
+            _, gtk3 = css3.split("/* ThemeBridge GTK 3 profile */")
+            if mode == "dark":
+                for folder in folders.values():
+                    self.assertTrue((folder / "gtk-3.0/gtk-dark.css").read_text().endswith(gtk3))
+            entry = expected["palette"][mode]["button"]
+            self.assertRegex(gtk3, r"entry:not\(\.flat\)[^{]*\{\s*background-color: " + entry + ";")
+            self.assertIn(f"--tb-button: {entry};", gtk4)
+            self.assertIn(f"@define-color tb_selected alpha(@accent_bg_color, {selected / 100});", gtk3)
+            self.assertIn(f"@define-color tb_selected_hover alpha(@accent_bg_color, {hover / 100});", gtk3)
+            # 排除与输入框共用底色的规则，只检查独立的普通文字按钮。
+            for toolkit, css in (("GTK 3", gtk3), ("GTK 4", gtk4)):
+                colors = re.findall(r"button\.text-button[^\n{]*:not\(\.suggested-action\)"
+                                    r"[^\n{]*:not\(\.toggle\)[^\n{]*\{ background-color: (#[0-9a-fA-F]{6});", css)
+                self.assertEqual(colors, [overrides[mode]] if mode in overrides else [], f"{toolkit} {mode}")
+        return sheets
+
+    @unittest.skipUnless((ROOT / "build/bundle/themes").is_dir(), "请先构建主题包")
+    def test_import_and_deploy_button_cases(self):
+        output = self.temp / "cases"
+        button_cases.generate(output)
+        # 浅色继承色板时不应写入显式覆盖，深色删除变体覆盖后仍有主题默认值。
+        for mode, other, initial, color in (
+            ("light", "dark", {"dark": "#314b60"}, "#b9def5"),
+            ("dark", "light", {"light": "#b9def5", "dark": "#314b60"}, "#604474"),
+        ):
+            with self.subTest(mode=mode):
+                group = output / mode
+                before, old_css = self.deploy_case(group / "before" / SAMPLE.name, initial)
+                _, new_css = self.deploy_case(group / "after" / SAMPLE.name, initial | {mode: color})
+                restored, _ = self.deploy_case(group / "restored" / SAMPLE.name, initial)
+                self.assertEqual(old_css[other], new_css[other])
+                for scheme, folder in before.items():
+                    files = {p.relative_to(folder) for p in folder.rglob("*") if p.is_file()}
+                    recovered = restored[scheme]
+                    self.assertEqual(files, {p.relative_to(recovered) for p in recovered.rglob("*") if p.is_file()})
+                    for name in sorted(files):
+                        self.assertEqual((folder / name).read_bytes(), (recovered / name).read_bytes(), name)
 
     def test_reject_input_changes_even_when_resolution_hides_them(self):
         cases = button_cases.make_cases(self.source, "dark", "#604474")
