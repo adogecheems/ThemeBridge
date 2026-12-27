@@ -60,7 +60,9 @@ def check_probe(probe, case, framework):
         if (not isinstance(style, str) or not style.strip() or probe.get("fallbackReason") != ""
                 or probe.get("validationField", "") != "" or probe.get("drawingFallbackReason", "") != ""):
             raise ValueError(f"{folder} 缺少样式标识或出现回退")
-        theme = probe.get("requestedTheme")
+        if probe.get("requestedTheme") != style or STYLES.get(scene.removeprefix("applied-"), style) != style:
+            raise ValueError(f"{folder} 主题变体与场景不符")
+        return
     suffix = f"-{accent}" + ("-dark" if dark else "")
     if not isinstance(theme, str) or not theme.startswith("ThemeBridge-") or not theme.endswith(suffix):
         raise ValueError(f"{folder} 缺少匹配的主题名或 overlay")

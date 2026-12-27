@@ -18,7 +18,6 @@ done
 ./bin/themebridge import examples/paper.tbtheme
 ./bin/themebridge import tests/fixtures/lakeside.tbtheme
 probe() (
-    requested=$(gsettings get org.gnome.desktop.interface gtk-theme | tr -d "'")
     # Use the manager's actual configuration inside this disposable home.
     unset QT_STYLE_OVERRIDE QT_QUICK_CONTROLS_STYLE QT_PLUGIN_PATH QML_IMPORT_PATH
     set -a
@@ -36,6 +35,7 @@ probe() (
 )
 verify() {
     ./bin/themebridge apply --no-sync --style "$2" --scheme "$1"
+    requested=$2
     shift
     probe "$@"
 }
@@ -45,9 +45,15 @@ fallback=(standard '#fafafb' '#3584e4' 34 9 native)
 verify prefer-light "${harbor[@]}"
 
 # 仅修改临时目录中的部署副本。保留原文件，恢复后再测试下一轮应用。
-profile="$XDG_DATA_HOME/themes/ThemeBridge-user-harbor-daybreak-blue/themebridge.json"
+profile="$XDG_DATA_HOME/themebridge/.themebridge-integration.json"
+# 隐藏全部 GTK 入口，改用外部主题。Qt 仍读取已发布选择。
+mv "$XDG_DATA_HOME/themes" "$tmp/gtk-hidden"
+gsettings set org.gnome.desktop.interface gtk-theme Adwaita
+probe "${harbor[@]}"
+mv "$tmp/gtk-hidden" "$XDG_DATA_HOME/themes"
+requested=""
 mv "$profile" "$tmp/saved.json"
-probe "${fallback[@]}" missing
+probe "${fallback[@]}" not-applied
 ln -s "$tmp/saved.json" "$profile"
 probe "${fallback[@]}" unreadable
 unlink "$profile"
@@ -62,16 +68,21 @@ import json
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-data = json.loads((root / "saved.json").read_text())
+record = json.loads((root / "saved.json").read_text())
+data = record["selection"]["profile"]
+def save(name, profile):
+    selection = record["selection"] | {"profile": profile}
+    (root / name).write_text(json.dumps(record | {"selection": selection}))
 for key, changes in (("unsupported-version", {"version": 3}), ("mismatch", {"style": "user-harbor-swell"}),
                      ("future", {"drawingStyle": "future"}), ("v1", {"version": 1})):
-    (root / key).write_text(json.dumps(data | changes))
-(root / "unversioned").write_text(json.dumps({k: v for k, v in data.items() if k != "version"}))
+    save(key, data | changes)
+save("unversioned", {k: v for k, v in data.items() if k != "version"})
 bad_color = {"button": {"background": {"dark": "red"}}}
-(root / "bad-color").write_text(json.dumps(data | {"controls": bad_color}))
+save("bad-color", data | {"controls": bad_color})
 data["palette"]["dark"]["ink"] = "red"
-(root / "invalid").write_text(json.dumps(data))
+save("invalid", data)
 PYTHON
+requested=user-harbor-daybreak
 cp "$tmp/unsupported-version" "$profile"
 probe "${fallback[@]}" unsupported-version version
 cp "$tmp/mismatch" "$profile"

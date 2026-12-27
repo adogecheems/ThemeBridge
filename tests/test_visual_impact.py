@@ -33,7 +33,7 @@ def sample(cases=(LIGHT,), frameworks=("gtk4",)):
                 if framework == "gtk3":
                     probe.update(theme=theme)
             else:
-                probe = dict(highContrast=False, fallbackReason="", styleId="enhanced", requestedTheme=theme)
+                probe = dict(highContrast=False, fallbackReason="", styleId="enhanced", requestedTheme="enhanced")
             probes[folder] = probe
             for control, state in impact.expected_frames(framework):
                 path = f"{folder}/{control}-{state}.png"

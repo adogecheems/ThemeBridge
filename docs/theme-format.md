@@ -137,7 +137,7 @@
 
 先校验 `defaults`，再校验每个变体。即使所有变体都覆盖了某个错误的默认值，整份文件也会被拒绝。导入海港时若出现 `variants.swell.metrics.radius`，请检查“涌浪”的控件圆角。写成 `16.0` 或 `1.6e1` 都会被拒绝，应写成整数 `16`。圆角还受卡片圆角与控件高度限制，省略的尺寸按继承值参与比较。
 
-在 `./bin/themebridge status` 中，Qt 报告的字段来自个人主题已部署的 `themebridge.json`，只包含一个变体。同一圆角会显示为 `metrics.radius`，深色强调文字会显示为 `palette.dark.ink`。请回到源文件的变体或 `defaults` 中查找对应字段。部署配置缺失或 JSON 无法解析时，诊断可能没有具体字段。缺少版本号或版本不受支持时，Qt 报告 `unsupported-version`，回退到 Adwaita 标准。
+在 `./bin/themebridge status` 中，Qt 报告的字段来自已应用记录里的 `selection.profile`，只包含一个变体。同一圆角会显示为 `metrics.radius`，深色强调文字会显示为 `palette.dark.ink`。请回到源文件的变体或 `defaults` 中查找对应字段。部署配置缺失或 JSON 无法解析时，诊断可能没有具体字段。缺少版本号或版本不受支持时，Qt 报告 `unsupported-version`，回退到 Adwaita 标准。
 
 ### 绘制风格和引擎能力
 

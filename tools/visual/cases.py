@@ -41,12 +41,13 @@ class Case:
             reason = "invalid" if self.fault == "invalid-field" else self.fault
             if self.contrast:
                 reason = "high-contrast"
-            result = dict(requestedTheme=theme, highContrast=self.contrast, fallbackReason=reason,
+            requested = "" if self.fault in ("missing", "invalid") else self.style
+            result = dict(requestedTheme=requested, highContrast=self.contrast, fallbackReason=reason,
                           styleId="standard" if reason else self.style)
             if self.drawing:
                 result.update(self.drawing_info())
             if fields:
-                paths = {"unsupported-version": "version", "mismatch": "style", "invalid-field": "palette.dark.ink"}
+                paths = {"missing": "selection", "unsupported-version": "version", "mismatch": "style", "invalid-field": "palette.dark.ink"}
                 result["validationField"] = "" if self.contrast else paths.get(self.fault, "")
             return result
         result = dict(highContrast=self.contrast, dark=dark)
@@ -138,26 +139,32 @@ def inject(case, folder, data):
         return
     if case.style != HARBOR or folder.resolve().parent != data.resolve() / "themes":
         raise ValueError("故障注入仅限临时海港主题")
-    profile = folder / "themebridge.json"
+    from themebridge.integration import MARKER
+    profile = data / "themebridge" / MARKER
+    if profile.is_symlink() or profile.parent.is_symlink():
+        raise ValueError("禁止修改外部选择记录")
     files = {profile: profile.read_bytes()}
+    record = json.loads(files[profile])
+    values = record["selection"]["profile"]
     try:
         if case.fault == "missing":
             # 与 check-import-manager.py 同时覆盖三个互不相同的部署错误。
             gtk3, gtk4 = (folder / f"gtk-{n}.0/gtk.css" for n in (3, 4))
             files.update({gtk3: gtk3.read_bytes(), gtk4: gtk4.read_bytes()})
-            profile.unlink()
+            del record["selection"]
+            profile.write_text(json.dumps(record))
             gtk3.unlink()
             gtk4.write_bytes(files[gtk4] + b"\nbutton { broken-property: 1; }\n")
         elif case.fault == "invalid":
             profile.write_text("{")
         elif case.fault == "invalid-field":
-            values = json.loads(files[profile])
             values["palette"]["dark"]["ink"] = "red"
-            profile.write_text(json.dumps(values))
+            profile.write_text(json.dumps(record))
         else:
             patch = {"unsupported-version": {"version": 1},
                      "mismatch": {"style": "user-harbor-swell"}}[case.fault]
-            profile.write_text(json.dumps(json.loads(files[profile]) | patch))
+            values.update(patch)
+            profile.write_text(json.dumps(record))
         yield
     finally:
         for path, original in files.items():

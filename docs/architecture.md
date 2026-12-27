@@ -53,12 +53,12 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 
 ## 文件和接口版本
 
-主题格式、个人主题部署配置和引擎能力接口共用 [`rules.VERSION`](../themebridge/rules.py)，当前为 `2`。桌面集成记录独立编号。升级主题时只编辑 `.tbtheme` 的副本，其他文件由程序或构建工具维护。
+主题格式、已应用的绘制参数快照和引擎能力接口共用 [`rules.VERSION`](../themebridge/rules.py)，当前为 `2`。桌面集成记录独立编号。升级主题时只编辑 `.tbtheme` 的副本，其他文件由程序或构建工具维护。
 
 | 文件或接口 | 当前版本 | 使用者和用途 |
 | --- | --- | --- |
 | `.tbtheme` 的 `version` | 2 | 内置主题和个人主题的源文件，包含 `defaults` 和 `variants`。导入拒绝版本 1，加载个人目录时跳过并保留旧文件 |
-| `themebridge.json` 的 `version` | 2 | 为个人变体生成的部署配置。Qt 要求显式版本号，缺失或版本不支持时报告 `unsupported-version` |
+| `selection.profile.version` | 2 | 为内置和个人变体生成的绘制参数。Qt 要求显式版本号，缺失或版本不支持时报告 `unsupported-version` |
 | `capabilities --json` 的 `apiVersion` | 2 | 声明引擎支持的模板、效果和回退方式。构建产物用 `.themebridge-import-v2` 标记导入支持 |
 | `.themebridge-integration.json` 的 `version` | 1 | [桌面恢复记录](../themebridge/integration.py)，保存受管路径、文件清单和修改前后的偏好。恢复时无需重新解析原主题 |
 | `.themebridge-install.json` 的 `version` | 2 | [旧版自动安装记录](../themebridge/legacy.py)，由 `migrate` 核对。此命令不会转换个人主题 |
@@ -66,10 +66,10 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 ## 数据如何流动
 
 1. **定义**　[Catalog](../themebridge/catalog.py) 载入[基础参数](../tokens.json)和 [builtins/](../builtins/) 中的每份 `.tbtheme` 文件。内置和个人主题共用[读取与注册逻辑](../themebridge/packages.py)。[解析器](../themebridge/definition.py)先独立校验 `defaults`，再按变体合并尺寸、混色、明暗色板、绘制模板和控件覆盖。全部变体通过后才加入目录。
-2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、显式按钮底色、尺寸、混色比例、绘制模板和 GTK 名称写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
+2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、显式按钮底色、尺寸、混色比例、绘制模板、主题和变体标识写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
 3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。两组卡片分别按最多两列和三列排列，随窗口变窄换行。单张卡片和末行卡片保持相同列宽。窗口记住每个主题最后选择的变体。“外观”页和主题库共用草稿及预览图。只有确认应用的组合才成为桌面设置。
 4. **应用**　管理器在确认时读取草稿，后台线程与命令行共用部署逻辑。在部署锁内完整检查一次主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径、同步启动项和 GNOME 设置。遇到冲突时保留原文件，写入失败时回滚已完成的步骤。
-5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 加载 `accent-widgets.css` 统一入口。标准只声明内部参数和加载标记，柔和、染色按需引入栏位、尺寸及状态样式。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，通过 GTK 主题名精确匹配风格表，直接读取 GNOME 的色彩、明暗与无障碍偏好。
+5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 加载 `accent-widgets.css` 统一入口。标准只声明内部参数和加载标记，柔和、染色按需引入栏位、尺寸及状态样式。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，监听桌面集成记录中的 `selection`，直接读取 GNOME 的色彩、明暗与无障碍偏好。预览在隔离目录单独写入草稿快照。
 6. **联动**　[同步服务](../themebridge/sync.py) 按需监听 GNOME 偏好，切换 GTK 的配色和明暗版本。外部工具选中了另一款已部署的变体时，按原部署来源同步更新用户样式导入和集成记录，保留最初的恢复点。手动选择未受管理的 GTK 主题、高对比度开启或移除集成时，暂停同步。
 
 应用、迁移和同步共用 [GTK 4 导入处理](../themebridge/gtk_imports.py)。在用户主题目录中，`adw-gtk3`、`themebridge-gtk` 及其深色版本可能带有单独的 `gtk-4.0/accent-widgets.css`。为避免和当前变体同时生效，程序将 `gtk.css` 顶层直接指向这些文件的导入原地注释，保留导入原文和校验值。恢复时只重新启用原文、校验值和路径仍匹配的导入。其他导入、条件规则及后续个人改动保持原样。
@@ -117,7 +117,7 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 [能力清单](../themebridge/capabilities.py)定义可用模板和回退。[绘制模板](theme-format.md#绘制风格和引擎能力)先取变体的 `drawingStyle`，再取主题默认值，两者均省略时使用 `standard`。引擎不会按名称或参数组合推断模板。合法但未知的标识回退到 `enhanced`，报告 `unknown-drawing-style`，保留主题参数。内置标准明确使用 `native`。
 
 - **GTK**　内置和个人主题共用[样式生成器](../themebridge/custom_gtk.py)。GTK 3 先移除模板附带的色板，再写入当前变体的规则。GTK 4 生成包含明暗模式的 `tokens.css`，供普通 GTK 4 与 libadwaita 共用。原生模板只对偏离参考值的色板角色添加覆盖。显式按钮底色另行生成样式。普通文字按钮须直接放在不带 `.linked` 的 `box` 或 `grid` 中才会匹配。
-- **Qt**　[生成器](../tools/tokens.py)将共享规则写入 [Qt 校验表](../engines/themebridge-qt/common/profile_rules.h)。[Qt 读取器](../engines/themebridge-qt/common/profile.cpp)从个人 GTK 主题目录读取 `themebridge.json`，校验版本、标识和全部字段，额外检查重复键和整数的原始写法。整份配置通过后才替换默认参数，加载失败回退到 Adwaita 标准。Widgets 和 Quick 将普通按钮底色与共用的输入框底色分开计算。
+- **Qt**　[生成器](../tools/tokens.py)将共享规则写入 [Qt 校验表](../engines/themebridge-qt/common/profile_rules.h)。[Qt 读取器](../engines/themebridge-qt/common/profile.cpp)从 `$XDG_DATA_HOME/themebridge/.themebridge-integration.json` 读取 `selection.profile`，校验版本、标识和全部字段，额外检查重复键和整数的原始写法。整份配置通过后才替换默认参数，加载失败回退到 Adwaita 标准。Widgets 和 Quick 将普通按钮底色与共用的输入框底色分开计算。
 
 缩略图只生成 GTK 4 叠加样式。独立预览在临时目录生成所选组合。应用时仅为所选个人变体生成 18 套资源，内置主题直接链接到当前版本的主题包。固定强调色优先使用主题色板，其他主题跟随 GNOME。高对比度优先于按钮覆盖。
 
