@@ -35,6 +35,7 @@ a {color:LinkText}
 <div id="errors" class="bad" hidden></div>
 <form id="filters">
 <label><input type="checkbox" id="failed">只看失败</label>
+<label><input type="checkbox" id="limited">只看框架限制</label>
 <button type="reset">重置</button>
 </form>
 <nav><output id="count"></output><button id="prev">上一页</button><button id="next">下一页</button></nav>
@@ -64,8 +65,9 @@ function add(parent, tag, text="") {
     return node;
 }
 const failures = rows.filter(row => row.failed).length;
+const limited = rows.filter(row => row.limitation).length;
 $("#summary").textContent = "提交 " + data.commit.slice(0,12) + (data.dirty ? "，含未提交改动" : "") +
-    (data.normalOnly ? "，仅常态" : "") + "，默认通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条";
+    (data.normalOnly ? "，仅常态" : "") + "，默认通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条，框架限制 " + limited + " 组";
 $("#errors").hidden = !data.errors.length;
 for (const error of data.errors) add($("#errors"), "p", error);
 
@@ -87,6 +89,7 @@ function show(row) {
     const rate = (100 * row.changed / row.pixels).toFixed(2);
     add(item, "p", (row.failed ? "失败，" : "") + "差异 " + row.changed + " / " + row.pixels +
         " 像素（" + rate + "%），最大通道差 " + row.maxDelta + "，通道容差 " + row.tolerance);
+    if (row.limitation) add(item, "p", row.limitation);
     for (const problem of row.problems || []) add(item, "p", problem);
     const images = add(item, "section");
     for (const [key,title] of [["reference",names[row.kind]], ["actual","实测"], ["diff","差异图"]]) {
@@ -107,7 +110,7 @@ function show(row) {
 function render(start=0) {
     const onlyFailed = $("#failed").checked;
     const filters = [...new FormData(form)].filter(([key,value]) => value);
-    const matches = rows.filter(row => (!onlyFailed || row.failed) &&
+    const matches = rows.filter(row => (!onlyFailed || row.failed) && (!$("#limited").checked || row.limitation) &&
         filters.every(([key,value]) => value === row[key]));
     $("#count").textContent = matches.length ? (start+1) + " 至 " + Math.min(start+size,matches.length) +
         "，共 " + matches.length + " 组" : "没有符合条件的对照图";
