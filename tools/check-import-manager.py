@@ -231,7 +231,7 @@ def run():
     dialog.set_close_response("ok")
     with patch("themebridge.gui.start_watcher") as start:
         dialog.close()
-        wait_for(lambda: win.get_visible_dialog() is None)
+        wait_for(lambda: win.get_visible_dialog() is None and not win.busy)
         start.assert_not_called()
     assert win.store.integrated and win.style_id == first and desktop.current()["accent-color"] == "pink"
     check_imports(applied=True)
@@ -347,6 +347,7 @@ def run():
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)
     win.go_to(0)
     win.commit(True)
+    wait_for(lambda: not win.busy)
     assert initial == desktop.explicit() and not win.store.integrated
     check_imports(applied=False)
     assert store.css.read_text() == original_css
