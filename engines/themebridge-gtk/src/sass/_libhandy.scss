@@ -751,6 +751,13 @@ tabbar {
   }
 }
 
+// 内嵌 HdyTabBar 的固定页、普通页和两端操作区共用外层栏位的底色。
+.top-bar tabbar, .bottom-bar tabbar, tabbar.inline {
+  .box, .start-action, .end-action {
+    &, &:backdrop { background-color: transparent; }
+  }
+}
+
 .tab-drag-icon {
   tab {
     min-height: 26px;
