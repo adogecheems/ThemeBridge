@@ -38,7 +38,7 @@ STYLES = CATALOG.styles
 THEMES = BUILTINS.themes
 theme_name = CATALOG.theme_name
 ACCENTS = TOKENS["accents"]
-SCHEMES = {"default": "默认", "prefer-light": "浅色", "prefer-dark": "深色"}
+SCHEMES = {"default": "跟随系统", "prefer-light": "浅色", "prefer-dark": "深色"}
 FRAMEWORKS = {key: name for group in ENGINES.values() for key, name in group.items()}
 KEYS = ("accent-color", "color-scheme", "gtk-theme")
 

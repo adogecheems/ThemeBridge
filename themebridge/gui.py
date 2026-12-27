@@ -279,7 +279,7 @@ class Window(Adw.ApplicationWindow):
         self.modes = Adw.ToggleGroup(homogeneous=True)
         for key, name in SCHEMES.items():
             self.modes.add(Adw.Toggle(name=key, label=name,
-                                      tooltip="使用 GNOME 默认外观" if key == "default" else None))
+                                      tooltip="由 GNOME 决定明暗模式" if key == "default" else None))
         self.modes.connect("notify::active-name", self.changed)
         mode.add(self.modes)
         page.append(mode)
