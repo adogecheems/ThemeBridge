@@ -13,7 +13,7 @@ from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   Desktop, components, import_theme, is_imported, reload_themes, supports_imports, validate, selected_style)
+                   Desktop, components, import_theme, is_imported, reload_themes, supports_imports, selected_style)
 from .custom_gtk import suggested_color
 from .integration import DesktopIntegration
 from .sync import start_watcher
@@ -175,6 +175,7 @@ class Window(Adw.ApplicationWindow):
         self.toast.set_child(self.split)
         self.dirty = False
         self.loading = True
+        self.busy = False
         self._sidebar()
         body = Adw.ToolbarView()
         self.split.set_content(body)
@@ -223,6 +224,9 @@ class Window(Adw.ApplicationWindow):
         self.connect("close-request", self.cleanup)
 
     def cleanup(self, *_):
+        if self.busy:
+            self.toast.add_toast(Adw.Toast(title="正在更新桌面设置，请稍后再关闭"))
+            return True
         self._check_target = None
         self.library.thumbnails.close()
         Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
@@ -415,6 +419,8 @@ class Window(Adw.ApplicationWindow):
         return self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy)
 
     def reload(self, *, recheck=False):
+        if self.busy:
+            return
         current = self.store.desktop.current()
         self.loading = True
         name = current["gtk-theme"]
@@ -431,7 +437,11 @@ class Window(Adw.ApplicationWindow):
         self.update_status(recheck=recheck)
 
     def external_change(self):
-        recheck = self.get_application().refresh_user_css()
+        # 部署期间可能收到多条通知。完成或回滚后再读取最终状态。
+        app = self.get_application()
+        if self.busy or app is None:
+            return GLib.SOURCE_REMOVE
+        recheck = app.refresh_user_css()
         if not self.dirty:
             self.reload(recheck=recheck)
         else:
@@ -439,6 +449,8 @@ class Window(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def update_status(self, *, recheck=False):
+        if self.busy:
+            return
         current = self.store.desktop.current()
         self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
             (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
@@ -601,6 +613,8 @@ class Window(Adw.ApplicationWindow):
         dialog.present(self)
 
     def confirm_apply(self):
+        if self.busy:
+            return
         if self.store.legacy:
             command = shlex.join([str(self.store.executable), "migrate"])
             dialog = Adw.AlertDialog(heading="需要迁移旧版桌面集成",
@@ -611,7 +625,6 @@ class Window(Adw.ApplicationWindow):
             dialog.present(self)
             return
         try:
-            validate(BUNDLE, self.style_id)
             relogin = self.store.paths_changed
         except (OSError, RuntimeError, ValueError) as exc:
             self.error(str(exc))
@@ -627,20 +640,68 @@ class Window(Adw.ApplicationWindow):
             self.confirm("切换主题？", f"{desc}\n\n若仍显示旧外观，请完全退出相关应用后再打开。", "应用", False)
 
     def confirm_restore(self):
+        if self.busy:
+            return
         self.confirm("恢复之前的主题？", "将移除桌面集成，保留手动更改和已导入的主题。\n"
                      "Qt 设置将在重新登录后生效。", "恢复", True)
 
+    def _set_busy(self, busy, restore=False):
+        self.busy = busy
+        if busy:
+            self._previous_focus = self.get_focus()
+            # 丢弃旧诊断，避免切换时展示中间状态。
+            self._check_target = None
+            self._theme_report = None
+            self.theme_warning.set_revealed(False)
+            self.apply_button.set_tooltip_text("正在恢复主题" if restore else "正在应用主题")
+        self.apply_button.set_label("稍候" if busy else "应用")
+        for widget in (self.apply_button, self.import_button, self.reset, self.restore_button,
+                       self.library.collection, self.library.variants, self.modes, self.palette, self.auto):
+            widget.set_sensitive(not busy)
+        if not busy:
+            # 禁用按钮会清空焦点。用户已移动焦点时保持新位置。
+            if self.get_focus() is None and self._previous_focus is not None:
+                self._previous_focus.grab_focus()
+            self._previous_focus = None
+
     def commit(self, restore):
-        try:
-            relogin = restore or self.store.paths_changed
-            if restore:
-                self.store.restore()
-            else:
-                self.store.apply(None if self.fixed else self.accent, self.scheme,
-                                 self.auto.get_active(), self.style_id)
-        except (ValueError, RuntimeError, OSError, GLib.Error) as exc:
-            self.error(str(exc))
+        if self.busy:
             return
+        store = self.store
+        # 在主线程取出确认时的草稿。完整的主题包校验由 apply 在部署锁内执行一次。
+        draft = (None if self.fixed else self.accent, self.scheme, self.auto.get_active(), self.style_id)
+        self._set_busy(True, restore)
+
+        def run():
+            try:
+                relogin = restore or store.paths_changed
+                if restore:
+                    store.restore()
+                else:
+                    store.apply(*draft)
+            except Exception as exc:
+                GLib.idle_add(self._commit_failed, str(exc))
+                return
+            watcher_failed = False
+            if not restore and store.autostart.is_file():
+                try:
+                    start_watcher(store)
+                except OSError:
+                    watcher_failed = True
+            GLib.idle_add(self._commit_done, restore, relogin, watcher_failed)
+
+        try:
+            Thread(target=run).start()
+        except RuntimeError as exc:
+            self._commit_failed(str(exc))
+
+    def _commit_failed(self, message):
+        self._set_busy(False)
+        self.external_change()
+        self.error(message)
+
+    def _commit_done(self, restore, relogin, watcher_failed):
+        self._set_busy(False)
         refreshed = self.get_application().reload_user_css()
         self.reload(recheck=True)
         text = "已恢复" if restore else "已应用"
@@ -649,11 +710,8 @@ class Window(Adw.ApplicationWindow):
         if relogin:
             text += "，重新登录后 Qt 生效"
         self.toast.add_toast(Adw.Toast(title=text))
-        if not restore and self.store.autostart.is_file():
-            try:
-                start_watcher(self.store)
-            except OSError:
-                self.toast.add_toast(Adw.Toast(title="自动同步将在重新登录时重试"))
+        if watcher_failed:
+            self.toast.add_toast(Adw.Toast(title="自动同步将在重新登录时重试"))
 
     def about(self):
         dialog = Adw.AboutDialog(application_name="ThemeBridge", version=__version__,
