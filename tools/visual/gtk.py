@@ -166,7 +166,7 @@ def detail_controls():
             column.set_expand(True)
             columns.append_column(column)
     else:
-        columns = Gtk.TreeView(model=Gtk.ListStore(str, str), height_request=34)
+        columns = Gtk.TreeView(model=Gtk.ListStore(str, str))
         for number, label in enumerate(("标题", "页码")):
             column = Gtk.TreeViewColumn(label, Gtk.CellRendererText(), text=number)
             column.set_expand(True)
@@ -229,6 +229,11 @@ def capture(win, index, key, scale):
         texture = win.get_renderer().render_texture(snapshot.to_node(), rect)
         if not texture.save_to_png(target):
             raise RuntimeError(f"未能保存 {key}")
+    elif key == "columns-normal":
+        # GTK 3 表头有独立的 GdkWindow，单独 draw 会丢掉列名。只截取本窗口内的对应行。
+        pixels = Gdk.pixbuf_get_from_window(win.get_window(), 0, index * HEIGHT, WIDTH, HEIGHT)
+        if not pixels or not pixels.savev(target, "png", [], []):
+            raise RuntimeError("无法获取 GTK 3 表头")
     else:
         image = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
         context = cairo.Context(image)
