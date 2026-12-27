@@ -50,6 +50,32 @@ def check_card(surface, profile, palette, fill, dark):
     check_pixel(width * 4 // 5, height * 3 // 4, "selected", selected)
 
 
+def check_native_copy(root):
+    """个人主题可以覆盖原生控件，卸载后不留下颜色或尺寸。"""
+    from themebridge.core import CATALOG, ROOT, prepare_theme
+    from themebridge.packages import read_theme, register
+    from themebridge.samples import thumbnail
+
+    data = read_theme(ROOT / "builtins/adwaita.tbtheme")
+    data["palette"]["light"]["button"] = "#bddceb"
+    data["palette"]["dark"]["button"] = "#41526b"
+    data["variants"]["standard"]["metrics"] = dict(controlHeight=38, radius=11)
+    data["variants"]["standard"]["mix"]["selected"] = 40
+    style = register(CATALOG, {**data, "id": "adjusted", "name": "自定义按钮"})
+    for dark, scheme in ((False, "light"), (True, "dark")):
+        paths = [prepare_theme(root, root, "blue", dark, key, overlay_only=True)
+                 for key in (style, "standard")]
+        thumbnail.main(root, "Adwaita Sans 11", dark, paths)
+        custom, standard = [cairo.ImageSurface.create_from_png(str(root / f"{path.name}-small.png"))
+                            for path in paths]
+        fill = int(data["palette"][scheme]["button"][1:], 16)
+        for image, expected in ((custom, True), (standard, False)):
+            offset = image.get_height() // 5 * image.get_stride() // 4 + image.get_width() // 2
+            assert (image.get_data().cast("I")[offset] & 0xffffff == fill) == expected, (scheme, expected)
+        # 搜索框和列表行分别增加 4 逻辑像素，缩略图按两倍分辨率输出。
+        assert custom.get_height() == standard.get_height() + 16
+
+
 def check_contrast(root, variants):
     """高对比度下搜索框和星标都应恢复原生间距。"""
     from themebridge.samples import thumbnail
@@ -146,6 +172,7 @@ def check(root):
         finally:
             cards.close()
         assert not cards.root.exists()
+    check_native_copy(root)
     check_contrast(root, adwaita["variants"])
 
 
