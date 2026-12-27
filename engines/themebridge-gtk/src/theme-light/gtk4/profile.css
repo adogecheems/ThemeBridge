@@ -3,34 +3,16 @@
 @media (prefers-contrast: no-preference) {
   :root {
     --themebridge-gtk-inner-radius: calc(var(--themebridge-gtk-token-card-radius) - 1px);
-    --themebridge-gtk-bar: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--headerbar-bg-color));
-    --themebridge-gtk-strip: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
     --themebridge-gtk-hover: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-hover), transparent);
     --themebridge-gtk-selected: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-selected), transparent);
     --themebridge-gtk-pressed: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-selected-hover), transparent);
     --themebridge-gtk-ink: color-mix(in srgb, var(--accent-color) var(--themebridge-gtk-token-selected-text), var(--window-fg-color));
   }
 
-  headerbar.titlebar:not(.flat):not(:backdrop),
-  toolbarview > .top-bar.raised:not(:backdrop),
-  toolbarview > .bottom-bar.raised:not(:backdrop) {
-    background-color: var(--themebridge-gtk-bar);
-  }
-  toolbarview > .top-bar:not(.raised):not(:backdrop) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), transparent);
-  }
-  box.primary-toolbar:not(:backdrop),
   menubar:not(:backdrop),
-  notebook > header:not(:backdrop) {
+  notebook:not(.inline) > header:not(:backdrop) {
     background-color: var(--themebridge-gtk-strip);
   }
-  .sidebar-pane:not(:backdrop) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--sidebar-bg-color));
-  }
-  .navigation-sidebar:not(:backdrop) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), transparent);
-  }
-  .sidebar-pane .navigation-sidebar:not(:backdrop) { background-color: transparent; }
   .navigation-sidebar > row {
     min-height: calc(var(--themebridge-gtk-token-control-height) + 2px);
   }
