@@ -89,13 +89,18 @@
 }
 ```
 
-| 绘制标识 | 搜索框 |
+| 绘制标识 | 规则 |
 | --- | --- |
+| `native` | 标准。继承系统按钮、搜索框、选区和焦点，保留显式调整 |
+| `relaxed` | 柔和。按控件高度和圆角放宽独立按钮与输入框，普通分组列表行随高度增减留白 |
+| `tinted` | 染色。标签栏跟随表面染色比例，导航、列表、标签页和切换按钮按状态叠色 |
 | `standard` | 使用普通输入框底色 |
 | `enhanced` | 以 10% 的文字色叠在下方背景上 |
 | `soft` | 沿用透色底，在 GTK 和 libadwaita 中将图标向内移动 4 个逻辑像素。Qt 保留原有间距 |
 
-Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit` 需由应用[标记为搜索框](../engines/themebridge-qt/README.md#通用控件扩展)，普通输入框保持原样。
+复制内置 Adwaita 时，保留各变体的 `drawingStyle` 和 `mix` 即可沿用相应外观。前三种模板中，GTK 4 对照[内置色板](../builtins/adwaita.tbtheme)逐项处理，参考值跟随系统。只改深色 `window` 就只覆盖深色下使用该角色的背景，未改的文字、强调色等继续由系统提供。高对比度优先。染色按下态的强调色比例取 `2 × selectedHover - selected`，限制在 0% 到 100% 之间。
+
+后三种模板保留旧版个人主题的绘制方式。内置变体标识 `enhanced` 现在显示为“染色”，使用 `tinted` 模板。Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit` 需由应用[标记为搜索框](../engines/themebridge-qt/README.md#通用控件扩展)，普通输入框保持原样。
 
 省略该字段时，尺寸、混色和色板与当前内置变体完全一致的副本沿用对应画法，其他旧主题使用普通输入框底色。若提供了合法但未知的标识，引擎保留原变体及其参数，改用 `enhanced` 模板，并给出 `unknown-drawing-style`。在 `status` 中，Qt 会分别说明已加载的主题和回退后的绘制模板。非法标识会在导入时指出错误字段。旧版管理器可能拒绝带新字段的文件，请先更新管理器和引擎。
 
@@ -105,9 +110,9 @@ Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit`
 ./bin/themebridge capabilities --style soft --framework quick --json
 ```
 
-`--style` 默认选标准增强。`--drawing-style` 可模拟另一种模板，`--effect` 可重复指定要检查的效果。引擎 API 与主题文件分别编号，当前均为版本 1。查询描述本版引擎提供的效果，主题文件仍只接受本页列出的字段。高对比度和关闭动画等系统设置优先。
+`--style` 在能力查询中默认选标准。`--drawing-style` 可模拟另一种模板，`--effect` 可重复指定要检查的效果。引擎 API 与主题文件分别编号，当前均为版本 1。查询描述本版引擎提供的效果，主题文件仍只接受本页列出的字段。高对比度和关闭动画等系统设置优先。
 
-JSON 中的 `apiVersion` 是引擎接口版本，`styleId` 是变体标识。`requestedDrawingStyle`、`drawingStyle` 和 `drawingFallbackReason` 分别记录请求、选定模板和回退原因。`frameworks` 按 `gtk3`、`gtk4`、`libadwaita`、`qt5`、`qt6` 和 `quick` 列出结果。每项的 `effects` 是支持的效果，`unsupportedEffects` 列出不能实现的请求并标注 `unsupported-effect`，`fallback` 说明保留哪种默认画法。柔和变体会自动检查 `search.inset`。不支持单个效果时，其他效果继续生效。
+JSON 中的 `apiVersion` 是引擎接口版本，`styleId` 是变体标识。`requestedDrawingStyle`、`drawingStyle` 和 `drawingFallbackReason` 分别记录请求、选定模板和回退原因。`frameworks` 按 `gtk3`、`gtk4`、`libadwaita`、`qt5`、`qt6` 和 `quick` 列出结果。每项的 `effects` 是支持的效果，`unsupportedEffects` 列出不能实现的请求并标注 `unsupported-effect`，`fallback` 说明保留哪种默认画法。旧模板 `soft` 会自动检查 `search.inset`。不支持单个效果时，其他效果继续生效。
 
 ## 保存、冲突与恢复
 
