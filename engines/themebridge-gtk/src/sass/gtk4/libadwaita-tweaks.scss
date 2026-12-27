@@ -1,5 +1,6 @@
 @use 'accent';
 @use 'sass:list';
+@use '../bar-spacing';
 // Tweaks for the gtk-4.0 theme
 // These fixes are not for libadwaita apps
 
@@ -22,6 +23,12 @@
 
   --window-bg-color: @window_bg_color;
   --headerbar-bg-color: @headerbar_bg_color;
+}
+
+// 普通 GTK 4 用 GtkBox 组合栏位，沿用 AdwToolbarView 的凸起栏颜色。
+box.top-bar.raised, box.bottom-bar.raised {
+  background-color: var(--headerbar-bg-color);
+  &:backdrop { background-color: var(--headerbar-backdrop-color); }
 }
 
 // ******

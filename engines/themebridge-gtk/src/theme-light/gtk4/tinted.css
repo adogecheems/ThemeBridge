@@ -6,10 +6,12 @@
         calc(2 * var(--themebridge-gtk-token-selected-hover) - var(--themebridge-gtk-token-selected)), 100%);
   }
 
-  /* AdwTabBar 的 .box 同时承载固定页和普通页各自的滚动容器。 */
-  tabbar > revealer > .box:not(:disabled),
-  notebook > header:not(:disabled) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
+  /* AdwTabBar 只替换独立标签栏的底色，原生的内嵌和 inline 规则继续生效。 */
+  tabbar:not(.inline) > revealer > .box:not(:disabled):not(:backdrop) {
+    --headerbar-bg-color: var(--themebridge-gtk-strip);
+  }
+  notebook:not(.inline) > header:not(:disabled):not(:backdrop) {
+    background-color: var(--themebridge-gtk-strip);
   }
 
   /* list 也覆盖 AdwSidebar 的导航行，只有可交互行响应悬停和按下。

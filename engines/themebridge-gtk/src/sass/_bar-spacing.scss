@@ -1,0 +1,7 @@
+// AdwToolbarView 叠放标题和标签时把间距移到栏的外侧。
+// 普通 GtkBox 没有 collapse-spacing 节点，借用平坦标题栏下方的 3px 留白。
+box.top-bar > headerbar.flat + notebook:not(.frame),
+box.bottom-bar > headerbar.flat + notebook:not(.frame) {
+  margin-top: -3px;
+  margin-bottom: 3px;
+}

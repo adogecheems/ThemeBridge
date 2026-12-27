@@ -77,6 +77,11 @@ $_hb_fg_color: #2f2f30; // Similar to rgba(0,0,6,0.8) on the background #ebebed
 @define-color sidebar_shade_color #{if(sass($variant == 'light'): rgba(0,0,6,0.07); else: rgba(0,0,6,0.25))};
 @define-color sidebar_border_color #{if(sass($variant == 'light'): rgba(0,0,6,0.07); else: rgba(0,0,6,0.36))};
 
+@define-color secondary_sidebar_bg_color mix(#{if(sass($variant == 'light'): '#f3f3f5'; else: '#28282c')}, @accent_bg_color, #{accent.$surface * .01});
+@define-color secondary_sidebar_fg_color @sidebar_fg_color;
+@define-color secondary_sidebar_backdrop_color #{if(sass($variant == 'light'): '#f6f6fa'; else: '#252529')};
+@define-color secondary_sidebar_border_color @sidebar_border_color;
+
 // Cards, boxed lists
 @define-color card_bg_color #{if(sass($variant == 'light'): '#ffffff'; else: rgba(255,255,255,0.08))};
 @define-color card_fg_color #{if(sass($variant == 'light'): $_text_color; else: 'white')};

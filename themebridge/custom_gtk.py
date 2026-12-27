@@ -24,8 +24,10 @@ def _colors(palette):
             colors[key + "_fg_color"] = palette["text"]
     if "window" in palette:
         colors["sidebar_backdrop_color"] = palette["window"]
+        colors["secondary_sidebar_backdrop_color"] = palette["window"]
     if "border" in palette:
         colors["sidebar_border_color"] = palette["border"]
+        colors["secondary_sidebar_border_color"] = palette["border"]
         colors["headerbar_border_color"] = palette["border"]
     if "accent" in palette:
         colors.update(accent_bg_color=palette["accent"], accent_color=palette["ink"])
@@ -70,9 +72,9 @@ def overlay_sheets(profile):
     """静态文件名只由引擎提供，不接受主题内的路径。"""
     drawing = drawing_style(profile)
     if drawing not in NATIVE_DRAWINGS:
-        return ("profile.css",)
+        return ("surfaces.css", "profile.css")
     sheets = []
-    if profile["mix"]["surface"]:
+    if profile["mix"]["surface"] or drawing == "tinted":
         sheets.append("surfaces.css")
     size = profile["metrics"]
     if drawing == "relaxed" or size["radius"] != 9 or size["controlHeight"] != 34:
@@ -114,6 +116,12 @@ list.boxed-list > row:last-child:not(.expander) {
     return "@media (prefers-contrast: no-preference) {\n" + "\n".join(rules) + "\n}\n"
 
 
+def _variables(colors):
+    # 两个侧栏变量由 surfaces.css 在命名色上各混色一次，原生模板也直接引用命名色。
+    return "".join(f"  --{key.replace('_', '-')}: {value};\n" for key, value in colors.items()
+                   if key not in ("sidebar_bg_color", "secondary_sidebar_bg_color"))
+
+
 def _native_palette(profile, scheme):
     dark = scheme == "dark"
     palette = profile["palette"][scheme]
@@ -125,8 +133,7 @@ def _native_palette(profile, scheme):
         names["border_color"] = changed["border"]
     css = _named(names)
     if names:
-        variables = "".join(f"  --{key.replace('_', '-')}: {value};\n" for key, value in names.items())
-        css += ":root {\n" + variables + "}\n"
+        css += ":root {\n" + _variables(names) + "}\n"
     if tint:
         # 只画窗口自身，栏位仍从原始 --window-bg-color 混色，不重复叠加。
         css += f"{_WINDOW}, .background.tb-window-preview {{\n"
@@ -196,8 +203,7 @@ def render_tokens(profile: dict) -> str:
         css += f"@media (prefers-contrast: no-preference) and (prefers-color-scheme: {scheme}) {{\n"
         css += _named(colors) + ":root {\n"
         colors.update(border_color=palette["border"], tb_button=palette["button"], tb_muted=palette["muted"])
-        for key, value in colors.items():
-            css += f"  --{key.replace('_', '-')}: {value};\n"
+        css += _variables(colors)
         css += "}\n" + button + "}\n"
     return css
 
@@ -290,10 +296,11 @@ def _gtk3_native(profile, dark):
     drawing = drawing_style(profile)
     surface = mix["surface"] / 100
     sidebar = changed.get("window", "#2e2e32" if dark else "#ebebed")
+    secondary = changed.get("window", "#28282c" if dark else "#f3f3f5")
     colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
+                  secondary_sidebar_bg_color=f"mix({secondary}, @accent_bg_color, {surface})",
                   sidebar_bg_color=f"mix({sidebar}, @accent_bg_color, {surface})",
                   tb_toolbar=f"mix(@window_bg_color, @accent_bg_color, {surface})",
-                  tb_navigation="@sidebar_bg_color" if surface else "transparent",
                   tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
     if "border" in changed:
         colors.update(tb_border=changed["border"], tb_borders=changed["border"], tb_linked_border=changed["border"])
@@ -356,6 +363,7 @@ def _gtk3_profile(profile, dark):
     surface = mix["surface"] / 100
     colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
                   sidebar_bg_color=f"mix(@window_bg_color, @accent_bg_color, {surface})",
+                  secondary_sidebar_bg_color="@sidebar_bg_color",
                   tb_toolbar="@sidebar_bg_color",
                   tb_button_hover=f"mix({palette['button']}, @window_fg_color, 0.06)",
                   tb_button_pressed=f"mix({palette['button']}, @window_fg_color, 0.22)",
