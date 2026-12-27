@@ -25,7 +25,7 @@ select, button {font:inherit; max-width:100%; padding:.25rem .5rem; border:1px s
 output {margin-right:auto}
 article {padding:1rem 0; border-top:1px solid var(--line)}
 section {display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; text-align:center}
-img {display:block; width:100%; max-width:256px; margin:.25rem auto; aspect-ratio:256/72}
+img {display:block; width:100%; max-width:100%; margin:.25rem auto; height:auto}
 a {color:LinkText}
 .bad {background:#bb252518; padding:.25rem .5rem; border-left:4px solid #c9333d}
 @media(max-width:700px) {section {grid-template-columns:1fr; gap:.25rem}}
@@ -47,6 +47,7 @@ const data = JSON.parse($("#results").textContent);
 const rows = data.comparisons.sort((a,b) => b.failed - a.failed);
 const names = {
     adw:"原生 libadwaita", gtk3:"GTK 3", gtk4:"GTK 4", qt5:"Qt 5 Widgets", qt6:"Qt 6 Widgets", quick:"Qt 6 Quick",
+    reading:"阅读清单", narrow:"窄窗", first:"首行", last:"末行",
     button:"普通按钮", suggested:"主按钮", slider:"滑块", switch:"开关", search:"搜索框",
     entry:"输入框", selected:"选中行", toggle:"选中的切换按钮", header:"标题栏", toolbar:"工具栏",
     sidebar:"导航侧栏", tabs:"标签页", menu:"菜单栏", columns:"表头", scrollbar:"滚动条", linked:"连体按钮",
@@ -85,6 +86,7 @@ function show(row) {
     const rate = (100 * row.changed / row.pixels).toFixed(2);
     add(item, "p", (row.failed ? "失败，" : "") + "差异 " + row.changed + " / " + row.pixels +
         " 像素（" + rate + "%），最大通道差 " + row.maxDelta + "，通道容差 " + row.tolerance);
+    for (const problem of row.problems || []) add(item, "p", problem);
     const images = add(item, "section");
     for (const [key,title] of [["reference",names[row.kind]], ["actual","实测"], ["diff","差异图"]]) {
         const parts = row[key].split("/");
@@ -96,6 +98,7 @@ function show(row) {
         link.title = row[key];
         link.href = parts.map(encodeURIComponent).join("/");
         const img = add(link, "img");
+        if (row.control !== "reading") img.style.maxWidth = "256px";
         img.alt = title + "原图";
         img.src = link.href;
     }
