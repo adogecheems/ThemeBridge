@@ -13,6 +13,7 @@ from contextlib import contextmanager, ExitStack
 from .core import (ROOT, BUNDLE, BUILTINS, THEMES, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
                    is_imported, selected_style, theme_folder, theme_name, validate, xdg)
 from .engines import QT_STYLE
+from .gtk_imports import update_standalone_imports
 from .packages import load_themes
 
 MARKER = ".themebridge-integration.json"
@@ -185,7 +186,7 @@ class DesktopIntegration:
         url = (theme_path(BUNDLE, self.runtime, family) / "gtk-4.0/accent-widgets.css").as_uri()
         return f'/* ThemeBridge begin */\n@import url("{url}");\n/* ThemeBridge end */\n'
 
-    def plan(self, old, new):
+    def _css_change(self, old, new):
         css = read(self.css)
         block = new["block"] if new else ""
         if old:
@@ -193,14 +194,18 @@ class DesktopIntegration:
             if not previous_block or (css or "").count(previous_block) != 1:
                 raise RuntimeError(f"主题导入规则已被手动修改，已保留 {self.css}")
             updated = css.replace(previous_block, block, 1)
-            if not new and not updated and not old["css_existed"]:
-                updated = None
         else:
             if "/* ThemeBridge begin */" in (css or ""):
                 raise RuntimeError(f"发现已存在的主题导入规则，请检查 {self.css}")
             new["css_existed"] = css is not None
             updated = block + (css or "")
-        changes = [(self.css, css, updated)]
+        updated = update_standalone_imports(updated, self.css, self.data, restore=new is None)
+        if not new and not updated and not old["css_existed"]:
+            updated = None
+        return self.css, css, updated
+
+    def plan(self, old, new):
+        changes = [self._css_change(old, new)]
         previous = self.files(old["auto"], old) if old else {}
         desired = self.files(new["auto"]) if new else {}
         for path in (self.environment, self.autostart):
@@ -225,6 +230,18 @@ class DesktopIntegration:
                 links.append((path, source, target))
         return changes, links
 
+    def _write_preferences(self, changes, values, rollback):
+        for path, before, after in changes:
+            if before != after:
+                if read(path) != before:
+                    raise RuntimeError(f"配置已更改，已保留 {path}")
+                write(path, after)
+                rollback.callback(write, path, before)
+        if values:
+            before = self.desktop.explicit()
+            self.desktop.write(values)
+            rollback.callback(self.desktop.write, {k: before[k] for k in values})
+
     def deploy(self, new, changes, links, values):
         with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-backup-") as tmp:
             with ExitStack() as rollback:
@@ -238,14 +255,7 @@ class DesktopIntegration:
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.symlink_to(target, target_is_directory=True)
                         rollback.callback(path.unlink)
-                for path, before, after in changes:
-                    if before != after:
-                        write(path, after)
-                        rollback.callback(write, path, before)
-                if values:
-                    before = self.desktop.explicit()
-                    self.desktop.write(values)
-                    rollback.callback(self.desktop.write, {k: before[k] for k in values})
+                self._write_preferences(changes, values, rollback)
                 if new is None:
                     move_into_place(None, self.runtime, Path(tmp), rollback)
                 rollback.pop_all()
@@ -339,7 +349,7 @@ class DesktopIntegration:
             if entry is None or now["gtk-theme"] not in managed:
                 return False
             target = catalog.theme_name(now["accent-color"], now["color-scheme"] == "prefer-dark", entry[0])
-            if now["gtk-theme"] == target or target not in managed:
+            if target not in managed:
                 return False
             link = self.data / "themes" / target
             source = theme_path(Path(old["bundle"]), self.runtime, target)
@@ -347,5 +357,12 @@ class DesktopIntegration:
                 raise RuntimeError("主题链接已改变，暂停同步")
             if not (link / "gtk-3.0/gtk.css").is_file():
                 raise RuntimeError("主题文件不完整，暂停同步")
-            self.desktop.write({"gtk-theme": target})
+            # 旧版已应用的主题即使配色未变，也可能仍有独立引擎的导入。
+            path, before, after = self._css_change(old, old)
+            values = {"gtk-theme": target} if now["gtk-theme"] != target else {}
+            if not values and before == after:
+                return False
+            with ExitStack() as rollback:
+                self._write_preferences([(path, before, after)], values, rollback)
+                rollback.pop_all()
             return True

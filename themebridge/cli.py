@@ -48,7 +48,7 @@ def parser():
     commands.add_parser("restore", help="恢复之前的主题并移除桌面集成")
     migration = "迁移旧版桌面集成，移除旧版受管程序副本和菜单入口，保留当前桌面设置"
     commands.add_parser("migrate", help=migration, description=migration)
-    commands.add_parser("sync", help="根据 GNOME 当前设置切换一次 GTK 主题")
+    commands.add_parser("sync", help="同步 GTK 主题和 GTK 4 强调色导入")
     commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
     processes = commands.add_parser("processes", help="检查当前用户运行中的应用是否加载主题引擎")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
@@ -126,7 +126,7 @@ def main():
         elif args.command == "restore":
             print("已恢复。重新登录后 Qt 将使用原有设置。" if app.restore() else "没有需要恢复的桌面集成。")
         elif args.command == "sync":
-            print("已切换 GTK 主题" if app.sync() else "未更改 GTK 主题")
+            print("已更新 GTK 主题配置" if app.sync() else "未更改 GTK 主题配置")
         elif args.command == "watch":
             watch(app)
         elif args.command == "processes":
