@@ -5,7 +5,9 @@ import json
 from itertools import product
 import os
 import re
+import select
 import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -272,6 +274,62 @@ class IntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"mix\.hover"):
                 self.app.apply(style=style)
         self.assertEqual(self.snapshot(), before)
+
+    def test_concurrent_apply_reads_settings_after_lock_even_after_cache_clear(self):
+        # 两个独立进程分别在写入前、取得锁前停下。第二个进程没有运行主循环。
+        script = """
+import fcntl
+from pathlib import Path
+import sys
+from themebridge import integration
+from themebridge.core import Desktop
+
+integration.BUNDLE = integration.ROOT = Path(sys.argv[1])
+store = integration.DesktopIntegration(Desktop())
+assert store.data == Path.home() / "data" and store.config == Path.home() / "config"
+if sys.argv[2] == "first":
+    store.desktop.write({"gtk-theme": "Initial"})
+    check = store._checked_state
+    def pause():
+        print("locked", flush=True)
+        input()
+        return check()
+    store._checked_state = pause
+    store.apply("teal", "prefer-dark", style="enhanced")
+else:
+    assert store.desktop.current()["gtk-theme"] == "Initial"
+    lock = fcntl.flock
+    def observe(fd, flags):
+        try:
+            lock(fd, flags | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("waiting", flush=True)
+            lock(fd, flags)
+    fcntl.flock = observe
+    store.apply(style="soft")
+    assert store.desktop.current()["gtk-theme"] == "ThemeBridge-soft-teal-dark"
+    assert store.desktop.explicit() == store.state()["last"]
+    assert store.state()["selection"]["style"] == "soft"
+    assert store.restore()
+    assert store.desktop.explicit() == {"gtk-theme": "Initial", "accent-color": None, "color-scheme": None}
+"""
+
+        def process(role, signal):
+            running = self.enterContext(subprocess.Popen(
+                [sys.executable, "-c", script, self.bundle, role],
+                env=dict(os.environ, GSETTINGS_BACKEND="keyfile", DBUS_SESSION_BUS_ADDRESS="disabled:"),
+                cwd=self.core.ROOT, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            self.addCleanup(running.kill)
+            self.assertTrue(select.select([running.stdout], [], [], 15)[0])
+            self.assertEqual(running.stdout.readline().strip(), signal)
+            return running
+
+        first = process("first", "locked")
+        shutil.rmtree(Path(os.environ["XDG_CACHE_HOME"]) / "themebridge")
+        second = process("second", "waiting")
+        first.communicate("\n", timeout=30)
+        self.assertEqual(first.returncode, 0)
+        self.assertEqual(second.wait(timeout=30), 0)
 
     def test_apply_reapply_restore(self):
         self.desktop.write({"gtk-theme": "Previous", "accent-color": "green"})
