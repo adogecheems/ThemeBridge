@@ -521,15 +521,13 @@ public:
                 const bool vertical = tab->shape == QTabBar::RoundedWest || tab->shape == QTabBar::RoundedEast
                                    || tab->shape == QTabBar::TriangularWest || tab->shape == QTabBar::TriangularEast;
                 if (vertical) s.transpose();
-                const bool flat = c.nativeControls && ThemeBridgeExtension::flatBar(w);
-                if (flat) {
-                    s.setHeight(qMax(c.compactHeight, s.height() + 2));
+                s.setHeight(qMax(c.compactHeight + (c.nativeControls ? 3 : 6), s.height() + 4));
+                if (c.nativeControls && ThemeBridgeExtension::flatBar(w)) {
                     s.rwidth() += 8;
                     // 纯文字标签两侧各 12 像素，标签之间再留 8 像素。
                     if (tab->icon.isNull() && tab->leftButtonSize.isEmpty() && tab->rightButtonSize.isEmpty())
                         s.setWidth(qMax(contents.width(), tab->fontMetrics.horizontalAdvance(tab->text) + 32));
                 } else {
-                    s.setHeight(qMax(c.compactHeight + (c.nativeControls ? 3 : 6), s.height() + 4));
                     s.rwidth() += 4;
                 }
                 if (vertical) s.transpose();

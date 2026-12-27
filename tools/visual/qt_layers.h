@@ -37,17 +37,6 @@ static QToolBar *layerBar(const QString &text, bool footer, bool aboveTabs = fal
     return bar;
 }
 
-// QTabBar 固定高度只约束容器，标签本身用 tabSizeHint 请求原生内嵌高度。
-class LayerTabs final : public QTabBar
-{
-    QSize tabSizeHint(int index) const override
-    {
-        auto size = QTabBar::tabSizeHint(index);
-        size.setHeight(37);
-        return size;
-    }
-};
-
 static QWidget *layerPage(const QString &title, const QString &action, const QStringList &items = {})
 {
     auto pane = new QWidget;
@@ -58,11 +47,10 @@ static QWidget *layerPage(const QString &title, const QString &action, const QSt
     if (items.isEmpty()) {
         pane->setBackgroundRole(QPalette::Base);
         pane->setAutoFillBackground(true);
-        auto tabs = new LayerTabs;
+        auto tabs = new QTabBar;
         tabs->setExpanding(false);
         tabs->addTab("正文");
         tabs->addTab("书签");
-        tabs->setFixedHeight(37);
         layout->addWidget(tabs);
         auto pages = new QStackedWidget;
         auto addPage = [pages](const QString &heading, const QString &body) {
@@ -174,9 +162,9 @@ static const char quickLayers[] = R"(
                     title: "阅读清单"; action: "导入"
                     TabBar {
                         id: tabs
-                        y: -3; width: parent.width; height: 37
-                        TabButton { text: "正文"; width: implicitWidth; implicitHeight: 37 }
-                        TabButton { text: "书签"; width: implicitWidth; implicitHeight: 37 }
+                        y: -3; width: parent.width
+                        TabButton { text: "正文"; width: implicitWidth }
+                        TabButton { text: "书签"; width: implicitWidth }
                     }
                     Label {
                         anchors.horizontalCenter: parent.horizontalCenter
