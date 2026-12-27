@@ -92,11 +92,14 @@ python3 -m unittest discover -s tests -p test_packages.py -v
 python3 -m unittest discover -s tests -p test_custom_gtk.py -v
 tools/check-import-qt.sh
 python3 tools/check-import-manager.py
+python3 tools/check-reopen.py
 ```
 
 第一项以同一批版本 2 样例核对 Python 与离屏 Qt 5/6 插件的校验结果和错误字段。个人主题的 `themebridge.json` 缺少版本号或仍为版本 1 时，Qt 应报告 `unsupported-version`，回退到 Adwaita 标准。修改[共享规则](../themebridge/rules.py)后，请重新生成参数并构建插件。[桌面恢复记录](../docs/architecture.md#文件和接口版本)仍使用版本 1。
 
-接下来的两项验证旧文件的拒绝与保留、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，核对湖畔普通按钮、海港、纸墨、Adwaita 三个变体及其导入副本，覆盖明暗、双缩放、高对比度和回退。最后一项需要图形显示，可用 `xvfb-run -a`。它模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。所有测试都使用隔离目录。
+接下来的两项验证旧文件的拒绝与保留、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，核对湖畔普通按钮、海港、纸墨、Adwaita 三个变体及其导入副本，覆盖明暗、双缩放、高对比度和回退。
+
+最后两项需要图形显示，可用 `xvfb-run -a`。导入检查模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。重新打开检查用另一个桌面集成实例切换变体和配色，核对管理器重新激活时的控件尺寸、样式导入、草稿和恢复。所有测试都使用隔离目录。
 
 ### 跨框架控件视觉回归
 
