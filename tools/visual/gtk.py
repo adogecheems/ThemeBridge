@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在专用 Xvfb 中向真实 GTK 控件发送输入，只绘制本进程的窗口内容。"""
-import ctypes as c
 import json
 import os
 from pathlib import Path
-import socket
-import struct
 import sys
 
 import cairo
 import gi
+
+from x11 import connect
 
 if os.environ.get("GDK_BACKEND") != "x11" or os.environ.get("GSETTINGS_BACKEND") != "keyfile":
     raise RuntimeError("请通过 tools/check-visual.sh 启动隔离环境")
@@ -94,20 +93,6 @@ def configure():
     settings.set_property("gtk-cursor-blink", False)
     settings.set_property("gtk-font-name", ui.get_string("font-name"))
     return result
-
-
-def connect():
-    # 先验证已连接的本地 X 服务器进程，避免误用桌面的 DISPLAY。
-    x11 = c.CDLL("libX11.so.6")
-    x11.XOpenDisplay.restype = c.c_void_p
-    display = c.c_void_p(x11.XOpenDisplay(None))
-    if not display:
-        raise RuntimeError("无法连接 Xvfb")
-    with socket.fromfd(x11.XConnectionNumber(display), socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        pid, uid, _ = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-    if uid != os.getuid() or Path(f"/proc/{pid}/exe").readlink().name != "Xvfb":
-        raise RuntimeError("只允许连接本用户启动的 Xvfb")
-    return x11, display, c.CDLL("libXtst.so.6")
 
 
 def sample_controls():

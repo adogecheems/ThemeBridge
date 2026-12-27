@@ -66,6 +66,37 @@ static void checkControls(const QPalette &palette, bool dark)
         const qreal scale = image.devicePixelRatio();
         return image.pixelColor(qRound(x * scale), image.height() / 2 + qRound(dy * scale));
     };
+    // 从外部请求焦点框，开关两端呈半圆，列表仅在卡片外缘保留圆角。
+    const auto outline = [](QWidget &target, QRect rect) {
+        QStyleOptionFocusRect focus;
+        focus.initFrom(&target);
+        focus.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+        focus.rect = rect;
+        QImage image(rect.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.translate(-rect.topLeft());
+        target.style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, &painter);
+        painter.end();
+        return image;
+    };
+    const auto ring = outline(toggle, QRect(0, 0, 52, 32));
+    check(!qAlpha(ring.pixel(9, 0)) && qAlpha(ring.pixel(26, 0)) && qAlpha(ring.pixel(0, 16)),
+          "开关焦点框未沿两端弧线绘制");
+    QWidget window;
+    QListWidget list(&window);
+    list.setProperty("themeBridgeCard", true);
+    list.viewport()->setAutoFillBackground(false);
+    list.ensurePolished();
+    list.viewport()->resize(160, 134);
+    for (int i = 0; i < 3; ++i) {
+        const auto row = outline(list, QRect(0, 45 * i, 160, 44));
+        check(bool(qAlpha(row.pixel(1, 1))) == (i != 0)
+              && bool(qAlpha(row.pixel(1, 42))) == (i != 2)
+              && qAlpha(row.pixel(80, 0)) && qAlpha(row.pixel(80, 43))
+              && qAlpha(row.pixel(0, 22)) && qAlpha(row.pixel(159, 22)),
+              "卡片行焦点框未沿选区绘制");
+    }
     const auto normal = slider.grab().toImage();
     const auto off = toggle.grab().toImage();
     check(pixel(normal, 100) == pixel(off, 36), "Slider and switch troughs differ");

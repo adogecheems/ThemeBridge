@@ -174,8 +174,11 @@ python3 tools/check-import-manager.py
 python3 tools/check-thumbnails.py
 python3 tools/check-manager.py
 tools/check-runtime.sh
+tools/check-visual.sh --reading --output build/reading
 ```
 
 先构建完整主题包再运行测试。管理器、缩略图和运行时测试需要图形显示，可用 `xvfb-run -a` 在虚拟显示中运行。缩略图测试只提供 GTK 4 增强样式，检查内置变体和[海港样例](examples/harbor.tbtheme)在九种强调色和两种明暗模式下的大图与小图，并比对 Adwaita 和导入副本的渲染结果。管理器测试使用临时用户目录及内存设置，命令行测试通过临时设置文件验证跨进程同步。
+
+[阅读清单整窗检查](tools/visual/README.md#阅读清单整窗检查)会生成 `build/reading/index.html`，可对照原生 libadwaita 和五个实际预览的布局、颜色、键盘焦点与交互。重复运行时请指定新的输出目录。
 
 用 [`tools/check-visual.sh --buttons`](tools/visual/button-cases.md) 对照六个框架中普通按钮改色前、改色后和删除覆盖后的实际控件。各阶段报告的复核方法见[单字段影响检查](tools/visual/impact.md)。

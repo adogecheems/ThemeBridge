@@ -89,6 +89,34 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
         self.assertEqual(os.environ["QT_STYLE_OVERRIDE"], "Fusion")
         self.assertEqual(os.environ["GSETTINGS_BACKEND"], "memory")
 
+    def test_draft_preserves_accessibility_preferences(self):
+        result = self.tmp / "preferences"
+        script = """
+from gi.repository import Gio
+import json, os, pathlib, sys
+ui = Gio.Settings.new("org.gnome.desktop.interface")
+a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
+pathlib.Path(sys.argv[1]).write_text(json.dumps([
+    ui.get_string("gtk-theme"), ui.get_boolean("enable-animations"),
+    a11y.get_boolean("high-contrast"), os.getenv("GTK_THEME")]))
+"""
+        from gi.repository import GLib
+        prefs = self.preview.Desktop()
+        args = [sys.executable, "-c", script, result]
+        with (patch.object(self.preview, "_command", return_value=args),
+              patch.object(self.preview, "Desktop", return_value=prefs),
+              patch.object(type(prefs), "high_contrast", True),
+              patch.object(prefs.ui, "get_value", side_effect={
+                  "enable-animations": GLib.Variant("b", False), "font-name": GLib.Variant("s", "Sans 10")
+              }.__getitem__)):
+            for framework, dark, system in [("gtk3", False, "HighContrast"), ("gtk3", True, "HighContrastInverse"),
+                                            ("gtk4", True, "Default"), ("qt6", False, None), ("quick", True, None)]:
+                with self.subTest(framework=framework, dark=dark):
+                    child = self.preview.launch(self.tmp, framework, "teal", dark, "soft")
+                    self.assertEqual(child.wait(timeout=8), 0)
+                    self.assertEqual(json.loads(result.read_text()),
+                                     [self.preview.theme_name("teal", dark, "soft"), False, True, system])
+
     def test_invalid_choices_and_missing_runtime(self):
         for framework, accent in (("qt4", "blue"), ("qt6", "pink\n"), ("qt6", "teal")):
             with self.subTest(framework=framework, accent=accent):

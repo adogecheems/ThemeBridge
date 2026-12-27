@@ -592,6 +592,28 @@ public:
         case PE_FrameFocusRect:
             if (isSwitch(w)) return;
             if ((o->state & State_KeyboardFocusChange) || c.highContrast) {
+                // 容器或委托单独请求焦点框时，按原控件的轮廓绘制。
+                // 控件自己绘制的内部焦点和普通列表仍走原有路径。
+                if (!w && c.nativeControls) {
+                    const auto *target = qobject_cast<const QWidget *>(o->styleObject);
+                    if (isSwitch(target))
+                        return surface(p, r, r.height() / 2, Qt::transparent, c.focus, 2);
+                    if (target && flushList(target)) {
+                        const auto *list = static_cast<const QListView *>(target);
+                        const int radius = qMax(0, c.cardRadius - list->frameWidth() - 1);
+                        QPainterPath card, row;
+                        card.addRoundedRect(list->viewport()->rect().adjusted(1, 1, -1, -1), radius, radius);
+                        row.addRect(r.adjusted(1, 1, -1, -1));
+                        // 求交只保证填充区域，描边前须闭合末行的上沿。
+                        auto outline = card.intersected(row);
+                        outline.closeSubpath();
+                        p->save();
+                        p->setRenderHint(QPainter::Antialiasing);
+                        p->strokePath(outline, QPen(c.focus, 2));
+                        p->restore();
+                        return;
+                    }
+                }
                 auto rect = r;
                 const auto view = paintedTable(w, p);
                 if (view) rect = rect.intersected(view->viewport()->rect());

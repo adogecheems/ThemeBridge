@@ -37,7 +37,7 @@ def compile_probes(home):
                         "-o", home / f"qt{version}", *shlex.split(flags)], check=True)
 
 
-def prepare(home, root, frameworks):
+def prepare_output(home, root):
     if not (home.parent == BUILD and home.name.startswith(".visual-")
             and os.environ.get("GSETTINGS_BACKEND") == "keyfile"
             and Path(os.environ["XDG_DATA_HOME"]) == home / "data"
@@ -47,6 +47,10 @@ def prepare(home, root, frameworks):
     if not root.is_relative_to(BUILD) or root.is_relative_to(core.BUNDLE):
         raise ValueError("请在 build/ 下选择独立于主题包的新输出目录")
     root.mkdir(parents=True)
+
+
+def prepare(home, root, frameworks):
+    prepare_output(home, root)
     source = core.ROOT / "builtins/adwaita.tbtheme"
     copy = root / "copy.tbtheme"
     copy.write_text(json.dumps(json.loads(source.read_text()) | {"id": "copy", "name": "Adwaita 副本"},
