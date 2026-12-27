@@ -109,16 +109,38 @@ import sys
 data = json.loads(Path("builtins/adwaita.tbtheme").read_text())
 data.update(id="copy", name="Adwaita 副本")
 Path(sys.argv[1]).write_text(json.dumps(data))
+
+# 用不同的变体标识验证按模板绘制，明暗两套色板分别覆盖窗口与控件。
+data.update(id="custom", name="个人配色", variants={
+    "chosen": {"name": "自选", "drawingStyle": "relaxed", "mix": {"surface": 4},
+               "palette": {"light": {"window": "#f6efdf"}, "dark": {"button": "#34404b"}}},
+    "fixed": {"name": "固定", "drawingStyle": "tinted", "mix": {"surface": 9},
+              "palette": {"light": {"accent": "#d56199", "ink": "#a2326c"},
+                          "dark": {"accent": "#d56199", "ink": "#ffa0d8"}},
+              "controls": {"button": {"background": {"light": "#b9def5"}}}},
+    "neutral": {"name": "中性", "drawingStyle": "native", "mix": {"surface": 15}},
+})
+Path(sys.argv[1]).with_name("custom.tbtheme").write_text(json.dumps(data))
 PY
 ./bin/themebridge import "$tmp/copy.tbtheme"
+./bin/themebridge import "$tmp/custom.tbtheme"
 gsettings set org.gnome.desktop.interface accent-color teal
 for prefix in '' user-copy-; do
-    for mode in prefer-light prefer-dark; do
-        if [[ $mode == prefer-light ]]; then window='#fafafb'; else window='#222226'; fi
-        verify "$mode" "${prefix}standard" "$window" '#2190a4' 34 9 native
-        verify "$mode" "${prefix}enhanced" "$window" '#2190a4' 34 9 tinted
-        verify "$mode" "${prefix}soft" "$window" '#2190a4' 40 12 relaxed
-    done
+    verify prefer-light "${prefix}standard" '#fafafb' '#2190a4' 34 9 native '' '' '' '#e6e6e7'
+    verify prefer-light "${prefix}enhanced" '#edf4f6' '#2190a4' 34 9 tinted '' '' '' '#dae0e3'
+    verify prefer-light "${prefix}soft" '#f6f8f9' '#2190a4' 40 12 relaxed '' '' '' '#e2e4e6'
+    verify prefer-dark "${prefix}standard" '#222226' '#2190a4' 34 9 native '' '' '' '#38383b'
+    verify prefer-dark "${prefix}enhanced" '#22292e' '#2190a4' 34 9 tinted '' '' '' '#383e43'
+    verify prefer-dark "${prefix}soft" '#222429' '#2190a4' 40 12 relaxed '' '' '' '#383a3e'
 done
+verify prefer-light user-custom-chosen '#f6efdf' '#2190a4' 34 9 relaxed '' '' '' '#e6e6e7'
+verify prefer-dark user-custom-chosen '#222429' '#2190a4' 34 9 relaxed '' '' '' '#34404b'
+verify prefer-light user-custom-fixed '#f9f4f7' '#d56199' 34 9 tinted '' '' '' '#e5e0e4' '#b9def5'
+verify prefer-dark user-custom-fixed '#29252b' '#d56199' 34 9 tinted '' '' '' '#3e3b40'
+gsettings set org.gnome.desktop.a11y.interface high-contrast true
+probe standard '#222226' '#2190a4' 34 9 native high-contrast '' '' '#38383b'
+gsettings set org.gnome.desktop.a11y.interface high-contrast false
+probe user-custom-fixed '#29252b' '#d56199' 34 9 tinted '' '' '' '#3e3b40'
+verify prefer-light user-custom-neutral '#fafafb' '#2190a4' 34 9 native '' '' '' '#e6e6e7'
 ./bin/themebridge restore
-echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证湖畔普通按钮独立改色、海港、纸墨、Adwaita 三种变体及其副本的明暗配色和两种缩放，含回退原因、错误字段、高对比度和配置恢复。'
+echo 'Qt 5/6 Widgets 和 Qt 6 Quick 已验证湖畔、海港、纸墨、Adwaita 三种变体及其副本的明暗配色和两种缩放，含窗口染色、个人覆盖、回退原因、错误字段、高对比度和配置恢复。'

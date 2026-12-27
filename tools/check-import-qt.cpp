@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Query the installed plugins through ordinary application APIs.
 #include <QApplication>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QPainter>
 #include <QStyleOptionButton>
@@ -60,6 +61,16 @@ int main(int argc, char **argv)
     const QColor ordinary = *argv[12] ? QColor(argv[12]) : shared;
     if (palette.button().color() != shared || fill({}) != ordinary)
         return 6;
+    if (native) {
+        QLineEdit entry;
+        entry.resize(120, height);
+        for (bool search : {false, true}) {
+            entry.setProperty("themeBridgeSearch", search);
+            const auto image = entry.grab().toImage();
+            if (image.pixelColor(image.width() / 2, image.height() / 2) != shared)
+                return 9;
+        }
+    }
     const auto disabled = fill({}, false);
     button.setCheckable(true);
     if (fill({}) != shared || fill({}, false) != disabled)
@@ -89,6 +100,10 @@ int main(int argc, char **argv)
             Button { id: unavailable; enabled: false; text: "OK" }
             Button { id: iconOnly; display: Button.IconOnly; text: "OK" }
             Button { id: toggle; checkable: true; text: "OK" }
+            TextField { id: entry }
+            SearchField { id: search }
+            readonly property bool fieldsMatch: entry.background.color === shared
+                                             && search.background.color === shared
             readonly property bool isolated: unavailable.background.color === shared
                                            && iconOnly.background.color === shared
                                            && toggle.background.color === shared
@@ -109,6 +124,7 @@ int main(int argc, char **argv)
     if (!quick || quick->property("api").toInt() != 2
         || quick->property("ordinary").value<QColor>() != ordinary
         || quick->property("shared").value<QColor>() != shared
+        || (native && !quick->property("fieldsMatch").toBool())
         || !quick->property("isolated").toBool()
         || quick->property("requestedTheme").toString() != requested
         || quick->property("styleId").toString() != argv[1]
