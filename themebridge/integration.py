@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """只管理当前用户的桌面集成。程序和引擎始终由运行来源提供。"""
+import errno
 import fcntl
 import json
 import os
@@ -74,6 +75,8 @@ def change_file(path, before, after, rollback):
 
 
 def check_link(path, source):
+    if path.parent.is_symlink():
+        raise RuntimeError("主题目录是符号链接，已停止操作")
     if source is not None:
         if not path.is_symlink() or path.readlink() != source:
             raise RuntimeError(f"主题路径已改变，已保留 {path}")
@@ -111,8 +114,35 @@ def change_link(path, source, target, rollback):
 
 
 def move(source, target, rollback):
+    identity = source.lstat()
+
+    def undo():
+        if target.exists() and os.path.samestat(identity, target.lstat()):
+            target.rename(source)
+
+    rollback.callback(undo)
     source.rename(target)
-    rollback.callback(target.rename, source)
+
+
+def remove_empty(path):
+    try:
+        path.rmdir()
+    except OSError as exc:
+        if exc.errno != errno.ENOTEMPTY:
+            raise
+
+
+def check_resources(root, expected, marker=MARKER):
+    if manifest(root, marker) != expected:
+        raise RuntimeError("集成目录中的文件有本地修改，已停止操作以保留改动")
+
+
+def retain_on_conflict(folder, data):
+    # 仅在撤回未能完成时使用，不把冲突的文件交给临时目录清理。
+    if folder.is_dir() and any(folder.iterdir()):
+        saved = Path(tempfile.mkdtemp(dir=data, prefix=".themebridge-conflict-"))
+        folder.rename(saved)
+        raise RuntimeError(f"撤回时发现本地改动，已保留文件至 {saved}")
 
 
 def theme_path(bundle, runtime, name):
@@ -153,6 +183,8 @@ def check_restore_data(state, config):
 def read_state(runtime, config):
     if runtime.is_symlink():
         raise RuntimeError(f"集成目录是符号链接，已保留 {runtime}")
+    if runtime.exists() and not runtime.is_dir():
+        raise RuntimeError(f"已有未受管理的文件，已保留 {runtime}")
     if (runtime / LEGACY_MARKER).is_file():
         raise RuntimeError("检测到旧版自动安装的副本。请从新版运行 themebridge migrate 迁移桌面集成。")
     # 首次应用时，资源就绪与设置写完之间没有已发布的选择。
@@ -325,15 +357,17 @@ class DesktopIntegration:
             backup = Path(tmp) / "previous"
             legacy = old and old["version"] != INTEGRATION_VERSION
             with ExitStack() as rollback:
+                rollback.callback(retain_on_conflict, backup, self.data)
                 if legacy:
                     # 旧版自动安装目录还含可执行文件，不能按个人资源处理。
                     move(self.runtime, backup, rollback)
                 if not old or legacy:
-                    move(stage, self.runtime, rollback)
-                elif stage is not None:
+                    self.runtime.mkdir(mode=0o700)
+                    rollback.callback(remove_empty, self.runtime)
+                if stage is not None:
                     # 不移动现有记录。读者在整个切换期间始终能读取上一次选择。
-                    backup.mkdir()
-                    if (self.runtime / "themes").exists():
+                    if old and not legacy and (self.runtime / "themes").exists():
+                        backup.mkdir()
                         move(self.runtime / "themes", backup / "themes", rollback)
                     if (stage / "themes").exists():
                         move(stage / "themes", self.runtime / "themes", rollback)
@@ -348,7 +382,10 @@ class DesktopIntegration:
                     if self.state() != old:
                         raise RuntimeError("桌面恢复记录已改变，已停止操作")
                     move(self.runtime, backup, rollback)
-                else:
+                if backup.exists():
+                    # 资源生成或设置写入期间也可能发生手改，清理前再核对一次。
+                    check_resources(backup, old["files"], LEGACY_MARKER if legacy else MARKER)
+                if new is not None:
                     self._publish(None if legacy else old, new, rollback)
                 rollback.pop_all()
             if old and not legacy and backup.exists():
@@ -398,15 +435,23 @@ class DesktopIntegration:
                             prepare_theme(BUNDLE, stage, tone, dark, style)
                     data["files"] = manifest(stage)
                     data["resources"] = theme_cache.stamp(key, data["files"])
-            self.deploy(old, data, changes, links, values, stage=stage)
+            try:
+                self.deploy(old, data, changes, links, values, stage=stage)
+            except BaseException:
+                # 当前资源移回暂存区后，再判断能否丢弃或缓存，避免丢失操作中的修改。
+                try:
+                    check_resources(stage, data["files"])
+                except (OSError, RuntimeError):
+                    retain_on_conflict(stage, self.data)
+                raise
             rollback.pop_all()
 
     def _checked_state(self):
         old = self.state()
         if not old and self.runtime.exists():
             raise RuntimeError(f"已有未受管理的目录，已保留 {self.runtime}")
-        if old and manifest(self.runtime) != old["files"]:
-            raise RuntimeError("集成目录中的文件有本地修改，已停止操作以保留改动")
+        if old:
+            check_resources(self.runtime, old["files"])
         return old
 
     def apply(self, accent=None, scheme=None, auto=True, style=None):
