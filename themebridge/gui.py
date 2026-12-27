@@ -19,17 +19,6 @@ from .sync import start_watcher
 from .library import ThemeLibrary
 
 
-# 原生圆形反馈画在子图标上。只清除通用按钮样式叠在外层的底色。
-WINDOW_CONTROLS_CSS = """
-@media (prefers-contrast: no-preference) {
-  window.tb-manager windowcontrols > button.image-button:hover,
-  window.tb-manager windowcontrols > button.image-button:active {
-    background-color: transparent;
-  }
-}
-"""
-
-
 CSS = """
 .tb-grid > flowboxchild { padding: 0; }
 button.tb-choice, button.tb-choice:checked {
@@ -96,14 +85,10 @@ class Window(Adw.ApplicationWindow):
         self.add_css_class("tb-manager")
         self.store = DesktopIntegration(Desktop())
         self.css = Gtk.CssProvider()
-        self.controls_css = Gtk.CssProvider()
-        self.controls_css.load_from_string(WINDOW_CONTROLS_CSS)
-        # 只有窗口按钮的规则需要盖过用户导入的样式，其他控件保持原有优先级。
-        for provider, priority in ((self.css, 670), (self.controls_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)):
-            if provider.find_property("prefers-contrast"):
-                self.get_settings().bind_property("gtk-interface-contrast", provider, "prefers-contrast",
-                                                  GObject.BindingFlags.SYNC_CREATE)
-            Gtk.StyleContext.add_provider_for_display(self.get_display(), provider, priority)
+        if self.css.find_property("prefers-contrast"):
+            self.get_settings().bind_property("gtk-interface-contrast", self.css, "prefers-contrast",
+                                              GObject.BindingFlags.SYNC_CREATE)
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css, 670)
         self.toast = Adw.ToastOverlay()
         self.set_content(self.toast)
         self.split = Adw.OverlaySplitView(min_sidebar_width=208, max_sidebar_width=232,
@@ -162,8 +147,7 @@ class Window(Adw.ApplicationWindow):
     def cleanup(self, *_):
         self._check_target = None
         self.library.thumbnails.close()
-        for provider in (self.css, self.controls_css):
-            Gtk.StyleContext.remove_provider_for_display(self.get_display(), provider)
+        Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
         return False
 
     def do_realize(self):
