@@ -32,7 +32,7 @@ def configure():
     dark = ui.get_string("color-scheme") == "prefer-dark"
     contrast = Gio.Settings.new("org.gnome.desktop.a11y.interface").get_boolean("high-contrast")
     settings = Gtk.Settings.get_default()
-    if framework == "adw":
+    if framework in ("adw", "libadwaita"):
         gi.require_version("Adw", "1")
         from gi.repository import Adw
         Adw.init()
@@ -44,17 +44,31 @@ def configure():
         if expected.to_string() != actual:
             raise RuntimeError(f"libadwaita 强调色不符，实测 {actual}")
         result = dict(highContrast=manager.get_high_contrast(), dark=manager.get_dark(), accent=actual)
-        if search:
+        result["adwaita"] = f"{Adw.get_major_version()}.{Adw.get_minor_version()}.{Adw.get_micro_version()}"
+        if framework == "libadwaita":
+            path = Path(os.environ["TB_VISUAL_OVERLAY"])
+            if not path.stat().st_size:
+                raise ValueError("主题叠加入口为空")
             overlay = Gtk.CssProvider()
             overlay.set_property("prefers-color-scheme", Gtk.InterfaceColorScheme.DARK if dark
                                  else Gtk.InterfaceColorScheme.LIGHT)
             errors = []
             overlay.connect("parsing-error", lambda _, section, error: errors.append(error.message))
-            overlay.load_from_path(search)
+            overlay.set_property("prefers-contrast", Gtk.InterfaceContrast.MORE if contrast
+                                 else Gtk.InterfaceContrast.NO_PREFERENCE)
+            overlay.load_from_path(str(path))
             if errors:
                 raise RuntimeError(errors[0])
-            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), overlay,
-                                                       Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            if not os.environ.get("TB_VISUAL_DEPLOYED"):
+                Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), overlay,
+                                                           Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            result["overlay"] = path.parents[1].name
+            result["overlayRules"] = len(overlay.to_string())
+        # 某些模板与原生完全同图，仍须确认 GTK 实际使用了已加载样式。
+        found, color = Gtk.Label().get_style_context().lookup_color("tb_profile_loaded")
+        result["profileLoaded"] = found
+        if found != (framework == "libadwaita") or (found and color.to_string() != "rgb(1,2,3)"):
+            raise RuntimeError(f"{framework} 主题导入标记异常，实测 {color.to_string() if found else '未找到'}")
     elif gtk4:
         scheme, policy = Gtk.InterfaceColorScheme, Gtk.InterfaceContrast
         settings.set_property("gtk-interface-color-scheme", scheme.DARK if dark else scheme.LIGHT)
@@ -68,6 +82,7 @@ def configure():
         result = dict(highContrast=name.startswith("HighContrast"),
                       dark=name.endswith("-dark") or name == "HighContrastInverse", theme=name)
     settings.set_property("gtk-enable-animations", False)
+    settings.set_property("gtk-cursor-blink", False)
     settings.set_property("gtk-font-name", ui.get_string("font-name"))
     return result
 
@@ -103,23 +118,93 @@ def sample_controls():
                 slider=slider, switch=Gtk.Switch(active=True))
 
 
-def sample():
+def detail_controls():
+    def styled(widget, name):
+        if gtk4:
+            widget.add_css_class(name)
+        else:
+            widget.get_style_context().add_class(name)
+        return widget
+
+    add = Gtk.Box.append if gtk4 else Gtk.Box.add
+    toolbar = styled(Gtk.Box(height_request=38), "primary-toolbar")
+    add(toolbar, Gtk.Label(label="工具栏", hexpand=True))
+    linked = styled(Gtk.Box(halign=Gtk.Align.CENTER), "linked")
+    for text in ("上一个", "下一个"):
+        add(linked, Gtk.Button(label=text))
+
+    def listing(name):
+        widget = styled(Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE), name)
+        label = Gtk.Label(label="收藏", xalign=0, margin_start=14)
+        (widget.append if gtk4 else widget.add)(label)
+        widget.select_row(widget.get_row_at_index(0))
+        return widget
+
+    if framework in ("adw", "libadwaita"):
+        from gi.repository import Adw
+        header = Adw.ToolbarView(top_bar_style=Adw.ToolbarStyle.RAISED)
+        header.add_top_bar(Adw.HeaderBar(title_widget=Adw.WindowTitle(title="阅读清单"),
+                                        show_start_title_buttons=False, show_end_title_buttons=False))
+    elif gtk4:
+        header = styled(Gtk.HeaderBar(show_title_buttons=False, title_widget=Gtk.Label(label="阅读清单")), "titlebar")
+    else:
+        header = styled(Gtk.HeaderBar(title="阅读清单", show_close_button=False), "titlebar")
+
+    tabs = Gtk.Notebook()
+    for label in ("正文", "书签"):
+        tabs.append_page(Gtk.Box(), Gtk.Label(label=label))
+    menu = Gio.Menu()
+    for label in ("文件", "编辑", "视图"):
+        items = Gio.Menu()
+        items.append("打开", "app.open")
+        menu.append_submenu(label, items)
+    bar = Gtk.PopoverMenuBar.new_from_model(menu) if gtk4 else Gtk.MenuBar.new_from_model(menu)
+    if gtk4:
+        columns = Gtk.ColumnView(model=Gtk.NoSelection(model=Gtk.StringList.new([])))
+        for number, label in enumerate(("标题", "页码")):
+            column = Gtk.ColumnViewColumn.new(label, None)
+            column.set_expand(True)
+            columns.append_column(column)
+    else:
+        columns = Gtk.TreeView(model=Gtk.ListStore(str, str), height_request=34)
+        for number, label in enumerate(("标题", "页码")):
+            column = Gtk.TreeViewColumn(label, Gtk.CellRendererText(), text=number)
+            column.set_expand(True)
+            columns.append_column(column)
+    adjustment = Gtk.Adjustment(lower=0, upper=100, page_size=40, value=30)
+    scrollbar = Gtk.Scrollbar(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adjustment)
+    # 交互控件放在上部，避免 X11 指针可达区域受虚拟显示尺寸限制。
+    controls = dict(entry=Gtk.Entry(), selected=listing("boxed-list"),
+                    toggle=Gtk.ToggleButton(label="收藏", active=True, width_request=112),
+                    sidebar=listing("navigation-sidebar"), tabs=tabs)
+    if gtk4:
+        controls["titlebuttons"] = Gtk.WindowControls(side=Gtk.PackType.END,
+                                                     decoration_layout=":minimize,maximize,close")
+    controls.update(header=header, toolbar=toolbar, menu=bar, columns=columns, scrollbar=scrollbar, linked=linked)
+    return controls
+
+
+def sample(details=False):
     win = Gtk.Window(decorated=False)
     column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    controls = sample_controls()
+    controls = detail_controls() if details else sample_controls()
     if gtk4:
         win.set_child(column)
     else:
         win.add(column)
     add = Gtk.Box.append if gtk4 else Gtk.Box.add
-    for widget in controls.values():
+    for key, widget in controls.items():
         row = Gtk.Box(width_request=WIDTH, height_request=HEIGHT, orientation=Gtk.Orientation.VERTICAL)
-        widget.set_halign(Gtk.Align.FILL if search else Gtk.Align.CENTER)
+        fill = search or (details and key not in ("toggle", "linked", "titlebuttons"))
+        widget.set_halign(Gtk.Align.FILL if fill else Gtk.Align.CENTER)
+        if key in ("entry", "selected"):
+            widget.set_margin_start(16)
+            widget.set_margin_end(16)
         widget.set_valign(Gtk.Align.CENTER)
         widget.set_vexpand(True)
         add(row, widget)
         add(column, row)
-    if not gtk4 and not search:
+    if not gtk4 and not search and not details:
         # 与阅读清单示例相同，采用 GTK 4 的小数像素字体度量。
         options = cairo.FontOptions()
         options.set_hint_metrics(cairo.HINT_METRICS_OFF)
@@ -187,6 +272,53 @@ def capture_states(win, controls, x11, display, xtest):
         return
 
     pointer = win.get_display().get_default_seat().get_pointer()
+    if "entry" in controls:
+        def press(widget, key, label, x=None):
+            i = list(controls).index(key)
+            if x is None:
+                x = WIDTH // 2
+            xtest.XTestFakeMotionEvent(display, 0, x * scale, (i * HEIGHT + HEIGHT // 2) * scale, 0)
+            settle()
+            # GTK 3 的输入框和标签页只在内部节点设置悬停标志。
+            pos = surface.get_device_position(pointer)
+            if abs(pos[1] - x) > 1 or abs(pos[2] - (i * HEIGHT + HEIGHT // 2)) > 1:
+                raise RuntimeError(f"{label} 指针 {pos[1:3]} 不在目标中心 {(x, i * HEIGHT + HEIGHT // 2)}")
+            if (gtk4 or key not in ("entry", "tabs")) and not widget.get_state_flags() & Gtk.StateFlags.PRELIGHT:
+                raise RuntimeError(f"{label} 未进入悬停状态")
+            capture(win, i, label + "-hover", scale)
+            xtest.XTestFakeButtonEvent(display, 1, True, 0)
+            try:
+                settle()
+                if not surface.get_device_position(pointer)[-1] & Gdk.ModifierType.BUTTON1_MASK:
+                    raise RuntimeError(f"{label} 未按下鼠标左键")
+                capture(win, i, label + "-pressed", scale)
+                xtest.XTestFakeMotionEvent(display, 0, 1, 1, 0)
+                settle()
+            finally:
+                xtest.XTestFakeButtonEvent(display, 1, False, 0)
+                settle()
+            win.set_focus(None)
+
+        for label in ("entry", "selected", "toggle", "sidebar"):
+            widget = controls[label]
+            if isinstance(widget, Gtk.ListBox):
+                widget = widget.get_selected_row()
+                if not widget:
+                    raise RuntimeError("列表未选中")
+            press(widget, label, label)
+        press(controls["tabs"], "tabs", "tabs", 32)
+        if gtk4:
+            row = controls["titlebuttons"]
+            for label in ("minimize", "maximize", "close"):
+                target = next((w for w in row if w.has_css_class(label)), None)
+                if not target:
+                    raise RuntimeError(f"缺少窗口按钮 {label}")
+                ok, rect = target.compute_bounds(win)
+                if not ok:
+                    raise RuntimeError("无法确定窗口按钮位置")
+                press(target, "titlebuttons", label, round(rect.get_x() + rect.get_width() / 2))
+        return
+
     for i, (key, widget) in enumerate(controls.items()):
         xtest.XTestFakeMotionEvent(display, 0, WIDTH // 2 * scale, (i * HEIGHT + HEIGHT // 2) * scale, 0)
         settle()
@@ -230,11 +362,18 @@ def capture_states(win, controls, x11, display, xtest):
 def main():
     x11, display, xtest = connect()
     info = configure()
-    win, controls = sample()
+    info["gtk"] = f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}"
+    info["geometry"] = {}
     try:
-        capture_states(win, controls, x11, display, xtest)
+        for details in ([False] if search else [False, True]):
+            win, controls = sample(details)
+            try:
+                capture_states(win, controls, x11, display, xtest)
+                for key, widget in controls.items():
+                    info["geometry"][key] = [widget.get_allocated_width(), widget.get_allocated_height()]
+            finally:
+                win.destroy()
     finally:
-        win.destroy()
         x11.XCloseDisplay(display)
     print(json.dumps(info))
 

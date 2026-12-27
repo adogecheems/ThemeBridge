@@ -10,6 +10,26 @@ STATES = ("normal", "hover", "pressed", "focus", "disabled")
 FRAMES = [(control, state) for control in CONTROLS for state in STATES] + [("switch", "off")]
 
 
+# GTK 的扩展控件仍使用相同画布，便于保留每个控件的独立差异图。
+SHARED_FRAMES = [(control, state) for control in ("entry", "selected", "toggle")
+                 for state in ("normal", "hover", "pressed")]
+GTK_FRAMES = [(control, "normal") for control in (
+    "header", "toolbar", "sidebar", "tabs", "menu", "columns", "scrollbar", "linked", "titlebuttons")]
+GTK_FRAMES += [(control, state) for control in ("sidebar", "tabs", "minimize", "maximize", "close")
+               for state in ("hover", "pressed")]
+
+
+def frames(framework, drawing):
+    if drawing:
+        return [("search", "normal")]
+    result = FRAMES + SHARED_FRAMES
+    if framework == "gtk3":
+        return result + [pair for pair in GTK_FRAMES if pair[0] not in ("minimize", "maximize", "close", "titlebuttons")]
+    if framework in ("adw", "libadwaita", "gtk4"):
+        return result + GTK_FRAMES
+    return result
+
+
 def read_image(path, scale):
     image = cairo.ImageSurface.create_from_png(str(path))
     size = image.get_width(), image.get_height()

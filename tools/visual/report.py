@@ -48,9 +48,12 @@ const rows = data.comparisons.sort((a,b) => b.failed - a.failed);
 const names = {
     adw:"原生 libadwaita", gtk3:"GTK 3", gtk4:"GTK 4", qt5:"Qt 5 Widgets", qt6:"Qt 6 Widgets", quick:"Qt 6 Quick",
     button:"普通按钮", suggested:"主按钮", slider:"滑块", switch:"开关", search:"搜索框",
-    libadwaita:"libadwaita 叠加样式", distinct:"应有差异",
+    entry:"输入框", selected:"选中行", toggle:"选中的切换按钮", header:"标题栏", toolbar:"工具栏",
+    sidebar:"导航侧栏", tabs:"标签页", menu:"菜单栏", columns:"表头", scrollbar:"滚动条", linked:"连体按钮",
+    titlebuttons:"窗口按钮", minimize:"最小化", maximize:"最大化", close:"关闭窗口",
+    libadwaita:"libadwaita 叠加样式", distinct:"应有差异", official:"官方原图（零容差）", variant:"同变体 libadwaita",
     normal:"常态", hover:"悬停", pressed:"按下", focus:"键盘焦点", disabled:"禁用", off:"关闭",
-    native:"原生 libadwaita", baseline:"历史基线", equivalent:"同样式参考"
+    preview:"隔离预览", native:"原生 libadwaita", baseline:"历史基线", equivalent:"同样式参考"
 };
 function add(parent, tag, text="") {
     const node = document.createElement(tag);
@@ -60,7 +63,7 @@ function add(parent, tag, text="") {
 }
 const failures = rows.filter(row => row.failed).length;
 $("#summary").textContent = "提交 " + data.commit.slice(0,12) + (data.dirty ? "，含未提交改动" : "") +
-    "，通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条";
+    "，默认通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条";
 $("#errors").hidden = !data.errors.length;
 for (const error of data.errors) add($("#errors"), "p", error);
 
@@ -81,7 +84,7 @@ function show(row) {
     if (row.failed) heading.className = "bad";
     const rate = (100 * row.changed / row.pixels).toFixed(2);
     add(item, "p", (row.failed ? "失败，" : "") + "差异 " + row.changed + " / " + row.pixels +
-        " 像素（" + rate + "%），最大通道差 " + row.maxDelta);
+        " 像素（" + rate + "%），最大通道差 " + row.maxDelta + "，通道容差 " + row.tolerance);
     const images = add(item, "section");
     for (const [key,title] of [["reference",names[row.kind]], ["actual","实测"], ["diff","差异图"]]) {
         const parts = row[key].split("/");
