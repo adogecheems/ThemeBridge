@@ -567,7 +567,20 @@ class Window(Adw.ApplicationWindow):
                 report = None
             GLib.idle_add(show, report)
 
-        Thread(target=run, daemon=True).start()
+        def start():
+            if self.get_application() is not None:
+                Thread(target=run, daemon=True).start()
+            return GLib.SOURCE_REMOVE
+
+        if self.get_mapped():
+            # 等当前帧绘制完再启动四个探针，避免和新主题的首次绘制争用资源。
+            def tick(*_args):
+                GLib.idle_add(start)
+                return GLib.SOURCE_REMOVE
+
+            self.add_tick_callback(tick)
+        else:
+            start()
 
     def show_theme_problem(self, _banner):
         report = self._theme_report
@@ -693,7 +706,9 @@ class Window(Adw.ApplicationWindow):
                     start_watcher(store)
                 except OSError:
                     watcher_failed = True
-            GLib.idle_add(self._commit_done, restore, relogin, watcher_failed)
+            # 和设置通知同优先级，在下一次绘制前一并更新选择和用户样式。
+            GLib.idle_add(self._commit_done, restore, relogin, watcher_failed,
+                          priority=GLib.PRIORITY_DEFAULT)
 
         try:
             Thread(target=run).start()
@@ -756,6 +771,10 @@ class Manager(Adw.Application):
 
     def _queue_change(self, source, *_args):
         if self._pending_change is not None:
+            return
+        win = self.get_active_window()
+        if win and win.busy:
+            # 成功与回滚回调都会读取最终设置，无需再排一次刷新。
             return
         if source == self._monitor and self._css_version == self._deployment_version():
             return
