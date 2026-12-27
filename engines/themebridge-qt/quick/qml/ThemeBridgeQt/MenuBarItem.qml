@@ -12,7 +12,7 @@ Basic.MenuBarItem {
     palette.buttonText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.selectedText : ThemeBridge.text
     background: ButtonSurface {
         control: root
-        implicitHeight: ThemeBridge.controlHeight - 4
+        implicitHeight: ThemeBridge.compactHeight - 4
         flat: true
         selected: root.highlighted
     }

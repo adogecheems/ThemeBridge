@@ -3,7 +3,7 @@ import QtQuick
 import ThemeBridgeQt.Theme
 
 Rectangle {
-    color: ThemeBridge.base
+    color: ThemeBridge.card
     border.color: ThemeBridge.border
     radius: ThemeBridge.cardRadius
 }

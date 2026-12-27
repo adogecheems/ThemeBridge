@@ -19,6 +19,9 @@
 #include <QTreeView>
 #include <QPushButton>
 #include <QToolButton>
+#include <QToolBar>
+#include <QTabBar>
+#include <QMouseEvent>
 #include <QVariantAnimation>
 #include <QStyleFactory>
 #include <QWidget>
@@ -128,7 +131,7 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
             for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
                 palette.setColor(group, color, source.color(group, color));
     } else if (role == Surface::Card) {
-        palette.setColor(QPalette::Base, c.base);
+        palette.setColor(QPalette::Base, c.card);
     } else if (role == Surface::Selection) {
         palette.setColor(QPalette::Highlight, c.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
@@ -242,6 +245,10 @@ void ThemeBridgeBase::polish(QWidget *w)
         view->viewport()->setAttribute(Qt::WA_Hover);
         view->viewport()->setProperty("_themeBridgeHover", true);
     }
+    if (auto view = qobject_cast<QListView *>(w))
+        view->viewport()->installEventFilter(this);
+    if (qobject_cast<QTabBar *>(w))
+        w->installEventFilter(this);
     // QMdiArea normally uses the Dark brush as its desktop. Keep explicit
     // brushes (including textures) and any later application overrides intact.
     if (auto area = qobject_cast<QMdiArea *>(w); area && !area->testAttribute(Qt::WA_SetPalette)
@@ -303,6 +310,8 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
 void ThemeBridgeBase::unpolish(QWidget *w)
 {
     restoreSurface(w);
+    if (auto view = qobject_cast<QListView *>(w))
+        view->viewport()->removeEventFilter(this);
     if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeHover").toBool()) {
         view->viewport()->setAttribute(Qt::WA_Hover, false);
         view->viewport()->setProperty("_themeBridgeHover", {});
@@ -344,8 +353,44 @@ int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWid
     return QProxyStyle::styleHint(hint, o, w, data);
 }
 
+bool ThemeBridgeBase::compactControl(const QWidget *w)
+{
+    if (const auto button = qobject_cast<const QAbstractButton *>(w); button && button->group())
+        return true;
+    for (; w && !w->isWindow(); w = w->parentWidget())
+        if (qobject_cast<const QToolBar *>(w) || qobject_cast<const QAbstractItemView *>(w))
+            return true;
+    return false;
+}
+
+bool ThemeBridgeBase::pressed(const QStyleOption *o, const QWidget *w) const
+{
+    if (!(o->state & State_Enabled)) return false;
+    if (o->state & State_Sunken) return true;
+    if (const auto view = qobject_cast<const QListView *>(w))
+        w = view->viewport();
+    return w && pressedWidget == w && o->rect.contains(pressedPoint);
+}
+
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+    // QListView 和部分 QTabBar 不会传 State_Sunken。保留命中位置，
+    // 让按下与松开在选中项不变时也能触发重绘。
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+        auto mouse = static_cast<QMouseEvent *>(event);
+        auto widget = qobject_cast<QWidget *>(obj);
+        if (widget && mouse->button() == Qt::LeftButton && colors().nativeControls
+            && (qobject_cast<QTabBar *>(widget) || qobject_cast<QListView *>(widget->parentWidget()))) {
+            pressedWidget = widget;
+            pressedPoint = mouse->pos();
+            widget->update();
+        }
+    } else if (pressedWidget == obj && (event->type() == QEvent::MouseButtonRelease
+               || event->type() == QEvent::Hide || event->type() == QEvent::UngrabMouse
+               || event->type() == QEvent::Leave)) {
+        pressedWidget->update();
+        pressedWidget.clear();
+    }
     if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
         if (auto area = qobject_cast<QAbstractScrollArea *>(obj)) {
             if (event->type() == QEvent::ParentChange)
