@@ -31,7 +31,7 @@ def validate_tokens(data):
 
 class Catalog:
     """Resolve sparse overrides once. The enhanced ID keeps the original GTK names."""
-    default = "enhanced"
+    default = "standard"
 
     def __init__(self, tokens):
         validate_tokens(tokens)
@@ -96,7 +96,8 @@ class Catalog:
     def theme_name(self, accent, dark, style=default):
         if style not in self.styles or accent not in ACCENTS or type(dark) is not bool:
             raise ValueError(f"无效的主题组合 {style!r}, {accent!r}, {dark!r}")
-        prefix = "" if style == self.default else f"{style}-"
+        # 已部署的主题名随变体标识保持稳定，不能随默认选择重排。
+        prefix = "" if style == "enhanced" else f"{style}-"
         return f"ThemeBridge-{prefix}{accent}" + ("-dark" if dark else "")
 
     def identify(self, gtk_theme):

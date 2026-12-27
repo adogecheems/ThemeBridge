@@ -20,7 +20,7 @@ class CatalogTest(unittest.TestCase):
         for name in self.base.themes:
             style, accent, dark = self.base.identify(name)
             self.assertEqual(name, self.base.theme_name(accent, dark, style))
-        self.assertEqual(self.base.theme_name("pink", True), "ThemeBridge-pink-dark")
+        self.assertEqual(self.base.theme_name("pink", True), "ThemeBridge-standard-pink-dark")
         self.assertIsNone(self.base.identify("ThemeBridge-unknown-pink-dark"))
 
     def test_adwaita_variants_have_distinct_shapes_and_tints(self):
@@ -29,17 +29,13 @@ class CatalogTest(unittest.TestCase):
         enhanced = self.base.resolve("enhanced")
         soft = self.base.resolve("soft")
         self.assertEqual(enhanced["metrics"], self.base.tokens["metrics"])
-        for name in ("controlHeight", "barHeight"):
-            self.assertEqual(standard["metrics"][name], enhanced["metrics"][name])
-            self.assertGreaterEqual(soft["metrics"][name] - enhanced["metrics"][name], 8)
-        for name in ("radius", "cardRadius"):
-            self.assertLess(standard["metrics"][name], enhanced["metrics"][name])
-            self.assertLess(enhanced["metrics"][name], soft["metrics"][name])
+        self.assertEqual(standard["metrics"], enhanced["metrics"])
+        self.assertEqual(soft["metrics"], {**standard["metrics"], "radius": 12, "controlHeight": 40})
         self.assertEqual(standard["mix"]["surface"], 0)
-        self.assertEqual(standard["mix"]["selectedText"], 0)
-        for name in ("surface", "selected", "selectedHover", "selectedText"):
-            self.assertLess(standard["mix"][name], soft["mix"][name])
-            self.assertLess(soft["mix"][name], enhanced["mix"][name])
+        self.assertEqual(soft["mix"], {**standard["mix"], "surface": 4})
+        self.assertGreater(enhanced["mix"]["surface"], soft["mix"]["surface"])
+        self.assertGreater(enhanced["mix"]["selected"], soft["mix"]["selected"])
+        self.assertEqual(list(self.base.families["Adwaita"].values()), ["标准", "柔和", "染色"])
         for variant in (standard, enhanced, soft):
             mix = variant["mix"]
             self.assertLess(mix["hover"], mix["selected"])
@@ -63,8 +59,8 @@ class CatalogTest(unittest.TestCase):
     def test_adwaita_is_a_portable_theme(self):
         root, adwaita = self.fixture()
         data = read_theme(adwaita)
-        self.assertEqual(list(data["variants"]), ["standard", "enhanced", "soft"])
-        self.assertEqual(self.base.default, "enhanced")
+        self.assertEqual(list(data["variants"]), ["standard", "soft", "enhanced"])
+        self.assertEqual(self.base.default, "standard")
         library = root / "personal"
         with self.assertRaisesRegex(ValueError, "名称已存在"):
             save_theme(self.base, library, adwaita)
@@ -135,7 +131,7 @@ class CatalogTest(unittest.TestCase):
         path.write_text(json.dumps({**data, "palette": {}}))
         with self.assertRaisesRegex(ValueError, "palette"):
             load_catalog(root)
-        del data["variants"]["enhanced"]
+        del data["variants"]["standard"]
         path.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, "默认变体"):
             load_catalog(root)

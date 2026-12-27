@@ -29,7 +29,7 @@ def parser():
     commands.add_parser("gui", help="打开图形管理器（默认）")
     commands.add_parser("styles", help="列出内置和已导入的风格及控件尺寸")
     query = commands.add_parser("capabilities", help="应用前查看引擎 API、绘制风格和效果回退")
-    query.add_argument("--style", choices=STYLES, default=CATALOG.default, help="查询变体，默认标准增强")
+    query.add_argument("--style", choices=STYLES, default=CATALOG.default, help="查询变体，默认标准")
     query.add_argument("--drawing-style", help="模拟指定绘制风格，不改变变体")
     query.add_argument("--framework", choices=capabilities.FRAMEWORKS, help="只查看指定框架")
     query.add_argument("--effect", action="append", default=[], help="检查控件效果，可重复，例如 search.inset")
