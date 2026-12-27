@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// 在离屏窗口向真实控件发送事件，只截取当前窗口中的一行。
+// 在离屏窗口向真实控件发送事件，截取控件或分栏整窗。
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -21,6 +21,9 @@
 #include <QQuickStyle>
 #endif
 
+#include "qt_layers.h"
+
+static const int layers = qEnvironmentVariableIntValue("TB_VISUAL_LAYERS");
 static const QStringList names{"button", "suggested", "slider", "switch", "entry", "selected", "toggle"};
 static constexpr int focusCount = 4;
 static constexpr int width = 256, height = 72;
@@ -59,6 +62,20 @@ static void report(QObject *plugin, bool quick)
         }
     }
     std::puts(QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
+}
+
+static void captureLayers(QWindow *window, const QDir &out, const std::function<QImage()> &grab,
+                          const std::function<void()> &selectSecond)
+{
+    require(QTest::qWaitForWindowActive(window), "Qt 分栏窗口未激活");
+    QTest::mouseMove(window, {1, 1});
+    for (const QString &file : {QStringLiteral("layers.png"), QStringLiteral("changed.png")}) {
+        if (file == "changed.png") selectSecond();
+        QCoreApplication::processEvents();
+        const auto image = grab();
+        require(image.size() == QSize(layers, 320) * window->devicePixelRatio(), "分栏窗口尺寸异常");
+        require(image.save(out.filePath(file)), "保存分栏窗口失败");
+    }
 }
 
 static void capture(QWindow *window, const QList<QObject *> &controls,
@@ -142,7 +159,7 @@ int main(int argc, char **argv)
         qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
         QGuiApplication app(argc, argv);
         QQmlApplicationEngine engine;
-        engine.loadData(search ? R"(
+        engine.loadData(layers ? quickLayers : search ? R"(
             import QtQuick
             import QtQuick.Controls
             import ThemeBridgeQt.Theme
@@ -195,6 +212,14 @@ int main(int argc, char **argv)
         )");
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         require(window && QQuickStyle::name() == "ThemeBridgeQt", "无法加载 ThemeBridgeQt Quick 样式");
+        if (layers) {
+            window->resize(layers, 320);
+            captureLayers(window, out, [&] { return window->grabWindow(); }, [window] {
+                require(QMetaObject::invokeMethod(window, "selectSecond"), "Quick 选项未切换");
+            });
+            report(window->property("inspectedTheme").value<QObject *>(), true);
+            return 0;
+        }
         QList<QObject *> controls;
         for (const auto &name : search ? QStringList{"search"} : names) {
             auto *control = window->findChild<QObject *>(name);
@@ -209,6 +234,16 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     require(!app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive), "Qt 样式加载失败");
     QWidget window;
+    if (layers) {
+        window.resize(layers, 320);
+        widgetLayers(window);
+        captureLayers(window.windowHandle(), out, [&] { return window.grab().toImage(); }, [&] {
+            for (auto list : window.findChildren<QListWidget *>()) list->setCurrentRow(1);
+            window.findChild<QTabBar *>()->setCurrentIndex(1);
+        });
+        report(app.style(), false);
+        return 0;
+    }
     if (search) {
         window.resize(width, height);
         QLineEdit field(&window);

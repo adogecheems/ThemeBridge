@@ -76,6 +76,31 @@ class GtkProfileTests(unittest.TestCase):
         self.assertIn("mix(@window_bg_color, @accent_bg_color, 0.04)", gtk3_overrides(profile, True))
         self.assertIn("@define-color card_bg_color #30313a", gtk3_overrides(profile, True))
 
+    def test_sidebar_roles_keep_profile_base_border_and_backdrop(self):
+        catalog = load_catalog(ROOT)
+        custom = register(catalog, read_theme(ROOT / "examples/harbor.tbtheme"))
+        for drawing in ("relaxed", "tinted", "standard", "future"):
+            profile = catalog.profiles[custom] | {"drawingStyle": drawing}
+            overlay = render_tokens(profile)
+            self.assertIn('url("surfaces.css")', overlay)
+            for dark, scheme in enumerate(("light", "dark")):
+                palette = profile["palette"][scheme]
+                with self.subTest(drawing=drawing, scheme=scheme):
+                    gtk3 = gtk3_overrides(profile, dark)
+                    for role in ("sidebar", "secondary_sidebar"):
+                        self.assertIn(f"@define-color {role}_bg_color {palette['window']};", overlay)
+                        # GTK 4 从命名色混色，不能再把窗口色直接赋给侧栏变量。
+                        self.assertNotIn(f"--{role.replace('_', '-')}-bg-color:", overlay)
+                        for sheet in (overlay, gtk3):
+                            self.assertIn(f"@define-color {role}_border_color {palette['border']};", sheet)
+                            self.assertIn(f"@define-color {role}_backdrop_color {palette['window']};", sheet)
+                    if drawing in ("relaxed", "tinted"):
+                        mix = profile["mix"]["surface"] / 100
+                        value = f"mix({palette['window']}, @accent_bg_color, {mix})"
+                        self.assertIn(f"@define-color secondary_sidebar_bg_color {value};", gtk3)
+                    else:
+                        self.assertIn("@define-color secondary_sidebar_bg_color @sidebar_bg_color;", gtk3)
+
     def test_native_copy_only_changes_requested_metrics_and_states(self):
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "builtins/adwaita.tbtheme")

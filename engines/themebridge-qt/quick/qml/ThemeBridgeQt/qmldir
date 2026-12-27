@@ -1,6 +1,7 @@
 module ThemeBridgeQt
 import QtQuick.Controls.Basic auto
 
+internal Layers Layers.qml
 internal ButtonSurface ButtonSurface.qml
 internal Card Card.qml
 internal CellSurface CellSurface.qml
@@ -80,6 +81,8 @@ SearchField 6.10 SearchField.qml
 Slider 6.0 Slider.qml
 Slider 2.0 Slider.qml
 SpinBox 6.0 SpinBox.qml
+SplitView 2.13 SplitView.qml
+SplitView 6.0 SplitView.qml
 SpinBox 2.0 SpinBox.qml
 Switch 6.0 Switch.qml
 Switch 2.0 Switch.qml

@@ -16,7 +16,7 @@ tools/check-visual.sh --output build/after --case standard --scheme light --scal
 每张图单独统计 RGB 三通道最大绝对差。某个像素任一通道的差值大于 `--tolerance` 才计入差异像素数，默认容差为 1。对照按以下规则判定。
 
 - **官方原图**　未加载主题的 libadwaita 窗口为独立参考，普通模式位于 `native/adw/`，高对比度位于 `contrast/adw/`。同一套控件在独立进程加载实际叠加样式，分别保存在各场景的 `libadwaita/`。检查叠加参数是否符合变体、CSS 解析是否成功，并查询 GTK 的 `tb_profile_loaded` 标记，只有加载主题的窗口才应能查到。标准、标准副本及高对比度的每一帧要求逐像素相同，`--tolerance` 和 `--native-limit` 不能放宽。
-- **同底色原生对照**　柔和与染色分别用 `canvas-2/adw/` 和 `canvas-6/adw/`。独立进程只给原生窗口底色混入 2% 和 6% 的强调色，保留原生半透明控件，不加载主题。标题栏、工具栏、侧栏、选中行和选中切换按钮应有变化。柔和另检查独立按钮和输入框，染色另检查标签页。其余控件与同底色对照逐像素一致，染色布局还需与原生实测尺寸一致。另用 `tools/check-thumbnails.py` 核对窗口和工具栏的实际取色。
+- **同底色原生对照**　柔和与染色分别用 `canvas-2/adw/` 和 `canvas-6/adw/`。独立进程只给原生窗口底色混入 2% 和 6% 的强调色，保留原生半透明控件，不加载主题。独立标题栏、工具栏、选中行和选中切换按钮应有变化。柔和另检查独立按钮和输入框，染色另检查导航选区和标签页。导航列表透出所属分区的底色。其余控件与同底色对照逐像素一致，染色布局还需与原生实测尺寸一致。另用 `tools/check-thumbnails.py` 核对窗口和工具栏的实际取色。
 - **隔离预览**　加 `--apply` 后，在临时用户目录中用命令行应用正常主题并关闭同步，检查主题名、链接、GTK 导入和 Qt 环境文件。先应用再开启高对比度。应用后的 libadwaita 由 GTK 自动加载用户样式，探针不再注册提供者。采集结果位于 `applied-场景名/`，逐像素对比预览并执行恢复。成功恢复的场景记录在 `results.json` 的 `deployments`。不应用故障注入和 `drawings` 场景。
 - **原生参考**　各框架与同一强调色、明暗、缩放和对比度下的原生 libadwaita 对照。默认只量化差异，允许字体光栅化、变体尺寸和主题配色有设计差别。设置 `--native-limit 0` 可要求每张图均与原生一致，也可指定容许的物理像素数。形状、文字光栅和阴影结合原图复核。
 - **同变体对照**　对三个内置变体，逐框架与相同变体的 libadwaita 实测图比较。常态宽高和键盘焦点左右边界允许相差 1 个逻辑像素。窗口、控件纯色取样和禁用主按钮文字最亮处的 RGB 单通道偏差不得超过 1。放宽整图的 `--tolerance` 不会放宽这些检查。具体偏差随对照图显示在报告中。
@@ -48,12 +48,15 @@ tools/check-visual.sh --output build/visual-colors --case standard soft enhanced
   --accent blue teal green yellow orange red pink purple slate
 tools/check-visual.sh --output build/visual-adw --case standard soft enhanced --framework libadwaita --apply
 tools/check-visual.sh --output build/visual-all --case copies contrast fallback profiles
+tools/check-visual.sh --output build/visual-layers --case layers layers-contrast --accent pink --apply
 tools/check-visual.sh --output build/visual-drawings --case drawings --require-fields
 ```
 
 | 场景组 | 实测内容 |
 |---|---|
 | `standard`、`enhanced`、`soft` | 分别检查标准、染色、柔和 |
+| `layers` | 三变体分别在 760 和 620 像素宽的窗口中放置主次侧栏、平坦顶底栏和内嵌标签。程序切换两组选中行、标签和正文，核对切换前后两帧 |
+| `layers-contrast` | 相同分栏启用系统高对比度。libadwaita 与官方原图逐像素比较，其余框架的柔和、染色与各自的高对比度标准逐像素比较 |
 | `copies` | 按 TB-33 改名导入三种变体，并采集同一套内置变体作参考 |
 | `contrast` | 三个变体均开启高对比度。Qt 回退到标准，并报告 `high-contrast`。GTK 3 使用 HighContrast 或 HighContrastInverse，GTK 4 使用 Default 和更高对比度，原生 libadwaita 读隔离的无障碍设置 |
 | `examples` | 导入海港和纸墨，采集晨潮、涌浪和阅读 |
@@ -61,6 +64,8 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 | `fallback` | 按 TB-39 先采集海港晨潮，再移走 Qt 配置和 GTK 3 样式表，向 GTK 4 样式表追加一条无效声明。分别检查 Qt 回退、GTK 3 回退到系统 Adwaita、GTK 4 解析失败。恢复原文件后重测 |
 | `profiles` | 海港的 Qt 配置依次损坏、深色墨色无效、版本不兼容、标识不符，再开启高对比度覆盖损坏的配置，最后恢复。GTK 样式表保持正常 |
 | `drawings` | 单独采集搜索框常态，检查绘制标识、未知标识回退及不支持的效果，详见下文 |
+
+在报告的控件列表中选“三栏分区”。沿两个分隔线从上往下看，顶栏、导航、底栏不应割断边线。普通模式逐行检查 1 个逻辑像素宽的分隔线，主次侧栏分别以各自的原生底色混入 0%、4%、15% 强调色，正文保留原色。对照同变体的选区与标签下划线，取色和边界见 `results.json`。libadwaita 另测侧栏内再次分栏、独立分栏和从右到左。分栏场景只测稳定帧，悬停、按下和焦点由单控件场景覆盖。
 
 ### 同参数的绘制风格
 

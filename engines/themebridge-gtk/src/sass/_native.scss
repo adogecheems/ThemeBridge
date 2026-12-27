@@ -30,7 +30,6 @@
 @define-color tb_row_hover alpha(@window_fg_color, .04);
 @define-color tb_row_active alpha(@window_fg_color, .08);
 @define-color tb_selected_active alpha(@accent_bg_color, .39);
-@define-color tb_navigation transparent;
 @define-color tb_tab_bar transparent;
 @define-color tb_tab_active @tb_hover;
 @define-color tb_tab_checked transparent;
@@ -157,9 +156,6 @@ list > row:not(.expander).activatable {
   &:selected:active { background-color: gtkcolor(tb_selected_active); }
 }
 
-list.navigation-sidebar {
-  background-color: gtkcolor(tb_navigation);
-}
 list.navigation-sidebar > row, .sidebar row {
   &:not(.expander).activatable:not(:selected):hover { background-color: gtkcolor(tb_state_hover); }
   &:not(.expander).activatable:not(:selected):active { background-color: gtkcolor(tb_state_active); }
@@ -178,11 +174,12 @@ notebook {
       border-width: 0;
     }
   }
+  > header { background-color: gtkcolor(tb_tab_bar); }
+  > header:backdrop { background-color: transparent; }
   @each $side, $opposite, $shadow in
     (top, bottom, 0 -4px), (bottom, top, 0 4px),
     (left, right, -4px 0), (right, left, 4px 0) {
     > header.#{$side} {
-      background-color: gtkcolor(tb_tab_bar);
       border-radius: 0;
       > tabs > tab:not(.reorderable-page), > tabs > tab.reorderable-page {
         border-radius: 0;

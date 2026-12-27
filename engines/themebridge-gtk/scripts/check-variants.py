@@ -59,6 +59,55 @@ def snapshot(box):
         renderer.unrealize()
 
 
+def panes():
+    """用不同的父底色区分透明继承、原生分栏和独立绘制。"""
+    append = Gtk.Box.append if gtk4 else Gtk.Box.add
+
+    def styled(widget, *classes):
+        add = widget.add_css_class if gtk4 else widget.get_style_context().add_class
+        for name in classes:
+            add(name)
+        return widget
+
+    def box(*classes, child=None, height=-1):
+        widget = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, height_request=height), *classes)
+        if child is not None:
+            append(widget, child)
+        return widget
+
+    panel = box("view")
+    panel.set_size_request(256, -1)
+    for position in ("top-bar", "bottom-bar"):
+        header = Gtk.HeaderBar(show_title_buttons=False) if gtk4 else Gtk.HeaderBar()
+        strip = box(position, child=styled(header, "flat"))
+        tabs = Gtk.Notebook(show_border=False)
+        for label in ("X", "Y"):
+            tabs.append_page(Gtk.Box(), Gtk.Label(label=label))
+        append(strip, tabs)
+        append(panel, strip)
+
+    # 每段高 46。次侧栏既可能在正文里，也可能是外层侧栏的内容区。
+    sidebar = box("sidebar-pane")
+    append(panel, sidebar)
+    append(sidebar, box("top-bar", child=box(child=box("primary-toolbar", height=46))))
+    append(sidebar, box("bottom-bar", child=box("primary-toolbar", height=46)))
+    for widget in (Gtk.ListBox, Gtk.FlowBox, Gtk.ListView if gtk4 else Gtk.TreeView):
+        append(sidebar, styled(widget(height_request=46), "view", "navigation-sidebar"))
+    append(sidebar, box(child=box("content-pane", height=46)))
+    append(sidebar, box("view", child=box("sidebar-pane", height=46)))
+    append(sidebar, box("bottom-bar", "raised", child=box("primary-toolbar", height=46)))
+
+    body = box("content-pane")
+    append(panel, body)
+    append(body, box(child=box("sidebar-pane", height=46)))
+    append(body, box("isolated", child=box("sidebar-pane", "end", height=46)))
+    for parent in (body, panel):
+        inactive = box("sidebar-pane", height=46)
+        append(parent, box(child=inactive))
+        inactive.set_state_flags(Gtk.StateFlags.BACKDROP, False)
+    return panel
+
+
 def check(catalog, style, dark):
     name = catalog.theme_name("teal", dark, style)
     settings = Gtk.Settings.get_default()
@@ -214,13 +263,12 @@ def check(catalog, style, dark):
     h = profile["metrics"]["controlHeight"]
     card = blend(base, white, .08) if dark else white
     row_height = 50 if drawing_style(profile) == "relaxed" else 44
-    sidebar = (46, 46, 50) if dark else (235, 235, 237)
-    nav = mix(sidebar, "surface") if profile["mix"]["surface"] else window
+    # 独立导航列表透明，只对行的交互状态叠色。
     # 36 像素导航行，底部间距 2，上下各留 6 和 4 像素。卡片里的标签高 40。
     expected = [(h, shade(window, .10)), (h, shade(mix(base, "surface"), .10)),
                 (h, shade(window, .15)), (h, mix(window, "selected") if tinted else shade(window, .30)),
                 (h, shade(window, .30)),
-                (48, mix(nav, "selected") if tinted else shade(nav, .10)),
+                (48, mix(window, "selected") if tinted else shade(window, .10)),
                 (row_height, mix(card, "selected")), (h, accent), (h, blend(accent, white, .10)),
                 (h, blend(accent, (0, 0, 6), .20))]
     y = 0
@@ -256,7 +304,7 @@ def check(catalog, style, dark):
     ):
         sample(48, y + h // 2, blend(window, accent, weight) if tinted else shade(window, toggle_opacity))
         y += h
-        sample(48, y + 24, blend(nav, accent, weight) if tinted else shade(nav, nav_opacity))
+        sample(48, y + 24, blend(window, accent, weight) if tinted else shade(window, nav_opacity))
         y += 48
         sample(48, y + row_height // 2, blend(card, accent, weight) if tinted else row_color)
         y += row_height
@@ -292,6 +340,34 @@ def check(catalog, style, dark):
     sample(150, y + 12, shade(window, .20))
     sample(150, y + 18, window)
     y += 24
+    assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
+
+    # 原生 AdwToolbarView 中标题和标签条共高 83，选中下划线在 76 至 79。
+    data, stride, channels, scale = snapshot(panes())
+    assert scale == int(os.environ["GDK_SCALE"]), (name, scale)
+    for y in (0, 83):
+        sample(204, y + 20, view)
+        sample(204, y + 60, view)
+        sample(14, y + 60, mix(view, "selected") if tinted else view)
+        for offset in range(76, 80):
+            sample(14, y + offset, accent)
+        sample(14, y + 80, view)
+
+    primary = mix((46, 46, 50) if dark else (235, 235, 237), "surface")
+    secondary = mix((40, 40, 44) if dark else (243, 243, 245), "surface")
+    inactive = (40, 40, 44) if dark else (242, 242, 244)
+    inactive_secondary = (37, 37, 41) if dark else (246, 246, 250)
+    y = 166
+    # 平坦顶底栏与三种导航控件均透出主侧栏，边线也不能被中断。
+    sections = [(primary, 255)] * 5
+    sections += [(secondary, 255), (view, 255), (mix(bar, "surface"), None),
+                 (secondary, 255), (primary, 0), (inactive_secondary, 255), (inactive, 255)]
+    for fill, edge in sections:
+        sample(204, y + 23, fill)
+        if edge is not None:
+            sample(edge, y + 23, blend(fill, (0, 0, 6), .36 if dark else .07))
+            sample(254 if edge else 1, y + 23, fill)
+        y += 46
     assert len(data) // stride == y * scale, (name, len(data) // stride, y * scale)
 
 

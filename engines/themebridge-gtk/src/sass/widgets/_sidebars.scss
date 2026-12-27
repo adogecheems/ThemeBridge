@@ -1,6 +1,29 @@
 @use '../modules' as *;
 @forward 'buttons';
 
+// 与 libadwaita 同样用内阴影绘制边线，不增加栏宽。
+@mixin split-pane($role) {
+  background-color: gtkcolor(#{$role}_bg_color);
+  color: gtkcolor(#{$role}_fg_color);
+  &:backdrop { background-color: gtkcolor(#{$role}_backdrop_color); }
+
+  &:dir(ltr), &.end:dir(rtl) { box-shadow: inset -1px 0 gtkcolor(#{$role}_border_color); }
+  &:dir(rtl), &.end:dir(ltr) { box-shadow: inset 1px 0 gtkcolor(#{$role}_border_color); }
+}
+
+.sidebar-pane { @include split-pane(sidebar); }
+
+// 三栏布局中间列可以是正文内的侧栏，也可以是侧栏内的正文。
+:not(.isolated) > .content-pane :not(.isolated) > .sidebar-pane,
+:not(.isolated) > .sidebar-pane :not(.isolated) > .content-pane {
+  @include split-pane(secondary_sidebar);
+}
+
+.sidebar-pane .sidebar-pane {
+  background-color: transparent;
+  color: inherit;
+}
+
 .sidebar {
   border-style: none;
   background-color: $sidebar_bg_color;
@@ -40,20 +63,20 @@
 }
 
 stacksidebar {
+  // GtkStackSidebar 自身和滚动列表都透出所在分区，保留列表边线。
   &.sidebar {
+    &, &:backdrop { background-color: transparent; color: inherit; }
     &:dir(ltr),
     &.left,
-    &.left:dir(rtl) { list { @extend %sidebar_left; }}
+    &.left:dir(rtl) { list { @extend %sidebar_left; border-color: $border_color; }}
 
     &:dir(rtl),
-    &.right { list { @extend %sidebar_right; }}
+    &.right { list { @extend %sidebar_right; border-color: $border_color; }}
   }
 
   // GtkStackSidebar inserts a separator between every pair of pages.
   &.sidebar scrolledwindow > viewport > list {
     padding: 6px 0 4px;
-    background-color: $sidebar_bg_color;
-    &:backdrop { background-color: $sidebar_backdrop_color; }
     > separator.horizontal { min-height: 0; margin: 0; background: none; }
     > row { margin: 0 6px 2px; }
   }
@@ -84,10 +107,13 @@ separator.sidebar {
   }
 }
 
-// Standalone navigation lists without GtkStackSidebar.
+// 视图也可以充当导航。显式使用 background 时保留窗口底色。
+.navigation-sidebar {
+  &, &.view, &.view:disabled { background-color: transparent; }
+  &.background, &.background:disabled { background-color: $window_bg_color; }
+}
+
 list.navigation-sidebar {
-  background-color: $toolbar_color;
-  &:backdrop, .sidebar & { background-color: transparent; }
   padding: 6px 0 4px;
   > row {
     border-radius: $button_radius;

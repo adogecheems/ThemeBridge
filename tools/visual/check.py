@@ -22,6 +22,7 @@ from .cases import DEFAULT, GROUPS, VARIANTS, drawing_theme, inject, scenarios
 from .compare import frames, difference, read_image, search_inset
 from .consistency import deviations, held_like_hover
 from .report import write_report
+from .layer_layout import check_frame
 
 HERE = Path(__file__).resolve().parent
 BUILD = core.ROOT / "build"
@@ -136,6 +137,8 @@ def prepare_drawings(root):
 def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied, normal_only, *, window_tint=0):
     dest.mkdir(parents=True)
     env = os.environ.copy()
+    if case.layer_width:
+        env["TB_VISUAL_LAYERS"] = str(case.layer_width)
     if window_tint:
         env["TB_VISUAL_WINDOW_TINT"] = str(window_tint)
     if not applied:
@@ -182,9 +185,11 @@ def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied,
         return info | json.loads(run(cmd))
 
 
-def compare_frame(args, data, path, case_id, framework, control, state, scale, references):
+def compare_frame(args, data, path, case_id, framework, control, state, scale, references, *,
+                  scene=None, native=None, accent=None):
     root = args.output
-    actual = read_image(root / path, scale)
+    canvas = (scene.layer_width, 320) if control == "layers" else (256, 72)
+    actual = read_image(root / path, scale, canvas)
     if args.baseline:
         references["baseline"] = Path("baseline") / path
     for kind, target in references.items():
@@ -193,11 +198,18 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
             if kind == "baseline":
                 (root / target).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(args.baseline / path, root / target)
-            tolerance = 0 if kind in ("official", "canvas", "preview") else args.tolerance
-            reference = read_image(root / target, scale)
+            tolerance = 0 if kind in ("official", "canvas", "preview", "contrast") else args.tolerance
+            reference = read_image(root / target, scale, canvas)
             metrics = difference(actual, reference, root / diff, tolerance)
             problems = []
-            if kind == "variant":
+            if control == "layers" and kind not in ("preview", "baseline"):
+                official = reference if target == native else read_image(root / native, scale, canvas)
+                original = read_image(root / path.with_name("layers.png"), scale, canvas) if state == "changed" else None
+                problems, measurements = check_frame(
+                    actual, reference if kind == "variant" else None, official, scale, scene, state,
+                    int(core.ACCENTS[accent]["fill"][1:], 16), original=original)
+                metrics.update(measurements)
+            elif kind == "variant":
                 if held_like_hover(root, path, target, actual, reference, scale):
                     # 悬停帧另有完整的同变体检查。保留并单列未能表达的按下状态。
                     metrics["limitation"] = "GTK 3 的按下帧与悬停帧相同，缺少独立的按下反馈"
@@ -222,6 +234,8 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
 def measure(args, data, home, scene, group, framework, folder, accent, dark, scale, *, applied=False):
     case_id = group / ("applied-" + scene.name if applied else scene.name)
     reference = group / ("contrast" if scene.contrast else "native") / "adw"
+    if scene.layer_width:
+        reference = group / f"layers-{scene.layer_width}" / reference.relative_to(group)
     dest = reference if framework == "adw" else case_id / framework
     if framework == "adw" and str(dest) in data["probes"]:
         return
@@ -254,6 +268,33 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
             data["errors"].append(f"{dest} 请求与实测不符，预期 {expected}，实测 {info}")
     except (OSError, ValueError, cairo.Error, subprocess.SubprocessError) as exc:
         data["errors"].append(f"{dest} 采集失败，详见 {dest}/probe.log，{exc}")
+        return
+
+    if scene.layer_width:
+        states = ["normal"]
+        if not args.normal_only:
+            states.append("changed")
+            if framework in ("adw", "libadwaita"):
+                states.extend(("reverse", "isolated", "rtl"))
+        for state in states:
+            filename = ("layers" if state == "normal" else state) + ".png"
+            references = {}
+            if applied:
+                references["preview"] = group / scene.name / framework / filename
+            elif framework == "libadwaita":
+                kind = "official" if scene.style == "standard" or scene.contrast else "native"
+                references[kind] = reference / filename
+            elif framework != "adw":
+                if scene.contrast and scene.style != "standard":
+                    standard = scene.name.removesuffix(scene.style) + "standard"
+                    references["contrast"] = group / standard / framework / filename
+                else:
+                    references["variant"] = case_id / "libadwaita" / filename
+            try:
+                compare_frame(args, data, dest / filename, dest.parent, framework, "layers", state, scale,
+                              references, scene=scene, native=reference / filename, accent=accent)
+            except (ValueError, OSError, cairo.Error) as exc:
+                data["errors"].append(f"{dest}/{filename} 对照失败，{exc}")
         return
 
     for control, state in frames(framework, scene.drawing, normal_only=args.normal_only):

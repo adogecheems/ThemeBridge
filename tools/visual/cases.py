@@ -6,7 +6,7 @@ import json
 
 VARIANTS = ("standard", "soft", "enhanced")
 DEFAULT = (*VARIANTS, "contrast", "fallback")
-GROUPS = (*DEFAULT, "copies", "profiles", "drawings", "examples", "examples-contrast")
+GROUPS = (*DEFAULT, "copies", "profiles", "drawings", "examples", "examples-contrast", "layers", "layers-contrast")
 DRAWINGS = ("standard", "enhanced", "soft", "future")
 HARBOR = "user-harbor-daybreak"
 EXAMPLES = {"harbor": HARBOR, "swell": "user-harbor-swell", "paper": "user-paper-reading"}
@@ -20,6 +20,7 @@ class Case:
     fault: str = ""
     equivalent: str = ""
     drawing: str = ""
+    layer_width: int = 0
 
     def drawing_info(self):
         unknown = self.drawing == "future"
@@ -57,7 +58,7 @@ class Case:
 
     def window_tint(self):
         # 独立于引擎的验收目标，改名副本使用同一底色。
-        if self.contrast or self.drawing:
+        if self.contrast or self.drawing or self.layer_width:
             return 0
         return {"soft": 2, "enhanced": 6}.get(self.equivalent or self.style, 0)
 
@@ -68,8 +69,8 @@ class Case:
             return "official"
         if variant not in VARIANTS:
             return "native"
-        changed = {"header", "toolbar", "sidebar", "selected", "toggle"}
-        changed.update({"entry", "button", "suggested"} if variant == "soft" else {"tabs"})
+        changed = {"header", "toolbar", "selected", "toggle"}
+        changed.update({"entry", "button", "suggested"} if variant == "soft" else {"sidebar", "tabs"})
         return "distinct" if control in changed else "canvas"
 
     def reference(self, framework):
@@ -109,6 +110,12 @@ def scenarios(groups):
                 yield Case(reason, HARBOR, fault=reason)
             yield Case("covered", HARBOR, contrast=True, fault="invalid")
         yield Case("recovered", HARBOR, equivalent="harbor")
+    for group in ("layers", "layers-contrast"):
+        if group in groups:
+            for width in (760, 620):
+                for style in VARIANTS:
+                    yield Case(f"{group}-{width}-{style}", style, contrast=group == "layers-contrast",
+                               layer_width=width)
     if "drawings" in groups:
         for i, drawing in enumerate(DRAWINGS):
             yield Case("drawing-" + drawing, f"user-drawings-v{i}", drawing=drawing)

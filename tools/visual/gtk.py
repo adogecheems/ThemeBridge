@@ -13,7 +13,8 @@ from x11 import connect
 if os.environ.get("GDK_BACKEND") != "x11" or os.environ.get("GSETTINGS_BACKEND") != "keyfile":
     raise RuntimeError("请通过 tools/check-visual.sh 启动隔离环境")
 
-WIDTH, HEIGHT = 256, 72
+layers = int(os.environ.get("TB_VISUAL_LAYERS", 0))
+WIDTH, HEIGHT = (layers, 320) if layers else (256, 72)
 framework, destination, accent = sys.argv[1:]
 search = os.environ.get("TB_VISUAL_SEARCH")
 gtk4 = framework != "gtk3"
@@ -238,7 +239,7 @@ def capture(win, index, key, scale):
         image.write_to_png(target)
 
 
-def capture_states(win, controls, x11, display, xtest):
+def capture_states(win, controls, x11, display, xtest, *, scene=None):
     loop = GLib.MainLoop()
 
     def settle():
@@ -258,12 +259,25 @@ def capture_states(win, controls, x11, display, xtest):
     scale = win.get_scale_factor()
     surface = win.get_surface() if gtk4 else win.get_window()
     size = (surface.get_width(), surface.get_height())
-    if size != (WIDTH, HEIGHT * len(controls)) or scale != int(os.environ["GDK_SCALE"]):
+    expected = (WIDTH, HEIGHT if scene else HEIGHT * len(controls))
+    if size != expected or scale != int(os.environ["GDK_SCALE"]):
         raise RuntimeError(f"窗口尺寸异常 {size} 缩放 {scale}")
     surface.focus(Gdk.CURRENT_TIME)
     xtest.XTestFakeMotionEvent(display, 0, 1, 1, 0)
     win.set_focus(None)
     settle()
+    if scene:
+        capture(win, 0, scene, scale)
+        if scene == "layers":
+            left, middle, tabs = controls
+            for rows in (left, middle):
+                rows.select_row(rows.get_row_at_index(1))
+            tabs.set_current_page(1)
+            settle()
+            if tabs.get_current_page() != 1 or any(w.get_selected_row().get_index() != 1 for w in (left, middle)):
+                raise RuntimeError("第二行或书签页没有被选中")
+            capture(win, 0, "changed", scale)
+        return
     for i, (key, widget) in enumerate(controls.items()):
         if widget.has_visible_focus() or widget.get_state_flags() & Gtk.StateFlags.PRELIGHT:
             raise RuntimeError(f"{key} 常态受到焦点或指针干扰")
@@ -365,6 +379,19 @@ def main():
     info["gtk"] = f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}"
     info["geometry"] = {}
     try:
+        if layers:
+            import layer_window
+            scenes = ["layers"]
+            if framework in ("adw", "libadwaita"):
+                scenes.extend(("reverse", "isolated", "rtl"))
+            for scene in scenes:
+                win, controls = layer_window.window(framework, layers, scene)
+                try:
+                    capture_states(win, controls, x11, display, xtest, scene=scene)
+                finally:
+                    win.destroy()
+            print(json.dumps(info))
+            return
         for details in ([False] if search else [False, True]):
             win, controls = sample(details)
             try:

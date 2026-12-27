@@ -7,7 +7,9 @@ Rectangle {
     required property T.ItemDelegate control
     property bool selected: control.highlighted
 
-    readonly property bool navigation: ThemeBridge.nativeControls && control.palette.window === ThemeBridge.sidebar
+    readonly property bool navigation: ThemeBridge.nativeControls
+                                       && (control.palette.window === ThemeBridge.sidebar
+                                           || control.palette.window === ThemeBridge.secondarySidebar)
     implicitHeight: navigation ? ThemeBridge.compactHeight + 2 : ThemeBridge.controlHeight + 8
     implicitWidth: 100
     readonly property bool boxed: ThemeBridge.nativeControls && !navigation && !control.leftInset && !control.rightInset

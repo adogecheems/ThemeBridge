@@ -1,4 +1,5 @@
 @use '../modules' as *;
+@use '../bar-spacing';
 
 %toolbar {
   -GtkWidget-window-dragging: true;
@@ -76,4 +77,33 @@ searchbar > revealer > box {
 .primary-toolbar, .toolbar {
   background-color: $toolbar_color;
   &:backdrop { background-color: $backdrop_bg_color; }
+}
+
+// 平坦栏沿用分区的底色，凸起栏只在最外层绘制一次。
+.top-bar.raised, .bottom-bar.raised {
+  background-color: $headerbar_bg_color;
+  &:backdrop { background-color: $headerbar_backdrop_color; }
+}
+
+headerbar.flat:not(.selection-mode),
+.top-bar headerbar:not(.selection-mode),
+.bottom-bar headerbar:not(.selection-mode) {
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  border-bottom-width: 0;
+}
+
+.top-bar, .bottom-bar, headerbar, actionbar, searchbar, .primary-toolbar {
+  .primary-toolbar:not(.osd), .toolbar:not(.osd), toolbar:not(.osd),
+  menubar, .menubar, notebook > header {
+    background-color: transparent;
+  }
+}
+
+.top-bar.primary-toolbar:not(.raised), .bottom-bar.primary-toolbar:not(.raised),
+.primary-toolbar.flat, .primary-toolbar.inline, toolbar.flat:not(.osd),
+notebook.inline > header, searchbar.inline > revealer > box,
+.top-bar searchbar > revealer > box, .bottom-bar searchbar > revealer > box {
+  background-color: transparent;
 }

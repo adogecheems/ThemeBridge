@@ -1,20 +1,26 @@
-/* 只给栏位自身叠色，避免重复染色或改变子控件的颜色变量。 */
+/* 只换原生栏位使用的底色，让 libadwaita 决定哪里需要绘制。
+ * 主次侧栏各取自己的命名色，嵌套、isolated、失焦和边线仍用原生规则。 */
 @media (prefers-contrast: no-preference) {
+  :root {
+    --sidebar-bg-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), @sidebar_bg_color);
+    --secondary-sidebar-bg-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), @secondary_sidebar_bg_color);
+    --themebridge-gtk-bar: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--headerbar-bg-color));
+    --themebridge-gtk-strip: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
+  }
+
   headerbar.titlebar:not(.flat):not(:backdrop),
+  box.top-bar.raised:not(:backdrop),
+  box.bottom-bar.raised:not(:backdrop),
   toolbarview > .top-bar.raised:not(:backdrop),
   toolbarview > .bottom-bar.raised:not(:backdrop) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--headerbar-bg-color));
+    --headerbar-bg-color: var(--themebridge-gtk-bar);
   }
 
-  toolbarview > .top-bar:not(.raised):not(:backdrop),
-  toolbarview > .bottom-bar:not(.raised):not(:backdrop),
-  box.primary-toolbar:not(:backdrop) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
+  /* 工具栏与标签可以隔着多层容器嵌入。内层透出平坦栏下的分区或凸起栏自身。 */
+  .top-bar, .bottom-bar, headerbar, actionbar, searchbar, .primary-toolbar > * {
+    --themebridge-gtk-strip: transparent;
   }
-
-  .sidebar-pane:not(:backdrop),
-  .navigation-sidebar:not(:backdrop) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--sidebar-bg-color));
+  box.primary-toolbar:not(.top-bar):not(.bottom-bar):not(.inline):not(.flat):not(.osd):not(:backdrop) {
+    background-color: var(--themebridge-gtk-strip);
   }
-  .sidebar-pane .navigation-sidebar:not(:backdrop) { background-color: transparent; }
 }
