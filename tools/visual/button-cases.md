@@ -18,7 +18,7 @@ python3 -B tools/visual/button_cases.py --output build/button-inputs
 python3 -B -m unittest discover -s tests -p 'test_button_cases.py' -v
 ```
 
-## 实测六个框架
+## 实测七个框架
 
 完成[构建](../BUILD.md)并准备[视觉检查依赖](README.md)后，可任选一条命令。`--buttons` 须放在首位。第一条只改浅色字段，采集 1×。第二条分别改浅色和深色字段，采集 1× 和 2×。两条命令都会生成自己的 `inputs/`，可以跳过前面的数据生成步骤。
 
@@ -27,7 +27,7 @@ tools/check-visual.sh --buttons --output build/buttons-light1 --scheme light --s
 tools/check-visual.sh --buttons --output build/buttons-full
 ```
 
-每个阶段都在临时用户目录里导入 `user-lakeside-water` 对应的主题，固定青色强调色，分别采集预览与隔离应用，恢复后核对导入文件。`--scheme` 选择要改动的字段。每组都会复查未改动的模式，以及改动模式下的高对比度。
+默认包含已安装的 Kirigami，未安装时检查其余六个框架。每个阶段都在临时用户目录里导入 `user-lakeside-water` 对应的主题，固定青色强调色，分别采集预览与隔离应用，恢复后核对导入文件。`--scheme` 选择要改动的字段。每组都会复查未改动的模式，以及改动模式下的高对比度。
 
 - 普通文字按钮常态底色须与表中数值一致，改色时须有像素变化。工具从按钮两侧各取样 8 × 8 个逻辑像素，避开文字、焦点线和圆角。
 - 同一按钮的悬停和按下等反馈可随底色变化。主按钮、输入框、选区等其他控件逐像素保持一致，各控件尺寸不变。
