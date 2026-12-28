@@ -94,6 +94,7 @@ class SplitPackageTests(unittest.TestCase):
         self.install("qt")
         self.command(self.cli, "apply", "--style", "enhanced")
         self.check_active("gtk", "qt")
+        self.assertIn("QT_ENABLE_HIGHDPI_SCALING", self.login.read_text())
         self.remove("gtk")
         self.remove("qt")
         self.assertIn("适配器", self.command(self.cli, "status"))

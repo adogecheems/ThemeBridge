@@ -17,6 +17,8 @@
 
 启动脚本设置 `QT_STYLE_OVERRIDE=ThemeBridgeQt` 和 `QT_QUICK_CONTROLS_STYLE=ThemeBridgeQt`，将 `build/qt6`、`build/qt5` 加入插件搜索路径，将 `build/qml` 加入 QML 搜索路径。
 
+`run.sh` 和独立安装共用[高分屏设置](hidpi.conf)。Qt 5 默认按屏幕 DPI 缩放，保留已有的缩放开关、倍率和舍入策略。通过脚本启动时立即生效，安装或移除后请重新登录以更新缩放设置。
+
 | 目标 | 构建产物 |
 | --- | --- |
 | Qt 5 Widgets | `build/qt5/styles/libthemebridgeqt5.so` |

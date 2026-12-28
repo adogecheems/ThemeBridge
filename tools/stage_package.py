@@ -55,6 +55,7 @@ def populate(usr, components):
         engine = "themebridge-" + provider
         copy(ROOT / "engines" / engine / "LICENSE", usr / "share/licenses/themebridge" / engine / "LICENSE")
     if "core" in components:
+        copy(ROOT / "engines/themebridge-qt/hidpi.conf", runtime / "hidpi.conf")
         copy(ROOT / "bin/themebridge", runtime / "bin/themebridge")
         (usr / "bin").mkdir()
         (usr / "bin/themebridge").symlink_to("../lib/themebridge/bin/themebridge")

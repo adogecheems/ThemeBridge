@@ -221,6 +221,7 @@ def check_restore_data(state, config):
             or not all(isinstance(v, str) for v in last.values())
             or not all(isinstance(v, str) or v is None for v in before.values())
             or ("gtk3_module" in state and (not gtk or state["gtk3_module"] is not True))
+            or ("qt_hidpi" in state and ("qt" not in providers or state["qt_hidpi"] is not True))
             or not isinstance(state.get("css_existed"), bool)
             or not isinstance(state.get("files"), dict) or not isinstance(state.get("style"), str)
             or not isinstance(state.get("block"), str)
@@ -300,7 +301,8 @@ class DesktopIntegration:
         old = self.state()
         return (not old or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))
                 or tuple(deployed(old)) != INSTALLED
-                or ("gtk" in INSTALLED and not old.get("gtk3_module")))
+                or ("gtk" in INSTALLED and not old.get("gtk3_module"))
+                or ("qt" in INSTALLED and not old.get("qt_hidpi")))
 
     @contextmanager
     def lock(self, purpose="modify"):
@@ -338,7 +340,9 @@ class DesktopIntegration:
         providers = deployed(source) if source else INSTALLED
         files = {}
         if "qt" in providers:
-            files[self.environment] = qt_login.login_environment(bundle)
+            # 旧版登录文件没有缩放设置，升级和恢复都须按原来的内容核对。
+            hidpi = source is None or source.get("qt_hidpi", False)
+            files[self.environment] = qt_login.login_environment(bundle, hidpi=hidpi)
         if "gtk" in providers:
             files[self.autostart] = (
                 "[Desktop Entry]\nType=Application\nName=ThemeBridge Sync\nOnlyShowIn=GNOME;\n"
@@ -506,6 +510,8 @@ class DesktopIntegration:
                     before=before, providers=list(INSTALLED), last=last,
                     css_existed=old["css_existed"] if old and gtk else False, block=gtk.block if gtk else "",
                     style=style, selection=CATALOG.selection(style), themes=list(gtk.themes) if gtk else [])
+        if "qt" in INSTALLED:
+            data["qt_hidpi"] = True
         if gtk:
             gtk_adapter.press_module(BUNDLE)
             data["gtk3_module"] = True
