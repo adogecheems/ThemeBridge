@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import select
 import stat
 
 from .core import BUNDLE, CATALOG, FRAMEWORKS, components
@@ -186,9 +187,41 @@ def _scan(plugins, pid, proc):
     return lines
 
 
+def wait_for_exit(pid, ready, *, timeout=30):
+    """仅等待指定的当前用户进程，pidfd 始终指向同一进程，不发送信号。"""
+    if not hasattr(os, "pidfd_open"):
+        raise RuntimeError("本机不支持等待进程退出，请稍后重新检查。")
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        raise RuntimeError(f"PID {pid} 已退出或不可见。") from None
+    except OSError:
+        raise RuntimeError(f"无法等待 PID {pid} 退出，请稍后重新检查。") from None
+    try:
+        poller = select.poll()
+        poller.register(fd, select.POLLIN)
+        try:
+            owned = Path(f"/proc/{pid}").stat().st_uid == os.getuid()
+        except OSError:
+            owned = False
+        # pidfd 打开后 PID 可能已被复用，不能依据新进程的归属为原进程报告结果。
+        if not owned or poller.poll(0):
+            raise RuntimeError(f"PID {pid} 已退出或无法确认属于当前用户。")
+        ready()
+        events = poller.poll(timeout * 1000)
+        if not events:
+            raise RuntimeError(f"等待 {timeout} 秒后，PID {pid} 仍在运行。")
+        if not events[0][1] & select.POLLIN:
+            raise RuntimeError(f"无法确认 PID {pid} 是否已退出。")
+    finally:
+        os.close(fd)
+
+
 def report(app, current, pid=None, *, proc=Path("/proc")):
     lines, plugins = _local(app, current)
     lines.append("进程快照（只确认插件映射，无法判断实际控件外观）")
     lines.extend(_scan(plugins, pid, proc))
     lines.append("用 themebridge status 在独立进程中检查主题和回退原因。")
+    target = pid if pid is not None else "PID"
+    lines.append(f"若外观未更新，请先保存工作。用 themebridge processes --pid {target} --wait 等待应用退出。")
     return "\n".join(lines)

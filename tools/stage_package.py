@@ -28,7 +28,7 @@ MODULES = {
     "core": ("__init__", "capabilities", "catalog", "cli", "core", "definition", "diagnostics",
              "engines", "gtk_imports", "gtk_resources", "gtk_state", "integration", "legacy", "packages",
              "preview", "processes", "qt_login", "rules", "sync", "theme_cache", "visual"),
-    "manager": ("appearance", "gui", "library", "thumbnails"),
+    "manager": ("appearance", "gui", "library", "resident", "thumbnails"),
     "gtk": ("custom_gtk", "gtk_adapter"),
     "qt": ("qt_adapter",),
 }

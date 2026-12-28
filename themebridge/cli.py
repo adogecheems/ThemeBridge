@@ -17,8 +17,8 @@ from .sync import start_watcher, watch
 
 
 def _pid(value):
-    if not value.isascii() or not value.isdecimal() or int(value) <= 0:
-        raise argparse.ArgumentTypeError("PID 应为正整数")
+    if not value.isascii() or not value.isdecimal() or not 0 < int(value) < 2**31:
+        raise argparse.ArgumentTypeError("PID 应为 1 至 2147483647 的整数")
     return int(value)
 
 
@@ -55,6 +55,8 @@ def parser():
     commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
     processes = commands.add_parser("processes", help="检查当前用户运行中的应用是否加载主题引擎")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
+    processes.add_argument("--wait", action="store_true",
+                           help="等待指定的 PID 退出，最多 30 秒，不会关闭应用")
     return p
 
 
@@ -67,8 +69,20 @@ def _start_sync(app):
 
 
 def main():
-    args = parser().parse_args()
+    command = parser()
+    args = command.parse_args()
     try:
+        if args.command == "processes" and args.wait:
+            if args.pid is None:
+                command.error("--wait 需要用 --pid 指定一个进程")
+            from .processes import wait_for_exit
+
+            def ready():
+                print(f"正在等待 PID {args.pid} 退出。请先保存工作，再自行退出应用。", flush=True)
+
+            wait_for_exit(args.pid, ready)
+            print(f"PID {args.pid} 对应的原进程已退出，可以重新打开应用。")
+            return 0
         if args.command in (None, "gui"):
             if not (ROOT / "themebridge/gui.py").is_file():
                 raise RuntimeError("未安装图形管理器，请安装 themebridge-manager 或使用命令行。")
@@ -145,6 +159,7 @@ def main():
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
             hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
             print(f"已应用 {target}。{hint}")
+            print("用 themebridge processes 检查关窗后仍在运行的应用。")
             _start_sync(app)
         elif args.command == "migrate":
             legacy = app.legacy
@@ -159,7 +174,11 @@ def main():
             else:
                 print("没有需要迁移的旧版桌面集成。")
         elif args.command == "restore":
-            print("已恢复。请重新登录，让应用读取原有设置。" if app.restore() else "没有需要恢复的桌面集成。")
+            if app.restore():
+                print("已恢复。请重新登录，让应用读取原有设置。")
+                print("用 themebridge processes 检查关窗后仍在运行的应用。")
+            else:
+                print("没有需要恢复的桌面集成。")
         elif args.command == "sync":
             print("已更新 GTK 主题配置" if app.sync() else "未更改 GTK 主题配置")
         elif args.command == "watch":

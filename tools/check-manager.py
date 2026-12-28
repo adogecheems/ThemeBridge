@@ -377,6 +377,14 @@ def run():
     check_width(win.gnome, win.active, details, *win.files.values())
     assert details.grab_focus()
     details.set_expanded(False)
+    assert win.running_apps.grab_focus()
+    win.running_apps.emit("activated")
+    flush("running-offline")
+    dialog = win.get_visible_dialog()
+    assert "themebridge processes" in dialog.get_extra_child().get_label()
+    check_width(dialog.get_extra_child())
+    dialog.close()
+    flush()
     win.go_to(0)
     flush()
     with patch.object(type(win.store), "legacy", new_callable=PropertyMock, return_value=True):
@@ -566,6 +574,9 @@ def run():
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as home:
+        if os.getenv("TB_SCREENSHOTS"):
+            # 截图依赖 X11 窗口 ID。在 Wayland 桌面上也使用 xvfb-run 分配的显示。
+            os.environ["GDK_BACKEND"] = "x11"
         os.environ.update(HOME=home, GSETTINGS_BACKEND="memory", GTK_A11Y="none",
                           DBUS_SESSION_BUS_ADDRESS="disabled:", GSK_RENDERER="cairo")
         for name in ("CONFIG", "DATA", "CACHE", "STATE"):
