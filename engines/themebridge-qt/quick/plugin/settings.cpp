@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../common/theme.h"
+#include "../../common/buttonfocus.h"
 #include "../../common/knobshadow.h"
 #include "../../common/cardshadow.h"
 #include <QQuickImageProvider>
@@ -68,6 +69,9 @@ public:
 
     void registerTypes(const char *uri) override
     {
+        qmlRegisterSingletonType<ButtonFocus>(uri, 1, 0, "ButtonFocus", [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return new ButtonFocus;
+        });
         qmlRegisterType<CardShadowItem>(uri, 1, 0, "CardShadowItem");
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {
             auto theme = new ThemeBridgeTheme;

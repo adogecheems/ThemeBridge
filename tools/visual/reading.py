@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """逐窗启动管理器的实际阅读清单，对照原生及同变体 libadwaita。"""
 import argparse
+from contextlib import contextmanager
 from itertools import product
 import json
 import os
@@ -22,7 +23,8 @@ from .report import write_report
 STATES = ("normal", "narrow", "hover", "pressed", "first", "last", "disabled", "off", "reset", "focus")
 
 
-def collect(connection, dest, key, style, accent, dark, scale, normal_only):
+@contextmanager
+def window(connection, key, style, accent, dark, scale):
     if key == "adw":
         cmd = [sys.executable, "-m", "tools.visual.reading_reference"]
         if style != "standard":
@@ -36,6 +38,19 @@ def collect(connection, dest, key, style, accent, dark, scale, normal_only):
             plugin = core.components(core.BUNDLE, accent, dark, style)[key]
             if str(plugin.resolve()) not in Path(f"/proc/{child.pid}/maps").read_text():
                 raise RuntimeError("未加载指定 Qt 插件")
+        yield win
+    finally:
+        child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+            raise
+
+
+def collect(connection, dest, key, style, accent, dark, scale, normal_only):
+    with window(connection, key, style, accent, dark, scale) as win:
         win.capture(dest / f"{key}-normal.png", (480, 384))
         minimum = win.wait(win.minimum)
         if not normal_only:
@@ -76,14 +91,6 @@ def collect(connection, dest, key, style, accent, dark, scale, normal_only):
             win.tab()
             win.capture(dest / f"{key}-focus.png", (340, 416), changed_at=(left - 2, 374))
         return minimum
-    finally:
-        child.terminate()
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
-            raise
 
 
 def compare(root, group, key, state, scale, info, data):

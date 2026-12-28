@@ -4,10 +4,32 @@ import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
 
 Rectangle {
+    id: surface
     required property T.AbstractButton control
     property bool flat: false
     property bool primary: false
     property bool selected: control.checked
+
+    property bool clickedWhileFocused: false
+    readonly property bool showFocus: (control.visualFocus && !clickedWhileFocused)
+        || (control instanceof T.Button && control.activeFocus
+            && (clickedWhileFocused || control.focusReason === Qt.MouseFocusReason)
+            && control.Window.window && control.Window.window === ButtonFocus.window)
+    readonly property bool tabFocus: control instanceof T.Button && control.visualFocus
+        && (control.focusReason === Qt.TabFocusReason || control.focusReason === Qt.BacktabFocusReason)
+    onTabFocusChanged: {
+        clickedWhileFocused = false
+        if (tabFocus)
+            ButtonFocus.navigate(control.Window.window)
+    }
+    // 再次点击已聚焦的按钮时，Quick 可能保留上次的键盘焦点原因。
+    PointHandler {
+        parent: surface.control
+        target: null
+        enabled: surface.tabFocus
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: if (active) surface.clickedWhileFocused = true
+    }
 
     readonly property bool compact: {
         if (control instanceof T.ToolButton || control instanceof T.MenuBarItem)
@@ -49,14 +71,14 @@ Rectangle {
         return flat ? "transparent" : ThemeBridge.button
     }
     opacity: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
-    border.width: control.visualFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
+    border.width: showFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
     // 内圈覆盖按钮当前底色，不能让半透明描边直接透出窗口底色。
-    border.color: !control.visualFocus ? ThemeBridge.text
+    border.color: !showFocus ? ThemeBridge.text
                   : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText
                   : Qt.tint(color, ThemeBridge.focus)
 
     Rectangle {
-        visible: parent.primary && parent.control.visualFocus
+        visible: parent.primary && parent.showFocus
         anchors.fill: parent
         anchors.margins: ThemeBridge.nativeControls ? -3 : 3
         radius: Math.max(0, parent.radius - anchors.margins)

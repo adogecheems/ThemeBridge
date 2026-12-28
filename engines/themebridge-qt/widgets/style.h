@@ -121,7 +121,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (!enabled)
             target->setOpacity(target->opacity() * (c.highContrast ? 0.4 : 0.5));
         surface(p, b.rect, radius, bg, c.text, c.highContrast && !flat ? 1 : 0);
-        if (keyboardFocus(&b) && !externalFocus(w)) {
+        if (buttonFocusVisible(&b, w) && !externalFocus(w)) {
             const int inset = c.nativeControls && !primary ? 0 : 2;
             surface(p, b.rect.adjusted(inset, inset, -inset, -inset), radius - inset,
                     Qt::transparent, primary || (checked && c.highContrast) ? fg : c.focus, 2);

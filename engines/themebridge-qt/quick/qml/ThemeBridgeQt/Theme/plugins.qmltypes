@@ -3,6 +3,17 @@
 import QtQuick.tooling 1.2
 Module {
     Component {
+        name: "ButtonFocus"
+        prototype: "QObject"
+        exports: ["ThemeBridgeQt.Theme/ButtonFocus 1.0"]
+        isCreatable: false
+        isSingleton: true
+        exportMetaObjectRevisions: [256]
+        Property { name: "window"; type: "QWindow"; isPointer: true; isReadonly: true; notify: "windowChanged" }
+        Signal { name: "windowChanged" }
+        Method { name: "navigate"; Parameter { name: "target"; type: "QWindow"; isPointer: true } }
+    }
+    Component {
         name: "CardShadowItem"
         prototype: "QQuickPaintedItem"
         exports: ["ThemeBridgeQt.Theme/CardShadowItem 1.0"]
@@ -42,6 +53,7 @@ Module {
         Property { name: "dark"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "highContrast"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "nativeControls"; type: "bool"; isReadonly: true; notify: "changed" }
+        Property { name: "layered"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "tinted"; type: "bool"; isReadonly: true; notify: "changed" }
         Property { name: "compactHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "compactRadius"; type: "int"; isReadonly: true; notify: "changed" }
