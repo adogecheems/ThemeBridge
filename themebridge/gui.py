@@ -412,11 +412,21 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(self.files[key])
             self.file_details.add_row(row)
         group.add(self.file_details)
+        self.running_apps = Adw.ActionRow(title="检查常驻应用", activatable=True,
+                                          subtitle="查看关窗后仍在运行的应用")
+        self.running_apps.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.running_apps.connect("activated", self.show_running_apps)
+        group.add(self.running_apps)
         page.append(group)
         self.restore_button = action("恢复并移除桌面集成", self.confirm_restore,
                                      css_classes=["flat", "destructive-action"], halign=Gtk.Align.CENTER)
         page.append(self.restore_button)
         return page
+
+    def show_running_apps(self, *_args):
+        from .resident import RunningApps
+        if not self.get_visible_dialog():
+            RunningApps(self.get_application().get_dbus_connection()).present(self)
 
     def _sync_preference(self):
         # 迁移保留原有同步选择，只有从未配置过桌面集成时才默认开启。
@@ -765,7 +775,12 @@ class Window(Adw.ApplicationWindow):
             text += "，请重开主题桥查看新外观"
         if relogin:
             text += "，重新登录后 Qt 生效"
-        self.toast.add_toast(Adw.Toast(title=text))
+        result = Adw.Toast(title=text)
+        # 窄窗口先给重新登录和重载失败的提示留足空间。
+        if refreshed and not relogin:
+            result.set_button_label("检查常驻应用")
+            result.connect("button-clicked", self.show_running_apps)
+        self.toast.add_toast(result)
         if watcher_failed:
             self.toast.add_toast(Adw.Toast(title="自动同步将在重新登录时重试"))
 
