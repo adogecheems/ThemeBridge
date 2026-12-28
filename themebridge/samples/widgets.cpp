@@ -130,6 +130,11 @@ protected:
 
 int main(int argc, char **argv)
 {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // 与 Qt 6 一样按屏幕缩放整个窗口，保留 125%、150% 等非整数比例。
+    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+#endif
     QApplication app(argc, argv);
     if (app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive)) {
         qCritical("无法加载 ThemeBridge Qt 样式，请检查 Qt 插件版本。");
@@ -157,9 +162,10 @@ int main(int argc, char **argv)
         return 0;
     }
     QWidget window;
-    // Qt 在布局前将字形大小取整，按原始点数还原 Pango 的分数间距。
+    // 按字体实际使用的逻辑 DPI 补偿像素取整，避免把高分屏字形压入 96 DPI 的字距。
     auto font = window.font();
-    const qreal em = font.pointSizeF() > 0 ? font.pointSizeF() * 96 / 72 : font.pixelSize();
+    const qreal em = font.pointSizeF() > 0 ? font.pointSizeF() * window.fontMetrics().fontDpi() / 72
+                                          : font.pixelSize();
     font.setLetterSpacing(QFont::PercentageSpacing, 100 * em / QFontInfo(font).pixelSize());
     window.setFont(font);
     window.setWindowTitle(QString("Qt %1 Widgets 主题预览").arg(QT_VERSION_MAJOR));
