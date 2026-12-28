@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 
 from .engines import QT_QML, QT_STYLE, REGISTRY, ThemeCheck, plan, present
+from .qt_login import _widgets_path, login_environment
 from .rules import field_path, valid_id
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
@@ -19,28 +20,6 @@ QT_REASONS = {
 
 def targets(action):
     return tuple(REGISTRY[key] for key in plan(action).get("qt", ()))
-
-
-def _widgets_path(bundle, target):
-    return (bundle / target.files[0]).parent.parent
-
-
-def login_environment(bundle):
-    """保留旧部署的路径顺序及字节内容，交接时可按原来源核对归属。"""
-    items = targets("deploy")
-    paths = [_widgets_path(bundle, item) for item in reversed(items) if item.preview == "widgets"]
-    lines = ["# Managed by ThemeBridge"]
-    if paths:
-        widgets = ":".join(map(str, paths))
-        lines.append(f'QT_PLUGIN_PATH="{widgets}${{QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}}"')
-    quick = any(item.preview == "quick" for item in items)
-    if quick:
-        lines.append(f'QML_IMPORT_PATH="{(bundle / QT_QML).parent}${{QML_IMPORT_PATH:+:$QML_IMPORT_PATH}}"')
-    if paths:
-        lines.append(f"QT_STYLE_OVERRIDE={QT_STYLE}")
-    if quick:
-        lines.append(f"QT_QUICK_CONTROLS_STYLE={QT_STYLE}")
-    return "\n".join(lines) + "\n"
 
 
 def environment(bundle, target, env):

@@ -3,7 +3,7 @@
 from copy import deepcopy
 from pathlib import Path
 
-from . import gtk_adapter
+from . import gtk_state
 from .packages import register_file
 from .rules import ACCENTS, COLORS, NUMBERS, VERSION, parse_json, validate_tokens
 
@@ -45,7 +45,7 @@ class Catalog:
         self.styles.update(styles)
         self.families[family] = variants
         self.profiles.update(profiles)
-        self._index.update(gtk_adapter.index(styles))
+        self._index.update(gtk_state.index(styles))
         self.themes = tuple(self._index)
         return next(iter(styles))
 
@@ -73,7 +73,7 @@ class Catalog:
     def theme_name(self, accent, dark, style=default):
         if style not in self.styles or accent not in ACCENTS or type(dark) is not bool:
             raise ValueError(f"无效的主题组合 {style!r}, {accent!r}, {dark!r}")
-        return gtk_adapter.name(style, accent, dark)
+        return gtk_state.name(style, accent, dark)
 
     def identify(self, gtk_theme):
         """Return (style, accent, dark) or None for an unowned GTK theme."""

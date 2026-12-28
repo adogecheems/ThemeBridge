@@ -7,11 +7,11 @@ import sys
 from gi.repository import GLib
 
 from . import __version__, capabilities
-from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
+from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
-from .engines import ACTIONS, ENGINES, STATUS
-from .integration import DesktopIntegration
+from .engines import ACTIONS, ENGINES, INSTALLED, STATUS
+from .integration import DesktopIntegration, deployed
 from .rules import identifier
 from .sync import start_watcher, watch
 
@@ -59,7 +59,7 @@ def parser():
 
 
 def _start_sync(app):
-    if app.autostart.is_file():
+    if "gtk" in INSTALLED and app.autostart.is_file():
         try:
             start_watcher(app)
         except OSError as exc:
@@ -70,6 +70,8 @@ def main():
     args = parser().parse_args()
     try:
         if args.command in (None, "gui"):
+            if not (ROOT / "themebridge/gui.py").is_file():
+                raise RuntimeError("未安装图形管理器，请安装 themebridge-manager 或使用命令行。")
             from .gui import Manager
             return Manager().run([sys.argv[0]])
         if args.command == "import":
@@ -113,7 +115,9 @@ def main():
         if args.command == "status":
             print("GNOME", current["accent-color"], current["color-scheme"])
             print("已应用　" + (applied.name or "无"))
-            if state and not applied.gtk_managed:
+            if state and tuple(deployed(state)) != INSTALLED:
+                print("已安装的适配器有变化，请重新应用主题或恢复桌面集成")
+            if state and applied.gtk_enabled and not applied.gtk_managed:
                 print("当前使用其他 GTK 主题，GTK 同步已暂停")
             print("主题诊断（独立进程，按当前桌面设置检查）")
             print(diagnose(current, app.desktop.high_contrast))
@@ -126,9 +130,9 @@ def main():
                 print("桌面集成 已配置，旧版 GTK 入口待迁移，请运行 themebridge migrate")
             else:
                 print("桌面集成", "已配置" if app.integrated else "未配置")
-            print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
+            print("自动同步", "已配置" if state and state["auto"] and app.autostart.is_file() else "未配置")
             validate(BUNDLE, applied.style)
-            print("本地引擎", "、".join(ENGINES))
+            print("本地引擎", "、".join(ENGINES) or "未安装")
             print("主题包检查通过", BUNDLE)
         elif args.command == "preview":
             from .preview import launch
@@ -139,7 +143,7 @@ def main():
         elif args.command == "apply":
             relogin = app.paths_changed
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
-            hint = "请重新登录，让 Qt 设置生效。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
+            hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
             print(f"已应用 {target}。{hint}")
             _start_sync(app)
         elif args.command == "migrate":
@@ -155,7 +159,7 @@ def main():
             else:
                 print("没有需要迁移的旧版桌面集成。")
         elif args.command == "restore":
-            print("已恢复。重新登录后 Qt 将使用原有设置。" if app.restore() else "没有需要恢复的桌面集成。")
+            print("已恢复。请重新登录，让应用读取原有设置。" if app.restore() else "没有需要恢复的桌面集成。")
         elif args.command == "sync":
             print("已更新 GTK 主题配置" if app.sync() else "未更改 GTK 主题配置")
         elif args.command == "watch":

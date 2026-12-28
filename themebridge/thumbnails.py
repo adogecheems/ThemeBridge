@@ -10,7 +10,7 @@ import time
 from gi.repository import Gdk, GLib, Gtk
 
 from .core import BUNDLE, STYLES, prepare_theme
-from .gtk_adapter import thumbnail_available
+from .engines import INSTALLED
 from .preview import SAMPLES
 
 
@@ -34,6 +34,9 @@ class Thumbnails:
         self.key = accent, dark
         self.images.clear()
         self.pending.clear()
+        if "gtk" not in INSTALLED:
+            return
+        from .gtk_adapter import thumbnail_available
         for style in dict.fromkeys((selected, *STYLES)):
             try:
                 folder = prepare_theme(BUNDLE, self.root, accent, dark, style, overlay_only=True)

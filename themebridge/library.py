@@ -4,6 +4,7 @@
 from gi.repository import Adw, Gtk, Pango
 
 from .appearance import Sample, card_radius
+from .engines import INSTALLED
 from .thumbnails import Thumbnails
 from .core import CATALOG, STYLES
 
@@ -122,7 +123,11 @@ class ThemeLibrary(Gtk.Box):
             sample.update(style, *self.thumbnails.key, texture, pending)
             if button:
                 hint = STYLES[style]["description" if sample.compact else "name"]
-                button.set_tooltip_text(hint if shots or pending else "无法预览，请检查 GTK 4、libadwaita 和主题文件")
+                if "gtk" not in INSTALLED:
+                    hint += " 当前显示配色示意，安装 GTK 适配器可查看控件缩略图。"
+                elif not shots and not pending:
+                    hint = "无法预览，请检查 GTK 4、libadwaita 和主题文件"
+                button.set_tooltip_text(hint)
 
         for name, (button, example) in self.families.items():
             style = self.memory.get(name, next(iter(CATALOG.families[name])))

@@ -52,3 +52,20 @@ def press_weight(hover, selected):
 def pressed_weight(selected, selected_hover):
     """已选中项按下时再走一次选中到选中悬停的色差，保持在可用范围。"""
     return min(100, max(0, selected_hover + (selected_hover - selected)))
+
+
+def suggested_color(accent: str) -> str:
+    """Leave room for the 10% white hover overlay, as in GTK 4 and Qt."""
+    def linear(c):
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+
+    def encode(n):
+        srgb = n * 12.92 if n <= .0031308 else 1.055 * n ** (1 / 2.4) - .055
+        return int(255 * srgb + .5)
+
+    rgb = [linear(int(accent[i:i + 2], 16) / 255) for i in (1, 3, 5)]
+    y = sum(w * c for c, w in zip(rgb, (.2126, .7152, .0722)))
+    limit = PRIMARY_LIMIT
+    if y <= limit:
+        return accent
+    return "#" + "".join(f"{encode(c * limit / y):02x}" for c in rgb)
