@@ -36,16 +36,18 @@ def environment(bundle, target, env):
 
 def preview_command(bundle, target):
     target.require("preview")
+    if target.uninstalled(bundle):
+        raise RuntimeError(f"未安装 {target.name} 扩展，请安装后重试。")
     if target.preview == "quick":
         qml = shutil.which("qml6")
         if not qml:
             raise RuntimeError("未找到 qml6，请安装 Qt 6 声明式工具。")
-        command = [qml, SAMPLES / "Reading.qml"]
+        command = [qml, SAMPLES / target.qml_samples[0]]
     elif target.preview == "widgets":
         command = [bundle / target.sample]
     else:
         raise RuntimeError(f"没有可用的预览程序：{target.name}")
-    if not all(present(path) for path in (*target.paths(bundle, ""), Path(command[-1]))):
+    if "preview" not in target.probe(bundle, "")["actions"]:
         raise RuntimeError(f"{target.name} 的预览文件不完整，请重新构建主题。")
     return command
 

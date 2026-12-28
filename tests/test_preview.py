@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from themebridge.engines import GTK3_MODULE
+from themebridge.engines import GTK3_MODULE, KIRIGAMI_PLUGIN, REGISTRY, SAMPLES
 
 
 class PreviewTests(unittest.TestCase):
@@ -133,12 +133,32 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                   "enable-animations": GLib.Variant("b", False), "font-name": GLib.Variant("s", "Sans 10")
               }.__getitem__)):
             for framework, dark, system in [("gtk3", False, "HighContrast"), ("gtk3", True, "HighContrastInverse"),
-                                            ("gtk4", True, "Default"), ("qt6", False, None), ("quick", True, None)]:
+                                            ("gtk4", True, "Default"), ("qt6", False, None), ("quick", True, None),
+                                            ("kirigami", False, None)]:
                 with self.subTest(framework=framework, dark=dark):
                     child = self.preview.launch(self.tmp, framework, "teal", dark, "soft")
                     self.assertEqual(child.wait(timeout=8), 0)
                     self.assertEqual(json.loads(result.read_text()),
                                      [self.preview.theme_name("teal", dark, "soft") if system else None, False, True, system])
+
+    @patch("shutil.which", return_value="qml6")
+    def test_kirigami_requires_its_own_sample_and_platform_plugin(self, _qml):
+        command = self.preview.qt_adapter.preview_command
+        quick, kirigami = REGISTRY["quick"], REGISTRY["kirigami"]
+        for path in quick.paths(self.tmp, ""):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        with self.assertRaisesRegex(RuntimeError, "未安装.*Kirigami"):
+            command(self.tmp, kirigami)
+        self.assertEqual(command(self.tmp, quick), ["qml6", SAMPLES / "Reading.qml"])
+
+        plugin = self.tmp / KIRIGAMI_PLUGIN
+        plugin.parent.mkdir(parents=True)
+        plugin.write_bytes(b"fixture")
+        self.assertEqual(command(self.tmp, kirigami), ["qml6", SAMPLES / "ReadingKirigami.qml"])
+        quick.paths(self.tmp, "")[0].unlink()
+        with self.assertRaisesRegex(RuntimeError, "Kirigami 的预览文件不完整"):
+            command(self.tmp, kirigami)
 
     def test_invalid_choices_and_missing_runtime(self):
         for framework, accent in (("qt4", "blue"), ("qt6", "pink\n"), ("qt6", "teal")):
