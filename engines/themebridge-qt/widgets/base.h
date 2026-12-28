@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "../common/theme.h"
+#include "../common/buttonfocus.h"
 #include <QProxyStyle>
 #include <QFocusFrame>
 #include <QHash>
@@ -12,12 +13,15 @@ class ThemeBridgeBase : public QProxyStyle
     bool syncPlatformPalette = false;
     std::optional<QFont> originalFont, appliedFont;
     QHash<QWidget *, QMetaObject::Connection> pageUpdates;
+    ButtonFocus buttonFocus;
+    QPointer<QWidget> mouseFocus;
     QPointer<QWidget> pressedWidget;
     QPoint pressedPoint;
     void polishSurface(QWidget *widget, bool showing = false);
     void restoreSurface(QWidget *widget);
 protected:
     QPointer<QFocusFrame> focusFrame;
+    bool buttonFocusVisible(const QStyleOption *option, const QWidget *widget) const;
     bool externalFocus(const QWidget *w) const { return focusFrame && focusFrame->widget() == w; }
     bool eventFilter(QObject *obj, QEvent *event) override;
     static bool compactControl(const QWidget *widget);

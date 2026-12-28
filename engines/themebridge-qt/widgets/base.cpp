@@ -30,6 +30,12 @@
 
 ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion")))
 {
+    connect(&buttonFocus, &ButtonFocus::windowChanged, this, [this] {
+        if (!mouseFocus) return;
+        if (!buttonFocus.window() && externalFocus(mouseFocus))
+            focusFrame->setWidget(nullptr);
+        mouseFocus->update();
+    });
     auto publishTheme = [this] {
         setProperty("themeBridgeApiVersion", colors().apiVersion);
         setProperty("themeBridgeRequestedDrawingStyle", colors().requestedDrawingStyle);
@@ -387,6 +393,7 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
 
 void ThemeBridgeBase::unpolish(QWidget *w)
 {
+    if (mouseFocus == w) mouseFocus.clear();
     if (externalFocus(w))
         focusFrame->setWidget(nullptr);
     restoreSurface(w);
@@ -455,30 +462,48 @@ bool ThemeBridgeBase::pressed(const QStyleOption *o, const QWidget *w) const
     return w && pressedWidget == w && o->rect.contains(pressedPoint);
 }
 
+bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidget *widget) const
+{
+    if (!(option->state & State_HasFocus)) return false;
+    // Qt 5 在鼠标重新选中按钮后仍可能报告键盘焦点，Qt 6 会立即清除。
+    if (widget && widget == mouseFocus)
+        return buttonFocus.window() && buttonFocus.window() == widget->window()->windowHandle();
+    return option->state & State_KeyboardFocusChange;
+}
+
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
-    // QWidget 会裁剪边界外的绘制。由 QFocusFrame 跟随获得键盘焦点的
-    // 主按钮或开关，既保留外侧描边，也不改动控件的尺寸和命中范围。
-    if (event->type() == QEvent::FocusIn && colors().nativeControls) {
+    const bool click = event->type() == QEvent::MouseButtonPress
+        && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton;
+    if (event->type() == QEvent::FocusIn || click) {
         auto *button = qobject_cast<QAbstractButton *>(obj);
         const auto *action = qobject_cast<QPushButton *>(button);
         const auto *box = qobject_cast<QCheckBox *>(button);
+        const auto reason = click ? Qt::MouseFocusReason : static_cast<QFocusEvent *>(event)->reason();
+        // 点击后原控件变为禁用时，Qt 也会以 Tab 为由转移焦点。
+        const bool tab = button && (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason)
+            && button->window()->testAttribute(Qt::WA_KeyboardFocusChange);
+        if (action) {
+            mouseFocus = reason == Qt::MouseFocusReason && button->hasFocus() ? button : nullptr;
+            if (tab) buttonFocus.navigate(button->window()->windowHandle());
+        }
+
+        // QWidget 会裁剪边界外的绘制。主按钮和开关仍由 QFocusFrame 绘制外圈。
         const bool useFrame = (action && action->isDefault())
             || (box && !box->isTristate() && box->property("themeBridgeSwitch").toBool());
-        const auto reason = static_cast<QFocusEvent *>(event)->reason();
-        // 点击后原控件变为禁用时，Qt 也会以 Tab 为由转移焦点。
-        // 和 QStyleOption 一样，核对窗口是否真的在使用键盘导航。
-        if (useFrame && !button->isWindow()
-            && (reason == Qt::ShortcutFocusReason
-                || ((reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason)
-                    && button->window()->testAttribute(Qt::WA_KeyboardFocusChange)))) {
-            if (!focusFrame)
-                focusFrame = new QFocusFrame(button->parentWidget());
-            focusFrame->setWidget(button);
+        if (useFrame && colors().nativeControls && !button->isWindow()) {
+            if (tab || reason == Qt::ShortcutFocusReason || (mouseFocus == button
+                && buttonFocus.window() && buttonFocus.window() == button->window()->windowHandle())) {
+                if (!focusFrame)
+                    focusFrame = new QFocusFrame(button->parentWidget());
+                focusFrame->setWidget(button);
+            } else if (externalFocus(button)) {
+                focusFrame->setWidget(nullptr);
+            }
         }
-    } else if ((event->type() == QEvent::FocusOut || event->type() == QEvent::MouseButtonPress)
-               && focusFrame && focusFrame->widget() == obj) {
-        focusFrame->setWidget(nullptr);
+    } else if (event->type() == QEvent::FocusOut) {
+        if (mouseFocus == obj) mouseFocus.clear();
+        if (focusFrame && focusFrame->widget() == obj) focusFrame->setWidget(nullptr);
     }
     // 列表和部分 QTabBar 不会传 State_Sunken。保留命中位置，
     // 让按下与松开在选中项不变时也能触发重绘。

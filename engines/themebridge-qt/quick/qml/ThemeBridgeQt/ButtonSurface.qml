@@ -9,6 +9,16 @@ Rectangle {
     property bool primary: false
     property bool selected: control.checked
 
+    readonly property bool showFocus: control.visualFocus
+        || (control instanceof T.Button && control.activeFocus && control.focusReason === Qt.MouseFocusReason
+            && control.Window.window && control.Window.window === ButtonFocus.window)
+    readonly property bool tabFocus: control instanceof T.Button && control.visualFocus
+        && (control.focusReason === Qt.TabFocusReason || control.focusReason === Qt.BacktabFocusReason)
+    onTabFocusChanged: {
+        if (tabFocus)
+            ButtonFocus.navigate(control.Window.window)
+    }
+
     readonly property bool compact: {
         if (control instanceof T.ToolButton || control instanceof T.MenuBarItem)
             return true
@@ -49,14 +59,14 @@ Rectangle {
         return flat ? "transparent" : ThemeBridge.button
     }
     opacity: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
-    border.width: control.visualFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
+    border.width: showFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
     // 内圈覆盖按钮当前底色，不能让半透明描边直接透出窗口底色。
-    border.color: !control.visualFocus ? ThemeBridge.text
+    border.color: !showFocus ? ThemeBridge.text
                   : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText
                   : Qt.tint(color, ThemeBridge.focus)
 
     Rectangle {
-        visible: parent.primary && parent.control.visualFocus
+        visible: parent.primary && parent.showFocus
         anchors.fill: parent
         anchors.margins: ThemeBridge.nativeControls ? -3 : 3
         radius: Math.max(0, parent.radius - anchors.margins)
