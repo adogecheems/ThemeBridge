@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在隔离的 GTK 会话中检查管理器重新激活及其他进程部署后的外观。"""
+import json
 import os
 from pathlib import Path
 import sys
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def run():
-    from themebridge.core import BUNDLE, Desktop, ROOT, import_theme, theme_folder, theme_name
+    from themebridge.core import BUNDLE, Desktop, ROOT, THEMES, import_theme, theme_folder, theme_name
     from themebridge.integration import DesktopIntegration
     from themebridge.gui import Gio, GLib, Gtk, Manager
 
@@ -131,6 +132,21 @@ def run():
     saved.write_text(saved.read_text().replace("海港", "新港"))
     app.activate()
     assert win.library.name == "新港" and win.style_id == personal
+    check_import()
+    # 旧版公开内置主题和当前个人变体的全部配色。迁移提示不能隐藏恢复入口或丢失选择。
+    state = other.state()
+    for folder in [*(BUNDLE / "themes" / name for name in THEMES), *(other.runtime / "themes").iterdir()]:
+        if folder.name not in state["themes"]:
+            (other.data / "themes" / folder.name).symlink_to(folder)
+            state["themes"].append(folder.name)
+    assert len(state["themes"]) == 72
+    other.marker.write_text(json.dumps(state))
+    app.activate()
+    assert win.restore_button.get_visible() and "新港 晨潮" in win.active.get_subtitle()
+    assert "themebridge migrate" in win.active.get_subtitle()
+    assert other.migrate() and not other.migrate()
+    app.activate()
+    assert "themebridge migrate" not in win.active.get_subtitle() and win.style_id == personal
     check_import()
     other.restore()
     app.activate()
