@@ -34,6 +34,8 @@ def sample(cases=(LIGHT,), frameworks=("gtk4",)):
                     probe.update(theme=theme)
             else:
                 probe = dict(highContrast=False, fallbackReason="", styleId="enhanced", requestedTheme="enhanced")
+            if framework == "kirigami":
+                probe["kirigami"] = dict(loaded=True, cardWidth=224, padding=12, radius=12)
             probes[folder] = probe
             for control, state in impact.expected_frames(framework):
                 path = f"{folder}/{control}-{state}.png"
@@ -71,9 +73,18 @@ class VisualImpactTests(unittest.TestCase):
             report["comparisons"].append(dict(report["comparisons"][0], kind=kind, failed=False))
         status, out, err = self.run_cli(report, DARK)
         self.assertEqual((status, err), (0, ""))
-        self.assertIn("目标变化 13 帧", out)
+        self.assertIn("目标变化 15 帧", out)
         self.assertIn(f"{LIGHT}/qt5/button-hover", out)
         self.assertIn(f"{DARK}/libadwaita/button-normal", out)
+
+    def test_optional_framework_skip_requires_explicit_collection_record(self):
+        report = sample(frameworks=tuple(key for key in impact.FRAMEWORKS if key != "kirigami"))
+        self.assertEqual(self.run_cli(report)[0], 2)
+        report["uninstalledFrameworks"] = ["kirigami"]
+        self.assertEqual(self.run_cli(report)[0], 0)
+        self.assertEqual(self.run_cli(report, "--framework", "kirigami")[0], 2)
+        report["uninstalledFrameworks"] = ["qt6"]
+        self.assertEqual(self.run_cli(report)[0], 2)
 
     def test_missing_effect_and_leak_are_reported_together(self):
         report = sample((LIGHT, DARK), ("gtk4", "quick"))
@@ -125,6 +136,7 @@ class VisualImpactTests(unittest.TestCase):
                    ("libadwaita", "overlay", "ThemeBridge-soft-teal"), ("libadwaita", "accent", ""),
                    ("libadwaita", "overlayRules", None),
                    ("gtk4", "dark", True), ("gtk4", "css", "invalid"), ("gtk3", "theme", ""),
+                   ("kirigami", "kirigami", None), ("kirigami", "kirigami", {"loaded": False}),
                    ("quick", "fallbackReason", "missing"), ("qt5", "styleId", None),
                    ("qt6", "requestedTheme", ""), ("qt6", "highContrast", True))
         for framework, key, value in invalid:

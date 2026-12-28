@@ -12,6 +12,7 @@ import sys
 from themebridge import core
 from themebridge.capabilities import FRAMEWORKS
 from themebridge.definition import resolve_theme
+from themebridge.engines import available_frameworks
 from themebridge.rules import MODES
 from . import button_cases, check, impact
 from .cases import Case
@@ -30,7 +31,7 @@ def button_colors(image, scale):
                    for y in range(32 * scale, 40 * scale)})
 
 
-def check_stage(root, data, mode, stage, scales, expected, before):
+def check_stage(root, data, mode, stage, scales, expected, before, frameworks=FRAMEWORKS):
     """以相同输入阶段的实际色值和同一框架的历史帧为准。"""
     errors = data["errors"]
     if errors:
@@ -49,7 +50,7 @@ def check_stage(root, data, mode, stage, scales, expected, before):
                 case = f"{group}/{prefix}{scene.name}"
                 if stage == "after" and scheme == mode and not scene.contrast:
                     changed.add(case)
-                for framework in FRAMEWORKS:
+                for framework in frameworks:
                     key = f"{case}/{framework}"
                     geometry = data["probes"].get(key, {}).get("geometry")
                     if not geometry or (before and geometry != before["probes"][key]["geometry"]):
@@ -69,7 +70,7 @@ def check_stage(root, data, mode, stage, scales, expected, before):
 
     if changed and not errors:
         try:
-            data["changes"], failures = impact.check_impact(data, changed)
+            data["changes"], failures = impact.check_impact(data, changed, frameworks)
             errors.extend(failures)
         except ValueError as exc:
             # 仍保留该阶段的报告，并继续核对删除覆盖后的恢复。
@@ -87,7 +88,7 @@ def check_stage(root, data, mode, stage, scales, expected, before):
             errors.append(f"意外差异 {row['actual']} 对照 {row['reference']}")
 
 
-def capture(home, output, mode, stage, scales, before):
+def capture(home, output, mode, stage, scales, before, frameworks):
     root = output / mode / stage
     root.mkdir(parents=True)
     source = output / "inputs" / mode / stage / "lakeside.tbtheme"
@@ -95,7 +96,7 @@ def capture(home, output, mode, stage, scales, before):
     expected = button_cases.background(resolve_theme(theme, core.TOKENS))
     core.import_theme(source)
     core.check_engine(core.BUNDLE, NORMAL.style)
-    args = argparse.Namespace(output=root, accent=["teal"], scale=scales, framework=FRAMEWORKS,
+    args = argparse.Namespace(output=root, accent=["teal"], scale=scales, framework=frameworks,
                               normal_only=False, apply=True, tolerance=0, native_limit=None,
                               require_fields=True, baseline=root.parent / "before" if before else None)
     data = check.new_report(args, before["commit"] if before else None)
@@ -115,7 +116,7 @@ def capture(home, output, mode, stage, scales, before):
     (home / "preview").rename(home / f"preview-{mode}-{stage}")
 
     (root / "results.json").write_text(json.dumps(data, ensure_ascii=False, indent=2))
-    check_stage(root, data, mode, stage, scales, expected, before)
+    check_stage(root, data, mode, stage, scales, expected, before, frameworks)
     write_report(root, data)
     return data
 
@@ -124,13 +125,14 @@ def run(output, modes, scales):
     home = Path.home()
     if output.resolve() != output:
         raise ValueError("请使用 build/ 下未使用的新目录，不能经过符号链接")
-    check.prepare(home, output, FRAMEWORKS)
+    frameworks = available_frameworks(core.BUNDLE)
+    check.prepare(home, output, frameworks)
     button_cases.generate(output / "inputs")
     summary = {}
     for mode in modes:
         before = None
         for stage in ("before", "after", "restored"):
-            data = capture(home, output, mode, stage, scales, before)
+            data = capture(home, output, mode, stage, scales, before, frameworks)
             name = f"{mode}/{stage}"
             summary[name] = {key: data[key] for key in ("commit", "dirty", "field", "expected", "colors",
                                                         "changes", "errors", "deployments")}
