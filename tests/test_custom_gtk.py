@@ -235,6 +235,13 @@ class ImportedGtkTests(unittest.TestCase):
             self.assertTrue(css.endswith(gtk3_overrides(self.profile, dark)))
             self.assertEqual(css, render_gtk3(css, self.profile, dark))
         self.assertFalse(any(p.is_symlink() for p in self.theme.rglob("*")))
+        for version in ("3.0", "4.0"):
+            for sheet in ("gtk.css", "gtk-dark.css"):
+                css = (self.theme / ("gtk-" + version) / sheet).read_text()
+                imports = [line for line in css.splitlines() if line.startswith("@import")]
+                self.assertTrue(imports)
+                for rule in imports:
+                    self.assertIn((BUNDLE / "gtk-shared").as_uri() + "/", rule)
         moved = self.theme.rename(self.root / "moved")
         # GTK 3 and GTK 4 must run in separate processes. No display is needed.
         script = """

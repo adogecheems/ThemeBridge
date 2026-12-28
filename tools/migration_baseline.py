@@ -81,8 +81,16 @@ def measure(source, style, accent, scheme):
         files = ["gtk-3.0/gtk.css", "gtk-4.0/gtk.css", "gtk-4.0/tokens.css"]
         if source:
             files.append("themebridge.json")
+        deployed = link
+        if app.state().get("gtk_entry"):
+            deployed = BUNDLE / "themes" / expected
+            for version in ("gtk-3.0", "gtk-4.0"):
+                for sheet in ("gtk.css", "gtk-dark.css"):
+                    uri = (deployed / version / sheet).as_uri()
+                    if (link / version / sheet).read_text() != f'@import url("{uri}");\n':
+                        raise RuntimeError(f"{style} 入口没有指向本次构建")
         for file in files:
-            if (preview / file).read_bytes() != (link / file).read_bytes():
+            if (preview / file).read_bytes() != (deployed / file).read_bytes():
                 raise RuntimeError(f"{style} 的预览与隔离应用资源不一致，{file}")
     finally:
         restored = timed("restore", app.restore)
