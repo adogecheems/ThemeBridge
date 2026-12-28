@@ -33,7 +33,7 @@ python3 tools/build.py --check
 ./bin/themebridge
 ```
 
-管理器基于 Python、PyGObject、PyCairo、GTK 4 和 libadwaita。需要支持九种强调色的 GNOME 设置架构、GTK 3/4 类型库及对应的 Qt 运行库。Qt Quick 预览还需要 `qml6`。已验证环境为 Arch Linux x86-64、Python 3.14、GTK 3.24/4.24、libadwaita 1.10、Qt 5.15/6.12。其他版本尚未全面验证。
+管理器基于 Python、PyGObject、PyCairo、GTK 4 和 libadwaita。需要支持九种强调色的 GNOME 设置架构、GTK 3/4 类型库及对应的 Qt 运行库。Qt Quick 预览和加载诊断还需要 `qml6`。已验证环境为 Arch Linux x86-64、Python 3.14、GTK 3.24/4.24、libadwaita 1.10、Qt 5.15/6.12。其他版本尚未全面验证。
 
 1. 在“主题库”先选主题，再选变体。只有 Adwaita 时也使用同样的卡片布局。[导入更多主题](docs/library-multiple.png)后，可以并排比较播放器。下方的搜索框和选中行展示各变体的差别。名称旁的勾表示当前预览，使用键盘时描边指示焦点。
 2. 在[外观](docs/manager.png)调整明暗模式和强调色。风景和播放器随草稿更新，色块上的勾标出当前选择。“跟随系统”对应 GNOME 的默认明暗偏好（`default`）。点击撤销按钮可重新读取桌面设置。
@@ -63,7 +63,7 @@ python3 tools/build.py --check
 
 随时运行 `./bin/themebridge status` 可查看完整诊断。它会列出桌面请求的主题、各引擎的加载结果和回退原因。系统高对比度优先、检查超时或无法实测时，命令行会说明情况，管理器不会因此提示主题加载失败。
 
-结果限于本次检查的 GTK 3、GTK 4 和 Qt 5/6 Widgets。没有图形显示时会提示 GTK 无法实测。已打开的应用可能沿用之前的主题，也可能自行指定样式。
+GTK 3 和 GTK 4 需要图形显示。Qt 5/6 Widgets 和 Qt Quick 6 分别离屏检查，Quick 会用 `qml6` 创建按钮并确认实际加载的控件样式。缺少 `qml6` 时会提示 Quick 无法实测，其他检查照常运行。已打开的应用可能沿用之前的主题，也可能自行指定样式。
 
 ## 导入主题
 

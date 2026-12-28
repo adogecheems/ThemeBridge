@@ -4,13 +4,12 @@ import atexit
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
-from . import gtk_adapter
+from . import gtk_adapter, qt_adapter
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
-from .engines import QT_STYLE, REGISTRY
+from .engines import REGISTRY
 from .integration import INTEGRATION_VERSION, MARKER
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
@@ -48,15 +47,11 @@ class _Window(subprocess.Popen):
 
 def _command(bundle, framework, required):
     target = REGISTRY[framework]
-    if target.require("preview") == "gtk":
+    provider = target.require("preview")
+    if provider == "gtk":
         cmd = gtk_adapter.preview_command(target, SAMPLES)
-    elif target.preview == "quick":
-        qml = shutil.which("qml6")
-        if not qml:
-            raise RuntimeError("未找到 qml6，请安装 Qt 6 声明式工具。")
-        cmd = [qml, SAMPLES / "Reading.qml"]
-    elif target.preview == "widgets":
-        cmd = [bundle / target.sample]
+    elif provider == "qt":
+        return qt_adapter.preview_command(bundle, target)
     else:
         raise RuntimeError(f"没有可用的预览程序：{target.name}")
     if not required.is_file() or not all(Path(p).is_file() for p in cmd[:2]):
@@ -113,7 +108,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
                            f"enable-animations={animations}\n[org/gnome/desktop/a11y/interface]\n"
                            f"high-contrast={str(contrast).lower()}\n")
         env = os.environ.copy()
-        for key in ("GTK_MODULES", "QML2_IMPORT_PATH", "QT_QUICK_CONTROLS_CONF", "GTK_THEME"):
+        for key in ("GTK_MODULES", "GTK_THEME"):
             env.pop(key, None)
         env.update(
             XDG_CONFIG_HOME=str(root / "config"),
@@ -123,11 +118,8 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
         if provider == "gtk":
             env.update(gtk_adapter.preview_environment(target, name, dark, contrast))
         elif provider == "qt":
-            env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
-                       THEMEBRIDGE_PREVIEW_FONT="1",
-                       QT_QUICK_CONTROLS_STYLE=QT_STYLE,
-                       QT_PLUGIN_PATH=str(bundle / "qt" / ("qt5" if framework == "qt5" else "qt6")),
-                       QML_IMPORT_PATH=str(bundle / "qt/qml"))
+            env = qt_adapter.environment(bundle, target, env)
+            env["THEMEBRIDGE_PREVIEW_FONT"] = "1"
         return _Window(cmd, env, sandbox)
     except OSError as exc:
         sandbox.cleanup()

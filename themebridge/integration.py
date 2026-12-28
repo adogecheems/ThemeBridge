@@ -9,10 +9,9 @@ import stat
 import tempfile
 from contextlib import contextmanager, ExitStack
 
-from . import gtk_adapter, theme_cache
+from . import gtk_adapter, qt_adapter, theme_cache
 from .core import (ROOT, BUNDLE, BUILTINS, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
                    applied_style, theme_folder, theme_name, validate, xdg)
-from .engines import QT_STYLE
 from .packages import load_themes
 
 MARKER = ".themebridge-integration.json"
@@ -251,17 +250,12 @@ class DesktopIntegration:
 
     def files(self, auto, source=None):
         # 先按上次应用的来源检查文件归属，允许开发版与发行包互相接替。
-        qt = (Path(source["bundle"]) if source else BUNDLE) / "qt"
+        bundle = Path(source["bundle"]) if source else BUNDLE
         executable = Path(source["root"]) / "bin/themebridge" if source else self.executable
-        if any(ch in str(path) for path in (qt, executable) for ch in '\n\r:"`$%\\'):
+        if any(ch in str(path) for path in (bundle, executable) for ch in '\n\r:"`$%\\'):
             raise RuntimeError("程序路径包含同步启动项或 Qt 搜索路径不支持的字符")
         return {
-            self.environment: (
-                "# Managed by ThemeBridge\n"
-                f'QT_PLUGIN_PATH="{qt}/qt6:{qt}/qt5${{QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}}"\n'
-                f'QML_IMPORT_PATH="{qt}/qml${{QML_IMPORT_PATH:+:$QML_IMPORT_PATH}}"\n'
-                f"QT_STYLE_OVERRIDE={QT_STYLE}\nQT_QUICK_CONTROLS_STYLE={QT_STYLE}\n"
-            ),
+            self.environment: qt_adapter.login_environment(bundle),
             self.autostart: (
                 "[Desktop Entry]\nType=Application\nName=ThemeBridge Sync\nOnlyShowIn=GNOME;\n"
                 f'Exec="{executable}" watch\n'

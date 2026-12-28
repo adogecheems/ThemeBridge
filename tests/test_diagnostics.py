@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +18,10 @@ SAMPLE = ROOT / "examples/harbor.tbtheme"
 
 
 class DiagnosticTests(unittest.TestCase):
+    def setUp(self):
+        # 模拟探针时不依赖本地构建，真实应用通过独立进程测试。
+        self.enterContext(patch.object(diagnostics.qt_adapter, "present", return_value=True))
+
     def test_optional_validation_field_is_safe_to_display(self):
         name = "ThemeBridge-external"
         report = {"requestedTheme": name, "styleId": "standard", "fallbackReason": "invalid"}
@@ -50,7 +55,9 @@ class DiagnosticTests(unittest.TestCase):
         current = {"gtk-theme": theme, "accent-color": "blue", "color-scheme": "default"}
         homes = set()
 
-        def probe(cmd, env):
+        def probe(cmd, env, *, stderr=False):
+            if stderr:
+                return None
             homes.add(env["XDG_CONFIG_HOME"])
             if cmd[-1] == "--diagnose":
                 if cmd[0].name == "qt5":
@@ -79,6 +86,8 @@ class DiagnosticTests(unittest.TestCase):
             if cmd[-1] == "--diagnose":
                 return subprocess.CompletedProcess(cmd, 0, json.dumps({
                     "requestedTheme": theme, "styleId": "enhanced", "fallbackReason": ""}))
+            if len(cmd) == 2:
+                return subprocess.CompletedProcess(cmd, 0, "", "")
             if cmd[2] == "3":
                 raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
             return subprocess.CompletedProcess(cmd, 0, "ok")
@@ -108,7 +117,9 @@ class DiagnosticTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, XDG_DATA_HOME=data))
         theme = "ThemeBridge-blue"
 
-        def probe(cmd, env):
+        def probe(cmd, env, *, stderr=False):
+            if stderr:
+                return None
             if cmd[-1] == "--diagnose":
                 if reason is None:
                     return None
@@ -174,6 +185,8 @@ class DiagnosticTests(unittest.TestCase):
                 report = run(cli, "status")
                 self.assertIn("请求主题　“海港 晨潮”", report)
                 self.assertIn("Qt 5/6 Widgets　回退到“Adwaita 标准”", report)
+                if shutil.which("qml6"):
+                    self.assertIn("Qt Quick 6　回退到“Adwaita 标准”", report)
                 self.assertIn(explanation, report)
                 self.assertEqual(profile.read_text(), content)
                 self.assertEqual(settings.read_bytes(), original)
@@ -182,15 +195,21 @@ class DiagnosticTests(unittest.TestCase):
         run(*contrast, "true")
         report = run(cli, "status")
         self.assertIn("系统高对比度覆盖配色", report)
+        if shutil.which("qml6"):
+            self.assertIn("Qt Quick 6　系统高对比度覆盖配色", report)
         self.assertNotIn("不支持此版本", report)
         self.assertNotIn("请检查字段", report)
         run(*contrast, "false")
         profile.write_text(snapshot(valid | {"drawingStyle": "future"}))
         detail = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
+        if shutil.which("qml6"):
+            self.assertIn("Qt Quick 6　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
         profile.write_text(snapshot(valid))
         run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "Adwaita")
         report = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”", report)
+        if shutil.which("qml6"):
+            self.assertIn("Qt Quick 6　已加载“海港 晨潮”", report)
         self.assertNotIn("回退到", report)
         self.assertNotIn("请检查字段", report)

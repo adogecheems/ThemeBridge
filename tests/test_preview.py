@@ -138,7 +138,7 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
             with self.subTest(framework=framework, accent=accent):
                 with self.assertRaises(RuntimeError):
                     self.preview.launch(self.tmp, framework, accent, False)
-        with patch.object(self.preview.shutil, "which", return_value=None):
+        with patch.object(self.preview.qt_adapter.shutil, "which", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "qml6"):
                 self.preview.launch(self.tmp, "quick", "blue", False)
 

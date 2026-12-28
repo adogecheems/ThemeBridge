@@ -53,6 +53,8 @@ ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的�
 
 应用时，GTK 适配器分别列出对外公开的主题名和待生成的私有配色，在暂存目录中生成个人主题。适配器计算每个链接的旧目标和新目标，目标不变时也要核对归属。同步时先判断当前主题是否受管，再选择目标配色。共享核心在锁内核对链接、写入设置、发布记录，遇到失败时回滚。
 
+[Qt 适配器](../themebridge/qt_adapter.py)按注册表选择 Widgets 和 Quick 的插件目录、预览程序与检查目标。登录文件将 Qt 6 和 Qt 5 插件目录排在原有 `QT_PLUGIN_PATH` 之前，Quick 模块目录排在原有 `QML_IMPORT_PATH` 之前。部署核心按上次使用的程序路径核对文件归属，切换程序来源或恢复时保留用户自行修改的配置。独立预览和诊断只为子进程设置当前构建的插件路径。
+
 ## 软件安装与桌面集成
 
 [发行包暂存工具](../tools/stage_package.py)把运行程序、引擎与内置资源放入 `/usr/lib/themebridge/`，另提供命令行链接、图标和一个系统菜单入口。安装、升级和卸载由包管理器负责。开发版以源码目录为程序根目录，使用 `build/bundle/` 中的引擎和主题。两种来源都直接运行各自的 `bin/themebridge`，包括自动同步进程。
@@ -90,7 +92,8 @@ ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的�
 
 管理器在后台检查已应用的主题，同时最多运行一组检查。设置变化或用户要求复查时，只采用最新请求的结果。未应用、手动切换到其他桌面主题或启用高对比度时，管理器清除提示并跳过检查。窗口只展示已确认的加载问题。`status` 保留所有结果，包括超时、无法实测和系统高对比度覆盖。
 
-- Qt 5/6 Widgets 预览程序使用本地插件离屏启动，传入 `--diagnose` 后读取样式属性并退出。Qt Quick 共享同一套解析逻辑，开发者可读取 [QML 诊断属性](../engines/themebridge-qt/README.md#查询主题加载结果)。
+- Qt 5/6 Widgets 预览程序使用本地插件离屏启动，传入 `--diagnose` 后读取样式属性并退出。加载结果一致时合并两项 Widgets 报告。
+- Qt Quick 6 使用 `qml6` 离屏运行[独立检查](../themebridge/samples/Diagnose.qml)。从 `QtQuick.Controls` 创建按钮，核对它是否采用 `ThemeBridgeQt` 实现和对应尺寸，再读取 `ThemeBridgeQt.Theme` 的 [QML 诊断属性](../engines/themebridge-qt/README.md#查询主题加载结果)。仅能导入配色插件时不会判定控件样式加载成功。
 - [GTK 检查进程](../themebridge/samples/gtk_diagnose.py)按名称加载主题，将 GTK 解析后的规则与部署目录下的样式表对照。缺失时再与系统 Adwaita 对照。解析失败或无法确认时报告原因。高对比度下跳过普通 GTK 样式检查。
 - 检查范围不包含正在运行的其他进程、应用自绘内容或 libadwaita 的用户 CSS 叠加效果。主题包文件检查与本次引擎加载结果分开显示。
 
