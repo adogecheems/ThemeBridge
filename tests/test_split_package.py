@@ -99,6 +99,39 @@ class SplitPackageTests(unittest.TestCase):
             self.assertFalse(f.exists(), f)
         self.assertFalse(list((self.data / "themes").iterdir()))
 
+    def test_default_apply_after_removing_gtk_from_multi_entry_install(self):
+        self.setting("set", "Original")
+        self.install("qt")
+        self.install("gtk")
+        self.command(self.cli, "apply", "--style", "soft")
+        # 还原旧版的直连入口与清单。旧同步服务只改了桌面上的变体名。
+        record = json.loads(self.record.read_text())
+        names = sorted(p.name for p in (Path(record["bundle"]) / "themes").iterdir() if p.is_dir())
+        self.assertEqual(len(names), 54)
+        public = self.data / "themes"
+        (public / record["themes"][0]).unlink()
+        shutil.rmtree(self.record.parent / "gtk")
+        for name in names:
+            (public / name).symlink_to(Path(record["bundle"]) / "themes" / name)
+        for key in ("providers", "gtk_entry", "gtk3_module"):
+            record.pop(key, None)
+        (self.config / "environment.d/99-themebridge-gtk3.conf").unlink(missing_ok=True)
+        self.record.write_text(json.dumps(record | {"themes": names, "files": {}}))
+        self.setting("set", "ThemeBridge-pink-dark")
+        self.remove("gtk")
+        self.remove("qt")
+        self.assertIn("适配器", self.command(self.cli, "apply", fail=True))
+        self.assertEqual(len(list(public.iterdir())), 54)
+        self.install("qt")
+        self.command(self.cli, "apply")
+        self.check_active("qt")
+        self.assertEqual(json.loads(self.record.read_text())["style"], "enhanced")
+        self.assertEqual(self.setting("get"), "'Original'")
+        self.command(self.cli, "restore")
+        self.assertFalse(self.record.exists())
+        self.assertFalse(self.login.exists())
+        self.assertEqual(self.setting("get"), "'Original'")
+
     def test_adapter_changes_keep_external_preferences_and_personal_theme(self):
         self.setting("set", "Original")
         self.install("qt")
