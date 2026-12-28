@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 def run():
     from themebridge.core import BUNDLE, CATALOG, Desktop, theme_folder
+    from themebridge.engines import REGISTRY, available_frameworks
     from themebridge.integration import DesktopIntegration
     from gi.repository import Gio, GLib
 
@@ -181,17 +182,19 @@ def run():
     assert list(library.buttons) == [first, second]
     assert win.accent == "teal" and win.fixed == "#006d70"
     assert "固定配色" in library.summary.get_label()
-    assert all(label.get_label() == "就绪" for label in win.files.values())
+    available = available_frameworks(BUNDLE)
+    qml = [REGISTRY[key].name for key in available if REGISTRY[key].preview == "quick"] if shutil.which("qml6") else []
+    assert all(win.files[key].get_label() == "就绪" for key in available)
     assert not win.file_details.get_expanded()
     with patch("themebridge.gui.supports_imports", return_value=False):
         win.refresh()
         assert win.file_details.get_expanded()
         assert win.file_summary.get_label() == "需更新引擎"
-        assert all(label.get_label() == "需更新引擎" for label in win.files.values())
+        assert all(win.files[key].get_label() == "需更新引擎" for key in available)
     win.file_details.set_expanded(False)
     win.refresh()
     assert not win.file_details.get_expanded()
-    assert all(label.get_label() == "就绪" for label in win.files.values())
+    assert all(win.files[key].get_label() == "就绪" for key in available)
     light = snapshot()
     themes = card_positions(library.families, library)
     assert themes[0] == adwaita, (adwaita, themes)
@@ -332,8 +335,8 @@ def run():
         assert "海港 晨潮" in report.get_body() and "柔和" not in report.get_body()
         body = report.get_extra_child().get_text()
         assert "Qt 5/6 Widgets　回退到“Adwaita 标准”，已应用记录缺少变体或绘制参数" in body, body
-        if shutil.which("qml6"):
-            assert "Qt Quick 6　回退到“Adwaita 标准”，已应用记录缺少变体或绘制参数" in body, body
+        for name in qml:
+            assert f"{name}　回退到“Adwaita 标准”，已应用记录缺少变体或绘制参数" in body, body
         assert "GTK 3　回退到系统 Adwaita" in body and "GTK 4　样式表不完整" in body, body
         assert profile.read_text() == missing and not gtk3.exists() and gtk4.read_text() == "{"
         shot("details-narrow")
@@ -365,9 +368,7 @@ def run():
     retry(report)
     assert not warning.get_revealed() and win.style_id == "soft" and win.dirty
     assert win.active.get_subtitle().startswith("已应用")
-    engines = ["Qt 5/6 Widgets", "GTK 3", "GTK 4"]
-    if shutil.which("qml6"):
-        engines.append("Qt Quick 6")
+    engines = ["Qt 5/6 Widgets", "GTK 3", "GTK 4", *qml]
     for engine in engines:
         assert f"{engine}　已加载“海港 晨潮”" in win._theme_report.details, win._theme_report.details
     shot("repaired-narrow")
