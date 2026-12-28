@@ -14,7 +14,7 @@ from tools.visual.reading import add_frameworks, verify_qt_plugins
 from tools.visual.reading_layout import deviations, focus_ring, measure
 
 
-def sample(scale=1, row=44, gap=1, fill=0xc7e3e8, show_title=True, omit=""):
+def sample(scale=1, row=44, gap=1, fill=0xc7e3e8, show_title=True, omit="", title_color=0):
     image = cairo.ImageSurface(cairo.FORMAT_RGB24, 480 * scale, 384 * scale)
     ctx = cairo.Context(image)
     ctx.scale(scale, scale)
@@ -26,7 +26,7 @@ def sample(scale=1, row=44, gap=1, fill=0xc7e3e8, show_title=True, omit=""):
 
     box(0, 0, 480, 384, 0xfafafb)
     if show_title:
-        box(24, 28, 70, 15, 0)
+        box(24, 28, 70, 15, title_color)
     box(344, 28, 58, 15, 0)
     box(410, 22, 46, 26, 0x2190a4)
     box(433, 25, 20, 20, 0xffffff)
@@ -95,6 +95,7 @@ class ReadingTests(unittest.TestCase):
     def test_single_channel_threshold_and_missing_text(self):
         self.assertEqual(deviations(sample(), sample(2, fill=0xc7e4e8)), [])
         self.assertTrue(any("选区颜色" in msg for msg in deviations(sample(), sample(fill=0xc7e5e8))))
+        self.assertTrue(any("标题文字颜色" in msg for msg in deviations(sample(), sample(title_color=2))))
         with self.assertRaisesRegex(ValueError, "文字"):
             sample(show_title=False)
 
