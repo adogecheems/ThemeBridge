@@ -111,7 +111,7 @@ python3 -m unittest discover -s tests -p test_split_package.py -v
 
 在可注销的虚拟机中使用两个临时账号，分别验证全新环境和已有 Qt 配置。第二个账号在首次登录前准备 `~/.config/environment.d/80-existing.conf`，设置已有的 `QT_PLUGIN_PATH`、`QML_IMPORT_PATH`、`QT_STYLE_OVERRIDE` 和 `QT_QUICK_CONTROLS_STYLE`。可用带空格的目录和两段插件路径，原样式分别选 `Fusion` 和 `Basic`。保留文件副本，记录初始 GTK 主题与四个变量。
 
-1. 在项目根目录运行 `./bin/themebridge apply --style soft --accent pink --scheme default`。注销并等待该账号的旧会话和 systemd 用户管理器退出，再从 GDM 登录同一账号。用 `loginctl list-sessions` 和 `loginctl show-session <会话编号> -p Type` 核对会话编号已变，类型为 `wayland`。
+1. 在测试账号的 GNOME 设置中选择默认明暗模式和粉色强调色，再在项目根目录运行 `./bin/themebridge apply --style soft`。注销并等待该账号的旧会话和 systemd 用户管理器退出，再从 GDM 登录同一账号。用 `loginctl list-sessions` 和 `loginctl show-session <会话编号> -p Type` 核对会话编号已变，类型为 `wayland`。
 2. 从桌面新开的终端进入项目根目录，运行下列命令。保留登录时继承的环境，直接启动样例。`status` 和预览会自行设置插件路径，无法单独证明登录继承。
 
    ```sh

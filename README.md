@@ -48,7 +48,7 @@ python3 tools/build.py --check
 ./bin/themebridge preview qt6 --style soft --accent teal --scheme prefer-dark
 ```
 
-`preview` 支持 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`preview` 和 `apply` 默认沿用上次成功应用的变体。没有可用记录时使用“Adwaita 标准”。省略 `--accent` 或 `--scheme` 时沿用 GNOME 当前设置。
+`preview` 支持 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`preview` 和 `apply` 默认沿用上次成功应用的变体。没有可用记录时使用“Adwaita 标准”。`--accent` 和 `--scheme` 只在预览窗口内生效。
 
 ## 导入主题
 
@@ -67,7 +67,7 @@ python3 tools/build.py --check
 
 ## 应用和恢复
 
-选好变体后，点击**应用**并确认。管理器沿用当前系统配色，只影响当前用户。也可用命令行直接应用。
+选好变体后，点击**应用**并确认。主题沿用系统配色，只影响当前用户。也可用命令行直接应用。
 
 ```sh
 ./bin/themebridge apply --style standard
@@ -79,12 +79,10 @@ python3 tools/build.py --check
 
 ### 跟随系统配色
 
-在 GNOME 设置中调整明暗模式和强调色。主题库、GTK 和 Qt 应用都会跟随。固定配色主题只跟随明暗模式。以前关闭过 GTK 自动同步的用户，在管理器中重新应用一次即可恢复跟随。
+在 GNOME 设置中调整明暗模式和强调色，主题库、GTK 和 Qt 应用都会跟随。固定配色主题只跟随明暗模式。
 
 - 换用其他 GTK 主题后，GTK 暂停跟随，Qt 沿用上次应用的变体。重新应用即可切回。
 - 高对比度下暂停应用和跟随，仍可恢复桌面设置。
-
-命令行 `apply` 仍可用 `--accent` 和 `--scheme` 修改 GNOME 偏好。`--no-sync` 只关闭 GTK 的自动更新。要手动更新一次，运行 `./bin/themebridge sync`。
 
 ### 恢复桌面设置
 
@@ -94,7 +92,7 @@ python3 tools/build.py --check
 ./bin/themebridge restore
 ```
 
-恢复会将仍由 ThemeBridge 管理的设置还原到**首次应用前**，移除受管主题链接、生成的个人主题资源和登录配置。管理器、已导入的主题及手动更改都会保留。受管链接或文件有冲突时会提示并停止覆盖。
+恢复会将仍由 ThemeBridge 管理的 GTK 主题还原到**首次应用前**，移除受管主题链接、生成的个人主题资源和登录配置。系统配色、已导入的主题及手动更改都会保留。受管链接或文件有冲突时会提示并停止覆盖。
 
 **卸载软件或删除开发目录前，请先恢复或从新位置重新应用主题。** 开发版依赖当前项目的 `bin/themebridge` 和 `build/bundle/`。换目录或改用发行包时，先关闭原管理器。从新位置应用会保留原恢复记录，原程序已移除时也能运行 `restore`。
 
@@ -111,7 +109,7 @@ python3 tools/build.py --check
 
 **改用仅 Qt 的精简包**时，旧版有多个 GTK 入口的用户可以直接运行 `./bin/themebridge apply`。省略 `--style` 会沿用旧变体并撤下全部受管 GTK 入口。若旧版自动安装了程序副本，请先用原管理器恢复，或装上 GTK 适配器完成迁移。
 
-`migrate` 会保留当前选择、原有同步设置和最初的恢复记录。重复执行不会再次迁移。若受管链接、配置或个人主题有冲突，迁移会停止并保留现场。完成迁移后请重新登录，再用 `status` 核对。
+`migrate` 会保留当前选择和最初的恢复记录。重复执行不会再次迁移。若受管链接、配置或个人主题有冲突，迁移会停止并保留现场。完成迁移后请重新登录，再用 `status` 核对。
 
 ### 默认写入范围
 
@@ -127,7 +125,7 @@ python3 tools/build.py --check
 | `~/.config/environment.d/99-themebridge.conf` | Qt 样式键 `ThemeBridgeQt` 和插件搜索路径 |
 | `~/.config/autostart/themebridge-sync.desktop` | 登录后让 GTK 主题跟随系统配色 |
 | `~/.cache/themebridge/` | 锁文件和个人变体缓存 |
-| `org.gnome.desktop.interface` | 按需设置 `gtk-theme`、`accent-color` 和 `color-scheme` |
+| `org.gnome.desktop.interface` | 仅设置 `gtk-theme`，明暗模式和强调色只读 |
 
 GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 18 套资源。再次切回时优先复用缓存。若主题或引擎有变化，或缓存不完整，会重新生成资源。清理缓存不影响当前外观和恢复记录。
 

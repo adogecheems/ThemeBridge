@@ -27,7 +27,7 @@ def _qt_config(app):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         with os.fdopen(os.open(app.environment, flags), "rb") as stream:
             info = os.fstat(stream.fileno())
-            text = app.files(False, app.state()).get(app.environment)
+            text = app.files(app.state()).get(app.environment)
             if text is None:
                 return "未配置"
             expected = text.encode()

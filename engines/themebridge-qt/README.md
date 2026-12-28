@@ -42,7 +42,7 @@
 
 ## 设计与覆盖
 
-- 引擎读取 `$XDG_DATA_HOME/themebridge/.themebridge-integration.json` 中的 `selection`，监听文件及其父目录以处理原子替换。内置和个人变体均使用已应用的绘制参数快照，固定强调色优先于系统强调色。高对比度开启时使用系统无障碍配色。GTK 主题名、GTK 目录和同步开关不参与 Qt 变体选择。
+- 引擎读取 `$XDG_DATA_HOME/themebridge/.themebridge-integration.json` 中的 `selection`，监听文件及其父目录以处理原子替换。内置和个人变体均使用已应用的绘制参数快照，固定强调色优先于系统强调色。高对比度开启时使用系统无障碍配色。Qt 变体选择与 GTK 主题名和目录无关。
 - `controls.button.background` 可以按 `light` 或 `dark` 覆盖可用的普通文字按钮底色。Widgets 和 Quick 从该底色计算悬停和按下颜色。省略的模式沿用共享色板，主按钮、禁用按钮、切换按钮、工具按钮、纯图标按钮和输入框保留各自的绘制。Quick 中 `ThemeBridge.pushButton` 表示普通按钮底色，`ThemeBridge.button` 仍表示共享色板中的按钮色。
 - 提供 GNOME 的蓝、青、绿、黄、橙、红、粉、紫、灰蓝九种强调色，响应 `accent-color`、`color-scheme`、`enable-animations`、`icon-theme` 与高对比度设置。默认跟随当前桌面，缺少对应设置时使用浅色与蓝色。
 - 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。

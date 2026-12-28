@@ -221,10 +221,11 @@ class ThemeIntegrationTest(unittest.TestCase):
             return {p.parent.name: (p.stat().st_ino, p.stat().st_mtime_ns)
                     for p in (integration / "themes").glob("*/themebridge.json")}
 
+        setting("set", "color-scheme", "prefer-dark")
         for choice in (FIRST, None, SECOND):
             style = choice or FIRST
             args = ("--style", choice) if choice else ()
-            run(cli, "apply", *args, "--scheme", "prefer-dark")
+            run(cli, "apply", *args)
             current = f"ThemeBridge-{style}-pink-dark"
             self.assertEqual(setting("get", "gtk-theme"), repr(current))
             self.assertEqual(setting("get", "accent-color"), "'pink'")
@@ -265,6 +266,7 @@ class ThemeIntegrationTest(unittest.TestCase):
         self.assertEqual(launcher.read_bytes(), original)
         self.assertEqual(setting("get", "gtk-theme"), "'Original'")
         self.assertEqual(setting("get", "accent-color"), "'pink'")
+        self.assertEqual(setting("get", "color-scheme"), "'prefer-light'")
         self.assertFalse(list(links.iterdir()))
         self.assertTrue(saved.is_file())
         self.assertIn(FIRST, run(cli, "styles"))

@@ -270,7 +270,7 @@ def run():
     assert desktop.explicit() == initial | {"gtk-theme": "ThemeBridge-user-harbor-daybreak-pink"}
     check_entry()
     check_imports(applied=True)
-    assert win.store.autostart.is_file() and win.store.state()["auto"]
+    assert win.store.autostart.is_file()
     assert not list((win.store.data / "applications").glob("*.desktop"))
     wait_for(lambda: not win._checking)
     assert win.active.get_subtitle().startswith("已应用") and not win.theme_warning.get_revealed()
@@ -420,7 +420,7 @@ def run():
     wait_for(lambda: "ThemeBridge-pink" in win.gnome.get_subtitle())
     assert win.style_id == "standard" and not store.integrated
     desktop.write(initial)
-    store.apply("pink", style="enhanced", auto=False)
+    store.apply(style="enhanced")
     check_entry()
     record = store.state()
     del record["selection"]
@@ -439,9 +439,9 @@ def run():
     assert not win.dirty and desktop.current()["gtk-theme"] == "ThemeBridge-user-missing-one-pink"
     # 子进程发布新主题。内存后端不能跨进程共享，手动送达对应的设置变更。
     subprocess.run([ROOT / "bin/themebridge", "import", paper], check=True)
-    subprocess.run([ROOT / "bin/themebridge", "apply", "--style", "user-paper-reading",
-                    "--accent", "pink", "--no-sync"], check=True)
-    desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
+    desktop.write({"accent-color": None})
+    subprocess.run([ROOT / "bin/themebridge", "apply", "--style", "user-paper-reading"], check=True)
+    desktop.write({"gtk-theme": store.state()["last"]["gtk-theme"]})
     wait_for(lambda: win.style_id == "user-paper-reading")
     assert library.name == "纸墨" and not win.fixed and not win.dirty
     check_entry()
