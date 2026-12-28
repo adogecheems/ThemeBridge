@@ -21,9 +21,10 @@ class QtAdapterTests(unittest.TestCase):
         self.bundle = self.home / "新的 安装目录"
         self.targets = qt_adapter.targets("deploy")
         self.quick = REGISTRY["quick"]
+        self.kirigami = REGISTRY["kirigami"]
 
     def test_environment_is_per_target_and_keeps_parent_unchanged(self):
-        self.assertEqual([t.key for t in self.targets], ["qt5", "qt6", "quick"])
+        self.assertEqual([t.key for t in self.targets], ["qt5", "qt6", "quick", "kirigami"])
         self.assertEqual(self.targets, qt_adapter.targets("diagnose"))
         self.assertEqual(self.targets, qt_adapter.targets("preview"))
         self.assertFalse(qt_adapter.targets("generate"))
@@ -106,18 +107,19 @@ class QtAdapterTests(unittest.TestCase):
                 for path in files:
                     with self.subTest(target=target.key, missing=path.name):
                         path.unlink()
-                        with self.assertRaisesRegex(RuntimeError, "预览文件不完整"):
+                        optional = path == self.bundle / KIRIGAMI_PLUGIN
+                        with self.assertRaisesRegex(RuntimeError, "未安装" if optional else "预览文件不完整"):
                             qt_adapter.preview_command(self.bundle, target)
                         check = qt_adapter.diagnose(self.bundle, target, {}, None, probe, str)
-                        self.assertTrue(check.has_problem)
-                        self.assertIn(str(path.relative_to(self.bundle)), check.details)
+                        self.assertEqual(check.has_problem, not optional)
+                        self.assertIn("未安装可选插件" if optional else str(path.relative_to(self.bundle)), check.details)
                         path.write_text("plugin")
         probe.assert_not_called()
 
     def test_kirigami_missing_broken_or_fallback_is_independent_of_quick(self):
         probe = Mock()
         def check():
-            return qt_adapter.diagnose_kirigami(self.bundle, {}, "soft", probe, str)
+            return qt_adapter.diagnose(self.bundle, self.kirigami, {}, "soft", probe, str)
 
         plugin = self.bundle / KIRIGAMI_PLUGIN
         plugin.parent.mkdir(parents=True)
@@ -126,6 +128,9 @@ class QtAdapterTests(unittest.TestCase):
         self.assertTrue(check().has_problem)
         probe.assert_not_called()
         plugin.write_bytes(b"test")
+        for path in self.quick.paths(self.bundle, ""):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"test")
         with patch("shutil.which", return_value=None):
             self.assertIn("未找到 qml6", check().details)
         with patch("shutil.which", return_value="qml6"):
@@ -150,11 +155,11 @@ class QtAdapterTests(unittest.TestCase):
             return diagnostics._probe(command, child, **kwargs)
 
         bundle = diagnostics.BUNDLE
-        normal = qt_adapter.diagnose_kirigami(bundle, env, None, diagnostics._probe, str)
+        normal = qt_adapter.diagnose(bundle, self.kirigami, env, None, diagnostics._probe, str)
         self.assertIn("尚未应用主题", normal.details)
         quick = qt_adapter.diagnose(bundle, self.quick, env, None, without_platform, str)
         self.assertIn("尚未应用主题", quick.details)
-        fallback = qt_adapter.diagnose_kirigami(bundle, env, None, without_platform, str)
+        fallback = qt_adapter.diagnose(bundle, self.kirigami, env, None, without_platform, str)
         self.assertTrue(fallback.has_problem)
         self.assertIn("回退到 Kirigami", fallback.details)
 

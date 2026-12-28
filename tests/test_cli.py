@@ -12,7 +12,7 @@ import time
 import unittest
 
 from themebridge import APP_ID
-from themebridge.engines import QT_PLUGINS
+from themebridge.engines import QT_PLUGINS, available_frameworks
 from tools.stage_package import stage_package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -249,7 +249,7 @@ Gio.Settings.sync()
                  bundle / "themes/ThemeBridge-standard-pink-dark/gtk-3.0/gtk.css",
                  bundle / "themes/ThemeBridge-pink-dark/gtk-3.0/gtk.css",
                  bundle / "themes/ThemeBridge-soft-green/gtk-4.0/gtk.css",
-                 *(bundle / plugin for plugin in QT_PLUGINS.values())]
+                 *(bundle / QT_PLUGINS[key] for key in available_frameworks(bundle) if key in QT_PLUGINS)]
         if launcher:
             files.append(launcher)
 

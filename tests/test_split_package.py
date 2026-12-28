@@ -88,7 +88,20 @@ class SplitPackageTests(unittest.TestCase):
                 stage_package.stage_package(self.work / "invalid", bad)
 
     def test_optional_kirigami_does_not_gate_qt(self):
+        def frameworks():
+            return json.loads(self.command(self.cli, "frameworks", "--json"))
+
+        options = self.command(self.cli, "capabilities", "--framework", "kirigami",
+                               "--effect", "card.radius", "--effect", "unknown", "--json")
+        targets = json.loads(options)["frameworks"]
+        self.assertEqual(list(targets), ["kirigami"])
+        self.assertEqual(targets["kirigami"]["unsupportedEffects"], {"unknown": "unsupported-effect"})
         self.install("qt")
+        qt = frameworks()
+        self.assertEqual(qt["quick"]["status"], "ready")
+        self.assertEqual(qt["kirigami"]["status"], "absent")
+        self.assertEqual(qt["kirigami"]["actions"], [])
+        self.assertIn("未安装", self.command(self.cli, "preview", "kirigami", fail=True))
         self.command(self.cli, "apply", "--style", "soft")
         self.check_active("qt")
         original = self.login.read_bytes()
@@ -97,12 +110,23 @@ class SplitPackageTests(unittest.TestCase):
         if shutil.which("qml6"):
             self.assertIn("Qt Quick 6　已加载“Adwaita 柔和”", report)
         if (build.TARGET / KIRIGAMI_PLUGIN).exists():
+            package = Path("usr/lib/themebridge")
             self.assertEqual(set(inventory(self.root / "kirigami")),
-                             {Path("usr/lib/themebridge") / KIRIGAMI_PLUGIN})
+                             {package / KIRIGAMI_PLUGIN, package / "themebridge/samples/ReadingKirigami.qml"})
             self.install("kirigami")
+            info = frameworks()["kirigami"]
+            self.assertEqual(info["status"], "ready")
+            self.assertIn("preview", info["actions"])
             if shutil.which("qml6"):
-                self.assertIn("Kirigami　已加载“Adwaita 柔和”", self.command(self.cli, "status"))
+                report = self.command(self.cli, "status")
+                self.assertEqual(report.count("Kirigami　已加载“Adwaita 柔和”"), 1)
+            (self.prefix / package / KIRIGAMI_PLUGIN).write_bytes(b"")
+            damaged = frameworks()
+            self.assertEqual(damaged["kirigami"]["status"], "missing")
+            self.assertEqual(damaged["quick"], qt["quick"])
+            self.assertIn("Kirigami　平台插件文件损坏", self.command(self.cli, "status"))
             self.remove("kirigami")
+            self.assertEqual(frameworks(), qt)
         self.command(self.cli, "apply", "--style", "enhanced")
         self.assertEqual(self.login.read_bytes(), original)
         self.command(self.cli, "restore")
