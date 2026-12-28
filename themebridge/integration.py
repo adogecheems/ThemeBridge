@@ -152,8 +152,8 @@ def stage_themes(active, incoming, backup, rollback):
         if incoming.exists():
             move(incoming, active, rollback)
         return None
-    backup.mkdir()
-    previous = backup / "themes"
+    backup.mkdir(exist_ok=True)
+    previous = backup / active.name
     if not incoming.exists():
         return lambda: move(active, previous, rollback)
 
@@ -346,11 +346,11 @@ class DesktopIntegration:
             check_link(path, source)
         return links
 
-    def _switch(self, changes, links, values, rollback, *, current=None):
+    def _switch(self, changes, links, values, rollback, new, *, current=None):
         for path, source, target in links:
             if target is not None:
                 change_link(path, source, target, rollback)
-                gtk_adapter.check_entry(self.data, path.name)
+                gtk_adapter.check_entry(self.data, path.name, new)
         if current and not current({}):
             return False
         self._write_preferences(changes, values, rollback)
@@ -360,7 +360,7 @@ class DesktopIntegration:
         for path, source, target in links:
             if target is not None:
                 check_link(path, target)
-                gtk_adapter.check_entry(self.data, path.name)
+                gtk_adapter.check_entry(self.data, path.name, new)
         for path, source, target in links:
             if target is None:
                 change_link(path, source, target, rollback)
@@ -388,7 +388,7 @@ class DesktopIntegration:
             raise RuntimeError("桌面恢复记录已改变，已停止操作")
         change_file(self.marker, previous, json.dumps(new, indent=2), rollback)
 
-    def deploy(self, old, new, changes, links, values, *, stage=None):
+    def deploy(self, old, new, changes, links, values, *, stage=None, current=None):
         """在同一把锁内切换资源、入口和设置。最后才原子发布已应用的选择。"""
         with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-backup-") as tmp:
             backup = Path(tmp) / "previous"
@@ -401,11 +401,16 @@ class DesktopIntegration:
                 if not old or legacy:
                     self.runtime.mkdir(mode=0o700)
                     rollback.callback(remove_empty, self.runtime)
-                retire = None
+                retirements = []
                 if stage is not None:
-                    retire = stage_themes(self.runtime / "themes", stage / "themes", backup, rollback)
-                self._switch(changes, links, values, rollback)
-                if retire:
+                    # 同步只轮换入口文件，始终保留整套个人配色。
+                    for part in (("gtk",) if current else ("themes", "gtk")):
+                        retire = stage_themes(self.runtime / part, stage / part, backup, rollback)
+                        if retire:
+                            retirements.append(retire)
+                if not self._switch(changes, links, values, rollback, new, current=current):
+                    return False
+                for retire in retirements:
                     retire()
                 if new is None:
                     if self.state() != old:
@@ -413,14 +418,18 @@ class DesktopIntegration:
                     move(self.runtime, backup, rollback)
                 if backup.exists():
                     # 资源生成或设置写入期间也可能发生手改，清理前再核对一次。
-                    check_resources(backup, old["files"], LEGACY_MARKER if legacy else MARKER)
+                    previous = old["files"]
+                    if current:
+                        previous = {k: v for k, v in previous.items() if k.startswith("gtk/")}
+                    check_resources(backup, previous, LEGACY_MARKER if legacy else MARKER)
                 if new is not None:
                     if stage is not None:
                         check_resources(self.runtime, new["files"])
                     self._publish(None if legacy else old, new, rollback)
                 rollback.pop_all()
-            if old and not legacy and backup.exists():
+            if old and not legacy and (backup / "themes").is_dir():
                 theme_cache.put(backup, old.get("resources"))
+            return True
 
     def _configure(self, old, style, auto, values, *, extra_changes=()):
         validate(BUNDLE, style)
@@ -433,6 +442,7 @@ class DesktopIntegration:
                     last=last, auto=auto,
                     css_existed=old["css_existed"] if old else False, block=gtk.block,
                     style=style, selection=CATALOG.selection(style), themes=list(gtk.themes))
+        gtk_adapter.plan_entry(data)
         changes, links = self.plan(old, data)
         changes.extend(extra_changes)
         key = None
@@ -453,6 +463,9 @@ class DesktopIntegration:
             stage = Path(tmp) / "integration"
             stage.mkdir()
             data["files"] = {}
+            if data.get("gtk_entry"):
+                gtk_adapter.prepare_entry(stage, data)
+                data["files"] = manifest(stage)
             if key:
                 cached = theme_cache.take(key, stage)
                 if cached is not None:
@@ -559,12 +572,13 @@ class DesktopIntegration:
         if not pending:
             return False
         new = pending.updated(old, self.runtime, catalog, read)
+        gtk_adapter.plan_entry(new)
         links = self._links(old, new)
         # 配色未变时也修复旧的独立引擎导入。
         change = self._css_change(old, new)
         values = {"gtk-theme": pending.target} if name != pending.target else {}
         if not values and new == old and change[1] == change[2]:
-            gtk_adapter.check_entry(self.data, name)
+            gtk_adapter.check_entry(self.data, name, new)
             return False
         if gtk_adapter.personal(pending.target) and values:
             # 只核对即将公开的配色。不能把被替换的私有文件作为新入口。
@@ -575,8 +589,18 @@ class DesktopIntegration:
             if (folder.parent.is_symlink() or not expected
                     or theme_cache.file_manifest(folder) != expected):
                 raise RuntimeError("个人主题资源存在本地修改，已暂停同步")
+        if new != old and (old.get("gtk_entry") or new.get("gtk_entry")):
+            with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-entry-") as tmp:
+                stage = Path(tmp)
+                if new.get("gtk_entry"):
+                    gtk_adapter.prepare_entry(stage, new)
+                new["files"] = {k: v for k, v in old["files"].items()
+                                if not k.startswith("gtk/")} | manifest(stage)
+                if not self.deploy(old, new, [change], links, values, stage=stage, current=current):
+                    return None
+                return True
         with ExitStack() as rollback:
-            if not self._switch([change], links, values, rollback, current=current):
+            if not self._switch([change], links, values, rollback, new, current=current):
                 return None
             if new != old:
                 self._publish(old, new, rollback)

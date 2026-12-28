@@ -964,8 +964,8 @@ else:
         expected = self.app.state()
         check = self.integration.gtk_adapter.check_entry
         for preference in ("contrast", "autostart"):
-            def interrupt(data, name):
-                check(data, name)
+            def interrupt(data, name, state):
+                check(data, name, state)
                 if preference == "contrast":
                     self.desktop.a11y.set_boolean("high-contrast", True)
                 else:

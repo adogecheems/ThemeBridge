@@ -11,6 +11,7 @@ import tempfile
 from .capabilities import drawing_style
 from .engines import REGISTRY, plan, present
 from .gtk_imports import update_standalone_imports
+from .gtk_resources import SHARED
 from .rules import ACCENTS, validate_profile
 
 
@@ -147,18 +148,58 @@ def deployment(bundle, runtime, catalog, builtins, style, current):
     return Deployment((current,), colors, overlay_block(overlay_path(bundle, runtime, catalog, style)))
 
 
+def plan_entry(state):
+    """共享样式的用户入口使用程序的稳定路径，旧部署仍按原清单核对。"""
+    name, = state["themes"]
+    if not personal(name) and (Path(state["bundle"]) / SHARED).is_dir():
+        state["gtk_entry"] = True
+    else:
+        state.pop("gtk_entry", None)
+
+
+def entry_path(state, runtime, theme):
+    if state.get("gtk_entry"):
+        return runtime / "gtk" / theme
+    return theme_path(Path(state["bundle"]), runtime, theme)
+
+
+def entry_sheets(bundle, name):
+    # 读取第一层导入后，整个依赖树都从程序目录解析，切换不会打断旧进程。
+    for version in ("gtk-3.0", "gtk-4.0"):
+        for sheet in ("gtk.css", "gtk-dark.css"):
+            relative = Path(version) / sheet
+            uri = (bundle / "themes" / name / relative).as_uri()
+            yield relative, f'@import url("{uri}");\n'
+
+
+def prepare_entry(stage, state):
+    name, = state["themes"]
+    folder = entry_path(state, stage, name)
+    for relative, content in entry_sheets(Path(state["bundle"]), name):
+        path = folder / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
 def links(data, runtime, old, new):
     """列出全部待核对入口，包含目标不变但可能被用户改过的链接。"""
     before = set(old["themes"]) if old else set()
     after = set(new["themes"]) if new else set()
     for theme in sorted(before | after):
-        source = theme_path(Path(old["bundle"]), runtime, theme) if theme in before else None
-        target = theme_path(Path(new["bundle"]), runtime, theme) if theme in after else None
+        source = entry_path(old, runtime, theme) if theme in before else None
+        target = entry_path(new, runtime, theme) if theme in after else None
         yield data / "themes" / theme, source, target
 
 
-def check_entry(data, name):
+def check_entry(data, name, state=None):
     """沿实际的公开入口检查两个 GTK 版本的样式文件。"""
+    if state and state.get("gtk_entry"):
+        bundle = Path(state["bundle"])
+        for relative, content in entry_sheets(bundle, name):
+            path = data / "themes" / name / relative
+            if path.is_symlink() or not path.is_file() or path.read_text() != content:
+                raise RuntimeError(f"GTK 入口已有本地修改，已保留 {path}")
+        data = bundle
     paths = {path for item in targets("refresh") for path in item.paths(data, name)}
     if not paths or not all(present(path) for path in paths):
         raise RuntimeError("主题文件不完整，已停止切换")
@@ -209,8 +250,11 @@ def diagnostic_command(target, theme, data, source):
     if target.require("diagnose") != "gtk" or target.key not in ("gtk3", "gtk4"):
         raise RuntimeError(f"不支持 GTK 样式表诊断：{target.name}")
     folder = data / "themes" / theme
-    if folder.is_symlink() and folder.readlink() != theme_path(source, data / "themebridge", theme):
-        return None
     sheet = target.paths(data, theme)[0]
+    if folder.is_symlink() and folder.readlink() != theme_path(source, data / "themebridge", theme):
+        if personal(theme) or folder.readlink() != data / "themebridge/gtk" / theme:
+            return None
+        # 与原始主题核对，不能拿被改写的公开入口和自身对照。
+        sheet = target.paths(source, theme)[0]
     probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
     return [sys.executable, probe, target.key[-1], theme, sheet]

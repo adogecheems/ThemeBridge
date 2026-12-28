@@ -435,5 +435,14 @@ def render_gtk(source: Path, target: Path, dark: bool, profile: dict):
             shutil.copytree(source / subdir, target / subdir)
     (target / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
     for filename in ("gtk.css", "gtk-dark.css"):
+        if shared:
+            # GTK 4 的局部导入也不能依赖即将撤下的公开名称。
+            sheet4 = target / "gtk-4.0" / filename
+            css = sheet4.read_text()
+            for local in ("libadwaita.css", "libadwaita-tweaks.css", "accent-widgets.css",
+                          "tokens.css", *OVERLAY_TEMPLATES):
+                pattern = rf"""@import url\(["']{re.escape(local)}["']\);"""
+                css = re.sub(pattern, lambda _: (sheet4.parent / local).read_text(), css)
+            sheet4.write_text(css)
         sheet = target / "gtk-3.0" / filename
         sheet.write_text(render_gtk3(sheet.read_text(), profile, dark or filename == "gtk-dark.css"))
