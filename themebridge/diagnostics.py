@@ -6,14 +6,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 from gi.repository import GLib
 
+from . import gtk_adapter
 from .core import BUNDLE, CATALOG, STYLES, xdg
-from .engines import QT_STYLE
-from .integration import MARKER, overlay_block, overlay_path, read, read_state, source_bundle, theme_path
+from .engines import QT_STYLE, REGISTRY
+from .integration import MARKER, read, read_state, source_bundle
 from .rules import field_path, valid_id
 
 QT_REASONS = {
@@ -100,18 +100,14 @@ def _qt(name, env, version):
 
 
 def _gtk(version, name, request, data, env, source=None):
-    folder = data / "themes" / name
     try:
-        if folder.is_symlink():
-            if source is None:
-                source = source_bundle(data)
-            if folder.readlink() != theme_path(source, data / "themebridge", name):
-                return ThemeCheck("主题链接指向其他目录，无法确认实际主题", has_problem=True)
+        target = REGISTRY[f"gtk{version}"]
+        command = gtk_adapter.diagnostic_command(target, name, data, source or source_bundle(data))
+        if command is None:
+            return ThemeCheck("主题链接指向其他目录，无法确认实际主题", has_problem=True)
     except (OSError, ValueError, RuntimeError):
         return ThemeCheck("无法读取主题链接")
-    sheet = folder / f"gtk-{version}.0/gtk.css"
-    probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
-    result = _probe([sys.executable, probe, version, name, sheet], env)
+    result = _probe(command, env)
     if result == "ok":
         return ThemeCheck(f"已加载“{request}”")
     if result in GTK_PROBLEMS:
@@ -126,12 +122,12 @@ def _user_import(style, data, source):
     runtime = data / "themebridge"
     if source is None or not (runtime / MARKER).is_file():
         return None
-    sheet = overlay_path(source, runtime, CATALOG, style)
-    css = xdg("XDG_CONFIG_HOME", ".config") / "gtk-4.0/gtk.css"
+    sheet = gtk_adapter.overlay_path(source, runtime, CATALOG, style)
+    css = gtk_adapter.css_path(xdg("XDG_CONFIG_HOME", ".config"))
     try:
         if not sheet.is_file() or not sheet.stat().st_size:
             return ThemeCheck("缺少当前变体的增强样式，请检查主题文件", has_problem=True)
-        if (read(css) or "").count(overlay_block(sheet)) != 1:
+        if (read(css) or "").count(gtk_adapter.overlay_block(sheet)) != 1:
             return ThemeCheck("用户样式与当前变体不匹配，请检查 gtk-4.0/gtk.css 中的主题导入", has_problem=True)
     except (OSError, RuntimeError, ValueError):
         return ThemeCheck("无法读取用户样式")
@@ -174,8 +170,8 @@ def check_theme(current, high_contrast):
             qt = [pool.submit(_qt, qt_request, env, key) for key in ("qt5", "qt6")]
             gtk = {}
             if check_loading:
-                for version in ("3", "4"):
-                    gtk[version] = pool.submit(_gtk, version, name, request, data, env, source)
+                for version, target in gtk_adapter.diagnostics().items():
+                    gtk[target.name] = pool.submit(_gtk, version, name, request, data, env, source)
             qt5, qt6 = map(_report, qt)
             if qt5 == qt6:
                 reports = {"Qt 5/6 Widgets": qt6}
@@ -186,8 +182,8 @@ def check_theme(current, high_contrast):
             elif not entry:
                 reports["GTK"] = ThemeCheck("主题不在当前目录中，无法确认")
             else:
-                for version, task in gtk.items():
-                    reports[f"GTK {version}"] = _report(task)
+                for title, task in gtk.items():
+                    reports[title] = _report(task)
                 overlay = _user_import(entry[0], data, source)
                 if overlay:
                     reports["GTK 4 和 libadwaita"] = overlay

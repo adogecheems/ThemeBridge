@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GTK 资源、预览和桌面计划。仅在专用暂存目录生成文件，桌面变更由共享事务执行。"""
+from dataclasses import dataclass
+from itertools import product
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+from .capabilities import drawing_style
+from .engines import REGISTRY, plan, present
+from .gtk_imports import update_standalone_imports
+from .rules import ACCENTS, validate_profile
+
+
+def targets(action):
+    return tuple(REGISTRY[key] for key in plan(action).get("gtk", ()))
+
+
+def name(style, accent, dark):
+    # 染色沿用早期的名称，调整默认变体时保留原有入口。
+    prefix = "" if style == "enhanced" else f"{style}-"
+    return f"ThemeBridge-{prefix}{accent}" + ("-dark" if dark else "")
+
+
+def index(styles):
+    return {name(*entry): entry for entry in product(styles, ACCENTS, (False, True))}
+
+
+def valid_name(value):
+    return isinstance(value, str) and re.fullmatch("ThemeBridge-[a-z0-9-]+", value) is not None
+
+
+def personal(value):
+    return value.startswith("ThemeBridge-user-")
+
+
+def template(bundle, catalog, builtins, accent, dark, style):
+    if style not in builtins.styles and style in catalog.styles:
+        drawing = drawing_style(catalog.profiles[style])
+        style = next((key for key, candidate in builtins.profiles.items()
+                      if candidate.get("drawingStyle") == drawing), builtins.default)
+    return bundle / "themes" / catalog.theme_name(accent, dark, style)
+
+
+def generate(bundle, root, catalog, builtins, accent, dark, style, *, overlay_only=False):
+    """预览、缩略图和部署共用模板。缩略图只需 libadwaita 叠加样式。"""
+    available = targets("generate")
+    if not available or (overlay_only and REGISTRY.get("libadwaita") not in available):
+        raise RuntimeError("当前 GTK 适配器不支持生成所需样式")
+    folder_name = catalog.theme_name(accent, dark, style)
+    if style in builtins.styles:
+        return bundle / "themes" / folder_name
+    from .custom_gtk import render_gtk, render_overlay
+    profile = catalog.profiles[style]
+    validate_profile(profile, style)
+    target = root / ("overlays" if overlay_only else "themes") / folder_name
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            folder = Path(tmp) / folder_name
+            folder.mkdir()
+            source = template(bundle, catalog, builtins, accent, dark, style)
+            if overlay_only:
+                render_overlay(source, folder, profile)
+            else:
+                render_gtk(source, folder, dark, profile)
+                (folder / "themebridge.json").write_text(json.dumps(profile))
+            folder.rename(target)
+    return target
+
+
+def preview_command(target, samples):
+    import gi
+
+    if target.require("preview") != "gtk" or target.preview not in ("gtk3", "gtk4"):
+        raise RuntimeError(f"没有可用的 GTK 预览程序：{target.name}")
+    version = target.preview[-1]
+    if version + ".0" not in gi.Repository.get_default().enumerate_versions("Gtk"):
+        raise RuntimeError(f"找不到 GTK {version} 的 Python 绑定。")
+    return [sys.executable, samples / "reading.py", version]
+
+
+def preview_environment(target, theme, dark, contrast):
+    if contrast:
+        system = "HighContrastInverse" if dark else "HighContrast"
+        theme = system if target.preview == "gtk3" else "Default"
+    return {"GTK_THEME": theme}
+
+
+def thumbnail_available(folder):
+    return all(present(folder / "gtk-4.0" / file) for file in ("accent-widgets.css", "tokens.css"))
+
+
+def css_path(config):
+    return config / "gtk-4.0/gtk.css"
+
+
+def theme_path(bundle, runtime, theme):
+    return (runtime if personal(theme) else bundle) / "themes" / theme
+
+
+def overlay_path(bundle, runtime, catalog, style):
+    # 增强样式直接响应 GNOME 偏好，同一变体共用入口。
+    family = catalog.theme_name("blue", False, style)
+    return theme_path(bundle, runtime, family) / "gtk-4.0/accent-widgets.css"
+
+
+def overlay_block(path):
+    return f'/* ThemeBridge begin */\n@import url("{path.as_uri()}");\n/* ThemeBridge end */\n'
+
+
+def stylesheet(current, css, data, old, new):
+    """保留用户样式，只替换已核对的受管导入。恢复时区分空文件与缺失文件。"""
+    block = new["block"] if new else ""
+    if old:
+        previous = old["block"]
+        if not previous or (current or "").count(previous) != 1:
+            raise RuntimeError(f"主题导入规则已被手动修改，已保留 {css}")
+        updated = current.replace(previous, block, 1)
+    else:
+        if "/* ThemeBridge begin */" in (current or ""):
+            raise RuntimeError(f"发现已存在的主题导入规则，请检查 {css}")
+        updated = block + (current or "")
+    updated = update_standalone_imports(updated, css, data, restore=new is None)
+    if not new and not updated and not old["css_existed"]:
+        return None
+    return updated
+
+
+@dataclass(frozen=True)
+class Deployment:
+    themes: tuple[str, ...]
+    colors: tuple[tuple[str, bool], ...]
+    block: str
+
+
+def deployment(bundle, runtime, catalog, builtins, style):
+    """公开入口与私有配色分别规划。只为本次选择的个人变体生成资源。"""
+    if not targets("deploy"):
+        raise RuntimeError("GTK 适配器不支持桌面集成")
+    colors = () if style in builtins.styles else tuple(product(ACCENTS, (False, True)))
+    themes = builtins.themes + tuple(catalog.theme_name(accent, dark, style) for accent, dark in colors)
+    return Deployment(themes, colors, overlay_block(overlay_path(bundle, runtime, catalog, style)))
+
+
+def links(data, runtime, old, new):
+    """列出全部待核对入口，包含目标不变但可能被用户改过的链接。"""
+    before = set(old["themes"]) if old else set()
+    after = set(new["themes"]) if new else set()
+    for theme in sorted(before | after):
+        source = theme_path(Path(old["bundle"]), runtime, theme) if theme in before else None
+        target = theme_path(Path(new["bundle"]), runtime, theme) if theme in after else None
+        yield data / "themes" / theme, source, target
+
+
+@dataclass(frozen=True)
+class Refresh:
+    style: str
+    current: str
+    target: str
+
+    def entries(self, data, runtime, bundle):
+        for theme in dict.fromkeys((self.current, self.target)):
+            yield data / "themes" / theme, theme_path(bundle, runtime, theme)
+
+    def updated(self, old, data, runtime, catalog, read):
+        # 核心先确认入口仍归本程序管理，再跟随链接读取样式和变体快照。
+        paths = [item.paths(data, self.target)[0] for item in targets("refresh")]
+        if not paths or not all(present(path) for path in paths):
+            raise RuntimeError("主题文件不完整，暂停同步")
+        new = dict(old, last=old["last"] | {"gtk-theme": self.target})
+        if self.style != old["style"] or "selection" not in old:
+            sheet = overlay_path(Path(old["bundle"]), runtime, catalog, self.style)
+            if not present(sheet):
+                raise RuntimeError("主题文件不完整，暂停同步")
+            selection = catalog.selection(self.style)
+            if personal(self.target):
+                profile = read(data / "themes" / self.target / "themebridge.json")
+                if not profile or json.loads(profile) != selection["profile"]:
+                    raise RuntimeError("个人主题已更改或不可用，请重新应用")
+            new.update(style=self.style, selection=selection, block=overlay_block(sheet))
+        return new
+
+
+def refresh(old, current, catalog, style):
+    """外部改用非受管主题时暂停。旧版多入口仅接受用户显式切换的受管变体。"""
+    theme = current["gtk-theme"]
+    if theme not in old["themes"] or not targets("refresh"):
+        return None
+    if theme != old["last"]["gtk-theme"]:
+        entry = catalog.identify(theme)
+        style = entry[0] if entry else None
+    if not style:
+        return None
+    target = catalog.theme_name(current["accent-color"], current["color-scheme"] == "prefer-dark", style)
+    if target not in old["themes"]:
+        return None
+    return Refresh(style, theme, target)
+
+
+def diagnostics():
+    # libadwaita 使用统一的用户样式导入，普通 GTK 通过具名入口加载。
+    return {item.key[-1]: item for item in targets("diagnose") if item.key in ("gtk3", "gtk4")}
+
+
+def diagnostic_command(target, theme, data, source):
+    """独立进程按名称加载主题，再与注册的样式入口核对。"""
+    if target.require("diagnose") != "gtk" or target.key not in ("gtk3", "gtk4"):
+        raise RuntimeError(f"不支持 GTK 样式表诊断：{target.name}")
+    folder = data / "themes" / theme
+    if folder.is_symlink() and folder.readlink() != theme_path(source, data / "themebridge", theme):
+        return None
+    sheet = target.paths(data, theme)[0]
+    probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
+    return [sys.executable, probe, target.key[-1], theme, sheet]

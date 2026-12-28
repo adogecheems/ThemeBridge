@@ -49,6 +49,10 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 
 ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets 和 Qt 6 Quick 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
 
+[GTK 适配器](../themebridge/gtk_adapter.py)负责主题命名、模板选择、预览程序和样式表诊断。GTK 3 和普通 GTK 4 在隔离进程中按主题名加载，再与注册的样式入口比对。libadwaita 使用管理器窗口，缩略图只生成所需的叠加样式。标准变体保留原生绘制。
+
+应用时，GTK 适配器分别列出对外公开的主题名和待生成的私有配色，在暂存目录中生成个人主题。适配器计算每个链接的旧目标和新目标，目标不变时也要核对归属。同步时先判断当前主题是否受管，再选择目标配色。共享核心在锁内核对链接、写入设置、发布记录，遇到失败时回滚。
+
 ## 软件安装与桌面集成
 
 [发行包暂存工具](../tools/stage_package.py)把运行程序、引擎与内置资源放入 `/usr/lib/themebridge/`，另提供命令行链接、图标和一个系统菜单入口。安装、升级和卸载由包管理器负责。开发版以源码目录为程序根目录，使用 `build/bundle/` 中的引擎和主题。两种来源都直接运行各自的 `bin/themebridge`，包括自动同步进程。

@@ -75,7 +75,7 @@ def source_key(bundle, profile):
             source = gtk_template(bundle, accent, dark, profile["style"])
             templates[source.name] = file_manifest(source, source=True)
     renderer = {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                for name in ("core.py", "custom_gtk.py", "visual.py", "capabilities.py", "catalog.py")}
+                for name in ("core.py", "gtk_adapter.py", "custom_gtk.py", "visual.py", "capabilities.py", "catalog.py")}
     return _digest([profile, TOKENS, templates, renderer, file_manifest(bundle / "qt", source=True)])
 
 

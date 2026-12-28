@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One source of GNOME preferences for the CLI, desktop app and sync process."""
 from dataclasses import dataclass
-import json
 import os
 from pathlib import Path
-import tempfile
 
 from gi.repository import Gio, GLib
 
-from .capabilities import drawing_style
+from . import gtk_adapter
 from .catalog import IMPORT_MARKER, load_catalog
 from .engines import REGISTRY, artifacts, present
 from .packages import load_themes, save_theme
@@ -76,36 +74,11 @@ def check_engine(bundle, style):
 
 
 def gtk_template(bundle, accent, dark, style):
-    if is_imported(style):
-        profile = CATALOG.profiles[style]
-        drawing = drawing_style(profile)
-        style = next((key for key, candidate in BUILTINS.profiles.items()
-                      if candidate.get("drawingStyle") == drawing), BUILTINS.default)
-    return bundle / "themes" / theme_name(accent, dark, style)
+    return gtk_adapter.template(bundle, CATALOG, BUILTINS, accent, dark, style)
 
 
 def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
-    """Resolve a built-in or generate a user theme inside a private staging tree."""
-    name = theme_name(accent, dark, style)
-    if not is_imported(style):
-        return bundle / "themes" / name
-    profile = CATALOG.profiles[style]
-    validate_profile(profile, style)
-    from .custom_gtk import render_gtk, render_overlay
-    target = root / ("overlays" if overlay_only else "themes") / name
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
-            folder = Path(tmp) / name
-            folder.mkdir()
-            source = gtk_template(bundle, accent, dark, style)
-            if overlay_only:
-                render_overlay(source, folder, profile)
-            else:
-                render_gtk(source, folder, dark, profile)
-                (folder / "themebridge.json").write_text(json.dumps(profile))
-            folder.rename(target)
-    return target
+    return gtk_adapter.generate(bundle, root, CATALOG, BUILTINS, accent, dark, style, overlay_only=overlay_only)
 
 
 def applied_style(state, current, *, catalog=CATALOG):

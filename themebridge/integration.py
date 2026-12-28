@@ -5,16 +5,14 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import re
 import stat
 import tempfile
 from contextlib import contextmanager, ExitStack
 
-from . import theme_cache
-from .core import (ROOT, BUNDLE, BUILTINS, THEMES, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
-                   applied_style, is_imported, theme_folder, theme_name, validate, xdg)
+from . import gtk_adapter, theme_cache
+from .core import (ROOT, BUNDLE, BUILTINS, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
+                   applied_style, theme_folder, theme_name, validate, xdg)
 from .engines import QT_STYLE
-from .gtk_imports import update_standalone_imports
 from .packages import load_themes
 
 MARKER = ".themebridge-integration.json"
@@ -145,21 +143,6 @@ def retain_on_conflict(folder, data):
         raise RuntimeError(f"撤回时发现本地改动，已保留文件至 {saved}")
 
 
-def theme_path(bundle, runtime, name):
-    base = runtime if name.startswith("ThemeBridge-user-") else bundle
-    return base / "themes" / name
-
-
-def overlay_path(bundle, runtime, catalog, style):
-    # 增强样式实时读取 GNOME 配色，同一变体共用一个入口。
-    family = catalog.theme_name("blue", False, style)
-    return theme_path(bundle, runtime, family) / "gtk-4.0/accent-widgets.css"
-
-
-def overlay_block(path):
-    return f'/* ThemeBridge begin */\n@import url("{path.as_uri()}");\n/* ThemeBridge end */\n'
-
-
 def check_restore_data(state, config):
     if state.get("config") != str(config):
         raise RuntimeError("用户配置路径不匹配，已停止操作")
@@ -196,8 +179,7 @@ def read_state(runtime, config):
         raise RuntimeError("桌面集成记录版本不匹配，请先用原管理器恢复桌面集成。")
     check_restore_data(state, config)
     if (not isinstance(state.get("themes"), list)
-            or not all(isinstance(name, str) and re.fullmatch("ThemeBridge-[a-z0-9-]+", name)
-                       for name in state["themes"])
+            or not all(gtk_adapter.valid_name(name) for name in state["themes"])
             or not all(isinstance(state.get(k), str) and Path(state[k]).is_absolute()
                        for k in ("bundle", "root"))):
         raise RuntimeError("桌面集成记录中的主题或路径无效，已停止操作")
@@ -219,7 +201,7 @@ class DesktopIntegration:
         self.config = xdg("XDG_CONFIG_HOME", ".config")
         self.runtime = self.data / "themebridge"
         self.marker = self.runtime / MARKER
-        self.css = self.config / "gtk-4.0/gtk.css"
+        self.css = gtk_adapter.css_path(self.config)
         self.environment = self.config / "environment.d/99-themebridge.conf"
         self.autostart = self.config / "autostart/themebridge-sync.desktop"
 
@@ -287,24 +269,13 @@ class DesktopIntegration:
         }
 
     def css_block(self, style=CATALOG.default):
-        return overlay_block(overlay_path(BUNDLE, self.runtime, CATALOG, style))
+        return gtk_adapter.overlay_block(gtk_adapter.overlay_path(BUNDLE, self.runtime, CATALOG, style))
 
     def _css_change(self, old, new):
         css = read(self.css)
-        block = new["block"] if new else ""
-        if old:
-            previous_block = old["block"]
-            if not previous_block or (css or "").count(previous_block) != 1:
-                raise RuntimeError(f"主题导入规则已被手动修改，已保留 {self.css}")
-            updated = css.replace(previous_block, block, 1)
-        else:
-            if "/* ThemeBridge begin */" in (css or ""):
-                raise RuntimeError(f"发现已存在的主题导入规则，请检查 {self.css}")
+        updated = gtk_adapter.stylesheet(css, self.css, self.data, old, new)
+        if old is None:
             new["css_existed"] = css is not None
-            updated = block + (css or "")
-        updated = update_standalone_imports(updated, self.css, self.data, restore=new is None)
-        if not new and not updated and not old["css_existed"]:
-            updated = None
         return self.css, css, updated
 
     def plan(self, old, new):
@@ -318,12 +289,7 @@ class DesktopIntegration:
             changes.append((path, current, desired.get(path)))
 
         links = []
-        before = set(old["themes"]) if old else set()
-        after = set(new["themes"]) if new else set()
-        for name in sorted(before | after):
-            path = self.data / "themes" / name
-            source = theme_path(Path(old["bundle"]), self.runtime, name) if name in before else None
-            target = theme_path(BUNDLE, self.runtime, name) if name in after else None
+        for path, source, target in gtk_adapter.links(self.data, self.runtime, old, new):
             check_link(path, source)
             if source != target:
                 links.append((path, source, target))
@@ -395,19 +361,16 @@ class DesktopIntegration:
         validate(BUNDLE, style)
         if auto and not os.access(self.executable, os.X_OK):
             raise RuntimeError(f"找不到可执行的同步程序 {self.executable}")
-        names = list(THEMES)
-        imported = is_imported(style)
-        if imported:
-            names.extend(theme_name(accent, dark, style) for accent in ACCENTS for dark in (False, True))
+        gtk = gtk_adapter.deployment(BUNDLE, self.runtime, CATALOG, BUILTINS, style)
         data = dict(version=INTEGRATION_VERSION, config=str(self.config), root=str(ROOT), bundle=str(BUNDLE),
                     before=old["before"] if old else self.desktop.explicit(),
                     last=(old["last"] if old else {}) | values, auto=auto,
-                    css_existed=old["css_existed"] if old else False, block=self.css_block(style),
-                    style=style, selection=CATALOG.selection(style), themes=names)
+                    css_existed=old["css_existed"] if old else False, block=gtk.block,
+                    style=style, selection=CATALOG.selection(style), themes=list(gtk.themes))
         changes, links = self.plan(old, data)
         changes.extend(extra_changes)
         key = None
-        if imported:
+        if gtk.colors:
             profile = CATALOG.profiles[style]
             if load_themes(BUILTINS, theme_folder()).profiles.get(style) != profile:
                 raise RuntimeError("个人主题已更改或不可用，请重新打开主题桥确认预览后再应用。")
@@ -430,9 +393,8 @@ class DesktopIntegration:
                     data["files"], data["resources"] = cached
                     rollback.callback(theme_cache.put, stage, data["resources"])
                 else:
-                    for tone in ACCENTS:
-                        for dark in (False, True):
-                            prepare_theme(BUNDLE, stage, tone, dark, style)
+                    for tone, dark in gtk.colors:
+                        prepare_theme(BUNDLE, stage, tone, dark, style)
                     data["files"] = manifest(stage)
                     data["resources"] = theme_cache.stamp(key, data["files"])
             try:
@@ -508,39 +470,18 @@ class DesktopIntegration:
             if name not in old["themes"]:
                 return False
             catalog = CATALOG
-            if name.startswith("ThemeBridge-user-"):
+            if gtk_adapter.personal(name):
                 # 监听进程可能比刚导入的主题更早启动。
                 catalog = load_themes(BUILTINS, theme_folder())
-            style = applied_style(old, now, catalog=catalog)
-            if name != old["last"]["gtk-theme"]:
-                # 仅对显式换到受管链接的旧版多入口部署接受外部变体选择。
-                entry = catalog.identify(name)
-                style = entry[0] if entry else None
-            if not style:
+            pending = gtk_adapter.refresh(old, now, catalog, applied_style(old, now, catalog=catalog))
+            if not pending:
                 return False
-            target = catalog.theme_name(now["accent-color"], now["color-scheme"] == "prefer-dark", style)
-            if target not in old["themes"]:
-                return False
-            bundle = Path(old["bundle"])
-            for item in {name, target}:
-                check_link(self.data / "themes" / item, theme_path(bundle, self.runtime, item))
-            link = self.data / "themes" / target
-            if not all((link / toolkit / "gtk.css").is_file() for toolkit in ("gtk-3.0", "gtk-4.0")):
-                raise RuntimeError("主题文件不完整，暂停同步")
-            new = dict(old, last=old["last"] | {"gtk-theme": target})
-            if style != old["style"] or "selection" not in old:
-                sheet = overlay_path(bundle, self.runtime, catalog, style)
-                if not sheet.is_file() or not sheet.stat().st_size:
-                    raise RuntimeError("主题文件不完整，暂停同步")
-                selection = catalog.selection(style)
-                if style not in BUILTINS.styles:
-                    profile = read(link / "themebridge.json")
-                    if not profile or json.loads(profile) != selection["profile"]:
-                        raise RuntimeError("个人主题已更改或不可用，请重新应用")
-                new.update(style=style, selection=selection, block=overlay_block(sheet))
+            for path, source in pending.entries(self.data, self.runtime, Path(old["bundle"])):
+                check_link(path, source)
+            new = pending.updated(old, self.data, self.runtime, catalog, read)
             # 配色未变时也修复旧的独立引擎导入。
             change = self._css_change(old, new)
-            values = {"gtk-theme": target} if name != target else {}
+            values = {"gtk-theme": pending.target} if name != pending.target else {}
             if not values and new == old and change[1] == change[2]:
                 return False
             with ExitStack() as rollback:

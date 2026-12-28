@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Theme definition and identity. No GUI, GNOME session or build-time dependencies."""
 from copy import deepcopy
-from itertools import product
 from pathlib import Path
 
+from . import gtk_adapter
 from .packages import register_file
 from .rules import ACCENTS, COLORS, NUMBERS, VERSION, parse_json, validate_tokens
 
@@ -45,8 +45,7 @@ class Catalog:
         self.styles.update(styles)
         self.families[family] = variants
         self.profiles.update(profiles)
-        for style, accent, dark in product(styles, ACCENTS, (False, True)):
-            self._index[self.theme_name(accent, dark, style)] = (style, accent, dark)
+        self._index.update(gtk_adapter.index(styles))
         self.themes = tuple(self._index)
         return next(iter(styles))
 
@@ -74,9 +73,7 @@ class Catalog:
     def theme_name(self, accent, dark, style=default):
         if style not in self.styles or accent not in ACCENTS or type(dark) is not bool:
             raise ValueError(f"无效的主题组合 {style!r}, {accent!r}, {dark!r}")
-        # 已部署的主题名随变体标识保持稳定，不能随默认选择重排。
-        prefix = "" if style == "enhanced" else f"{style}-"
-        return f"ThemeBridge-{prefix}{accent}" + ("-dark" if dark else "")
+        return gtk_adapter.name(style, accent, dark)
 
     def identify(self, gtk_theme):
         """Return (style, accent, dark) or None for an unowned GTK theme."""

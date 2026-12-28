@@ -6,11 +6,9 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 
-import gi
-
+from . import gtk_adapter
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
 from .engines import QT_STYLE, REGISTRY
 from .integration import INTEGRATION_VERSION, MARKER
@@ -50,12 +48,8 @@ class _Window(subprocess.Popen):
 
 def _command(bundle, framework, required):
     target = REGISTRY[framework]
-    target.require("preview")
-    if target.preview in ("gtk3", "gtk4"):
-        version = target.preview[-1]
-        if version + ".0" not in gi.Repository.get_default().enumerate_versions("Gtk"):
-            raise RuntimeError(f"找不到 GTK {version} 的 Python 绑定。")
-        cmd = [sys.executable, SAMPLES / "reading.py", version]
+    if target.require("preview") == "gtk":
+        cmd = gtk_adapter.preview_command(target, SAMPLES)
     elif target.preview == "quick":
         qml = shutil.which("qml6")
         if not qml:
@@ -127,11 +121,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
             XDG_DATA_DIRS=f"{bundle}:" + (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"),
         )
         if provider == "gtk":
-            if contrast:
-                system = "HighContrastInverse" if dark else "HighContrast"
-                env["GTK_THEME"] = system if framework == "gtk3" else "Default"
-            else:
-                env["GTK_THEME"] = name
+            env.update(gtk_adapter.preview_environment(target, name, dark, contrast))
         elif provider == "qt":
             env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
                        THEMEBRIDGE_PREVIEW_FONT="1",

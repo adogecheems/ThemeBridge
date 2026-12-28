@@ -10,6 +10,7 @@ import time
 from gi.repository import Gdk, GLib, Gtk
 
 from .core import BUNDLE, STYLES, prepare_theme
+from .gtk_adapter import thumbnail_available
 from .preview import SAMPLES
 
 
@@ -36,12 +37,9 @@ class Thumbnails:
         for style in dict.fromkeys((selected, *STYLES)):
             try:
                 folder = prepare_theme(BUNDLE, self.root, accent, dark, style, overlay_only=True)
-                css = folder / "gtk-4.0"
-                available = all(path.is_file() and path.stat().st_size for path in
-                                (css / "accent-widgets.css", css / "tokens.css"))
             except OSError:
                 continue
-            if available:
+            if thumbnail_available(folder):
                 self.pending[style] = folder
         self.read_ready()
         if self.pending:
