@@ -204,8 +204,8 @@
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled),
   menubutton.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled) > button {
     background-color: color(from color-mix(in xyz,
-        color(from var(--accent-bg-color) xyz x y z / .134),
-        color(from var(--accent-bg-color) xyz 0 0 0 / max(0, y - .134))
+        color(from var(--accent-bg-color) xyz x y z / var(--tb-primary-limit)),
+        color(from var(--accent-bg-color) xyz 0 0 0 / max(0, y - var(--tb-primary-limit)))
     ) xyz x y z / 1);
   }
   button.suggested-action:not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover,
@@ -220,7 +220,7 @@
   /* 窗口控制按钮的圆形背景由原生 image 节点绘制，外层按钮保持透明。 */
   :not(header):not(windowcontrols):not(.suggested-action):not(.destructive-action):not(.osd) >
     button:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
-    background-color: color-mix(in srgb, var(--window-fg-color) 6%, var(--tb-button));
+    background-color: color-mix(in srgb, var(--window-fg-color) var(--tb-button-hover), var(--tb-button));
   }
   :not(header):not(windowcontrols):not(.suggested-action):not(.destructive-action):not(.osd) >
     button.flat:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
@@ -240,7 +240,7 @@
 
   :not(header):not(windowcontrols):not(.suggested-action):not(.destructive-action):not(.osd) >
     button:not(.flat):not(.toggle):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active {
-    background-color: color-mix(in srgb, var(--window-fg-color) 22%, var(--tb-button));
+    background-color: color-mix(in srgb, var(--window-fg-color) var(--tb-button-press), var(--tb-button));
   }
 
   /* 滑块与开关使用 libadwaita 的轨道、圆钮和投影。 */

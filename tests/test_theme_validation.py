@@ -132,28 +132,28 @@ class ThemeValidationTests(unittest.TestCase):
                    QT_QPA_PLATFORM="offscreen", QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE)
         for folder in ("CONFIG", "CACHE", "STATE", "DATA"):
             env[f"XDG_{folder}_HOME"] = str(self.home / folder.lower())
-        settings = self.home / "config/glib-2.0/settings/keyfile"
-        settings.parent.mkdir(parents=True)
+        path = self.home / "data/themebridge/.themebridge-integration.json"
+        path.parent.mkdir(parents=True)
 
         def check(style, content, reason, field):
-            name = f"ThemeBridge-{style}-blue"
-            settings.write_text(f"[org/gnome/desktop/interface]\ngtk-theme='{name}'\n")
-            path = self.home / "data/themes" / name / "themebridge.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content)
+            theme, variant = style[5:].split("-", 1)
+            # 保留原始 JSON 数字和重复键，避免测试先在 Python 中将错误清除。
+            selection = json.dumps(dict(theme=theme, variant=variant, style=style))[:-1]
+            path.write_text('{"version":1,"selection":' + selection + ',"profile":' + content + '}}')
             for qt in ("qt5", "qt6"):
                 with self.subTest(qt=qt, style=style, field=field):
                     env["QT_PLUGIN_PATH"] = str(BUNDLE / "qt" / qt)
                     result = subprocess.check_output([BUNDLE / "samples" / qt, "--diagnose"],
                                                      env=env, cwd=self.home, timeout=15)
                     report = json.loads(result)
-                    self.assertEqual(report["requestedTheme"], name)
+                    self.assertEqual(report["requestedTheme"], style)
                     self.assertEqual(report["fallbackReason"], reason)
                     self.assertEqual(report["validationField"], field)
                     self.assertEqual(report["styleId"], self.builtins.default if reason else style)
 
         for style, profile, reason, field in self.profiles():
             check(style, json.dumps(profile), reason, field)
+        check(STYLE, "{" + " " * 16384 + json.dumps(self.profile)[1:], "invalid", "")
         check(STYLE, duplicate_ink(self.profile), "invalid", "palette.light.ink")
         body = json.dumps(changed(self.profile, "version", DELETE))[1:]
         check(STYLE, '{"version": 1, "version": 2, ' + body, "invalid", "version")

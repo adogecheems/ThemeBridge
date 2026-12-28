@@ -3,5 +3,6 @@
 #include "theme.h"
 
 namespace ThemeBridgeProfile {
-QString load(const QString &gtkTheme, ThemeBridgeTokens::Style &style, ThemeBridgeColors &colors);
+QString path();
+QString load(ThemeBridgeTokens::Style &style, ThemeBridgeColors &colors);
 }

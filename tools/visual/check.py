@@ -16,7 +16,7 @@ import cairo
 from themebridge import core
 from themebridge.custom_gtk import render_tokens
 from themebridge.engines import QT_STYLE
-from themebridge.preview import SAMPLES
+from themebridge.preview import SAMPLES, write_preview_selection
 from themebridge.integration import DesktopIntegration
 from .cases import DEFAULT, GROUPS, VARIANTS, drawing_theme, inject, scenarios
 from .compare import frames, difference, read_image, search_inset
@@ -343,6 +343,7 @@ def collect(args, home, data, scenes):
         for scene in scenes:
             print(f"采集 {group / scene.name}", flush=True)
             folder = core.prepare_theme(core.BUNDLE, home / "preview", accent, dark, scene.style)
+            write_preview_selection(home / "preview", scene.style)
             settings(home, accent, dark, folder.name, scene.contrast)
             with inject(scene, folder, home / "preview"):
                 frameworks = list(dict.fromkeys(("libadwaita", *args.framework)))

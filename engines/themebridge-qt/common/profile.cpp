@@ -14,7 +14,7 @@ namespace {
 using namespace ThemeBridgeRules;
 
 // QJsonDocument 会合并重复键，也会把 1.0、1e0 转成与整数 1 相同的值。
-// 仅在 JSON 解析成功后核对这两类原始记号。部署配置只允许对象和标量。
+// 仅在 JSON 解析成功后核对这两类原始记号。仅选择快照内禁止数组，部署清单可以包含数组。
 QString checkTokens(const QByteArray &data, QString &field)
 {
     static const QRegularExpression token(
@@ -23,19 +23,33 @@ QString checkTokens(const QByteArray &data, QString &field)
     auto it = token.globalMatch(text);
     QVector<QSet<QString>> seen;
     QStringList path;
+    int profileStart = -1;
+    const auto location = [&]() {
+        return path.size() > 2 && path[0] == "selection" && path[1] == "profile"
+            ? path.mid(2).join('.') : path.join('.');
+    };
     while (it.hasNext()) {
         const auto match = it.next();
         const auto part = match.captured(0);
         if (part == "{") {
+            if (path.size() == 2 && path[0] == "selection" && path[1] == "profile")
+                profileStart = match.capturedStart();
             seen.append(QSet<QString>());
             path.append(QString());
         } else if (seen.isEmpty()) {
             return "invalid";
         } else if (part == "}") {
+            if (profileStart >= 0 && path.size() == 3) {
+                if (text.mid(profileStart, match.capturedEnd() - profileStart).toUtf8().size() > 16384)
+                    return "invalid";
+                profileStart = -1;
+            }
             seen.removeLast();
             path.removeLast();
-        } else if (part == "[") {
-            field = path.join('.');
+        } else if (path.size() > 1 && path[0] != "selection") {
+            continue;
+        } else if (part == "[" && path[0] == "selection") {
+            field = location();
             return field == "version" ? "unsupported-version" : "invalid";
         } else if (!match.captured(2).isEmpty()) {
             const auto raw = match.captured(1);
@@ -45,13 +59,13 @@ QString checkTokens(const QByteArray &data, QString &field)
                 : raw.mid(1, raw.size() - 2);
             path.last() = key.isEmpty() ? QStringLiteral("''") : key;
             if (key.isEmpty() || seen.last().contains(key)) {
-                field = path.join('.');
+                field = location();
                 return "invalid";
             }
             seen.last().insert(key);
-        } else if (match.capturedStart(3) >= 0
+        } else if ((path[0] == "selection" || path[0] == "version") && match.capturedStart(3) >= 0
                    && (part.contains('.') || part.contains('e', Qt::CaseInsensitive))) {
-            field = path.join('.');
+            field = location();
             return field == "version" ? "unsupported-version" : "invalid";
         }
     }
@@ -60,6 +74,9 @@ QString checkTokens(const QByteArray &data, QString &field)
 
 bool validStyle(const QString &style)
 {
+    for (const auto &entry : ThemeBridgeTokens::styles)
+        if (style == QLatin1String(entry.id))
+            return true;
     if (!style.startsWith("user-") || style.size() > 6 + 2 * idLimit)
         return false;
     static const QRegularExpression id(identifier);
@@ -169,33 +186,26 @@ QString validateFields(QJsonObject obj, Style &candidate)
 }
 } // namespace
 
-// Preview and deployment both place the resolved profile beside the GTK files.
-// Use only the user's exact theme directory, never an arbitrary search path.
-QString ThemeBridgeProfile::load(const QString &gtkTheme, ThemeBridgeTokens::Style &style, ThemeBridgeColors &c)
+QString ThemeBridgeProfile::path()
 {
-    static const QRegularExpression pattern(
-        R"(\AThemeBridge-(user-[a-z0-9]+(?:-[a-z0-9]+)+?)-([a-z]+)(?:-dark)?\z)");
-    const auto match = pattern.match(gtkTheme);
-    if (!match.hasMatch())
-        return "unknown";
-    bool known = false;
-    for (const auto &preset : ThemeBridgeTokens::presets)
-        if (match.captured(2) == QLatin1String(preset.name))
-            known = true;
-    if (!known)
-        return "unknown";
     const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    if (root.isEmpty())
-        return "unreadable";
-    QFile file(root + "/themes/" + gtkTheme + "/themebridge.json");
+    return root.isEmpty() ? QString() : root + "/themebridge/.themebridge-integration.json";
+}
+
+QString ThemeBridgeProfile::load(ThemeBridgeTokens::Style &style, ThemeBridgeColors &c)
+{
+    QFile file(path());
     const QFileInfo info(file);
-    constexpr int limit = 16384;
-    if (info.isSymLink())
+    const QFileInfo parent(info.absolutePath());
+    if (file.fileName().isEmpty() || info.isSymLink() || parent.isSymLink()
+        || (parent.exists() && (!parent.isDir() || !parent.isExecutable())))
         return "unreadable";
     if (!info.exists())
-        return "missing";
+        return c.highContrast ? "high-contrast" : "not-applied";
     if (!info.isFile() || !file.open(QIODevice::ReadOnly))
         return "unreadable";
+    // 同一记录还含恢复清单。上面对绘制配置单独保留 16 KiB 上限。
+    constexpr int limit = 4 * 1024 * 1024;
     const auto data = file.read(limit + 1);
     if (file.error() != QFileDevice::NoError)
         return "unreadable";
@@ -204,18 +214,58 @@ QString ThemeBridgeProfile::load(const QString &gtkTheme, ThemeBridgeTokens::Sty
     const auto doc = QJsonDocument::fromJson(data);
     if (!doc.isObject())
         return "invalid";
-    auto obj = doc.object();
+    const auto record = doc.object();
+    const auto selection = record.value("selection").toObject();
+    c.requestedTheme = selection.value("style").toString();
+    if (c.highContrast)
+        return "high-contrast";
     auto &field = c.validationField;
     const auto error = checkTokens(data, field);
     if (!error.isEmpty())
         return error;
+    if (record.value("version").toInt() != 1) {
+        field = "version";
+        return "unsupported-version";
+    }
+    if (!record.contains("selection")) {
+        field = "selection";
+        return "missing";
+    }
+    const auto theme = selection.value("theme").toString();
+    const auto variant = selection.value("variant").toString();
+    static const QRegularExpression identifier(ThemeBridgeRules::identifier);
+    const auto validId = [](const QString &id) {
+        return id.size() <= ThemeBridgeRules::idLimit && identifier.match(id).hasMatch();
+    };
+    if (!validId(theme) || !validId(variant) || !validStyle(c.requestedTheme)) {
+        field = !validId(theme) ? "selection.theme" : !validId(variant) ? "selection.variant" : "selection.style";
+        return "invalid";
+    }
+    bool matches = c.requestedTheme == "user-" + theme + "-" + variant;
+    for (const auto &entry : ThemeBridgeTokens::styles)
+        if (c.requestedTheme == QLatin1String(entry.id))
+            matches = theme == QLatin1String(entry.theme) && variant == QLatin1String(entry.variant);
+    if (!matches) {
+        field = "selection.style";
+        return "mismatch";
+    }
+    if (!selection.value("profile").isObject()) {
+        field = "selection.profile";
+        return selection.contains("profile") ? "invalid" : "missing";
+    }
+    for (auto it = selection.constBegin(); it != selection.constEnd(); ++it)
+        if (it.key() != "theme" && it.key() != "variant" && it.key() != "style" && it.key() != "profile") {
+            field = "selection." + it.key();
+            return "invalid";
+        }
+    auto obj = selection.value("profile").toObject();
     if (obj.take("version").toInt() != ThemeBridgeRules::version) {
         field = "version";
         return "unsupported-version";
     }
     const auto id = obj.value("style").toString();
     const bool valid = validStyle(id);
-    if (!valid || id != match.captured(1)) {
+    if (!valid || id != c.requestedTheme) {
         field = "style";
         return valid ? "mismatch" : "invalid";
     }
@@ -231,6 +281,7 @@ QString ThemeBridgeProfile::load(const QString &gtkTheme, ThemeBridgeTokens::Sty
     field = validateFields(obj, candidate);
     if (!field.isEmpty())
         return "invalid";
+    c.selection = selection;
     c.styleId = id;
     c.requestedDrawingStyle = drawing.toString();
     style = candidate;

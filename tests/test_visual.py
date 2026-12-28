@@ -199,7 +199,10 @@ class VisualTests(unittest.TestCase):
 
     def test_temporary_faults_restored_even_on_failure(self):
         folder = self.root / "themes/harbor"
-        files = {folder / "themebridge.json": b'{"style":"user-harbor-daybreak","palette":{"dark":{"ink":"#123456"}}}',
+        from themebridge.integration import MARKER
+        profile = self.root / "themebridge" / MARKER
+        values = {"style": HARBOR, "version": 2, "palette": {"dark": {"ink": "#123456"}}}
+        files = {profile: json.dumps({"version": 1, "selection": {"profile": values}}).encode(),
                  folder / "gtk-3.0/gtk.css": b"GTK 3", folder / "gtk-4.0/gtk.css": b"GTK 4"}
         for path, content in files.items():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -209,22 +212,23 @@ class VisualTests(unittest.TestCase):
                 continue
             with self.subTest(case=case.name), self.assertRaisesRegex(RuntimeError, "中断"):
                 with inject(case, folder, self.root):
-                    profile = folder / "themebridge.json"
+                    def snapshot():
+                        return json.loads(profile.read_text())["selection"]["profile"]
                     if case.fault == "missing":
-                        self.assertFalse(profile.exists())
+                        self.assertNotIn("selection", json.loads(profile.read_text()))
                         self.assertFalse((folder / "gtk-3.0/gtk.css").exists())
                         self.assertEqual(case.expected("gtk4", "", False)["css"], "invalid")
                     elif case.fault == "invalid":
                         self.assertEqual(profile.read_text(), "{")
                     elif case.fault == "invalid-field":
-                        self.assertEqual(json.loads(profile.read_text())["palette"]["dark"]["ink"], "red")
+                        self.assertEqual(snapshot()["palette"]["dark"]["ink"], "red")
                         expected = case.expected("qt5", "test", False, fields=True)
                         self.assertEqual(expected["validationField"], "palette.dark.ink")
                         self.assertEqual(expected["fallbackReason"], "invalid")
                     elif case.fault == "unsupported-version":
-                        self.assertEqual(json.loads(profile.read_text())["version"], 1)
+                        self.assertEqual(snapshot()["version"], 1)
                     else:
-                        self.assertNotEqual(json.loads(profile.read_text())["style"], HARBOR)
+                        self.assertNotEqual(snapshot()["style"], HARBOR)
                     raise RuntimeError("中断")
             self.assertEqual({path: path.read_bytes() for path in files}, files)
         with self.assertRaises(ValueError), inject(Case("bad", "enhanced", fault="missing"), folder, self.root):
