@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Launch isolated native windows for a draft ThemeBridge appearance."""
 import atexit
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,7 @@ import tempfile
 from . import gtk_adapter
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
 from .engines import QT_STYLE, REGISTRY
+from .integration import INTEGRATION_VERSION, MARKER
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -62,6 +64,13 @@ def _command(bundle, framework, required):
     return cmd
 
 
+def write_preview_selection(data, style):
+    """仅在预览专属目录内写入当前变体，不复制恢复记录或其他主题。"""
+    path = data / "themebridge" / MARKER
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dict(version=INTEGRATION_VERSION, selection=CATALOG.selection(style))))
+
+
 def launch(bundle: Path, framework: str, accent: str, dark: bool,
            style: str = CATALOG.default) -> subprocess.Popen:
     """Start one sample. Its settings, assets and runtime never override the parent."""
@@ -70,9 +79,16 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     bundle = Path(bundle).resolve()
     if accent not in ACCENTS:
         raise RuntimeError(f"无效的强调色：{accent}")
-    name = theme_name(accent, dark, style)
     check_engine(bundle, style)
-    cmd = _command(bundle, framework, components(bundle, accent, dark, style)[framework])
+    target = REGISTRY[framework]
+    provider = target.require("preview")
+    if provider == "gtk":
+        required = components(bundle, accent, dark, style)[framework]
+    elif provider == "qt":
+        required = bundle / target.files[0]
+    else:
+        raise RuntimeError(f"没有可用的预览程序：{target.name}")
+    cmd = _command(bundle, framework, required)
     desktop = Desktop()
     font = desktop.ui.get_value("font-name").print_(False)
     animations = desktop.ui.get_value("enable-animations").print_(False)
@@ -82,12 +98,18 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     sandbox = tempfile.TemporaryDirectory(prefix="themebridge-preview-")
     root = Path(sandbox.name)
     try:
-        prepare_theme(bundle, root / "data", accent, dark, style)
+        gtk_setting = ""
+        if provider == "gtk":
+            name = theme_name(accent, dark, style)
+            prepare_theme(bundle, root / "data", accent, dark, style)
+            gtk_setting = f"gtk-theme='{name}'\n"
+        elif provider == "qt":
+            write_preview_selection(root / "data", style)
         keyfile = root / "config/glib-2.0/settings/keyfile"
         keyfile.parent.mkdir(parents=True)
         scheme = "prefer-dark" if dark else "prefer-light"
         keyfile.write_text(f"[org/gnome/desktop/interface]\naccent-color='{accent}'\n"
-                           f"color-scheme='{scheme}'\ngtk-theme='{name}'\nfont-name={font}\n"
+                           f"color-scheme='{scheme}'\n{gtk_setting}font-name={font}\n"
                            f"enable-animations={animations}\n[org/gnome/desktop/a11y/interface]\n"
                            f"high-contrast={str(contrast).lower()}\n")
         env = os.environ.copy()
@@ -98,9 +120,9 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
             XDG_DATA_HOME=str(root / "data"), GSETTINGS_BACKEND="keyfile",
             XDG_DATA_DIRS=f"{bundle}:" + (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"),
         )
-        if REGISTRY[framework].provider == "gtk":
-            env.update(gtk_adapter.preview_environment(REGISTRY[framework], name, dark, contrast))
-        elif REGISTRY[framework].provider == "qt":
+        if provider == "gtk":
+            env.update(gtk_adapter.preview_environment(target, name, dark, contrast))
+        elif provider == "qt":
             env.update(QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE,
                        THEMEBRIDGE_PREVIEW_FONT="1",
                        QT_QUICK_CONTROLS_STYLE=QT_STYLE,

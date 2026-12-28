@@ -42,7 +42,7 @@
 
 ## 设计与覆盖
 
-- 引擎通过 GNOME 的 `gtk-theme` 识别主题桥选中的变体。导入主题的尺寸和色板取自主题目录中的 `themebridge.json`，固定强调色优先于系统强调色。开启高对比度时跳过导入配置。
+- 引擎读取 `$XDG_DATA_HOME/themebridge/.themebridge-integration.json` 中的 `selection`，监听文件及其父目录以处理原子替换。内置和个人变体均使用已应用的绘制参数快照，固定强调色优先于系统强调色。高对比度开启时使用系统无障碍配色。GTK 主题名、GTK 目录和同步开关不参与 Qt 变体选择。
 - `controls.button.background` 可以按 `light` 或 `dark` 覆盖可用的普通文字按钮底色。Widgets 和 Quick 从该底色计算悬停和按下颜色。省略的模式沿用共享色板，主按钮、禁用按钮、切换按钮、工具按钮、纯图标按钮和输入框保留各自的绘制。Quick 中 `ThemeBridge.pushButton` 表示普通按钮底色，`ThemeBridge.button` 仍表示共享色板中的按钮色。
 - 提供 GNOME 的蓝、青、绿、黄、橙、红、粉、紫、灰蓝九种强调色，响应 `accent-color`、`color-scheme`、`enable-animations`、`icon-theme` 与高对比度设置。默认跟随当前桌面，缺少对应设置时使用浅色与蓝色。
 - 在 GNOME 使用 `QT_QPA_PLATFORMTHEME=generic` 时，如果应用仍使用 Qt 默认的 Sans Serif 或 DejaVu LGC Sans，启动时会读取用户在 GNOME 中明确设置的常规界面字体和字号。已有的应用字体、控件自己的字体以及其他桌面插件的选择都保留。修改桌面字体后需重启应用。
@@ -61,12 +61,12 @@ Widgets 应用可读取 `QApplication::style()` 的动态属性。Qt Quick 应�
 | `themeBridgeRequestedDrawingStyle` | `ThemeBridge.requestedDrawingStyle` | 配置请求的绘制模板，缺省时为空 |
 | `themeBridgeDrawingStyle` | `ThemeBridge.drawingStyle` | 实际选用的绘制模板 |
 | `themeBridgeDrawingFallbackReason` | `ThemeBridge.drawingFallbackReason` | 未知模板返回 `unknown-drawing-style`，使用 `enhanced` 模板并保留原变体参数 |
-| `themeBridgeRequestedTheme` | `ThemeBridge.requestedTheme` | GNOME 请求的完整 GTK 主题名 |
+| `themeBridgeRequestedTheme` | `ThemeBridge.requestedTheme` | 已应用记录中请求的变体标识 `selection.style` |
 | `themeBridgeStyleId` | `ThemeBridge.styleId` | 引擎选用的变体标识 |
 | `themeBridgeFallbackReason` | `ThemeBridge.fallbackReason` | 正常加载时为空，否则说明回退或覆盖的原因 |
-| `themeBridgeValidationField` | `ThemeBridge.validationField` | 校验失败的 `themebridge.json` 字段路径，如 `metrics.radius` 或 `palette.dark.ink`。正常加载或无法定位具体字段时为空 |
+| `themeBridgeValidationField` | `ThemeBridge.validationField` | 校验失败的选择或绘制参数字段路径，如 `metrics.radius` 或 `palette.dark.ink`。正常加载或无法定位具体字段时为空 |
 
-`missing` 表示导入配置缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。`unknown` 表示无法识别 GTK 主题。以上情况均回退到标准变体（`standard`）。部署配置必须带整数版本号 `"version": 2`。旧版配置和缺少版本号的配置均报告 `unsupported-version`，错误字段为 `version`。
+`not-applied` 表示尚未应用主题，`missing` 表示选择或绘制参数缺失，`unreadable` 表示无法读取或文件为符号链接，`invalid` 表示内容无效，`mismatch` 表示标识不匹配，`unsupported-version` 表示不支持该版本。以上情况均回退到标准变体（`standard`）。集成记录版本为 1，其中的 `selection.profile` 必须带整数版本号 `"version": 2`。旧版配置和缺少版本号的配置均报告 `unsupported-version`，错误字段为 `version`。
 
 `high-contrast` 表示系统高对比度优先，跳过导入配置。内置与导入主题统一使用标准尺寸，栏位去除额外染色，焦点和选区使用高对比度颜色。修复配置后，重新运行诊断或重新打开应用检查结果。
 

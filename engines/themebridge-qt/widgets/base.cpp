@@ -116,7 +116,10 @@ void fade(QWidget *w, bool to, int duration)
     animation->setStartValue(from);
     animation->setEndValue(qreal(to));
     animation->setDuration(duration);
-    animation->setEasingCurve(QEasingCurve::OutCubic);
+    const auto &p = ThemeBridgeVisual::buttonEasing;
+    QEasingCurve curve(QEasingCurve::BezierSpline);
+    curve.addCubicBezierSegment({p[0], p[1]}, {p[2], p[3]}, {1., 1.});
+    animation->setEasingCurve(curve);
     QObject::connect(animation, &QVariantAnimation::valueChanged, w, [w] { w->update(); });
     animation->start(QAbstractAnimation::DeleteWhenStopped);
 }

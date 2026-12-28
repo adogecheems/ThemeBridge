@@ -263,12 +263,15 @@ def run():
     # 仅在临时主题目录中制造三种故障，检查诊断能区分各个引擎并且不修复文件。
     deployed = win.store.runtime / "themes" / desktop.current()["gtk-theme"]
     assert deployed.resolve().is_relative_to(Path.home())
-    profile = deployed / "themebridge.json"
+    profile = win.store.marker
     gtk3 = deployed / "gtk-3.0/gtk.css"
     gtk4 = deployed / "gtk-4.0/gtk.css"
     saved = {path: path.read_bytes() for path in (profile, gtk3, gtk4)}
     try:
-        profile.unlink()
+        record = json.loads(saved[profile])
+        del record["selection"]
+        missing = json.dumps(record)
+        profile.write_text(missing)
         gtk3.unlink()
         gtk4.write_text("{")
         win.go_to(3)
@@ -293,9 +296,9 @@ def run():
         assert report.get_heading() == warning.get_title()
         assert "海港 晨潮" in report.get_body() and "柔和" not in report.get_body()
         body = report.get_extra_child().get_text()
-        assert "Qt 5/6 Widgets　回退到“Adwaita 标准”，缺少 themebridge.json" in body, body
+        assert "Qt 5/6 Widgets　回退到“Adwaita 标准”，已应用记录缺少变体或绘制参数" in body, body
         assert "GTK 3　回退到系统 Adwaita" in body and "GTK 4　样式表不完整" in body, body
-        assert not profile.exists() and not gtk3.exists() and gtk4.read_text() == "{"
+        assert profile.read_text() == missing and not gtk3.exists() and gtk4.read_text() == "{"
         shot("details-narrow")
     finally:
         for path, data in saved.items():
@@ -308,7 +311,7 @@ def run():
 
     # GTK 已恢复，Qt 仍有无效字段。复查须只显示当前错误并保留未应用的草稿。
     damaged = json.loads(saved[profile])
-    damaged["mix"]["hover"] = True
+    damaged["selection"]["profile"]["mix"]["hover"] = True
     try:
         profile.write_text(json.dumps(damaged))
         retry(report)
@@ -317,7 +320,7 @@ def run():
         wait_for(lambda: win.get_visible_dialog() is not None)
         report = win.get_visible_dialog()
         body = report.get_extra_child().get_text()
-        assert "请检查字段 mix.hover" in body and "缺少 themebridge.json" not in body, body
+        assert "请检查字段 mix.hover" in body and "已应用记录缺少变体或绘制参数" not in body, body
         assert "GTK 3" not in body and "GTK 4" not in body, body
         shot("field-narrow")
     finally:

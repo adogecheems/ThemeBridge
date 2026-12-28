@@ -2,6 +2,9 @@
 #pragma once
 #include "tokens.h"
 #include <QObject>
+#include <QFileSystemWatcher>
+#include <QJsonObject>
+#include <QVariantList>
 #include <QFont>
 #include <optional>
 #include <QPalette>
@@ -28,9 +31,10 @@ struct ThemeBridgeColors
 {
     static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
+    QJsonObject selection;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false;
-    int duration = 120;
+    int duration = ThemeBridgeVisual::buttonDuration;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
@@ -44,8 +48,7 @@ struct ThemeBridgeColors
     QColor primary, primaryHover, primaryPressed, ink, focus, fieldFocus;
     QColor thumb, track, trough, troughHover, troughPressed, knob;
 
-    static ThemeBridgeColors from(const QString &name, bool dark, bool highContrast, bool animate,
-                          const QString &gtkTheme);
+    static ThemeBridgeColors from(const QString &name, bool dark, bool highContrast, bool animate);
     QPalette palette() const;
 };
 
@@ -56,6 +59,7 @@ class ThemeBridgeTheme final : public QObject
     _GSettings *accessibility = nullptr;
     QString appliedIcons;
     ThemeBridgeColors current;
+    QFileSystemWatcher watcher;
     void refresh();
 public:
     explicit ThemeBridgeTheme(QObject *parent = nullptr);
@@ -87,6 +91,12 @@ public:
     THEMEBRIDGE_ROLE(QColor, card)
     THEMEBRIDGE_ROLE(QColor, tabBar)
     THEMEBRIDGE_ROLE(int, duration)
+    Q_PROPERTY(QVariantList buttonEasing READ buttonEasing CONSTANT)
+    QVariantList buttonEasing() const
+    {
+        const auto &p = ThemeBridgeVisual::buttonEasing;
+        return {p[0], p[1], p[2], p[3], 1., 1.};
+    }
     THEMEBRIDGE_ROLE(int, radius)
     THEMEBRIDGE_ROLE(int, cardRadius)
     THEMEBRIDGE_ROLE(int, controlHeight)

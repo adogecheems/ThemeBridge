@@ -60,11 +60,14 @@ class PreviewTests(unittest.TestCase):
         script = """
 import json, os, pathlib, sys
 config = pathlib.Path(os.environ["XDG_CONFIG_HOME"])
+data = pathlib.Path(os.environ["XDG_DATA_HOME"])
+state = data / "themebridge/.themebridge-integration.json"
 keys = ["GSETTINGS_BACKEND", "GTK_THEME", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
         "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT"]
 pathlib.Path(sys.argv[1]).write_text(json.dumps([
     str(config), (config / "glib-2.0/settings/keyfile").read_text(),
     {key: os.environ.get(key) for key in keys},
+    json.loads(state.read_text()) if state.exists() else None, (data / "themes").exists(),
 ]))
 """
         args = [sys.executable, "-c", script, result]
@@ -79,16 +82,20 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                     else:
                         child.wait(timeout=5)
                     self.assertEqual(child.returncode, 0)
-                    config, keyfile, env = json.loads(result.read_text())
+                    config, keyfile, env, state, themes = json.loads(result.read_text())
                     self.assertFalse(Path(config).exists())
                     self.assertIn("color-scheme='prefer-dark'", keyfile)
                     self.assertIn("accent-color='green'", keyfile)
                     name = self.preview.theme_name("green", True, style)
-                    self.assertIn(f"gtk-theme='{name}'", keyfile)
                     self.assertEqual(env["GSETTINGS_BACKEND"], "keyfile")
                     if framework.startswith("gtk"):
+                        self.assertIn(f"gtk-theme='{name}'", keyfile)
                         self.assertEqual(env["GTK_THEME"], name)
+                        self.assertIsNone(state)
                     else:
+                        self.assertNotIn("gtk-theme=", keyfile)
+                        self.assertEqual(state, dict(version=1, selection=self.preview.CATALOG.selection(style)))
+                        self.assertFalse(themes)
                         self.assertIsNone(env["GTK_THEME"])
                         self.assertEqual(env["THEMEBRIDGE_PREVIEW_FONT"], "1")
                         self.assertEqual(env["QT_STYLE_OVERRIDE"], "ThemeBridgeQt")
@@ -106,7 +113,7 @@ import json, os, pathlib, sys
 ui = Gio.Settings.new("org.gnome.desktop.interface")
 a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
 pathlib.Path(sys.argv[1]).write_text(json.dumps([
-    ui.get_string("gtk-theme"), ui.get_boolean("enable-animations"),
+    ui.get_string("gtk-theme") if os.getenv("GTK_THEME") else None, ui.get_boolean("enable-animations"),
     a11y.get_boolean("high-contrast"), os.getenv("GTK_THEME")]))
 """
         from gi.repository import GLib
@@ -124,7 +131,7 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                     child = self.preview.launch(self.tmp, framework, "teal", dark, "soft")
                     self.assertEqual(child.wait(timeout=8), 0)
                     self.assertEqual(json.loads(result.read_text()),
-                                     [self.preview.theme_name("teal", dark, "soft"), False, True, system])
+                                     [self.preview.theme_name("teal", dark, "soft") if system else None, False, True, system])
 
     def test_invalid_choices_and_missing_runtime(self):
         for framework, accent in (("qt4", "blue"), ("qt6", "pink\n"), ("qt6", "teal")):

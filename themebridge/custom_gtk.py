@@ -6,6 +6,8 @@ import shutil
 
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
+from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
+                     PRIMARY_LIMIT, SIDEBARS, native_colors, pressed_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
@@ -39,29 +41,13 @@ def _named(colors):
     return "".join(f"@define-color {name} {value};\n" for name, value in colors.items())
 
 
-# 原生模板中这些参考值代表“随系统”。逐字段比较，以便个人色板只覆盖改变的角色。
-_NATIVE_COLORS = (
-    dict(window="#fafafb", base="#ffffff", view="#ffffff", text="#2e2e32",
-         muted="#606066", button="#e6e6e7", border="#dddddd"),
-    dict(window="#222226", base="#2e2e32", view="#1d1d20", text="#f5f5f6",
-         muted="#c2c2c6", button="#38383b", border="#434346"),
-)
-
-
-def native_colors(palette, dark):
-    defaults = _NATIVE_COLORS[dark]
-    return {key: color for key, color in palette.items() if color.lower() != defaults.get(key)}
-
-
 def _window_tint(profile, changed):
     """窗口用栏位强度的四成。个人主题在当前模式指定的窗口色优先。"""
     if drawing_style(profile) not in ("relaxed", "tinted") or "window" in changed:
         return 0
-    return round(profile["mix"]["surface"] * 0.4)
+    return window_tint(profile["mix"]["surface"])
 
 
-# 深色原生卡片在中性窗口上叠加 8% 白色，先合成为不透明底色，避免跟着窗口变色。
-_DARK_CARD = "#333337"
 _WINDOW = ("window.background:not(.popup):not(.osd):not(.tooltip):not(.view)"
            ":not(.message):not(.messagedialog):not(.alert)")
 
@@ -75,7 +61,7 @@ def overlay_sheets(profile):
     if profile["mix"]["surface"] or drawing == "tinted":
         sheets.append("surfaces.css")
     size = profile["metrics"]
-    if drawing == "relaxed" or size["radius"] != 9 or size["controlHeight"] != 34:
+    if drawing == "relaxed" or any(size[key] != NATIVE_METRICS[key] for key in ("radius", "controlHeight")):
         sheets.append("relaxed.css")
     if drawing == "tinted":
         sheets.append("tinted.css")
@@ -86,9 +72,9 @@ def _native_overrides(profile):
     """只给偏离原生值的项目出规则，保留 GTK 为其他状态提供的绘制。"""
     size, mix = profile["metrics"], profile["mix"]
     rules = []
-    if size["barHeight"] != 46:
+    if size["barHeight"] != NATIVE_METRICS["barHeight"]:
         rules.append("headerbar:not(.default-decoration) { min-height: var(--themebridge-gtk-token-bar-height); }")
-    if size["cardRadius"] != 12:
+    if size["cardRadius"] != NATIVE_METRICS["cardRadius"]:
         rules.append("""list.boxed-list, .card { border-radius: var(--themebridge-gtk-token-card-radius); }
 list.boxed-list > row:first-child:not(.expander) {
   border-top-left-radius: var(--themebridge-gtk-token-card-radius);
@@ -100,10 +86,10 @@ list.boxed-list > row:last-child:not(.expander) {
 }""")
     row = "list:not(.osd) > row:not(.expander):not(:disabled)"
     if drawing_style(profile) != "tinted":
-        for field, default, state in (("hover", 7, ".activatable:hover:not(:selected):not(:active)"),
-                                      ("selected", 25, ":selected:not(:hover):not(:active)"),
-                                      ("selectedHover", 32, ":selected:hover:not(:active)")):
-            if mix[field] != default:
+        for field, state in (("hover", ".activatable:hover:not(:selected):not(:active)"),
+                             ("selected", ":selected:not(:hover):not(:active)"),
+                             ("selectedHover", ":selected:hover:not(:active)")):
+            if mix[field] != NATIVE_STATES[field]:
                 rules.append(f"{row}{state} {{ background-color: color-mix(in srgb, "
                              f"var(--accent-bg-color) {mix[field]}%, transparent); }}")
     if mix["selectedText"]:
@@ -137,7 +123,7 @@ def _native_palette(profile, scheme):
         css += f"{_WINDOW}, .background.tb-window-preview {{\n"
         css += f"  background-color: color-mix(in srgb, var(--accent-bg-color) {tint}%, var(--window-bg-color));\n"
         if dark and "base" not in changed:
-            css += f"  --card-bg-color: {_DARK_CARD};\n"
+            css += f"  --card-bg-color: {DARK_CARD};\n"
         css += "}\n"
     if "button" in changed:
         css += """box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
@@ -160,7 +146,7 @@ def _button_css(profile, scheme, *, gtk3=False):
               ":not(.linked):not(:checked):not(:disabled)")
     selectors = [f"{parent}:not(.linked) > {button}" for parent in ("box", "grid")]
     rules = []
-    for state, percent in (("", 0), (":hover", 6), (":active", 22)):
+    for state, percent in (("", 0), (":hover", BUTTON_HOVER), (":active", BUTTON_PRESS)):
         fill = color
         if percent:
             fill = (f"mix({color}, @window_fg_color, {percent / 100})" if gtk3 else
@@ -179,6 +165,17 @@ def render_tokens(profile: dict) -> str:
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
         tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
     drawing = drawing_style(profile)
+    if drawing == "tinted":
+        mix = profile["mix"]
+        pressed = pressed_weight(mix["selected"], mix["selectedHover"])
+        tokens.append(f"  --themebridge-gtk-press-weight: {pressed}%;")
+    if "relaxed.css" in overlay_sheets(profile):
+        tokens.extend([f"  --tb-compact-height: {NATIVE_METRICS['controlHeight']}px;",
+                       f"  --tb-compact-radius: {NATIVE_METRICS['radius']}px;"])
+    if drawing not in NATIVE_DRAWINGS:
+        tokens.extend([f"  --tb-button-hover: {BUTTON_HOVER}%;",
+                       f"  --tb-button-press: {BUTTON_PRESS}%;",
+                       f"  --tb-primary-limit: {PRIMARY_LIMIT};"])
     if drawing in _SEARCH_INSET:
         tokens.append("  --tb-search-bg: color-mix(in srgb, currentColor 10%, transparent);")
         tokens.append(f"  --tb-search-inset: {_SEARCH_INSET[drawing]}px;")
@@ -222,11 +219,11 @@ def suggested_color(accent: str) -> str:
 
     def encode(n):
         srgb = n * 12.92 if n <= .0031308 else 1.055 * n ** (1 / 2.4) - .055
-        return round(255 * srgb)
+        return int(255 * srgb + .5)
 
     rgb = [linear(int(accent[i:i + 2], 16) / 255) for i in (1, 3, 5)]
     y = sum(w * c for c, w in zip(rgb, (.2126, .7152, .0722)))
-    limit = .134
+    limit = PRIMARY_LIMIT
     if y <= limit:
         return accent
     return "#" + "".join(f"{encode(c * limit / y):02x}" for c in rgb)
@@ -289,12 +286,11 @@ def _gtk3_native(profile, dark):
     changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
     colors = _colors(changed)
     if tint and dark and "base" not in changed:
-        colors["card_bg_color"] = _DARK_CARD
+        colors["card_bg_color"] = DARK_CARD
     size, mix = profile["metrics"], profile["mix"]
     drawing = drawing_style(profile)
     surface = mix["surface"] / 100
-    sidebar = changed.get("window", "#2e2e32" if dark else "#ebebed")
-    secondary = changed.get("window", "#28282c" if dark else "#f3f3f5")
+    sidebar, secondary = (changed.get("window", color) for color in SIDEBARS[dark])
     colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
                   secondary_sidebar_bg_color=f"mix({secondary}, @accent_bg_color, {surface})",
                   sidebar_bg_color=f"mix({sidebar}, @accent_bg_color, {surface})",
@@ -309,13 +305,13 @@ def _gtk3_native(profile, dark):
         colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
         colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
     colors["tb_tree_hover"] = f"mix(@view_bg_color, @window_fg_color, {0.04 if dark else 0.032})"
-    if drawing == "tinted" or mix["hover"] != 7:
+    if drawing == "tinted" or mix["hover"] != NATIVE_STATES["hover"]:
         colors.update(tb_state_hover=f"alpha(@accent_bg_color, {mix['hover'] / 100})",
                       tb_tree_hover=f"mix(@view_bg_color, @accent_bg_color, {mix['hover'] / 100})",
                       tb_row_hover="@tb_state_hover", tb_boxed_hover="@tb_state_hover",
                       tb_toggle_hover="@tb_state_hover")
     if drawing == "tinted":
-        pressed = min(100, max(0, 2 * mix["selectedHover"] - mix["selected"])) / 100
+        pressed = pressed_weight(mix["selected"], mix["selectedHover"]) / 100
         colors.update(tb_state_active=f"alpha(@accent_bg_color, {pressed})",
                       tb_row_active="@tb_state_active", tb_tab_active="@tb_state_active",
                       tb_checked="@tb_selected", tb_checked_hover="@tb_selected_hover",
@@ -328,21 +324,21 @@ def _gtk3_native(profile, dark):
     css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
     if tint:
         css += f"{_WINDOW} {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
-    if size["cardRadius"] != 12:
+    if size["cardRadius"] != NATIVE_METRICS["cardRadius"]:
         css += _gtk3_cards(size) + "\n"
     if "muted" in changed:
         css += f"label.dim-label {{ color: {changed['muted']}; opacity: 1; }}\n"
     if drawing != "tinted":
         # 显式修改列表状态时，导航行和普通行使用同一参数。
-        for field, default, state, color in (("selected", 25, ":not(:hover)", "tb_selected"),
-                                              ("selectedHover", 32, ":hover", "tb_selected_hover")):
-            if mix[field] != default:
+        for field, state, color in (("selected", ":not(:hover)", "tb_selected"),
+                                     ("selectedHover", ":hover", "tb_selected_hover")):
+            if mix[field] != NATIVE_STATES[field]:
                 css += (f"list.navigation-sidebar > row:selected:not(:active):not(:disabled){state} "
                         f"{{ background-color: @{color}; }}\n")
     if mix["selectedText"]:
         css += "list:not(.osd) > row:selected:not(.expander):not(:disabled) { color: @tb_selected_ink; }\n"
-    if drawing == "relaxed" or size["controlHeight"] != 34:
-        padding = max(2, 2 + (size["controlHeight"] - 34) / 2)
+    if drawing == "relaxed" or size["controlHeight"] != NATIVE_METRICS["controlHeight"]:
+        padding = max(2, 2 + (size["controlHeight"] - NATIVE_METRICS["controlHeight"]) / 2)
         css += f"""list.boxed-list:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator),
 list.content:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator) {{
   padding-top: {padding:g}px;
@@ -363,8 +359,8 @@ def _gtk3_profile(profile, dark):
                   sidebar_bg_color=f"mix(@window_bg_color, @accent_bg_color, {surface})",
                   secondary_sidebar_bg_color="@sidebar_bg_color",
                   tb_toolbar="@sidebar_bg_color",
-                  tb_button_hover=f"mix({palette['button']}, @window_fg_color, 0.06)",
-                  tb_button_pressed=f"mix({palette['button']}, @window_fg_color, 0.22)",
+                  tb_button_hover=f"mix({palette['button']}, @window_fg_color, {BUTTON_HOVER / 100})",
+                  tb_button_pressed=f"mix({palette['button']}, @window_fg_color, {BUTTON_PRESS / 100})",
                   tb_border=palette["border"], tb_borders=palette["border"],
                   tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
     if "accent" in palette:

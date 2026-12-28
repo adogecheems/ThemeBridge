@@ -19,6 +19,19 @@ export QT_STYLE_OVERRIDE=ThemeBridgeQt QT_QUICK_CONTROLS_STYLE=ThemeBridgeQt
 export QT_SCALE_FACTOR="${QT_SCALE_FACTOR:-1}" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1
 unset XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_SCREEN_SCALE_FACTORS QML2_IMPORT_PATH QT_QUICK_CONTROLS_CONF
 
+# 同一份目录为插件提供已解析选择，为验证程序提供独立的编译期预期。
+PYTHONPATH="$here/../../.." python3 - "$here/../../.." <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+from themebridge.catalog import load_catalog
+catalog = load_catalog(Path(sys.argv[1]))
+for key in catalog.styles:
+    Path.home().joinpath(key + ".json").write_text(json.dumps(dict(version=1, selection=catalog.selection(key))))
+updated = catalog.selection(sorted(set(catalog.styles) - {catalog.default})[0])
+updated["profile"]["metrics"]["radius"] = 11
+Path.home().joinpath("updated.json").write_text(json.dumps(dict(version=1, selection=updated)))
+PYTHON
 cd "$tmp"
 for version in 5 6; do
     modules=("Qt${version}Widgets")

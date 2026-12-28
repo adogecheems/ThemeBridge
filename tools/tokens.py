@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GTK = Path("engines/themebridge-gtk/src")
 QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
-from themebridge import rules
+from themebridge import rules, visual
 from themebridge.capabilities import API_VERSION, DEFAULT_DRAWING, DRAWING_STYLES
 from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, load_catalog, validate_tokens
 from themebridge.custom_gtk import render_tokens, suggested_color
@@ -24,6 +24,28 @@ def kebab(name):
 
 def rgb_values(colors, roles):
     return ", ".join("0x" + colors[role][1:] for role in roles)
+
+
+def visual_rules():
+    """Qt 对内置和运行时主题使用相同的原生基准和过渡曲线。"""
+    lines = ["namespace ThemeBridgeVisual {", "using ThemeBridgeTokens::Palette;",
+             "inline constexpr Palette nativePalette[] = {"]
+    for colors in visual.NATIVE_PALETTE:
+        lines.append("    {" + rgb_values(colors, rules.ROLES) + "},")
+    lines += ["};", "inline constexpr unsigned int sidebars[][2] = {"]
+    for primary, secondary in visual.SIDEBARS:
+        lines.append(f"    {{0x{primary[1:]}, 0x{secondary[1:]}}},")
+    lines += ["};", f"inline constexpr unsigned int darkCard = 0x{visual.DARK_CARD[1:]};"]
+    for name, n in (visual.NATIVE_METRICS | visual.NATIVE_STATES).items():
+        lines.append(f"inline constexpr int {name} = {n};")
+    lines += [f"inline constexpr int buttonHover = {visual.BUTTON_HOVER};",
+              f"inline constexpr int buttonPress = {visual.BUTTON_PRESS};",
+              f"inline constexpr int windowShare = {visual.WINDOW_SHARE};",
+              f"inline constexpr int buttonDuration = {visual.BUTTON_DURATION};",
+              "inline constexpr double buttonEasing[] = {" + ", ".join(map(str, visual.BUTTON_EASING)) + "};",
+              f"inline constexpr double primaryLimit = {visual.PRIMARY_LIMIT};",
+              "} // namespace ThemeBridgeVisual"]
+    return lines
 
 
 def render_qt(catalog):
@@ -45,19 +67,17 @@ def render_qt(catalog):
                 "};", "", "struct Style {", "    const char *id;",
                 "    int " + ", ".join(METRICS) + ";",
                 "    int " + ", ".join(MIX) + ";",
-                f"    const char *themes[{2 * len(ACCENTS)}];",
+                "    const char *theme, *variant;",
                 "    Palette light, dark;",
                 "    const char *drawingStyle;",
                 "};", "inline constexpr Style styles[] = {"])
-    # Qt falls back to the first style for unknown GTK theme names.
+    # 未应用或配置损坏时使用首项。
     for key in (catalog.default, *sorted(set(catalog.styles) - {catalog.default})):
         profile = catalog.profiles[key]
         values = [profile["metrics"][k] for k in METRICS] + [profile["mix"][k] for k in MIX]
-        cpp.append('    {"' + key + '", ' + ", ".join(map(str, values)) + ", {")
-        for accent in ACCENTS:
-            names = (catalog.theme_name(accent, dark, key) for dark in (False, True))
-            cpp.append("        " + ", ".join(f'"{name}"' for name in names) + ",")
-        cpp.append("    },")
+        identity = catalog.styles[key]
+        cpp.append('    {"' + key + '", ' + ", ".join(map(str, values)) + ",")
+        cpp.append(f'        "{identity["theme_id"]}", "{identity["variant_id"]}",')
         for mode in ("light", "dark"):
             colors = profile["palette"][mode]
             values = rgb_values(colors, rules.ROLES)
@@ -71,7 +91,7 @@ def render_qt(catalog):
             cpp.append(f"        {{{values}}},")
         cpp.append(f'        "{profile.get("drawingStyle", "")}",')
         cpp.append("    },")
-    cpp.extend(["};", "} // namespace ThemeBridgeTokens"])
+    cpp.extend(["};", "} // namespace ThemeBridgeTokens", "", *visual_rules()])
     return "\n".join(cpp) + "\n"
 
 
@@ -120,6 +140,9 @@ def render_sass(data):
         is_metric = name in METRICS
         value = data["metrics" if is_metric else "mix"][name]
         sass.append(f"${kebab(name)}: {value}{'px' if is_metric else ''};")
+    curve = ", ".join(map(str, visual.BUTTON_EASING))
+    sass.extend([f"$button-duration: {visual.BUTTON_DURATION}ms;",
+                 f"$button-easing: cubic-bezier({curve});"])
     return "\n".join(sass) + "\n"
 
 

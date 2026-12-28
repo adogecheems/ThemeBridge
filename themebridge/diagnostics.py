@@ -13,16 +13,15 @@ from gi.repository import GLib
 from . import gtk_adapter
 from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import QT_STYLE, REGISTRY
-from .integration import MARKER, read, source_bundle
+from .integration import MARKER, read, read_state, source_bundle
 from .rules import field_path, valid_id
 
 QT_REASONS = {
-    "missing": "缺少 themebridge.json",
-    "unreadable": "无法读取 themebridge.json 或文件是符号链接",
-    "invalid": "themebridge.json 格式或字段无效",
-    "mismatch": "themebridge.json 的风格标识与请求不符",
-    "unsupported-version": "不支持此版本的 themebridge.json",
-    "unknown": "Qt 引擎未识别此 GTK 主题",
+    "missing": "已应用记录缺少变体或绘制参数",
+    "unreadable": "无法读取 桌面集成记录 或文件是符号链接",
+    "invalid": "桌面集成记录 格式或字段无效",
+    "mismatch": "桌面集成记录 的风格标识与请求不符",
+    "unsupported-version": "不支持此版本的 桌面集成记录",
 }
 GTK_PROBLEMS = {
     "adwaita": "回退到系统 Adwaita，缺少主题样式表",
@@ -74,7 +73,7 @@ def _qt(name, env, version):
         return ThemeCheck("无法实测，请检查 Qt 运行库和本地引擎版本")
     try:
         result = json.loads(output)
-        if result["requestedTheme"] != name:
+        if name is not None and result["requestedTheme"] != name and not result.get("fallbackReason"):
             return ThemeCheck("检查期间主题请求不一致，请重试")
         key, reason = result["styleId"], result["fallbackReason"]
         field = result.get("validationField", "")
@@ -82,6 +81,8 @@ def _qt(name, env, version):
             raise ValueError
     except (ValueError, TypeError, KeyError):
         return ThemeCheck("引擎未返回有效的诊断信息")
+    if reason == "not-applied":
+        return ThemeCheck(f"尚未应用主题，使用“{_style(key)}”")
     if reason == "high-contrast":
         return ThemeCheck(f"系统高对比度覆盖配色，使用“{_style(key)}”的尺寸")
     if reason:
@@ -141,8 +142,13 @@ def check_theme(current, high_contrast):
     request = _style(entry[0]) if entry else name
     lines = [f"请求主题　“{request}”"]
     data = xdg("XDG_DATA_HOME", ".local/share")
+    qt_request = None
     try:
         source = source_bundle(data)
+        state = read_state(data / "themebridge", xdg("XDG_CONFIG_HOME", ".config"))
+        selection = state.get("selection") if state else None
+        if isinstance(selection, dict):
+            qt_request = selection.get("style")
     except (OSError, ValueError, RuntimeError):
         source = None
     if source != BUNDLE:
@@ -161,7 +167,7 @@ def check_theme(current, high_contrast):
             env.pop(key, None)
         # 相互独立的探测共用同一份设置快照，某个运行库超时不应拖累其他引擎。
         with ThreadPoolExecutor(max_workers=4) as pool:
-            qt = [pool.submit(_qt, name, env, key) for key in ("qt5", "qt6")]
+            qt = [pool.submit(_qt, qt_request, env, key) for key in ("qt5", "qt6")]
             gtk = {}
             if check_loading:
                 for version, target in gtk_adapter.diagnostics().items():
@@ -185,7 +191,7 @@ def check_theme(current, high_contrast):
     for engine, report in reports.items():
         line = f"{engine}　{report.details}"
         lines.append(line)
-        if check_loading and report.has_problem:
+        if report.has_problem and not high_contrast and (check_loading or engine.startswith("Qt")):
             problems.append(line)
     return ThemeReport(request, "\n".join(lines), "\n\n".join(problems))
 

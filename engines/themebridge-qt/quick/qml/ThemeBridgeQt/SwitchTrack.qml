@@ -51,7 +51,7 @@ Rectangle {
 
         Behavior on x {
             enabled: !track.control.down
-            NumberAnimation { duration: ThemeBridge.duration; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: ThemeBridge.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: ThemeBridge.buttonEasing }
         }
     }
 }

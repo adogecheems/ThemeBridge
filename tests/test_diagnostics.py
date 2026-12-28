@@ -36,7 +36,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("x" * 81, unsafe)
 
     def test_drawing_fallback_keeps_loaded_theme(self):
-        result = dict(requestedTheme="ThemeBridge-standard-blue", styleId="standard", fallbackReason="",
+        result = dict(requestedTheme="standard", styleId="standard", fallbackReason="",
                       requestedDrawingStyle="future", drawingStyle="enhanced",
                       drawingFallbackReason="unknown-drawing-style")
         with patch.object(diagnostics, "_probe", return_value=json.dumps(result)):
@@ -65,7 +65,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("Qt", report.problems)
         result = report.details
         self.assertIn("Qt 5 Widgets　无法实测", result)
-        self.assertIn("请求不一致", result)
+        self.assertIn("未返回有效的诊断信息", result)
         self.assertIn("GTK 3　回退到系统 Adwaita", result)
         self.assertIn("GTK 4　样式表不完整", result)
         self.assertNotIn("已加载", result)
@@ -120,7 +120,8 @@ class DiagnosticTests(unittest.TestCase):
                 (theme, False, "", "ok", False),
                 (theme, False, None, "no-display", False),
                 (theme, True, "high-contrast", "invalid", False),
-                ("Adwaita", False, "unknown", "missing", False),
+                ("Adwaita", False, "not-applied", "missing", False),
+                ("Adwaita", False, "invalid", "missing", True),
                 (theme, False, "missing", "ok", True),
                 (theme, False, "invalid", "no-display", True),
                 (theme, False, "", "missing", True),
@@ -153,22 +154,28 @@ class DiagnosticTests(unittest.TestCase):
         name = catalog.theme_name("blue", False, style)
         run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", name)
         settings = home / "config/glib-2.0/settings/keyfile"
-        profile = home / "data/themes" / name / "themebridge.json"
-        profile.parent.mkdir(parents=True)
+        self.assertIn("尚未应用主题", run(cli, "status"))
+        run(cli, "apply", "--style", style, "--no-sync")
+        profile = home / "data/themebridge" / diagnostics.MARKER
         original = settings.read_bytes()
-        valid = catalog.profiles[style]
+        record = json.loads(profile.read_text())
+        valid = record["selection"]["profile"]
+
+        def snapshot(values):
+            return json.dumps(record | {"selection": record["selection"] | {"profile": values}})
+
         invalid = valid | {"mix": valid["mix"] | {"hover": True}}
-        for content, explanation in ((None, "缺少 themebridge.json"), ("{", "格式或字段无效"),
-                                     (json.dumps(invalid), "请检查字段 mix.hover"),
-                                     ('{"version":1}', "不支持此版本的 themebridge.json，请检查字段 version")):
-            with self.subTest(content=content):
-                if content is not None:
-                    profile.write_text(content)
+        for content, explanation in (
+                (json.dumps({k: v for k, v in record.items() if k != "selection"}), "缺少变体"),
+                (snapshot("bad"), "格式或字段无效"),
+                (snapshot(invalid), "请检查字段 mix.hover")):
+            with self.subTest(explanation=explanation):
+                profile.write_text(content)
                 report = run(cli, "status")
                 self.assertIn("请求主题　“海港 晨潮”", report)
                 self.assertIn("Qt 5/6 Widgets　回退到“Adwaita 标准”", report)
                 self.assertIn(explanation, report)
-                self.assertEqual(profile.read_text() if profile.exists() else None, content)
+                self.assertEqual(profile.read_text(), content)
                 self.assertEqual(settings.read_bytes(), original)
 
         contrast = ("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast")
@@ -178,10 +185,11 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("不支持此版本", report)
         self.assertNotIn("请检查字段", report)
         run(*contrast, "false")
-        profile.write_text(json.dumps(valid | {"drawingStyle": "future"}))
+        profile.write_text(snapshot(valid | {"drawingStyle": "future"}))
         detail = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
-        profile.write_text(json.dumps(valid))
+        profile.write_text(snapshot(valid))
+        run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "Adwaita")
         report = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”", report)
         self.assertNotIn("回退到", report)

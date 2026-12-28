@@ -63,5 +63,5 @@ Rectangle {
         border.width: 2
         border.color: ThemeBridge.nativeControls ? ThemeBridge.focus : ThemeBridge.accentText
     }
-    Behavior on color { ColorAnimation { duration: ThemeBridge.duration; easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: ThemeBridge.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: ThemeBridge.buttonEasing } }
 }

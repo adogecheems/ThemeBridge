@@ -9,8 +9,8 @@
   headerbar, .titlebar, .toolbar, .top-bar, .bottom-bar, actionbar,
   .navigation-sidebar, .sidebar-pane, popover, .osd, .linked,
   columnview, treeview, .data-table, .compact, row > box, row > grid {
-    --themebridge-gtk-relaxed-height: 34px;
-    --themebridge-gtk-relaxed-radius: 9px;
+    --themebridge-gtk-relaxed-height: var(--tb-compact-height);
+    --themebridge-gtk-relaxed-radius: var(--tb-compact-radius);
   }
 
   /* 原生按钮四周已有内边距，上下合计 10 像素。 */
@@ -38,7 +38,7 @@
   /* 普通行在原生上下各 2 像素的基础上平分增量。保留应用指定的最小行高和首末行圆角。 */
   list.boxed-list:not(.rich-list):not(.data-table):not(.navigation-sidebar) >
     row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator) {
-    --themebridge-gtk-row-padding: max(2px, calc(2px + (var(--themebridge-gtk-relaxed-height) - 34px) / 2));
+    --themebridge-gtk-row-padding: max(2px, calc(2px + (var(--themebridge-gtk-relaxed-height) - var(--tb-compact-height)) / 2));
     padding-top: var(--themebridge-gtk-row-padding);
     padding-bottom: var(--themebridge-gtk-row-padding);
   }

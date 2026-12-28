@@ -122,7 +122,6 @@ class CapabilityTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT / "build/bundle/samples/qt6").is_file(), "先构建主题包")
     def test_real_plugins_agree_with_preflight_for_the_same_variant(self):
-        from themebridge import core
         from themebridge.engines import QT_STYLE
 
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -131,22 +130,17 @@ class CapabilityTests(unittest.TestCase):
                    QT_QPA_PLATFORMTHEME="generic", QT_STYLE_OVERRIDE=QT_STYLE)
         for folder in ("CONFIG", "CACHE", "DATA", "STATE"):
             env[f"XDG_{folder}_HOME"] = str(home / folder.lower())
-        settings = home / "config/glib-2.0/settings/keyfile"
-        settings.parent.mkdir(parents=True)
         bundle = ROOT / "build/bundle"
         catalog = load_catalog(ROOT)
         data = read_theme(ROOT / "examples/harbor.tbtheme")
         style = register(catalog, data)
-        self.enterContext(patch.object(core, "CATALOG", catalog))
-        self.enterContext(patch.object(core, "theme_name", catalog.theme_name))
-        name = catalog.theme_name("teal", False, style)
-        settings.write_text(f"[org/gnome/desktop/interface]\ngtk-theme='{name}'\n")
-        folder = core.prepare_theme(bundle, home / "data", "teal", False, style)
-        path = folder / "themebridge.json"
-        original = json.loads(path.read_text())
+        path = home / "data/themebridge/.themebridge-integration.json"
+        path.parent.mkdir(parents=True)
+        selection = catalog.selection(style)
+        original = selection["profile"]
         for drawing in (None, "standard", "soft", "future", "enhanced", "native", "relaxed", "tinted"):
             profile = original if drawing is None else dict(original, drawingStyle=drawing)
-            path.write_text(json.dumps(profile))
+            path.write_text(json.dumps(dict(version=1, selection=dict(selection, profile=profile))))
             forecast = query(profile)
             for version in ("qt5", "qt6"):
                 with self.subTest(drawing=drawing, version=version):
@@ -154,7 +148,7 @@ class CapabilityTests(unittest.TestCase):
                     output = subprocess.check_output([bundle / "samples" / version, "--diagnose"],
                                                      cwd=home, env=env, timeout=15)
                     result = json.loads(output)
-                    self.assertEqual(result["requestedTheme"], name)
+                    self.assertEqual(result["requestedTheme"], style)
                     self.assertEqual(result["fallbackReason"], "")
                     for key in ("apiVersion", "styleId", "requestedDrawingStyle", "drawingStyle",
                                 "drawingFallbackReason"):
