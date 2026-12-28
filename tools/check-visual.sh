@@ -9,6 +9,9 @@ if [[ "${1:-}" == --files ]]; then
 elif [[ "${1:-}" == --buttons ]]; then
     module=tools.visual.buttons
     shift
+elif [[ "${1:-}" == --focus ]]; then
+    module=tools.visual.reading_focus
+    shift
 elif [[ "${1:-}" == --reading ]]; then
     module=tools.visual.reading
     shift
