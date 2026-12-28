@@ -9,7 +9,7 @@ import stat
 import tempfile
 from contextlib import contextmanager, ExitStack
 
-from . import gtk_state, qt_login, theme_cache
+from . import gtk_login, gtk_state, qt_login, theme_cache
 from .engines import INSTALLED, PROVIDERS
 from .core import (ROOT, BUNDLE, BUILTINS, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
                    applied_style, theme_folder, theme_name, validate, xdg)
@@ -220,6 +220,7 @@ def check_restore_data(state, config):
             or not isinstance(last, dict) or ("gtk-theme" in last) != gtk or not last.keys() <= set(KEYS)
             or not all(isinstance(v, str) for v in last.values())
             or not all(isinstance(v, str) or v is None for v in before.values())
+            or ("gtk3_module" in state and (not gtk or state["gtk3_module"] is not True))
             or not isinstance(state.get("auto"), bool) or not isinstance(state.get("css_existed"), bool)
             or not isinstance(state.get("files"), dict) or not isinstance(state.get("style"), str)
             or not isinstance(state.get("block"), str)
@@ -273,6 +274,7 @@ class DesktopIntegration:
         self.marker = self.runtime / MARKER
         self.css = gtk_state.css_path(self.config)
         self.environment = self.config / "environment.d/99-themebridge.conf"
+        self.gtk3_environment = self.config / "environment.d/99-themebridge-gtk3.conf"
         self.autostart = self.config / "autostart/themebridge-sync.desktop"
 
     @property
@@ -292,6 +294,13 @@ class DesktopIntegration:
         old = self.state()
         return (not old or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))
                 or tuple(deployed(old)) != INSTALLED)
+
+    @property
+    def login_changed(self):
+        old = self.state()
+        return (not old or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))
+                or tuple(deployed(old)) != INSTALLED
+                or ("gtk" in INSTALLED and not old.get("gtk3_module")))
 
     @contextmanager
     def lock(self, purpose="modify"):
@@ -327,13 +336,17 @@ class DesktopIntegration:
         if any(ch in str(path) for path in (bundle, executable) for ch in '\n\r:"`$%\\'):
             raise RuntimeError("程序路径包含同步启动项或 Qt 搜索路径不支持的字符")
         providers = deployed(source) if source else INSTALLED
-        return {
-            self.environment: qt_login.login_environment(bundle) if "qt" in providers else None,
-            self.autostart: (
+        files = {}
+        if "qt" in providers:
+            files[self.environment] = qt_login.login_environment(bundle)
+        if "gtk" in providers:
+            files[self.autostart] = (
                 "[Desktop Entry]\nType=Application\nName=ThemeBridge Sync\nOnlyShowIn=GNOME;\n"
                 f'Exec="{executable}" watch\n'
-            ) if auto and "gtk" in providers else None,
-        }
+            ) if auto else None
+            if source is None or source.get("gtk3_module"):
+                files[self.gtk3_environment] = gtk_login.login_environment(bundle)
+        return files
 
     def css_block(self, style=CATALOG.default):
         return gtk_state.overlay_block(gtk_state.overlay_path(BUNDLE, self.runtime, CATALOG, style))
@@ -350,11 +363,8 @@ class DesktopIntegration:
         gtk_new = new if "gtk" in deployed(new) else None
         changes = [self._css_change(gtk_old, gtk_new)] if gtk_old or gtk_new else []
         previous = self.files(old["auto"], old) if old else {}
-        desired = self.files(new["auto"]) if new else {}
-        for path in (self.environment, self.autostart):
-            if (previous.get(path) is None and desired.get(path) is None
-                    and (path != self.autostart or not (gtk_old or gtk_new))):
-                continue
+        desired = self.files(new["auto"], new) if new else {}
+        for path in dict.fromkeys((*previous, *desired)):
             current = read(path)
             if current != previous.get(path):
                 raise RuntimeError(f"存在其他配置或本地改动，已保留 {path}")
@@ -489,6 +499,8 @@ class DesktopIntegration:
                     css_existed=old["css_existed"] if old and gtk else False, block=gtk.block if gtk else "",
                     style=style, selection=CATALOG.selection(style), themes=list(gtk.themes) if gtk else [])
         if gtk:
+            gtk_adapter.press_module(BUNDLE)
+            data["gtk3_module"] = True
             gtk_adapter.plan_entry(data)
         changes, links = self.plan(old, data)
         changes.extend(extra_changes)

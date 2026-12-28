@@ -700,7 +700,7 @@ class Window(Adw.ApplicationWindow):
             dialog.present(self)
             return
         try:
-            relogin = self.store.paths_changed
+            relogin = self.store.login_changed
         except (OSError, RuntimeError, ValueError) as exc:
             self.error(str(exc))
             return
@@ -755,7 +755,7 @@ class Window(Adw.ApplicationWindow):
 
         def run():
             try:
-                relogin = restore or store.paths_changed
+                relogin = restore or store.login_changed
                 if restore:
                     store.restore()
                 else:

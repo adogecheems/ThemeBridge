@@ -37,6 +37,7 @@ class SplitPackageTests(unittest.TestCase):
         self.data = self.home / "data"
         self.config = self.home / "config"
         self.login = self.config / "environment.d/99-themebridge.conf"
+        self.gtk_login = self.config / "environment.d/99-themebridge-gtk3.conf"
         self.auto = self.config / "autostart/themebridge-sync.desktop"
         self.css = self.config / "gtk-4.0/gtk.css"
         self.record = self.data / "themebridge/.themebridge-integration.json"
@@ -62,6 +63,7 @@ class SplitPackageTests(unittest.TestCase):
         record = json.loads(self.record.read_text())
         self.assertEqual(record["providers"], list(providers))
         self.assertEqual(self.login.is_file(), "qt" in providers)
+        self.assertEqual(self.gtk_login.is_file(), "gtk" in providers)
         self.assertEqual(self.auto.is_file(), "gtk" in providers)
         self.assertEqual(sorted(p.name for p in (self.data / "themes").glob("ThemeBridge-*")), record["themes"])
         self.assertEqual(len(record["themes"]), int("gtk" in providers))
@@ -95,7 +97,7 @@ class SplitPackageTests(unittest.TestCase):
         self.remove("qt")
         self.assertIn("适配器", self.command(self.cli, "status"))
         self.command(self.cli, "restore")
-        for f in (self.record, self.css, self.auto, self.login):
+        for f in (self.record, self.css, self.auto, self.login, self.gtk_login):
             self.assertFalse(f.exists(), f)
         self.assertFalse(list((self.data / "themes").iterdir()))
 

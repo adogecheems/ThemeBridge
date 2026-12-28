@@ -47,7 +47,7 @@ def parser():
                                   description="预览使用独立设置，不更改桌面外观。")
     preview.add_argument("framework", choices=FRAMEWORKS)
     apply = commands.add_parser("apply", help="为当前用户应用主题并启用桌面集成",
-                                description="将主题应用到当前桌面。首次应用或更换程序路径后，请重新登录以启用 Qt 设置。")
+                                description="将主题应用到当前桌面。首次应用、更换程序路径或调整适配器后，请重新登录。")
     for command in (preview, apply):
         command.add_argument("--style", choices=STYLES,
                              help="默认沿用上次应用的变体，不可用时选用 Adwaita 标准")
@@ -164,7 +164,7 @@ def main():
                           (args.scheme or current["color-scheme"]) == "prefer-dark",
                           args.style or applied.preview_style).wait()
         elif args.command == "apply":
-            relogin = app.paths_changed
+            relogin = app.login_changed
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
             hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
             print(f"已应用 {target}。{hint}")
@@ -172,13 +172,13 @@ def main():
             _start_sync(app)
         elif args.command == "migrate":
             legacy = app.legacy
-            relogin = legacy or (app.integrated and app.paths_changed)
+            relogin = legacy or (app.integrated and app.login_changed)
             if app.migrate():
                 print("已迁移桌面集成，仅保留一个受管 GTK 入口。桌面设置和原恢复记录不变。")
                 if legacy:
                     print("已移除旧版自动安装的程序副本和菜单入口。")
                 if relogin:
-                    print("请重新登录，让 Qt 设置生效。")
+                    print("请重新登录，让应用加载新的主题设置。")
                 _start_sync(app)
             else:
                 print("没有需要迁移的旧版桌面集成。")

@@ -11,14 +11,14 @@ switch {
   background-color: $switch_color;
 
   &:hover:not(:checked):not(:disabled) { background-color: $switch_hover_color; }
-  &:active:not(:checked):not(:disabled) { background-color: gtkalpha(currentColor, .25); }
+  &:active:not(:checked):not(:disabled), &.themebridge-pressed:not(:checked):not(:disabled) { background-color: gtkalpha(currentColor, .25); }
 
   &:checked {
     color: $accent_fg_color;
     background-color: $checkradio_bg_color;
 
     &:hover:not(:disabled) { background-image: image(gtkalpha(currentColor, .1)); }
-    &:active:not(:disabled) { background-image: image(rgba(0,0,6,.20)); }
+    &:active:not(:disabled), &.themebridge-pressed:not(:disabled) { background-image: image(rgba(0,0,6,.20)); }
   }
 
   &:disabled {

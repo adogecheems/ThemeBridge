@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+GTK3_MODULE = "gtk3/libthemebridge-gtk3.so"
 QT_STYLE = "ThemeBridgeQt"
 QT_QML = f"qt/qml/{QT_STYLE}"
 OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
@@ -79,9 +80,9 @@ def registry(*items):
     return result
 
 
-def _gtk(key, name, folder, files, fallback, preview=""):
+def _gtk(key, name, folder, files, fallback, preview="", *, extras=()):
     return Framework(key, name, "ThemeBridge GTK", "gtk", _GTK + (("preview",) if preview else ()),
-                     tuple(f"themes/{{theme}}/{folder}/{file}" for file in files),
+                     tuple(f"themes/{{theme}}/{folder}/{file}" for file in files) + extras,
                      preview, effects=_GTK_EFFECTS, fallback=fallback)
 
 
@@ -92,7 +93,8 @@ def _widgets(key, name):
 
 
 REGISTRY = registry(
-    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css"), "保留 GTK 3 模板的默认效果", "gtk3"),
+    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css"), "保留 GTK 3 模板的默认效果", "gtk3",
+         extras=(GTK3_MODULE,)),
     _gtk("gtk4", "GTK 4", "gtk-4.0", ("gtk.css", "gtk-dark.css", "accent-widgets.css",
          "libadwaita-tweaks.css", "tokens.css", *OVERLAY_TEMPLATES), "保留 GTK 4 模板的默认效果", "gtk4"),
     _gtk("libadwaita", "libadwaita", "gtk-4.0", ("libadwaita.css", "libadwaita-tweaks.css",
