@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GTK 3 的浏览区、卡片、选择状态和紧凑工具栏。"""
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from themebridge.catalog import load_catalog
@@ -21,8 +26,8 @@ class Gtk3SurfaceTests(unittest.TestCase):
                     self.assertNotIn("@define-color view_bg_color", css)
                     self.assertIn(f"tb_browse mix(@view_bg_color, @accent_bg_color, {view});", css)
                     self.assertIn(f"card_bg_color mix({base}, @accent_bg_color, {card});", css)
-                    self.assertIn("tb_tree_selected mix(@tb_browse, @accent_bg_color,", css)
-                    self.assertIn("tb_tree_selected_hover mix(@tb_browse, @accent_bg_color,", css)
+                    for state in ("tb_tree_selected", "tb_tree_selected_hover"):
+                        self.assertRegex(css, rf"{state} [^;]*mix\(@tb_browse, @accent_bg_color,")
         for is_dark in (False, True):
             css = gtk3_overrides(self.profiles["standard"], is_dark)
             self.assertNotIn("@define-color tb_browse", css)
@@ -53,6 +58,58 @@ class Gtk3SurfaceTests(unittest.TestCase):
                 self.assertIn(f"tb_selected_active alpha(@accent_bg_color, {pressed});", css)
                 self.assertIn("tb_checked @tb_selected;", css)
                 self.assertIn("tb_tab_checked_active @tb_selected_active;", css)
+
+    def test_dark_tree_fallback_respects_explicit_ink_and_palette(self):
+        for style in ("soft", "enhanced"):
+            profile = self.profiles[style]
+            self.assertNotIn("shade(currentColor", gtk3_overrides(profile, False))
+            for role in ("view", "text", "accent"):
+                palette = profile["palette"]
+                changed = palette["dark"] | {role: "#303050", **({"ink": "#ffeeaa"} if role == "accent" else {})}
+                custom = profile | {"palette": palette | {"dark": changed}}
+                self.assertNotIn("shade(currentColor", gtk3_overrides(custom, True))
+            profile["mix"]["selectedText"] = 28
+            self.assertNotIn("shade(currentColor", gtk3_overrides(profile, True))
+        self.assertNotIn("shade(currentColor", gtk3_overrides(self.profiles["standard"], True))
+
+    def test_dark_tree_fallback_in_gtk(self):
+        # 用 GTK 3 自身计算颜色，检查其 mix 外推行为以及选择后悬停状态。
+        path = os.pathsep.join((str(ROOT / "build/bin"), os.environ["PATH"]))
+        if any(not shutil.which(name, path=path) for name in ("xvfb-run", "Xvfb", "xauth")):
+            self.skipTest("未找到独立的 Xvfb 测试环境")
+        script = """
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk
+from pathlib import Path
+from themebridge.catalog import load_catalog
+from themebridge.custom_gtk import gtk3_overrides
+profiles = load_catalog(Path.cwd()).profiles
+for style in ('soft', 'enhanced'):
+    css = '@define-color accent_bg_color #d56199; @define-color view_bg_color #1d1d20;'
+    css += gtk3_overrides(profiles[style], True)
+    for state in ('selected', 'selected_hover'):
+        for ink in ('white', '#777777', '#010000', '#760042', '#24a148', 'black'):
+            provider = Gtk.CssProvider()
+            rule = 'treeview {color: %s; background-color: @tb_tree_%s;}' % (ink, state)
+            provider.load_from_data((css + rule).encode())
+            tree = Gtk.TreeView()
+            context = tree.get_style_context()
+            context.add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            color = context.get_property('background-color', context.get_state())
+            rgb = (color.red, color.green, color.blue)
+            if ink == 'white':
+                normal = rgb
+            if ink == 'black':
+                assert min(rgb) > .5, (style, state, ink, rgb)
+            else:
+                assert rgb == normal, (style, state, ink, rgb)
+"""
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(HOME=home, PATH=path, GSETTINGS_BACKEND="memory", GDK_BACKEND="x11",
+                       NO_AT_BRIDGE="1", GTK_THEME="Adwaita", XDG_CONFIG_HOME=home)
+            subprocess.run(["xvfb-run", "-a", "-w", "1", sys.executable, "-c", script],
+                           cwd=ROOT, env=env, check=True, timeout=40)
 
     def test_toolbar_keeps_compact_icon_buttons_inside_tool_items(self):
         profile = self.profiles["soft"]

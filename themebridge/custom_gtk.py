@@ -342,11 +342,20 @@ def _gtk3_states(colors, mix, drawing, dark):
                       tb_toggle_active="@tb_selected_active")
 
 
+def _gtk3_tree_selection(fill):
+    # GTK 3 没有对比色函数。应用可强制 treeview 黑字，主题层只能调整选中行底色。
+    # 8 位 RGB 的最小非零 HSL 亮度为 1/510，故 shade 将非黑前景变为白色。
+    # GTK 3 的 mix 允许外推。此式等于 fill + (white - 前景掩码) / 2，
+    # 仅在纯黑前景下提亮，灰色、语义色和正常白字均保留原选区。
+    return f"mix(shade(currentColor, 510), mix({fill}, white, {1 / 3}), 1.5)"
+
+
 def _gtk3_native(profile, dark):
     # GTK 3 用命名色模拟半透明前景，不能先把文字色混到窗口底色再叠到卡片上。
     palette = profile["palette"]["dark" if dark else "light"]
     changed = native_colors(palette, dark)
     tint = _window_tint(profile, changed)
+    custom_tree = any(key in changed for key in ("view", "text", "accent"))
     changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
     colors = _colors(changed)
     size, mix = profile["metrics"], profile["mix"]
@@ -368,6 +377,9 @@ def _gtk3_native(profile, dark):
     if "button" in changed:
         colors["tb_normal"] = changed["button"]
     _gtk3_states(colors, mix, drawing, dark)
+    if variant and dark and not custom_tree and not mix["selectedText"]:
+        for key in ("tb_tree_selected", "tb_tree_selected_hover"):
+            colors[key] = _gtk3_tree_selection(colors[key])
     css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
     if tint:
         css += f"{_WINDOW} {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
