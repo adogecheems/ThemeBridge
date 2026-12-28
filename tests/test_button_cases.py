@@ -7,6 +7,7 @@ import re
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote, urlsplit
 
 from themebridge.rules import parse_json
 from themebridge.definition import resolve_theme
@@ -85,6 +86,12 @@ class ButtonCasesTests(unittest.TestCase):
         self.assertIn('@import url("profile.css");', tokens)
         profile = (folders["light"] / "gtk-4.0/profile.css").read_text()
         self.assertEqual((folders["dark"] / "gtk-4.0/profile.css").read_text(), profile)
+        # 个人入口指向随程序分发的共享模板，核对最终规则及归属。
+        ref = re.fullmatch(r'@import url\("(file:///[^"]+)"\);\s*', profile)
+        self.assertIsNotNone(ref)
+        sheet = Path(unquote(urlsplit(ref[1]).path))
+        self.assertEqual(sheet.parent, ROOT / "build/bundle/gtk-shared")
+        profile = sheet.read_text()
         self.assertRegex(profile, r"entry:not\(\.flat\)[^{]*\{\s*background-color: var\(--tb-button\);")
         selected, hover = expected["mix"]["selected"], expected["mix"]["selectedHover"]
         self.assertIn(f"--themebridge-gtk-token-selected: {selected}%;", tokens)
