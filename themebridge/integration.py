@@ -385,7 +385,8 @@ class DesktopIntegration:
                 gtk_adapter.check_entry(self.data, path.name, new)
         if current and not current({}):
             return False
-        self._write_preferences(changes, values, rollback)
+        retiring = {path.name for path, _, _ in links} if "gtk" not in deployed(new) else set()
+        self._write_preferences(changes, values, rollback, retiring)
         if current and not current(values):
             return False
         # 设置写入可能触发其他进程操作入口。复核新入口后再撤下旧链接。
@@ -396,13 +397,22 @@ class DesktopIntegration:
         for path, source, target in links:
             if target is None:
                 change_link(path, source, target, rollback)
+        if retiring:
+            choice = self.desktop.current()["gtk-theme"]
+            if choice in retiring and choice != values.get("gtk-theme"):
+                raise RuntimeError("切换期间 GTK 主题已改变，已撤回操作，请重试")
         return True
 
-    def _write_preferences(self, changes, values, rollback):
+    def _write_preferences(self, changes, values, rollback, retiring):
         for path, before, after in changes:
             change_file(path, before, after, rollback)
         if values:
             before = self.desktop.explicit()
+            # 撤下 GTK 时，外部工具可能在生成计划后改选主题或清除偏好。
+            if retiring and before["gtk-theme"] not in retiring:
+                values = {key: value for key, value in values.items() if key != "gtk-theme"}
+                if not values:
+                    return
 
             def undo():
                 current = self.desktop.explicit()
@@ -591,7 +601,7 @@ class DesktopIntegration:
         if not entry or name not in old["themes"]:
             raise RuntimeError("旧版主题已更改或不可用，请先恢复桌面集成。")
         style = entry[0]
-        if gtk_adapter.personal(name) and old["version"] == INTEGRATION_VERSION:
+        if gtk_state.personal(name) and old["version"] == INTEGRATION_VERSION:
             profile = read(self.runtime / "themes" / name / "themebridge.json")
             if not profile or json.loads(profile) != CATALOG.profiles[style]:
                 raise RuntimeError("个人主题已更改或不可用，请确认预览后重新应用。")
@@ -602,6 +612,8 @@ class DesktopIntegration:
         with self.lock():
             changes = []
             if self.legacy:
+                if "gtk" not in INSTALLED:
+                    raise RuntimeError("请安装 GTK 适配器后迁移，或用原管理器恢复桌面集成。")
                 old, launcher = migration_plan(self)
                 changes.append(launcher)
             else:

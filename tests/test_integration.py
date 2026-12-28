@@ -1252,6 +1252,42 @@ else:
                 self.app.apply()
         self.assertEqual(self.snapshot(), before)
 
+    def test_removing_gtk_respects_external_choice_made_during_deployment(self):
+        self.desktop.write({"gtk-theme": "Original"})
+        self.app.apply("pink", style="soft")
+        plan = self.app.plan
+
+        def change_theme(old, new):
+            result = plan(old, new)
+            self.desktop.write({"gtk-theme": "External"})
+            return result
+
+        with patch.object(self.integration, "INSTALLED", ("qt",)), patch.object(self.app, "plan", change_theme):
+            self.app.apply()
+        self.assertEqual(self.desktop.current()["gtk-theme"], "External")
+        self.assertFalse(list(self.public.iterdir()))
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.current()["gtk-theme"], "External")
+
+    def test_removing_gtk_rolls_back_if_retired_entry_is_reselected(self):
+        self.app.apply("pink", style="soft")
+        self.create_multi_entry()
+        settings, files = self.snapshot()
+        choice = self.core.theme_name("blue", False, "standard")
+        with patch.object(self.integration, "INSTALLED", ("qt",)), self.select_during_removal(choice):
+            with self.assertRaisesRegex(RuntimeError, "GTK 主题已改变"):
+                self.app.apply()
+        self.assertEqual(self.snapshot(), (settings | {"gtk-theme": choice}, files))
+        self.assertTrue(self.app.restore())
+
+    def test_legacy_install_without_gtk_requires_original_manager_or_adapter(self):
+        self.create_legacy()
+        before = self.snapshot()
+        with patch.object(self.integration, "INSTALLED", ("qt",)):
+            with self.assertRaisesRegex(RuntimeError, "原管理器"):
+                self.app.migrate()
+        self.assertEqual(self.snapshot(), before)
+
     def test_migrate_v1_keeps_actual_variant_across_program_handoff(self):
         self.desktop.write({"gtk-theme": "Original", "accent-color": "green"})
         self.put(self.app.css, "/* 保留原来的用户样式 */\n")
