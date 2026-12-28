@@ -107,12 +107,6 @@ def applied_style(state, current, *, catalog=CATALOG):
     return None
 
 
-def gtk_follow_text(enabled, fixed):
-    if not enabled:
-        return "不跟随系统配色"
-    return "只跟随明暗模式" if fixed else "跟随明暗模式和强调色"
-
-
 @dataclass(frozen=True)
 class AppliedTheme:
     """已应用选择与当前 GTK 请求可以不同，后者只决定是否同步。"""
@@ -128,7 +122,7 @@ class AppliedTheme:
     def preview_style(self):
         return self.style or CATALOG.default
 
-    def gtk_status(self, autostart, high_contrast):
+    def gtk_status(self, autostart, high_contrast, *, only_issues=False):
         if not self.name or not self.gtk_enabled or "gtk" not in INSTALLED:
             return ""
         enabled = self.gtk_auto and autostart
@@ -136,7 +130,11 @@ class AppliedTheme:
             return "当前使用其他 GTK 主题" + ("，已暂停跟随系统配色" if enabled else "")
         if enabled and (high_contrast or not self.style):
             return "GTK 主题已暂停跟随系统配色"
-        return "GTK 主题" + gtk_follow_text(enabled, self.fixed)
+        if not enabled:
+            return "GTK 主题不跟随系统配色"
+        if only_issues:
+            return ""
+        return "固定配色，只跟随明暗模式" if self.fixed else "跟随系统的明暗模式和强调色"
 
 
 def applied_theme(state, current, *, catalog=CATALOG):

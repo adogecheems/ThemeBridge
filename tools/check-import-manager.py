@@ -109,7 +109,7 @@ def run():
         wait_for(lambda: not library.thumbnails.source)
         images = library.thumbnails.images
         assert images.keys() == CATALOG.styles.keys()
-        assert library.hero.shot.get_paintable() is images[win.style_id][0]
+        assert library.families[library.name][1].shot.get_paintable() is images[win.style_id][0]
         assert library.buttons[win.style_id][1].shot.get_paintable() is images[win.style_id][1]
         return images[win.style_id][0].save_to_png_bytes().get_data()
 
@@ -135,8 +135,9 @@ def run():
     paper = ROOT / "examples/paper.tbtheme"
     first, second = "user-harbor-daybreak", "user-harbor-swell"
     library.select("soft")
-    win.swatches["teal"].set_active(True)
-    win.auto.set_active(False)
+    desktop.write({"accent-color": "teal"})
+    wait_for(lambda: win.accent == "teal")
+    assert win.style_id == "soft" and win.dirty
     adwaita, = card_positions(library.families, library)
     first_column, first_row, theme_width, theme_height = adwaita
     variants = card_positions(library.buttons, library.cards)
@@ -178,9 +179,8 @@ def run():
     assert not previous.root.exists() and not previous.source
     assert win.style_id == first and library.name == "海港"
     assert list(library.buttons) == [first, second]
-    assert win.accent == "teal" and not win.auto.get_active()
-    assert not win.palette.get_visible() and win.fixed_card.get_visible()
-    assert win.color_label.get_label() == "#006d70"
+    assert win.accent == "teal" and win.fixed == "#006d70"
+    assert "固定配色" in library.summary.get_label()
     assert all(label.get_label() == "就绪" for label in win.files.values())
     assert not win.file_details.get_expanded()
     with patch("themebridge.gui.supports_imports", return_value=False):
@@ -210,14 +210,11 @@ def run():
     library.gallery.emit("move-cursor", Gtk.MovementStep.VISUAL_POSITIONS, 1, False, False)
     assert win.get_focus() == library.families["海港"][0]
     library.next.emit("activated")
-    assert win.style_label.get_label() == "海港 晨潮"
-    assert win.fixed_row.get_mapped() and not win.palette.get_mapped()
-    win.auto.set_active(True)
-    assert win.auto.get_subtitle() == "应用后，GTK 只跟随明暗模式"
-    win.modes.set_active_name("prefer-dark")
-    assert win.color_label.get_label() == "#087f81" and snapshot() != light
-    assert "强调色" not in win.auto.get_subtitle()
-    win.auto.set_active(False)
+    assert win.stack.get_visible_child_name() == "1" and "海港 晨潮" in win.badge.get_label()
+    desktop.write({"color-scheme": "prefer-dark"})
+    wait_for(lambda: win.dark)
+    assert win.style_id == first and win.dirty and win.fixed == "#087f81" and snapshot() != light
+    assert "固定配色" in win.badge.get_label() and "深色" in win.badge.get_label()
     win.go_to(0)
     library.buttons[second][0].set_active(True)
     assert win.import_button.grab_focus()
@@ -232,8 +229,8 @@ def run():
     assert x == first_column and y > first_row and (width, height) == (theme_width, theme_height), three
     assert card_positions(library.buttons, library.cards) == variants[:1]
     library.families["Adwaita"][0].set_active(True)
-    assert win.style_id == "soft" and win.palette.get_visible() and win.accent == "teal"
-    assert not win.fixed_card.get_visible()
+    assert win.style_id == "soft" and not win.fixed and win.accent == "teal"
+    assert "青色" in library.summary.get_label()
     library.families["海港"][0].set_active(True)
     assert win.style_id == second and win.dark
     assert card_positions(library.buttons, library.cards) == variants[:2]
@@ -253,23 +250,27 @@ def run():
     assert "已存在" in error.get_body() and win.style_id == first
     error.close()
     wait_for(lambda: win.get_visible_dialog() is None)
-    assert initial == desktop.explicit() and not win.store.integrated
+    assert desktop.explicit() == initial | {"accent-color": "teal", "color-scheme": "prefer-dark"}
+    assert not win.store.integrated
     assert win.active.get_subtitle() == "未应用" and not win.theme_warning.get_revealed()
     check_entry()
     check_imports(applied=False)
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
-    assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
-    assert "GTK 主题不跟随系统配色" in dialog.get_body()
+    assert dialog.get_default_response() == "cancel" and "海港 晨潮" in dialog.get_body()
+    assert "重新登录" in dialog.get_body()
+    # 确认期间系统切回浅色和粉色，不能用旧预览的配色覆盖系统设置。
+    desktop.write(initial)
     dialog.set_close_response("ok")
     with patch("themebridge.gui.start_watcher") as start:
         dialog.close()
         wait_for(lambda: win.get_visible_dialog() is None and not win.busy)
-        start.assert_not_called()
-    assert win.store.integrated and win.style_id == first and desktop.current()["accent-color"] == "pink"
+        start.assert_called_once_with(win.store)
+    assert win.store.integrated and win.style_id == first and win.fixed == "#006d70"
+    assert desktop.explicit() == initial | {"gtk-theme": "ThemeBridge-user-harbor-daybreak-pink"}
     check_entry()
     check_imports(applied=True)
-    assert not win.store.autostart.exists()
+    assert win.store.autostart.is_file() and win.store.state()["auto"]
     assert not list((win.store.data / "applications").glob("*.desktop"))
     wait_for(lambda: not win._checking)
     assert win.active.get_subtitle().startswith("已应用") and not win.theme_warning.get_revealed()
@@ -308,7 +309,7 @@ def run():
         profile.write_text(missing)
         gtk3.unlink()
         gtk4.write_text("{")
-        win.go_to(3)
+        win.go_to(2)
         assert "主题诊断" not in row_titles(win.stack.get_visible_child())
         wait_for(lambda: not win._checking)
         warning = win.theme_warning
@@ -373,7 +374,7 @@ def run():
     # 旧检查结束前切换到高对比度，不能让过期结果重新显示。
     with patch("themebridge.diagnostics.check_theme") as check:
         check.return_value.problems = "过期结果"
-        win.go_to(3)
+        win.go_to(2)
         assert win._checking
         desktop.a11y.set_boolean("high-contrast", True)
         win.update_status()
@@ -385,7 +386,7 @@ def run():
         wait_for(lambda: win.apply_button.get_sensitive())
         assert "海港 晨潮" in win.active.get_subtitle() and not warning.get_revealed()
         assert "当前使用其他 GTK 主题" in win.active.get_subtitle()
-        assert "暂停" not in win.active.get_subtitle()
+        assert "暂停" in win.active.get_subtitle()
         check.assert_called_once()
     win.set_default_size(930, 730)
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)
@@ -408,10 +409,10 @@ def run():
     custom = Path.home() / "tide.tbtheme"
     custom.write_text(json.dumps(data))
     choose(custom)
-    assert "海港" not in library.memory and win.palette.get_visible()
+    assert "海港" not in library.memory and not win.fixed
     button = library.buttons["user-tide-one"][0]
     button.emit("clicked")
-    assert button.get_active() and win.style_label.get_label() == "潮汐 <&> 单色"
+    assert button.get_active() and "潮汐 <&> 单色" in win.badge.get_label()
     win.reset.emit("clicked")
     assert win.style_id == "standard" and not win.dirty and initial == desktop.explicit()
     # 单独设置 GTK 主题名不会发布新选择。旧记录仍可按已保存的风格撤销草稿。
@@ -426,7 +427,7 @@ def run():
     store.marker.write_text(json.dumps(record))
     app.activate()
     wait_for(lambda: win.style_id == "enhanced")
-    assert win.style_label.get_label() == "Adwaita 染色" and not win.dirty
+    assert "Adwaita 染色" in win.badge.get_label() and not win.dirty
     library.select("standard")
     assert win.dirty
     win.reset.emit("clicked")
@@ -442,13 +443,14 @@ def run():
                     "--accent", "pink", "--no-sync"], check=True)
     desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
     wait_for(lambda: win.style_id == "user-paper-reading")
-    assert library.name == "纸墨" and win.palette.get_visible() and not win.dirty
+    assert library.name == "纸墨" and not win.fixed and not win.dirty
     check_entry()
     snapshot()
     store.restore()
     check_entry()
     desktop.write(initial)
-    wait_for(lambda: win.style_id == "standard")
+    # 退出前让最后一轮后台诊断回到主线程，避免与 GTK 销毁窗口并发。
+    wait_for(lambda: win.style_id == "standard" and not win._checking)
     win.close()
     assert not library.thumbnails.root.exists()
     print("导入检查通过，已验证主题与变体布局、取消、错误、重复、变体记忆、明暗预览、两类强调色、异常提示和复查、应用与恢复。")

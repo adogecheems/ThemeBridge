@@ -166,6 +166,9 @@ def run():
 
     header = win.import_button.get_ancestor(Adw.HeaderBar)
     assert header and header.get_title_widget() == win.title_bar
+    assert [name for _, name in win.tabs] == ["主题库", "控件预览", "桌面集成"]
+    assert win.stack.get_pages().get_n_items() == 3
+    assert win.library.next.get_title() == "预览控件"
     assert win.library.collection.get_title() == "主题"
     assert win.library.collection.get_header_suffix() is None
     assert win.import_button.get_mapped() and win.import_button.grab_focus()
@@ -173,6 +176,11 @@ def run():
     assert import_content.get_label() == ("" if win.split.get_collapsed() else "导入主题")
     assert import_content.get_icon_name() == "list-add-symbolic"
     previews = win.library.thumbnails
+
+    def set_colors(accent, scheme):
+        settings.write({"accent-color": accent, "color-scheme": scheme})
+        wait_for(lambda: (win.accent, win.scheme) == (accent, scheme))
+        assert previews.key == (accent, scheme == "prefer-dark")
 
     def check_width(*widgets):
         # 页面可纵向滚动，窄窗口中各控件的左右边缘仍应完整显示。
@@ -197,9 +205,9 @@ def run():
         assert win.library.buttons[style][0].get_active()
         button, example = win.library.families[family]
         texture = example.shot.get_paintable()
-        assert texture is win.library.hero.shot.get_paintable() is previews.images[style][0]
+        assert texture is previews.images[style][0]
         assert win.library.buttons[style][1].shot.get_paintable() is previews.images[style][1]
-        assert button.get_active() and not example.large
+        assert button.get_active() and not example.compact
         assert sum(b.get_active() for b, _ in win.library.families.values()) == 1
         assert sum(b.get_active() for b, _ in win.library.buttons.values()) == 1
         assert isinstance(texture, Gdk.Texture)
@@ -226,81 +234,67 @@ def run():
     if win.library.get_width() >= 460:
         assert 0 < example.get_width() <= win.library.get_width() / 2
     # Cancel an active worker, then recover from a missing bundle using the cache.
-    win.swatches["green"].set_active(True)
+    set_colors("green", "default")
     wait_for(lambda: previews.process, timeout=3)
     worker = previews.process
     with patch("themebridge.thumbnails.BUNDLE", Path.home() / "missing"):
-        win.swatches["purple"].set_active(True)
+        set_colors("purple", "default")
         assert worker.poll() is not None
-        assert win.library.hero.missing.get_visible() and not previews.source
-        assert win.library.hero.shot.get_paintable() is None
-    win.swatches["pink"].set_active(True)
+        assert example.missing.get_visible() and not previews.source
+        assert example.shot.get_paintable() is None
+    set_colors("pink", "default")
     assert not previews.source and pink == snapshot("standard")
     assert initial == settings.explicit()
-    # 预览三种变体时，“应用”按钮都使用草稿强调色，切回标准后不残留染色。
+    # 预览三种变体时，“应用”按钮都使用系统强调色，切回标准后不残留染色。
     for key, label in (("soft", "柔和"), ("enhanced", "染色"), ("standard", "标准")):
         win.library.buttons[key][0].set_active(True)
         flush()
-        assert win.style_label.get_label() == f"Adwaita {label}"
+        assert win.badge.get_label().startswith(f"Adwaita {label}")
         assert win.dirty == (key != "standard")
         assert (snapshot(key) == pink) == (key == "standard")
         check_apply_color()
     flush("standard")
+    assert win.library.next.grab_focus()
     win.library.next.emit("activated")
-    flush("appearance")
-    assert win.stack.get_visible_child_name() == "1"
+    flush()
+    assert win.stack.get_visible_child_name() == "1" and win.title_bar.get_label() == "控件预览"
     assert not win.import_button.get_visible()
-    assert win.style_label.get_label() == "Adwaita 标准"
-    assert win.modes.get_active_name() == "default"
-    assert win.modes.get_toggle_by_name("default").get_label() == "跟随系统"
-    assert win.auto.get_title() == "跟随系统配色" and win.auto.get_active()
-    assert win.auto.get_subtitle() == "应用后，GTK 跟随明暗模式和强调色"
-    win.auto.set_active(False)
-    assert win.auto.get_subtitle() == "应用后，GTK 不跟随系统配色"
-    assert win.dirty and not win.store.integrated and initial == settings.explicit()
-    flush("follow-off")
-    win.reset.emit("clicked")
-    assert win.auto.get_active() and not win.dirty and "强调色" in win.auto.get_subtitle()
-    assert all("跟随系统" in text for text in (
+    assert all("粉色" in text for text in (
         win.library.summary.get_label(), win.badge.get_label(), win.gnome.get_subtitle()))
-    assert win.library.hero.large and isinstance(win.library.hero.get_child(), Gtk.DrawingArea)
-    # 只隐藏提示行时，高度为零的列表仍会在色块上方绘制阴影。
-    assert win.palette.get_mapped() and not win.fixed_row.get_ancestor(Gtk.ListBox).get_mapped()
-    win.modes.set_active_name("prefer-dark")
+    set_colors("pink", "prefer-dark")
     flush()
-    assert win.accent == "pink" and snapshot("standard") != pink
-    win.swatches["teal"].set_active(True)
-    flush()
+    assert not win.dirty and not win.reset.get_visible() and snapshot("standard") != pink
     win.go_to(0)
-    assert (win.style_id, win.accent, win.dark) == ("standard", "teal", True)
-    snapshot("standard")
-    assert win.dirty and initial == settings.explicit()
-    win.reset.emit("clicked")
-    assert not win.dirty and initial == settings.explicit() and snapshot("standard") == pink
-    win.library.next.emit("activated")
     for accent in ACCENTS:
-        win.swatches[accent].set_active(True)
         for scheme in SCHEMES:
-            win.modes.set_active_name(scheme)
-            assert win.accent == accent and win.scheme == scheme
-    win.go_to(0)
+            set_colors(accent, scheme)
+            assert not win.dirty
     for style in STYLES:
         win.library.select(style)
         assert win.style_id == style
+
+    # 系统配色改变时保留草稿。撤销只还原变体，不回写旧配色。
     win.library.select("enhanced")
+    assert win.dirty and win.reset.get_visible()
+    set_colors("teal", "prefer-light")
+    flush()
+    assert win.dirty and win.style_id == "enhanced" and not win.dark
+    assert all(text in win.badge.get_label() for text in ("Adwaita 染色", "青色", "浅色"))
+    snapshot("enhanced")
+    current = settings.explicit()
+    win.reset.emit("clicked")
+    assert not win.dirty and not win.reset.get_visible() and win.style_id == "standard"
+    assert settings.explicit() == current and (win.accent, win.dark) == ("teal", False)
+    snapshot("standard")
+
     win.library.buttons["soft"][0].set_active(True)
-    win.library.next.emit("activated")
-    assert win.style_id == "soft"
-    win.swatches["teal"].set_active(True)
-    win.modes.set_active_name("prefer-dark")
-    assert win.swatches["teal"].grab_focus()
-    assert win.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    set_colors("teal", "prefer-dark")
+    before_apply = settings.explicit()
     assert win.dirty and not win.store.integrated
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
     flush("dark")
     check_apply_color()
     assert pink != snapshot("soft")
-    win.go_to(0)
     for name, (button, _) in win.library.families.items():
         if name != "Adwaita":
             remembered = win.library.memory[name]
@@ -309,8 +303,9 @@ def run():
             win.library.families["Adwaita"][0].set_active(True)
     assert (win.style_id, win.accent, win.dark) == ("soft", "teal", True)
     assert win.library.buttons["soft"][0].grab_focus()
+    assert win.child_focus(Gtk.DirectionType.TAB_FORWARD)
     details = win.file_details
-    for index, name in ((2, "preview"), (3, "integration"), (0, "library-soft")):
+    for index, name in ((1, "preview"), (2, "integration"), (0, "library-soft")):
         win.nav.select_row(win.nav.get_row_at_index(index))
         win.nav.emit("row-activated", win.nav.get_selected_row())
         flush(name)
@@ -337,9 +332,9 @@ def run():
             for key, item in report.items():
                 assert win.framework_rows[key].get_subtitle() == "、".join(ACTIONS[a] for a in item["actions"])
             report["qt6"].update(status="missing", actions=[])
-            win.go_to(2)
+            win.go_to(1)
             with patch("themebridge.gui.framework_report", return_value=report):
-                win.go_to(3)
+                win.go_to(2)
                 assert details.get_expanded()
                 assert win.file_summary.get_label() == "缺少 1 项"
                 assert not win.preview_rows["qt6"].get_sensitive()
@@ -371,15 +366,15 @@ def run():
     flush()
     assert not win.split.get_show_sidebar()
     win.set_default_size(340, 690)
-    win.go_to(1)
     wait_for(lambda: win.get_width() <= 340)
-    flush("narrow-appearance")
-    assert win.get_width() <= 340
-    check_width(win.library.hero, win.style_label, win.modes, *win.swatches.values(), win.auto)
-    win.go_to(2)
+    scroll = win.stack.get_visible_child().get_vadjustment()
+    scroll.set_value(scroll.get_upper())
+    flush("narrow-library")
+    check_width(win.library.next, win.library.summary)
+    win.library.next.emit("activated")
     flush("narrow-preview")
     check_width(win.badge, *win.preview_rows.values())
-    win.go_to(3)
+    win.go_to(2)
     details.set_expanded(True)
     flush("narrow-integration")
     check_width(win.gnome, win.active, details, *win.files.values())
@@ -397,7 +392,6 @@ def run():
     flush()
     with patch.object(type(win.store), "legacy", new_callable=PropertyMock, return_value=True):
         win.update_status()
-        assert not win._sync_preference()
         assert "themebridge migrate" in win.active.get_subtitle()
         win.apply_button.emit("clicked")
         flush("migration")
@@ -413,11 +407,11 @@ def run():
     flush("dialog")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel"
-    assert "GNOME" in dialog.get_body() and "安装" not in dialog.get_body()
-    assert "重新登录" in dialog.get_body() and "GTK 主题跟随明暗模式和强调色" in dialog.get_body()
+    assert "Adwaita 柔和" in dialog.get_body() and "重新登录" in dialog.get_body()
+    assert "更新 GNOME" not in dialog.get_body() and "GTK 主题跟随" not in dialog.get_body()
     dialog.close()
     flush()
-    assert initial == settings.explicit() and not win.store.integrated
+    assert before_apply == settings.explicit() and not win.store.integrated
     assert row_height() == standard_height and not win.store.css.exists()
     settings.a11y.set_boolean("high-contrast", True)
     if gtk_settings.find_property("gtk-interface-contrast"):
@@ -442,7 +436,7 @@ def run():
         validate.assert_called_once_with(BUNDLE, "soft")
         refresh.assert_not_called()
     assert win.dirty and win.style_id == "soft" and row_height() == standard_height
-    assert win.apply_button.get_sensitive() and initial == settings.explicit()
+    assert win.apply_button.get_sensitive() and before_apply == settings.explicit()
     assert win.get_visible_dialog().get_body() == "测试校验失败"
     win.get_visible_dialog().close()
     flush()
@@ -476,10 +470,10 @@ def run():
                 assert win.apply_button.get_tooltip_text() == ("正在恢复主题" if restore else "正在应用主题")
                 assert header.measure(Gtk.Orientation.HORIZONTAL, -1).minimum <= win.get_width()
                 assert not any(widget.is_sensitive() for widget in (
-                    win.apply_button, win.restore_button, win.reset, win.import_button, win.modes,
-                    win.swatches["pink"], win.auto, win.library.buttons["soft"][0]))
+                    win.apply_button, win.restore_button, win.reset, win.import_button,
+                    theme, win.library.buttons["soft"][0]))
                 assert win.nav.is_sensitive()
-                win.go_to(3)
+                win.go_to(2)
                 win.commit(False)
                 win.commit(True)
                 app.activate()
@@ -519,19 +513,30 @@ def run():
             confirm(False)
             start.assert_called_once_with(win.store)
         scan.assert_called_once_with(BUNDLE)
-    assert win.store.integrated and settings.current()["gtk-theme"] == theme_name("teal", True, "soft")
+    target = theme_name("teal", True, "soft")
+    assert settings.explicit() == before_apply | {"gtk-theme": target}
+    record = win.store.state()
+    assert record["auto"] and record["last"] == {"gtk-theme": target}
     assert win.stack.get_visible_child_name() == "0" and row_height() == standard_height + 6
     assert win.apply_button.grab_focus()
+    # 配色通知还在队列中，重新应用时也必须读取最新设置。
+    colors = {"accent-color": "pink", "color-scheme": "prefer-light"}
+    latest = before_apply | colors
+    settings.write(colors)
+    assert (win.accent, win.dark) == ("teal", True)
     win.commit(False)
     wait_for(lambda: not win.busy)
     assert win.get_focus() == win.apply_button and not win.dirty
+    assert settings.explicit() == latest | {"gtk-theme": theme_name("pink", False, "soft")}
+    assert (win.accent, win.dark) == ("pink", False)
+    app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)
     check_menu()
     assert f'Exec="{win.store.executable}" watch' in win.store.autostart.read_text()
     if shutil.which("desktop-file-validate"):
         subprocess.run(["desktop-file-validate", win.store.autostart], check=True)
-    win.go_to(3)
+    win.go_to(2)
     flush("integrated")
-    assert "GTK 主题跟随明暗模式和强调色" in win.active.get_subtitle()
+    assert "已应用　Adwaita 柔和" in win.active.get_subtitle()
     check_width(win.restore_button)
     win.apply_button.emit("clicked")
     flush("switch")
@@ -571,8 +576,8 @@ def run():
     assert all(text in dialog.get_body() for text in ("移除桌面集成", "手动更改", "已导入的主题", "重新登录"))
     assert "卸载" not in dialog.get_body()
     confirm(True)
-    assert initial == settings.explicit() and not win.store.integrated
-    assert win.stack.get_visible_child_name() == "3" and not win.store.css.exists()
+    assert latest == settings.explicit() and not win.store.integrated
+    assert win.stack.get_visible_child_name() == "2" and not win.store.css.exists()
     check_menu()
     assert not win.restore_button.get_visible()
     assert app.get_active_window() == win and win.get_visible()
@@ -582,7 +587,7 @@ def run():
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、单次校验、后台应用与恢复、防重复提交和关闭、主线程刷新及菜单入口保留。")
+    print("管理器检查通过，已验证系统配色跟随、窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、单次校验、后台应用与恢复、防重复提交和关闭、主线程刷新及菜单入口保留。")
 
 
 if __name__ == "__main__":

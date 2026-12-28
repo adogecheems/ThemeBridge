@@ -54,23 +54,22 @@ def grid(section, labels, *, compact, on_select):
 
 
 class ThemeLibrary(Gtk.Box):
-    def __init__(self, on_change, go_to_appearance):
+    def __init__(self, on_change, go_to_preview):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         self.on_change = on_change
         self.memory = {}
-        self.hero = Sample(large=True)
         self.collection = Adw.PreferencesGroup(title="主题")
         self.append(self.collection)
         self.gallery = None
         self.cards = None
         self.variants = Adw.PreferencesGroup(title="变体")
         self.append(self.variants)
-        self.next = Adw.ActionRow(title="调整外观", activatable=True)
-        self.next.add_prefix(Gtk.Image(icon_name="applications-graphics-symbolic"))
+        self.next = Adw.ActionRow(title="预览控件", activatable=True)
+        self.next.add_prefix(Gtk.Image(icon_name="view-dual-symbolic"))
         self.summary = Gtk.Label(css_classes=["dim-label"])
         self.next.add_suffix(self.summary)
         self.next.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
-        self.next.connect("activated", lambda *_: go_to_appearance())
+        self.next.connect("activated", lambda *_: go_to_preview())
         actions = Adw.PreferencesGroup()
         actions.add(self.next)
         self.append(actions)
@@ -134,4 +133,3 @@ class ThemeLibrary(Gtk.Box):
             show(style, example, button)
         for key, (button, example) in self.buttons.items():
             show(key, example, button)
-        show(self.style_id, self.hero)

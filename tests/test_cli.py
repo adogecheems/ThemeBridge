@@ -159,7 +159,7 @@ class SessionTest(unittest.TestCase):
         for palette in theme["defaults"]["palette"].values():
             del palette["accent"], palette["ink"]
         saved.write_text(json.dumps(theme))
-        self.assertIn("GTK 主题只跟随明暗模式", self.command(CLI, "status"))
+        self.assertIn("固定配色，只跟随明暗模式", self.command(CLI, "status"))
         self.command("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast", "true")
         status = self.command(CLI, "status")
         self.assertIn("GTK 主题已暂停跟随系统配色", status)
@@ -221,7 +221,7 @@ class SessionTest(unittest.TestCase):
         self.assertIn("请求主题　“Adwaita 标准”", status)
         self.assertIn("Qt 5/6 Widgets　已加载“Adwaita 标准”", status)
         self.assertIn("桌面集成 已配置", status)
-        self.assertIn("GTK 主题跟随明暗模式和强调色", status)
+        self.assertIn("跟随系统的明暗模式和强调色", status)
         self.assertNotIn("主题链接指向其他目录", status)
         self.check_paths(cli, bundle, "ThemeBridge-standard-pink-dark")
         self.assertEqual(snapshot(), original)
