@@ -57,6 +57,8 @@ def measure(source, style, accent, scheme):
         return result
 
     app = DesktopIntegration(core.Desktop())
+    mode = f"prefer-{scheme}"
+    app.desktop.write({"accent-color": accent, "color-scheme": mode})
     before = app.desktop.explicit()
     if source:
         timed("import", core.import_theme, source)
@@ -69,15 +71,14 @@ def measure(source, style, accent, scheme):
     if preview.name != expected or app.desktop.explicit() != before or app.integrated:
         raise RuntimeError("预览主题不符或更改了桌面集成")
 
-    mode = f"prefer-{scheme}"
-    name = timed("apply", app.apply, accent, mode, auto=False, style=style)
+    name = timed("apply", app.apply, style=style)
     try:
         link = app.data / "themes" / expected
         settings = {"gtk-theme": expected, "accent-color": accent, "color-scheme": mode}
         if (name != expected or app.desktop.current() != settings or not link.is_symlink()
-                or not app.integrated or app.state()["auto"] or app.autostart.exists()
+                or not app.integrated or not app.autostart.is_file()
                 or not app.environment.is_file() or not app.css.is_file()):
-            raise RuntimeError(f"{style} 隔离应用或关闭同步失败")
+            raise RuntimeError(f"{style} 隔离应用或配置同步失败")
         files = ["gtk-3.0/gtk.css", "gtk-4.0/gtk.css", "gtk-4.0/tokens.css"]
         if source:
             files.append("themebridge.json")
@@ -175,7 +176,7 @@ def environment():
             if info.returncode == 0:
                 versions[name] = info.stdout.strip()
     return dict(platform=platform.platform(), python=platform.python_version(), pkgConfig=versions,
-                locale="C.UTF-8", gsettings="keyfile", sessionBus=False, autoSync=False)
+                locale="C.UTF-8", gsettings="keyfile", sessionBus=False, watcherRunning=False)
 
 
 def visual_command(output, accent, matrix, baseline):

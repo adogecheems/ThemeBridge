@@ -46,6 +46,19 @@ class SessionTest(unittest.TestCase):
     def setting(self, op, key, *args):
         return self.command("gsettings", op, "org.gnome.desktop.interface", key, *args).strip()
 
+    def set_colors(self, accent, scheme):
+        # keyfile 会重写整个设置文件，从另一个进程一次提交两个键。
+        self.command(sys.executable, "-c", """
+import sys
+from gi.repository import Gio
+settings = Gio.Settings.new("org.gnome.desktop.interface")
+settings.delay()
+settings.set_string("accent-color", sys.argv[1])
+settings.set_string("color-scheme", sys.argv[2])
+settings.apply()
+Gio.Settings.sync()
+""", accent, scheme)
+
     def check_entry(self, name, source):
         link = self.links / name
         self.assertEqual(list(self.links.glob("ThemeBridge-*")), [link])
@@ -66,7 +79,8 @@ class SessionTest(unittest.TestCase):
                     self.assertTrue(path.is_file())
                     self.assertEqual((link / version / sheet).read_text(), f'@import url("{path.as_uri()}");\n')
         self.assertEqual(state["themes"], [name])
-        self.assertEqual(state["last"]["gtk-theme"], name)
+        self.assertEqual(state["last"], {"gtk-theme": name})
+        self.assertNotIn("auto", state)
 
     def wait_for(self, name, bundle):
         # GSettings 通知可早于回收旧入口和发布新记录。
@@ -103,9 +117,9 @@ class SessionTest(unittest.TestCase):
 
     def test_help_explains_desktop_changes(self):
         for command, hints in (
-            ("preview", ("不更改桌面", "上次应用", "Adwaita 标准")),
-            ("apply", ("重新登录", "--no-sync", "GTK 主题不跟随系统配色")),
-            ("sync", ("更新一次 GTK 主题", "不改变跟随设置")),
+            ("preview", ("不更改桌面", "上次应用", "Adwaita 标准", "--accent", "--scheme")),
+            ("apply", ("重新登录", "--style", "跟随系统配色")),
+            ("sync", ("按系统配色更新一次 GTK 主题",)),
             ("restore", ("首次应用前", "手动更改", "已导入的主题")),
             ("migrate", ("恢复记录", "移除", "菜单入口")),
         ):
@@ -114,13 +128,43 @@ class SessionTest(unittest.TestCase):
                 for hint in hints:
                     self.assertIn(hint, help_text)
 
+    def test_apply_rejects_color_and_sync_options(self):
+        self.set_colors("teal", "prefer-light")
+        help_text = self.command(CLI, "apply", "--help")
+        for option in (("--accent", "pink"), ("--scheme", "prefer-dark"), ("--no-sync",)):
+            with self.subTest(option=option):
+                self.assertNotIn(option[0], help_text)
+                result = subprocess.run([CLI, "apply", "--style", "soft", *option], cwd=self.home,
+                                        env=self.env, text=True, capture_output=True, timeout=12)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(option[0], result.stderr)
+                self.assertFalse(self.marker.exists())
+                self.assertFalse(self.autostart.exists())
+                self.assertEqual(self.setting("get", "accent-color"), "'teal'")
+                self.assertEqual(self.setting("get", "color-scheme"), "'prefer-light'")
+
+    def test_reapply_recreates_missing_sync_launcher(self):
+        self.command(CLI, "apply", "--style", "soft")
+        launcher = self.autostart.read_bytes()
+        self.autostart.unlink()
+        self.assertIn("缺少同步启动项，请重新应用主题", self.command(CLI, "status"))
+        self.assertFalse(self.autostart.exists())
+        self.set_colors("teal", "prefer-dark")
+        self.command(CLI, "apply")
+        self.assertEqual(self.autostart.read_bytes(), launcher)
+        self.check_entry("ThemeBridge-soft-teal-dark", BUNDLE)
+        self.command(CLI, "restore")
+        self.assertEqual(self.setting("get", "accent-color"), "'teal'")
+        self.assertEqual(self.setting("get", "color-scheme"), "'prefer-dark'")
+
     def test_published_choice_survives_external_gtk_theme_and_accessibility_changes(self):
         self.setting("set", "gtk-theme", "ThemeBridge-pink")
         self.assertIn("已应用　无", self.command(CLI, "status"))
         self.command(CLI, "import", ROOT / "examples/harbor.tbtheme")
         self.setting("set", "accent-color", "green")
-        self.command(CLI, "apply", "--style", "user-harbor-daybreak", "--no-sync")
-        self.assertIn("GTK 主题不跟随系统配色", self.command(CLI, "status"))
+        self.command(CLI, "apply", "--style", "user-harbor-daybreak")
+        self.assertTrue(self.autostart.is_file())
+        self.assertIn("固定配色，只跟随明暗模式", self.command(CLI, "status"))
         self.assertEqual(self.setting("get", "accent-color"), "'green'")
         current = "ThemeBridge-user-harbor-daybreak-green"
         self.check_entry(current, self.integration)
@@ -137,7 +181,7 @@ class SessionTest(unittest.TestCase):
         status = self.command(CLI, "status")
         self.assertIn("已应用　海港 晨潮", status)
         self.assertIn("当前使用其他 GTK 主题", status)
-        self.assertNotIn("暂停跟随", status)
+        self.assertIn("已暂停跟随系统配色", status)
         self.assertIn("GTK Other", status)
         self.command("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast", "true")
         status = self.command(CLI, "status")
@@ -174,8 +218,8 @@ class SessionTest(unittest.TestCase):
         copy = self.home / "copy.tbtheme"
         copy.write_text(json.dumps(data | {"id": "copy", "name": "个人副本"}))
         self.assertIn("--style user-copy-standard", self.command(CLI, "import", copy))
-        self.command(CLI, "apply", "--style", "user-copy-enhanced", "--accent", "pink",
-                     "--scheme", "prefer-light")
+        self.set_colors("pink", "prefer-light")
+        self.command(CLI, "apply", "--style", "user-copy-enhanced")
         name = "ThemeBridge-user-copy-enhanced-pink"
         self.assertEqual(self.setting("get", "gtk-theme"), repr(name))
         self.check_entry(name, self.integration)
@@ -214,7 +258,8 @@ class SessionTest(unittest.TestCase):
 
         original = snapshot()
         initial = self.setting("get", "gtk-theme")
-        result = self.command(cli, "apply", "--accent", "pink", "--scheme", "prefer-dark")
+        self.set_colors("pink", "prefer-dark")
+        result = self.command(cli, "apply")
         self.assertIn("重新登录", result)
         status = self.command(cli, "status")
         self.assertIn("GTK ThemeBridge-standard-pink-dark", status)
@@ -246,6 +291,7 @@ class SessionTest(unittest.TestCase):
         self.assertIn("没有需要恢复的桌面集成", self.command(cli, "restore"))
         self.assertEqual(self.setting("get", "gtk-theme"), initial)
         self.assertEqual(self.setting("get", "accent-color"), "'green'")
+        self.assertEqual(self.setting("get", "color-scheme"), "'prefer-light'")
         for path in (self.integration, self.autostart, self.environment):
             self.assertFalse(path.exists(), path)
         self.assertFalse(list(self.menu.glob("*.desktop")))
@@ -257,7 +303,8 @@ class SessionTest(unittest.TestCase):
         original = launcher.read_bytes()
         self.setting("set", "gtk-theme", "Original")
         # 旧版默认的 GTK 名称不含变体前缀，换到发行包后仍要沿用染色。
-        self.command(CLI, "apply", "--style", "enhanced", "--accent", "pink", "--scheme", "prefer-dark")
+        self.set_colors("pink", "prefer-dark")
+        self.command(CLI, "apply", "--style", "enhanced")
         self.assertEqual(self.setting("get", "gtk-theme"), "'ThemeBridge-pink-dark'")
         old = self.watch(self.check_paths(CLI, BUNDLE, "ThemeBridge-pink-dark"))
         self.setting("set", "accent-color", "green")
@@ -271,16 +318,7 @@ class SessionTest(unittest.TestCase):
         finally:
             old.send_signal(signal.SIGCONT)
         self.assertEqual(old.wait(timeout=5), 0)
-        # keyfile 会重写整个设置文件，交接后从另一个进程一次提交两个键。
-        self.command(sys.executable, "-c", """
-from gi.repository import Gio
-settings = Gio.Settings.new("org.gnome.desktop.interface")
-settings.delay()
-settings.set_string("accent-color", "teal")
-settings.set_string("color-scheme", "prefer-light")
-settings.apply()
-Gio.Settings.sync()
-""")
+        self.set_colors("teal", "prefer-light")
         self.wait_for("ThemeBridge-teal", bundle)
         self.assertIsNone(new.poll())
         css = (self.home / "config/gtk-4.0/gtk.css").read_text()

@@ -516,7 +516,7 @@ def run():
     target = theme_name("teal", True, "soft")
     assert settings.explicit() == before_apply | {"gtk-theme": target}
     record = win.store.state()
-    assert record["auto"] and record["last"] == {"gtk-theme": target}
+    assert "auto" not in record and record["last"] == {"gtk-theme": target}
     assert win.stack.get_visible_child_name() == "0" and row_height() == standard_height + 6
     assert win.apply_button.grab_focus()
     # 配色通知还在队列中，重新应用时也必须读取最新设置。

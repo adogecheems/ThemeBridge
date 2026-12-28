@@ -221,12 +221,12 @@ def check_restore_data(state, config):
             or not all(isinstance(v, str) for v in last.values())
             or not all(isinstance(v, str) or v is None for v in before.values())
             or ("gtk3_module" in state and (not gtk or state["gtk3_module"] is not True))
-            or not isinstance(state.get("auto"), bool) or not isinstance(state.get("css_existed"), bool)
+            or not isinstance(state.get("css_existed"), bool)
             or not isinstance(state.get("files"), dict) or not isinstance(state.get("style"), str)
             or not isinstance(state.get("block"), str)
             or (gtk and (not state["block"].startswith("/* ThemeBridge begin */\n")
                          or not state["block"].endswith("/* ThemeBridge end */\n")))
-            or (not gtk and (state["block"] or state["auto"] or state["css_existed"]
+            or (not gtk and (state["block"] or state["css_existed"]
                              or state.get("themes") != [] or state["files"] or "gtk_entry" in state))):
         raise RuntimeError("桌面恢复记录不完整，已保留原文件")
     for values in (before, last):
@@ -329,7 +329,7 @@ class DesktopIntegration:
     def state(self):
         return read_state(self.runtime, self.config)
 
-    def files(self, auto, source=None):
+    def files(self, source=None):
         # 先按上次应用的来源检查文件归属，允许开发版与发行包互相接替。
         bundle = Path(source["bundle"]) if source else BUNDLE
         executable = Path(source["root"]) / "bin/themebridge" if source else self.executable
@@ -343,7 +343,7 @@ class DesktopIntegration:
             files[self.autostart] = (
                 "[Desktop Entry]\nType=Application\nName=ThemeBridge Sync\nOnlyShowIn=GNOME;\n"
                 f'Exec="{executable}" watch\n'
-            ) if auto else None
+            )
             if source is None or source.get("gtk3_module"):
                 files[self.gtk3_environment] = gtk_login.login_environment(bundle)
         return files
@@ -362,11 +362,12 @@ class DesktopIntegration:
         gtk_old = old if "gtk" in deployed(old) else None
         gtk_new = new if "gtk" in deployed(new) else None
         changes = [self._css_change(gtk_old, gtk_new)] if gtk_old or gtk_new else []
-        previous = self.files(old["auto"], old) if old else {}
-        desired = self.files(new["auto"], new) if new else {}
+        previous = self.files(old) if old else {}
+        desired = self.files(new) if new else {}
         for path in dict.fromkeys((*previous, *desired)):
             current = read(path)
-            if current != previous.get(path):
+            # 重新应用可补齐缺失的启动项，已有文件仍须核对归属。
+            if current != previous.get(path) and not (path == self.autostart and current is None):
                 raise RuntimeError(f"存在其他配置或本地改动，已保留 {path}")
             changes.append((path, current, desired.get(path)))
 
@@ -480,18 +481,16 @@ class DesktopIntegration:
                 theme_cache.put(backup, old.get("resources"))
             return True
 
-    def _configure(self, old, style, auto, values, *, extra_changes=(), expected_theme=None, entry=None):
+    def _configure(self, old, style, values, *, extra_changes=(), expected_theme=None, entry=None):
         if not INSTALLED:
             raise RuntimeError("请先安装 GTK 或 Qt 适配器")
         validate(BUNDLE, style)
-        auto = auto and "gtk" in INSTALLED
-        if auto and not os.access(self.executable, os.X_OK):
+        if "gtk" in INSTALLED and not os.access(self.executable, os.X_OK):
             raise RuntimeError(f"找不到可执行的同步程序 {self.executable}")
-        last = (old["last"] if old else {}) | values
+        last = values.copy()
         before = dict(old["before"]) if old else self.desktop.explicit()
         if "gtk" not in INSTALLED:
             # 移除 GTK 时只还原自己仍掌管的入口，尊重外部新选择。
-            last.pop("gtk-theme", None)
             if old and self.desktop.current()["gtk-theme"] in old["themes"]:
                 values["gtk-theme"] = before["gtk-theme"]
         elif old and "gtk" not in deployed(old):
@@ -504,8 +503,7 @@ class DesktopIntegration:
         gtk = (gtk_adapter.deployment(BUNDLE, self.runtime, CATALOG, BUILTINS, style, last["gtk-theme"])
                if "gtk" in INSTALLED else None)
         data = dict(version=INTEGRATION_VERSION, config=str(self.config), root=str(ROOT), bundle=str(BUNDLE),
-                    before=before, providers=list(INSTALLED),
-                    last=last, auto=auto,
+                    before=before, providers=list(INSTALLED), last=last,
                     css_existed=old["css_existed"] if old and gtk else False, block=gtk.block if gtk else "",
                     style=style, selection=CATALOG.selection(style), themes=list(gtk.themes) if gtk else [])
         if gtk:
@@ -565,27 +563,22 @@ class DesktopIntegration:
             check_resources(self.runtime, old["files"])
         return old
 
-    def apply(self, accent=None, scheme=None, auto=True, style=None):
+    def apply(self, *, style=None):
         with self.lock():
             if self.desktop.high_contrast:
                 raise RuntimeError("已启用高对比度，暂停应用主题")
             old = self._checked_state()
             current = self.desktop.current()
-            accent = current["accent-color"] if accent is None else accent
-            scheme = current["color-scheme"] if scheme is None else scheme
-            if scheme not in SCHEMES:
-                raise ValueError("无法识别外观模式")
             if style is None and old and len(old["themes"]) > 1:
                 style, _ = self._migration_entry(old, current)
             if style is None:
                 style = applied_style(old, current, catalog=CATALOG) or CATALOG.default
-            gtk = "gtk" in INSTALLED
-            target = theme_name(accent, scheme == "prefer-dark", style) if gtk else CATALOG.styles[style]["name"]
-            values = {"gtk-theme": target} if gtk else {}
-            for key, value in (("accent-color", accent), ("color-scheme", scheme)):
-                if value != current[key]:
-                    values[key] = value
-            self._configure(old, style, auto, values)
+            if "gtk" in INSTALLED:
+                target = theme_name(current["accent-color"], current["color-scheme"] == "prefer-dark", style)
+                self._configure(old, style, {"gtk-theme": target})
+            else:
+                target = CATALOG.styles[style]["name"]
+                self._configure(old, style, {})
             return target
 
     def _migration_entry(self, old, current):
@@ -624,7 +617,7 @@ class DesktopIntegration:
                 raise RuntimeError("迁移旧版入口需要安装 GTK 适配器。也可以先恢复桌面集成。")
             current = self.desktop.current()
             style, name = self._migration_entry(old, current)
-            self._configure(old, style, old["auto"], {}, extra_changes=changes,
+            self._configure(old, style, {}, extra_changes=changes,
                             expected_theme=current["gtk-theme"], entry=name)
             return True
 
@@ -635,8 +628,9 @@ class DesktopIntegration:
                 return False
             changes, links = self.plan(old, None)
             current = self.desktop.current()
-            values = {k: old["before"][k] for k, v in old["last"].items()
-                      if current[k] == v or (k == "gtk-theme" and current[k] in old["themes"])}
+            values = {}
+            if current["gtk-theme"] in old["themes"]:
+                values["gtk-theme"] = old["before"]["gtk-theme"]
             self.deploy(old, None, changes, links, values)
             return True
 
@@ -655,7 +649,7 @@ class DesktopIntegration:
         def enabled():
             if not old or "gtk" not in INSTALLED or self.desktop.high_contrast:
                 return False
-            return not automatic or (old["auto"] and self.autostart.is_file()
+            return not automatic or (self.autostart.is_file()
                                      and (old["root"], old["bundle"]) == (str(ROOT), str(BUNDLE)))
 
         def current(written):

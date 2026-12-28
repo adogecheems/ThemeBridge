@@ -86,6 +86,7 @@ def deployment(home, scene, accent, dark):
     # 由独立进程读取最新键文件。复用同一进程会缓存上一场景的 GSettings。
     app = DesktopIntegration(None)
     cli = app.executable
+    files = app.files()
     folder = home / "data/themes" / core.theme_name(accent, dark, scene.style)
 
     def theme():
@@ -93,13 +94,12 @@ def deployment(home, scene, accent, dark):
                                        text=True).strip()
 
     settings(home, accent, dark, "Default", False)
-    subprocess.run([cli, "apply", "--no-sync", "--style", scene.style], check=True)
+    subprocess.run([cli, "apply", "--style", scene.style], check=True)
     try:
         if (not folder.is_symlink() or theme() != repr(folder.name)
                 or app.state()["themes"] != [folder.name]
                 or app.css.read_text() != app.css_block(scene.style)
-                or app.environment.read_text() != app.files(False)[app.environment]
-                or app.gtk3_environment.read_text() != app.files(False)[app.gtk3_environment]):
+                or any(path.read_text() != expected for path, expected in files.items())):
             raise ValueError(f"{folder.name} 的主题路径、样式导入或环境配置错误")
         if scene.contrast:
             settings(home, accent, dark, folder.name, True)
@@ -107,7 +107,7 @@ def deployment(home, scene, accent, dark):
     finally:
         subprocess.run([cli, "restore"], check=True)
         if (theme() != "'Default'" or folder.is_symlink() or app.css.exists()
-                or app.environment.exists() or app.gtk3_environment.exists() or app.integrated):
+                or any(path.exists() for path in files) or app.integrated):
             raise ValueError(f"{folder.name} 未完整恢复")
 
 

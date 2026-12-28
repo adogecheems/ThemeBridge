@@ -79,7 +79,7 @@ class ProcessTests(unittest.TestCase):
         self.current["gtk-theme"] = "ThemeBridge-blue"
         login = self.app.environment
         login.parent.mkdir(parents=True)
-        login.write_text(self.app.files(False)[login])
+        login.write_text(self.app.files()[login])
         self.process(1, framework + mapping(deployed, "r--p", actual=True))
         result = self.report(1)
         self.assertIn("GNOME 主题选择　已配置", result)
@@ -92,7 +92,7 @@ class ProcessTests(unittest.TestCase):
         self.assertNotIn("hidden", self.report(1))
         self.assertEqual(login.read_text(), "PRIVATE=hidden")
         other = login.rename(login.with_suffix(".saved"))
-        other.write_text(self.app.files(False)[login])
+        other.write_text(self.app.files()[login])
         login.symlink_to(other)
         self.assertIn("登录文件　未知", self.report(1))
 

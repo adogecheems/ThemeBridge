@@ -34,7 +34,8 @@ probe() (
     done
 )
 verify() {
-    ./bin/themebridge apply --no-sync --style "$2" --scheme "$1"
+    gsettings set org.gnome.desktop.interface color-scheme "$1"
+    ./bin/themebridge apply --style "$2"
     requested=$2
     shift
     probe "$@"

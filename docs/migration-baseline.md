@@ -15,11 +15,11 @@ python3 tools/migration_baseline.py --output build/TB-54/smoke --repeat 2
 | 默认预演 | 标准和改名副本，青色强调色、浅色模式 | `standard`，浅色 1× |
 | `--matrix` | Adwaita 和改名副本各三种变体、海港晨潮和涌浪、纸墨阅读，明暗两种模式 | `copies contrast examples examples-contrast fallback`，六框架明暗 1× 和 2×，预览与隔离应用 |
 
-每次只用一种系统强调色，可用 `--accent` 改选。每个变体显式指定。每次计时新建进程和临时 HOME，独立设置 XDG 目录、GSettings 键文件，禁用会话总线和自动同步。按顺序记录以下调用的实际经过时间，进程启动和结果核对均在计时外。
+每次只用一种系统强调色，可用 `--accent` 改选。每个变体显式指定。每次计时新建进程和临时 HOME，独立设置 XDG 目录、GSettings 键文件，隔离会话总线，配置同步启动项但不运行监听进程。按顺序记录以下调用的实际经过时间，进程启动和结果核对均在计时外。
 
 1. `core.import_theme` 首次导入整份个人主题。内置主题省略此项。
 2. `core.prepare_theme` 解析内置资源路径或生成单套个人预览资源。**不含窗口启动、引擎加载和可见首帧**。测量首帧需另行记录从启动预览到窗口首次呈现的时间。
-3. `DesktopIntegration.apply` 在临时目录配置 GTK、Qt 和桌面设置。核对选中主题、链接、同步关闭及预览和应用的关键 CSS、个人主题配置。
+3. `DesktopIntegration.apply` 在临时目录配置 GTK、Qt 和桌面设置。核对选中主题、链接、同步启动项及预览和应用的关键 CSS、个人主题配置。
 4. `DesktopIntegration.restore` 恢复原有设置，核对受管文件和链接已移除、导入文件仍在。
 
 查看 `report.json` 中的 `samplesMs` 和 `medianMs`。报告记录提交、工作区状态、源码和构建摘要、系统和库版本、实际主题标识及截图命令。`themes/` 保存输入文件，`--matrix` 还保存 `bundle/`。采集前后提交、源码或构建发生变化，以及截图失败，均使本次采集失败。只使用退出码为零且 `status` 为 `ok` 的结果。

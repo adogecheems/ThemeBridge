@@ -21,7 +21,8 @@ def run():
     other = DesktopIntegration(Desktop())
     assert other.config.is_relative_to(Path.home()) and other.data.is_relative_to(Path.home())
     personal = import_theme(ROOT / "examples/harbor.tbtheme")
-    other.apply("pink", "prefer-light", auto=False, style="standard")
+    other.desktop.write({"accent-color": "pink", "color-scheme": "prefer-light"})
+    other.apply(style="standard")
     app = Manager()
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     app.register()
@@ -72,7 +73,8 @@ def run():
     assert win.style_id == "standard" and not win.dirty
     check_entry(theme_name("pink", False, "standard"))
     # 先让外部部署完成，在处理排队的 GSettings 通知之前重新激活。
-    other.apply("teal", "prefer-dark", auto=True, style="soft")
+    other.desktop.write({"accent-color": "teal", "color-scheme": "prefer-dark"})
+    other.apply(style="soft")
     app.activate()
     assert app.get_active_window() == win
     assert (win.style_id, win.accent, win.dark, win.dirty) == ("soft", "teal", True, False)
@@ -91,20 +93,18 @@ def run():
     assert not other.sync()
     assert previous == (other.marker.read_bytes(), other.css.read_bytes())
     check_entry(theme_name("teal", True, "soft"))
-    other.apply(auto=False, style="enhanced")
+    other.apply(style="enhanced")
     app.activate()
     wait(lambda: win.style_id == "enhanced" and height() == normal and not win._checking)
     check_import()
 
-    # 外部明确关闭跟随后，管理器只在用户再次应用时恢复默认跟随。
-    assert not other.autostart.exists() and not other.state()["auto"]
-    assert "GTK 主题不跟随系统配色" in win.active.get_subtitle()
-    other.desktop.write({"gtk-theme": "Other"})
-    wait(lambda: "当前使用其他 GTK 主题" in win.active.get_subtitle())
-    assert "暂停" not in win.active.get_subtitle()
+    # 启动项缺失时提示修复，重新应用后恢复跟随，保留后续选中的草稿。
+    other.autostart.unlink()
+    app.activate()
+    assert "缺少同步启动项" in win.active.get_subtitle()
     win.commit(False)
     wait(lambda: not win.busy and not win._checking)
-    assert other.autostart.is_file() and other.state()["auto"]
+    assert other.autostart.is_file() and "缺少同步启动项" not in win.active.get_subtitle()
     win.library.select("standard")
     assert win.dirty
     other.desktop.write({"accent-color": "green"})
@@ -114,14 +114,15 @@ def run():
     check_entry(theme_name("green", True, "enhanced"))
 
     # 保留未应用的变体，但配色和窗口样式要跟上最新部署。
-    other.apply("pink", "prefer-light", auto=False, style="soft")
+    other.desktop.write({"accent-color": "pink", "color-scheme": "prefer-light"})
+    other.apply(style="soft")
     app.activate()
     wait(lambda: height() == normal + 6 and "ThemeBridge-soft-pink" in win.gnome.get_subtitle())
     assert win.dirty and (win.style_id, win.accent, win.dark) == ("standard", "pink", False)
     assert win.library.thumbnails.key == ("pink", False)
     win.reload()
     assert not win.dirty and (win.style_id, win.accent, win.dark) == ("soft", "pink", False)
-    other.apply(auto=True, style=personal)
+    other.apply(style=personal)
     app.activate()
     assert win.library.name == "海港" and win.style_id == personal
     assert "海港 晨潮" in win.active.get_subtitle() and win.fixed == "#006d70"
@@ -147,7 +148,7 @@ def run():
     check_entry(theme_name("pink", False, personal))
     win.reload()
     assert win.style_id == personal and win.dark and win.fixed == "#087f81" and not win.dirty
-    other.apply(style=personal, auto=False)
+    other.apply(style=personal)
     saved = theme_folder() / "harbor.tbtheme"
     saved.write_text(saved.read_text().replace("海港", "新港"))
     app.activate()

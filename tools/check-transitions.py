@@ -22,12 +22,12 @@ def check(home):
     store = app.store
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GKeyfileSettingsBackend"
     assert store.config == home / "config" and store.data == home / "data"
-    store.desktop.write({"gtk-theme": "Original", "accent-color": "teal"})
+    store.desktop.write({"gtk-theme": "Original", "accent-color": "pink", "color-scheme": "prefer-light"})
     initial = store.desktop.explicit()
     harbor = core.import_theme(ROOT / "examples/harbor.tbtheme")
     saved = core.theme_folder() / "harbor.tbtheme"
     original = saved.read_bytes()
-    store.apply("pink", "prefer-light", style="standard", auto=False)
+    store.apply(style="standard")
     app.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     app.register()
     Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
@@ -67,7 +67,8 @@ def check(home):
         link = store.data / "themes" / name
         assert list(link.parent.glob("ThemeBridge-*")) == [link]
         state = store.state()
-        assert state["themes"] == [name] and state["last"]["gtk-theme"] == name
+        assert state["themes"] == [name] and state["last"] == {"gtk-theme": name}
+        assert store.autostart.is_file()
         entries = store.runtime / "gtk"
         assert Path(state["bundle"]) == core.BUNDLE
         if name.startswith("ThemeBridge-user-"):
@@ -134,7 +135,7 @@ def check(home):
                         assert store.state()["resources"] == first
 
     # 跨进程复用缓存，确认取消切换后未发布草稿。
-    command("apply", "--style", harbor, "--no-sync")
+    command("apply", "--style", harbor)
     wait(lambda: store.desktop.current()["gtk-theme"] == core.theme_name("pink", False, harbor))
     app.activate()
     wait(lambda: win.style_id == harbor and ready())
@@ -160,7 +161,7 @@ def check(home):
     wait(lambda: store.desktop.current()["gtk-theme"] == "Original")
     app.activate()
     wait(ready)
-    assert not store.integrated and store.state() is None
+    assert not store.integrated and store.state() is None and not store.autostart.exists()
     assert not list((store.data / "themes").glob("ThemeBridge-*"))
     assert not (store.runtime / "gtk").exists()
     assert store.desktop.explicit() == initial | {"accent-color": "green", "color-scheme": "prefer-dark"}

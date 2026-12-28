@@ -47,13 +47,12 @@ def parser():
                                   description="预览使用独立设置，不更改桌面外观。")
     preview.add_argument("framework", choices=FRAMEWORKS)
     apply = commands.add_parser("apply", help="为当前用户应用主题并启用桌面集成",
-                                description="将主题应用到当前桌面。首次应用、更换程序路径或调整适配器后，请重新登录。")
+                                description="主题跟随系统配色。首次应用、更换程序路径或调整适配器后，请重新登录。")
     for command in (preview, apply):
         command.add_argument("--style", choices=STYLES,
                              help="默认沿用上次应用的变体，不可用时选用 Adwaita 标准")
-        command.add_argument("--accent", choices=ACCENTS, help="强调色（默认沿用 GNOME 设置）")
-        command.add_argument("--scheme", choices=SCHEMES, help="明暗模式（默认沿用 GNOME 设置）")
-    apply.add_argument("--no-sync", action="store_true", help="应用后，GTK 主题不跟随系统配色")
+    preview.add_argument("--accent", choices=ACCENTS, help="临时预览强调色")
+    preview.add_argument("--scheme", choices=SCHEMES, help="临时预览明暗模式")
     commands.add_parser("restore", help="恢复首次应用前的设置并移除桌面集成",
                         description="恢复首次应用前的设置，移除桌面集成。保留手动更改和已导入的主题。"
                                     "请重新登录，让应用加载新的主题设置。")
@@ -61,7 +60,7 @@ def parser():
                         description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
                                     "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
     commands.add_parser("sync", help="按系统配色更新一次 GTK 主题",
-                        description="按系统配色更新一次 GTK 主题，不改变跟随设置。")
+                        description="按系统配色更新一次 GTK 主题。")
     commands.add_parser("watch", help="在前台监听系统配色变化")
     processes = commands.add_parser("processes", help="检查运行中的应用是否加载主题插件")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
@@ -166,7 +165,7 @@ def main():
                           args.style or applied.preview_style).wait()
         elif args.command == "apply":
             relogin = app.login_changed
-            target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
+            target = app.apply(style=args.style)
             hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
             print(f"已应用 {target}。{hint}")
             print("用 themebridge processes 检查关窗后仍在运行的应用。")

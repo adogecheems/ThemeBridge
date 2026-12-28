@@ -166,7 +166,7 @@ class DiagnosticTests(unittest.TestCase):
         run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", name)
         settings = home / "config/glib-2.0/settings/keyfile"
         self.assertIn("尚未应用主题", run(cli, "status"))
-        run(cli, "apply", "--style", style, "--no-sync")
+        run(cli, "apply", "--style", style)
         profile = home / "data/themebridge" / diagnostics.MARKER
         original = settings.read_bytes()
         record = json.loads(profile.read_text())

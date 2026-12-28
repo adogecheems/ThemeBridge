@@ -146,7 +146,7 @@ class Refresh:
 
     def updated(self, old, runtime, catalog, read):
         # 目标可能还没有公开入口。切换仅使用上次部署的资源来源。
-        new = dict(old, last=old["last"] | {"gtk-theme": self.target}, themes=[self.target])
+        new = dict(old, last={"gtk-theme": self.target}, themes=[self.target])
         if self.style != old["style"] or "selection" not in old:
             sheet = overlay_path(Path(old["bundle"]), runtime, catalog, self.style)
             if not present(sheet):

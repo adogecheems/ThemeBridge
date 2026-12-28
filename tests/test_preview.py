@@ -43,7 +43,7 @@ class PreviewTests(unittest.TestCase):
                 ("ThemeBridge-green", selected, "standard", "standard")):
             args = ["themebridge", "preview", "gtk4", "--scheme", "prefer-dark"]
             if override:
-                args.extend(("--style", override))
+                args.extend(("--style", override, "--accent", "teal"))
             with (self.subTest(name=name, override=override), patch.object(sys, "argv", args),
                   patch.object(cli, "DesktopIntegration") as integration, patch.object(cli, "Desktop") as desktop,
                   patch.object(self.preview, "launch") as launch):
@@ -55,7 +55,7 @@ class PreviewTests(unittest.TestCase):
                     "gtk-theme": name, "accent-color": "green", "color-scheme": "default"}
                 launch.return_value.wait.return_value = 0
                 self.assertEqual(cli.main(), 0)
-                launch.assert_called_once_with(cli.BUNDLE, "gtk4", "green", True, expected)
+                launch.assert_called_once_with(cli.BUNDLE, "gtk4", "teal" if override else "green", True, expected)
                 desktop.return_value.write.assert_not_called()
 
     def test_private_settings_and_cleanup(self):
