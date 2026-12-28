@@ -233,8 +233,7 @@ def read_state(runtime, config):
     if not isinstance(state, dict) or state.get("version") != INTEGRATION_VERSION:
         raise RuntimeError("桌面集成记录版本不匹配，请先用原管理器恢复桌面集成。")
     check_restore_data(state, config)
-    if (not isinstance(state.get("themes"), list)
-            or not all(gtk_adapter.valid_name(name) for name in state["themes"])
+    if (not gtk_adapter.valid_entries(state, BUILTINS)
             or not all(isinstance(state.get(k), str) and Path(state[k]).is_absolute()
                        for k in ("bundle", "root"))):
         raise RuntimeError("桌面集成记录中的主题或路径无效，已停止操作")
@@ -388,7 +387,7 @@ class DesktopIntegration:
             raise RuntimeError("桌面恢复记录已改变，已停止操作")
         change_file(self.marker, previous, json.dumps(new, indent=2), rollback)
 
-    def deploy(self, old, new, changes, links, values, *, stage=None, current=None):
+    def deploy(self, old, new, changes, links, values, *, stage=None, current=None, expected_theme=None):
         """在同一把锁内切换资源、入口和设置。最后才原子发布已应用的选择。"""
         with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-backup-") as tmp:
             backup = Path(tmp) / "previous"
@@ -422,20 +421,32 @@ class DesktopIntegration:
                     if current:
                         previous = {k: v for k, v in previous.items() if k.startswith("gtk/")}
                     check_resources(backup, previous, LEGACY_MARKER if legacy else MARKER)
+                    if legacy and read(backup / LEGACY_MARKER) != old["legacy_record"]:
+                        raise RuntimeError("旧版安装记录已改变，已停止迁移")
                 if new is not None:
                     if stage is not None:
                         check_resources(self.runtime, new["files"])
+                    # 清理旧清单时用户仍可能改选刚撤下的入口。先回滚，再按最新选择同步。
+                    if current and not current(values):
+                        return False
+                    if expected_theme is not None and self.desktop.current()["gtk-theme"] != expected_theme:
+                        raise RuntimeError("切换期间 GTK 主题已改变，已撤回操作，请重试")
                     self._publish(None if legacy else old, new, rollback)
                 rollback.pop_all()
             if old and not legacy and (backup / "themes").is_dir():
                 theme_cache.put(backup, old.get("resources"))
             return True
 
-    def _configure(self, old, style, auto, values, *, extra_changes=()):
+    def _configure(self, old, style, auto, values, *, extra_changes=(), expected_theme=None, entry=None):
         validate(BUNDLE, style)
         if auto and not os.access(self.executable, os.X_OK):
             raise RuntimeError(f"找不到可执行的同步程序 {self.executable}")
         last = (old["last"] if old else {}) | values
+        if entry is not None:
+            # 早期同步可能只更新系统主题名。迁移不重写桌面偏好。
+            last["gtk-theme"] = entry
+        elif old and len(old["themes"]) > 1:
+            expected_theme = last["gtk-theme"]
         gtk = gtk_adapter.deployment(BUNDLE, self.runtime, CATALOG, BUILTINS, style, last["gtk-theme"])
         data = dict(version=INTEGRATION_VERSION, config=str(self.config), root=str(ROOT), bundle=str(BUNDLE),
                     before=old["before"] if old else self.desktop.explicit(),
@@ -454,7 +465,7 @@ class DesktopIntegration:
             if old and old["style"] == style and old.get("resources") == theme_cache.stamp(key, old["files"]):
                 # 已在锁内核对当前文件。切换配色只需随桌面设置一起更新恢复记录。
                 data.update(files=old["files"], resources=old["resources"])
-                self.deploy(old, data, changes, links, values)
+                self.deploy(old, data, changes, links, values, expected_theme=expected_theme)
                 return
 
         self.data.mkdir(parents=True, exist_ok=True)
@@ -477,7 +488,7 @@ class DesktopIntegration:
                     data["files"] = manifest(stage)
                     data["resources"] = theme_cache.stamp(key, data["files"])
             try:
-                self.deploy(old, data, changes, links, values, stage=stage)
+                self.deploy(old, data, changes, links, values, stage=stage, expected_theme=expected_theme)
             except BaseException:
                 # 当前资源移回暂存区后，再判断能否丢弃或缓存，避免丢失操作中的修改。
                 try:
@@ -505,6 +516,8 @@ class DesktopIntegration:
             scheme = current["color-scheme"] if scheme is None else scheme
             if scheme not in SCHEMES:
                 raise ValueError("无法识别外观模式")
+            if style is None and old and len(old["themes"]) > 1:
+                style, _ = self._migration_entry(old, current)
             if style is None:
                 style = applied_style(old, current, catalog=CATALOG) or CATALOG.default
             target = theme_name(accent, scheme == "prefer-dark", style)
@@ -515,13 +528,40 @@ class DesktopIntegration:
             self._configure(old, style, auto, values)
             return target
 
+    def _migration_entry(self, old, current):
+        name = current["gtk-theme"]
+        if name not in old["themes"]:
+            # 改用外部主题后保留上次应用的变体。早期同步可能只更新了 style。
+            name = old["last"]["gtk-theme"]
+            saved = CATALOG.identify(name)
+            if not saved or saved[0] != old["style"]:
+                name = theme_name(current["accent-color"], current["color-scheme"] == "prefer-dark",
+                                  old["style"])
+        entry = CATALOG.identify(name)
+        if not entry or name not in old["themes"]:
+            raise RuntimeError("旧版主题已更改或不可用，请先恢复桌面集成。")
+        style = entry[0]
+        if gtk_adapter.personal(name) and old["version"] == INTEGRATION_VERSION:
+            profile = read(self.runtime / "themes" / name / "themebridge.json")
+            if not profile or json.loads(profile) != CATALOG.profiles[style]:
+                raise RuntimeError("个人主题已更改或不可用，请确认预览后重新应用。")
+        return style, name
+
     def migrate(self):
         from .legacy import migration_plan
         with self.lock():
-            if not self.legacy:
-                return False
-            old, launcher = migration_plan(self)
-            self._configure(old, old["style"], old["auto"], {}, extra_changes=[launcher])
+            changes = []
+            if self.legacy:
+                old, launcher = migration_plan(self)
+                changes.append(launcher)
+            else:
+                old = self._checked_state()
+                if not old or len(old["themes"]) == 1:
+                    return False
+            current = self.desktop.current()
+            style, name = self._migration_entry(old, current)
+            self._configure(old, style, old["auto"], {}, extra_changes=changes,
+                            expected_theme=current["gtk-theme"], entry=name)
             return True
 
     def restore(self):
@@ -603,6 +643,8 @@ class DesktopIntegration:
             if not self._switch([change], links, values, rollback, new, current=current):
                 return None
             if new != old:
+                if not current(values):
+                    return None
                 self._publish(old, new, rollback)
             rollback.pop_all()
         return True

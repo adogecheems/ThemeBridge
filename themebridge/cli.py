@@ -49,7 +49,7 @@ def parser():
         command.add_argument("--scheme", choices=SCHEMES, help="外观模式，省略时保留 GNOME 设置")
     apply.add_argument("--no-sync", action="store_true", help="关闭自动切换 GTK 主题")
     commands.add_parser("restore", help="恢复之前的主题并移除桌面集成")
-    migration = "迁移旧版桌面集成，移除旧版受管程序副本和菜单入口，保留当前桌面设置"
+    migration = "将旧版 GTK 入口合并为一个，保留当前桌面设置。如有旧版自动安装的副本，同时移除该副本和菜单入口"
     commands.add_parser("migrate", help=migration, description=migration)
     commands.add_parser("sync", help="同步 GTK 主题和 GTK 4 强调色导入")
     commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
@@ -122,6 +122,8 @@ def main():
             print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
             if app.legacy:
                 print("桌面集成 待迁移，请使用新版运行 themebridge migrate")
+            elif applied.multiple_entries:
+                print("桌面集成 已配置，旧版 GTK 入口待迁移，请运行 themebridge migrate")
             else:
                 print("桌面集成", "已配置" if app.integrated else "未配置")
             print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
@@ -140,9 +142,14 @@ def main():
             print(f"已应用 {target}。" + ("请重新登录，让 Qt 设置生效。" if relogin else ""))
             _start_sync(app)
         elif args.command == "migrate":
+            legacy = app.legacy
+            relogin = legacy or (app.integrated and app.paths_changed)
             if app.migrate():
-                print("已迁移桌面集成，移除旧版受管程序副本和菜单入口，保留当前桌面设置。"
-                      "请重新登录，让 Qt 设置生效。")
+                print("已迁移桌面集成，仅保留一个受管 GTK 入口，已保留当前桌面设置和最初的恢复记录。")
+                if legacy:
+                    print("已移除旧版自动安装的程序副本和菜单入口。")
+                if relogin:
+                    print("请重新登录，让 Qt 设置生效。")
                 _start_sync(app)
             else:
                 print("没有需要迁移的旧版桌面集成。")

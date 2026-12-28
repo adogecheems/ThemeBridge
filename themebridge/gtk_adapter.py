@@ -37,6 +37,21 @@ def personal(value):
     return value.startswith("ThemeBridge-user-")
 
 
+def valid_entries(state, builtins):
+    """旧清单应列全内置配色和已部署的个人配色，不能按目录前缀猜测归属。"""
+    names = state.get("themes")
+    if (not isinstance(names, list) or not all(valid_name(value) for value in names)
+            or state["last"]["gtk-theme"] not in names or len(names) != len(set(names))):
+        return False
+    if "gtk_entry" in state:
+        return state["gtk_entry"] is True and len(names) == 1 and not personal(names[0])
+    if len(names) == 1:
+        return True
+    private = {path.split("/")[1] for path in state["files"]
+               if path.startswith("themes/ThemeBridge-user-") and path.endswith("/themebridge.json")}
+    return len(private) in (0, 2 * len(ACCENTS)) and set(names) == set(builtins.themes) | private
+
+
 def template(bundle, catalog, builtins, accent, dark, style):
     if style not in builtins.styles and style in catalog.styles:
         drawing = drawing_style(catalog.profiles[style])
@@ -231,7 +246,7 @@ def refresh(old, current, catalog, style):
     theme = current["gtk-theme"]
     if theme not in old["themes"] or not targets("refresh"):
         return None
-    if theme != old["last"]["gtk-theme"]:
+    if len(old["themes"]) > 1 or theme != old["last"]["gtk-theme"]:
         entry = catalog.identify(theme)
         style = entry[0] if entry else None
     if not style:
