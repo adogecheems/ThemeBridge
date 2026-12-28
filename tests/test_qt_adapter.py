@@ -43,25 +43,53 @@ class QtAdapterTests(unittest.TestCase):
                 self.assertNotIn("QT_QUICK_CONTROLS_CONF", child)
                 self.assertEqual(parent, before)
 
-    @unittest.skipUnless(GENERATOR.is_file(), "未安装 systemd 环境生成器")
-    def test_login_paths_extend_user_settings_without_empty_entries(self):
+    def login_values(self, existing):
         config = self.home / "config"
         folder = config / "environment.d"
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         (folder / "99-themebridge.conf").write_text(qt_adapter.login_environment(self.bundle))
+        (folder / "80-existing.conf").write_text(existing)
+        output = subprocess.check_output([GENERATOR], text=True, timeout=10,
+                                         env=dict(HOME=str(self.home), XDG_CONFIG_HOME=str(config)))
+        return dict(line.split("=", 1) for line in shlex.split(output)
+                    if line.startswith(("QT_", "QML_")))
+
+    @unittest.skipUnless(GENERATOR.is_file(), "未安装 systemd 环境生成器")
+    def test_login_paths_extend_user_settings_without_empty_entries(self):
         for plugins, qml in (("", ""), ("/my qt/plugins:/other", "/my qt/qml")):
             with self.subTest(plugins=plugins):
-                (folder / "80-existing.conf").write_text(
+                values = self.login_values(
                     f'QT_PLUGIN_PATH="{plugins}"\nQML_IMPORT_PATH="{qml}"\n' if plugins else "")
-                output = subprocess.check_output([GENERATOR], text=True, timeout=10,
-                                                 env=dict(HOME=str(self.home), XDG_CONFIG_HOME=str(config)))
-                values = dict(line.split("=", 1) for line in shlex.split(output)
-                              if line.startswith(("QT_", "QML_")))
                 expected = [str(self.bundle / "qt" / version) for version in ("qt6", "qt5")]
                 self.assertEqual(values["QT_PLUGIN_PATH"].split(":"), expected + (plugins.split(":") if plugins else []))
                 self.assertEqual(values["QML_IMPORT_PATH"], str(self.bundle / "qt/qml") + (":" + qml if qml else ""))
                 self.assertEqual(values["QT_STYLE_OVERRIDE"], "ThemeBridgeQt")
                 self.assertEqual(values["QT_QUICK_CONTROLS_STYLE"], "ThemeBridgeQt")
+
+    @unittest.skipUnless(GENERATOR.is_file(), "未安装 systemd 环境生成器")
+    def test_login_scaling_preserves_explicit_choices(self):
+        values = self.login_values("")
+        self.assertEqual(values["QT_ENABLE_HIGHDPI_SCALING"], "1")
+        self.assertEqual(values["QT_SCALE_FACTOR_ROUNDING_POLICY"], "PassThrough")
+        self.assertFalse(values.get("QT_AUTO_SCREEN_SCALE_FACTOR"))
+        for key in ("QT_FONT_DPI", "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_DEVICE_PIXEL_RATIO"):
+            self.assertNotIn(key, values)
+
+        for key, value in (("QT_AUTO_SCREEN_SCALE_FACTOR", "0"), ("QT_ENABLE_HIGHDPI_SCALING", "0"),
+                           ("QT_SCALE_FACTOR_ROUNDING_POLICY", "Floor"), ("QT_SCREEN_SCALE_FACTORS", "1.5;2"),
+                           ("QT_SCALE_FACTOR", "2"), ("QT_DEVICE_PIXEL_RATIO", "2")):
+            with self.subTest(key=key):
+                values = self.login_values(f'{key}="{value}"\n')
+                self.assertEqual(values[key], value)
+                if key in ("QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_DEVICE_PIXEL_RATIO"):
+                    self.assertEqual(values["QT_AUTO_SCREEN_SCALE_FACTOR"], "0")
+                    self.assertEqual(values["QT_ENABLE_HIGHDPI_SCALING"], "1")
+
+    def test_no_scaling_settings_without_qt5(self):
+        with patch("themebridge.qt_login.plan", return_value={"qt": ("qt6", "quick")}):
+            login = qt_adapter.login_environment(self.bundle)
+            self.assertEqual(login, qt_adapter.login_environment(self.bundle, hidpi=False))
+            self.assertIn("QT_STYLE_OVERRIDE", login)
 
     def test_missing_plugin_stops_preview_and_diagnosis_before_launch(self):
         probe = Mock()

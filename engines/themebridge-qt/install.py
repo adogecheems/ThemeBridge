@@ -73,7 +73,8 @@ def install(old, current):
         inherited = (current.get(key) or "").split(":")
         active[key] = ":".join(paths + [p for p in inherited if p and p not in paths])
     lines.extend(f"{key}={value}" for key, value in styles.items())
-    settings = "\n".join(lines) + "\n"
+    # 缩放只在登录时按当时的环境决定，避免覆盖现有会话的手动倍率。
+    settings = "\n".join(lines) + "\n" + (project / "hidpi.conf").read_text()
     previous = old["previous"] if old and old["previous"] else current
     data.mkdir(parents=True, exist_ok=True)
     conf.parent.mkdir(parents=True, exist_ok=True)
@@ -103,7 +104,7 @@ def install(old, current):
                 backup.rename(target)
             Path(out.name).unlink(missing_ok=True)
             raise
-    print(f"已安装 ThemeBridge Qt 到 {target}，配置文件为 {conf}。")
+    print(f"已安装 ThemeBridge Qt 到 {target}，配置文件为 {conf}。重新登录后启用自动缩放。")
     if current:
         in_session(active)
 
@@ -116,7 +117,7 @@ def remove(old, current):
                     if current[key] == old["active"][key]})
     conf.unlink()
     shutil.rmtree(target)
-    print(f"已移除 {target} 和 {conf}。")
+    print(f"已移除 {target} 和 {conf}。重新登录后恢复原缩放设置。")
 
 
 if __name__ == "__main__":

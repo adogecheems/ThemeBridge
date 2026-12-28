@@ -724,6 +724,40 @@ else:
             {"gtk-theme": "Original"},
         ])
 
+    def test_qt_scaling_upgrade_and_restore_preserve_old_login_file(self):
+        path = self.app.environment
+        before = self.snapshot()
+        for upgrade in (False, True):
+            self.app.apply()
+            managed = path.read_text()
+            self.assertIn("QT_ENABLE_HIGHDPI_SCALING", managed)
+            old = self.app.state()
+            del old["qt_hidpi"]
+            original = self.app.files(old)[path]
+            self.assertNotIn("HIGHDPI", original)
+            self.assertTrue(managed.startswith(original))
+            self.put(self.app.marker, json.dumps(old))
+            self.put(path, original)
+            self.assertTrue(self.app.login_changed)
+            self.assertFalse(self.app.paths_changed)
+            if upgrade:
+                with patch.object(self.app, "_publish", side_effect=RuntimeError("模拟失败")):
+                    with self.assertRaisesRegex(RuntimeError, "模拟失败"):
+                        self.app.apply()
+                self.assertEqual(path.read_text(), original)
+                self.assertEqual(self.app.state(), old)
+                self.app.apply()
+                self.assertFalse(self.app.login_changed)
+                self.app.apply()
+                self.assertEqual(path.read_text(), managed)
+                self.put(path, managed + "QT_SCALE_FACTOR=2\n")
+                for action in (self.app.apply, self.app.restore):
+                    with self.assertRaisesRegex(RuntimeError, "本地改动"):
+                        action()
+                self.put(path, managed)
+            self.assertTrue(self.app.restore())
+            self.assertEqual(self.snapshot(), before)
+
     def test_gtk3_module_upgrade_preserves_unowned_and_changed_files(self):
         from themebridge.engines import GTK3_MODULE
 

@@ -75,6 +75,8 @@ python3 tools/build.py --check
 
 **首次应用、更换程序路径、增减适配器或恢复后，请重新登录**，让新启动的应用继承 GTK 3 按住反馈模块和 Qt 插件路径。旧版升级或增减适配器后，先退出原管理器，从新版重新应用一次。若应用仍显示旧外观，见[检查主题是否生效](#检查主题是否生效)。
 
+Qt 5 应用默认随屏幕缩放，保留登录时已有的手动倍率。使用旧设置 `QT_DEVICE_PIXEL_RATIO=auto` 时请移除该项，改用默认自动缩放。自行关闭缩放或不继承登录环境的应用可能仍有差异。
+
 启用 GTK 适配器并应用或同步后，`$XDG_DATA_HOME/themes/` 中只保留一个由 ThemeBridge 管理的 GTK 链接。第三方主题选择器只列出 ThemeBridge 的当前配色。切换变体请用管理器或 `apply --style`。已有主题和自建链接会保留，目标路径被占用时会停止切换。
 
 ### 跟随系统配色
@@ -122,7 +124,7 @@ python3 tools/build.py --check
 | `~/.config/themebridge/themes/` | 导入的个人主题，恢复后保留 |
 | `~/.config/gtk-4.0/gtk.css` | libadwaita 样式导入，标准变体沿用原生绘制 |
 | `~/.config/environment.d/99-themebridge-gtk3.conf` | GTK 3 的开关和标签页按住反馈，保留已有模块路径 |
-| `~/.config/environment.d/99-themebridge.conf` | Qt 样式键 `ThemeBridgeQt` 和插件搜索路径 |
+| `~/.config/environment.d/99-themebridge.conf` | Qt 样式键 `ThemeBridgeQt`、插件搜索路径和高分屏缩放 |
 | `~/.config/autostart/themebridge-sync.desktop` | 登录后让 GTK 主题跟随系统配色 |
 | `~/.cache/themebridge/` | 锁文件和个人变体缓存 |
 | `org.gnome.desktop.interface` | 仅设置 `gtk-theme`，明暗模式和强调色只读 |
