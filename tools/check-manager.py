@@ -398,6 +398,7 @@ def run():
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel"
     assert "GNOME" in dialog.get_body() and "安装" not in dialog.get_body()
+    assert "重新登录" in dialog.get_body() and "开启 GTK 自动同步" in dialog.get_body()
     dialog.close()
     flush()
     assert initial == settings.explicit() and not win.store.integrated
@@ -519,6 +520,7 @@ def run():
     flush("switch")
     dialog = win.get_visible_dialog()
     assert dialog.get_heading() == "切换主题？" and "重新登录" not in dialog.get_body()
+    assert "完全退出" in dialog.get_body()
     dialog.close()
     flush()
     with patch.object(type(win.store), "paths_changed", new_callable=PropertyMock, return_value=True):
@@ -547,8 +549,10 @@ def run():
     assert win.restore_button.grab_focus()
     win.restore_button.emit("clicked")
     flush("restore")
-    assert "移除桌面集成" in win.get_visible_dialog().get_body()
-    assert "卸载" not in win.get_visible_dialog().get_body()
+    dialog = win.get_visible_dialog()
+    assert "首次应用前" in dialog.get_heading()
+    assert all(text in dialog.get_body() for text in ("移除桌面集成", "手动更改", "已导入的主题", "重新登录"))
+    assert "卸载" not in dialog.get_body()
     confirm(True)
     assert initial == settings.explicit() and not win.store.integrated
     assert win.stack.get_visible_child_name() == "3" and not win.store.css.exists()
