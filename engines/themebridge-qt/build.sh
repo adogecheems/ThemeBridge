@@ -22,3 +22,21 @@ cp -R quick/qml "$stage/new"
 install -m755 build/quick/libthemebridgeqttheme.so "$stage/new/ThemeBridgeQt/Theme/"
 if [[ -d build/qml ]]; then mv build/qml "$stage/old"; fi
 mv "$stage/new" build/qml
+
+# 单独生成平台插件，常规 Widgets 和 Quick 不链接 Kirigami。
+kirigami=${1:-auto}
+platform=build/qt6/kf6/kirigami/platform
+if [[ "$kirigami" == auto ]]; then
+    kirigami=off
+    headers="$(qmake6 -query QT_INSTALL_PREFIX)/include/KF6/Kirigami/Platform"
+    if [[ -f "$headers/PlatformPluginFactory" && -f "$(qmake6 -query QT_INSTALL_LIBS)/libKirigamiPlatform.so" ]] &&
+            awk '/^#define KIRIGAMIPLATFORM_VERSION_MINOR / { ok = $3 >= 7 } END { exit !ok }' "$headers/kirigamiplatform_version.h"; then
+        kirigami=on
+    fi
+fi
+if [[ "$kirigami" == on ]]; then
+    compile kirigami qmake6 kirigami/kirigami.pro
+    install -Dm755 build/kirigami/ThemeBridgeQt.so "$platform/ThemeBridgeQt.so"
+else
+    rm -f -- "$platform/ThemeBridgeQt.so"
+fi

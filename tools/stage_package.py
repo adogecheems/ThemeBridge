@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge import APP_ID
-from themebridge.engines import PROVIDERS
+from themebridge.engines import KIRIGAMI_PLUGIN, PROVIDERS
 from themebridge.gtk_resources import link_shared
 from tools import build
 
@@ -31,9 +31,14 @@ MODULES = {
     "manager": ("appearance", "gui", "library", "resident", "thumbnails"),
     "gtk": ("custom_gtk", "gtk_adapter"),
     "qt": ("qt_adapter",),
+    "kirigami": (),
 }
 SAMPLES = {"manager": ("thumbnail.py",), "gtk": ("gtk_diagnose.py", "reading.py"),
-           "qt": ("Diagnose.qml", "Reading.qml")}
+           "qt": ("Diagnose.qml", "DiagnoseKirigami.qml", "Reading.qml")}
+
+
+def default_components():
+    return tuple(key for key in MODULES if key != "kirigami" or (build.TARGET / KIRIGAMI_PLUGIN).exists())
 
 
 def populate(usr, components):
@@ -41,6 +46,11 @@ def populate(usr, components):
     providers = tuple(key for key in PROVIDERS if key in components)
     for name in build.bundle_files(providers=providers, core="core" in components):
         copy(build.TARGET / name, runtime / name)
+    if "kirigami" in components:
+        plugin = build.TARGET / KIRIGAMI_PLUGIN
+        if not plugin.is_file() or not plugin.stat().st_size:
+            raise ValueError("请先运行 python3 tools/build.py --kirigami on 构建 Kirigami 插件")
+        copy(plugin, runtime / KIRIGAMI_PLUGIN)
     if "gtk" in components:
         for theme in build.load_catalog(build.ROOT).themes:
             link_shared(runtime / "themes" / theme)
@@ -61,7 +71,7 @@ def populate(usr, components):
         (usr / "bin/themebridge").symlink_to("../lib/themebridge/bin/themebridge")
         build.verify(runtime, providers=providers)
     elif providers:
-        build.verify(build.TARGET, providers=providers)
+        build.verify(build.TARGET, providers=providers, kirigami="off")
     if "manager" in components:
         desktop = f"{APP_ID}.desktop"
         copy(ROOT / "assets" / desktop, usr / "share/applications" / desktop)
@@ -74,7 +84,7 @@ def populate(usr, components):
 
 
 def stage_package(destdir: Path, components=None) -> Path:
-    components = tuple(MODULES if components is None else components)
+    components = default_components() if components is None else tuple(components)
     if not components or len(set(components)) != len(components) or not set(components) <= MODULES.keys():
         raise ValueError("请指定非空且不重复的组件列表")
     destdir = destdir.absolute()

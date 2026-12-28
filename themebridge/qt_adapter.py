@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import shutil
 
-from .engines import QT_QML, QT_STYLE, REGISTRY, ThemeCheck, plan, present
+from .engines import KIRIGAMI_PLUGIN, QT_QML, QT_STYLE, REGISTRY, ThemeCheck, plan, present
 from .qt_login import _widgets_path, login_environment
 from .rules import field_path, valid_id
 
@@ -58,28 +58,47 @@ def diagnose(bundle, target, env, name, probe, style):
             return ThemeCheck(f"缺少插件文件 {path.relative_to(bundle)}", has_problem=True)
     env = environment(bundle, target, env)
     env["QT_QPA_PLATFORM"] = "offscreen"
-    quick = target.preview == "quick"
-    if quick:
-        qml = shutil.which("qml6")
-        if not qml:
-            return ThemeCheck("未找到 qml6，无法实测")
-        env.update(QT_QUICK_BACKEND="software", QT_MESSAGE_PATTERN="%{message}",
-                   QT_LOGGING_RULES="qml.info=true", QT_FORCE_STDERR_LOGGING="1")
-        log = probe([qml, SAMPLES / "Diagnose.qml"], env, stderr=True)
-        prefix = "ThemeBridge:"
-        output = next((line[len(prefix):] for line in (log or "").splitlines()
-                       if line.startswith(prefix)), None)
-    else:
-        output = probe([bundle / target.sample, "--diagnose"], env)
+    if target.preview == "quick":
+        return _diagnose_qml("Diagnose.qml", env, name, probe, style,
+                             "Qt Quick Controls 未使用 ThemeBridgeQt 样式")
+    return _result(probe([bundle / target.sample, "--diagnose"], env), name, style)
+
+
+def diagnose_kirigami(bundle, env, name, probe, style):
+    plugin = bundle / KIRIGAMI_PLUGIN
+    if not plugin.exists():
+        return ThemeCheck("未安装可选插件，沿用应用默认外观")
+    if not present(plugin):
+        return ThemeCheck("平台插件文件损坏，请重新安装 Kirigami 扩展", has_problem=True)
+    env = environment(bundle, REGISTRY["quick"], env)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    return _diagnose_qml("DiagnoseKirigami.qml", env, name, probe, style,
+                         "配色或尺寸回退到 Kirigami 默认样式，请检查平台插件及运行库")
+
+
+def _diagnose_qml(sample, env, name, probe, style, fallback):
+    qml = shutil.which("qml6")
+    if not qml:
+        return ThemeCheck("未找到 qml6，无法实测")
+    env.update(QT_QUICK_BACKEND="software", QT_MESSAGE_PATTERN="%{message}",
+               QT_LOGGING_RULES="qml.info=true", QT_FORCE_STDERR_LOGGING="1")
+    log = probe([qml, SAMPLES / sample], env, stderr=True)
+    prefix = "ThemeBridge:"
+    output = next((line[len(prefix):] for line in (log or "").splitlines()
+                   if line.startswith(prefix)), None)
+    return _result(output, name, style, fallback)
+
+
+def _result(output, name, style, fallback=None):
     if not output:
         return ThemeCheck("无法实测，请检查 Qt 运行库和本地引擎版本")
     try:
         result = json.loads(output)
-        if quick:
+        if fallback:
             if not isinstance(result["loaded"], bool):
                 raise ValueError
             if not result["loaded"]:
-                return ThemeCheck("Qt Quick Controls 未使用 ThemeBridgeQt 样式", has_problem=True)
+                return ThemeCheck(fallback, has_problem=True)
         if name is not None and result["requestedTheme"] != name and not result.get("fallbackReason"):
             return ThemeCheck("检查期间主题请求不一致，请重试")
         key, reason = result["styleId"], result["fallbackReason"]
