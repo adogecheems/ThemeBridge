@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Qt 插件、登录环境、独立预览和加载检查。桌面文件由部署事务统一写入。"""
 import json
-from pathlib import Path
 import shutil
 
 from .engines import KIRIGAMI_PLUGIN, QT_QML, QT_STYLE, REGISTRY, SAMPLES, ThemeCheck, plan, present
