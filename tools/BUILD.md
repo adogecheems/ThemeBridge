@@ -10,6 +10,7 @@ python3 tools/build.py --check
 第一次运行需要准备以下开发工具。
 
 - Python 3、Bash、Meson 1.3.2 或更新版本、Ninja 和 Dart Sass。
+- GTK 3 按住反馈模块需要 C11 编译器和 GTK 3 开发文件。构建器读取 `CC`，默认使用 `cc`。
 - C++17 编译器、GNU Make、pkg-config、GLib/GIO 开发文件，以及 Qt 5.15 和 Qt 6.10 或更新版本的开发文件。构建脚本使用 `qmake-qt5` 与 `qmake6`。安装 Pango 开发文件还可启用界面字体适配。
 - 运行 Qt 预览时需要对应的 Qt 平台插件、Qt SVG 以及 Qt 6 的 Qt Quick Controls。GTK 运行时和管理器依赖见[项目说明](../README.md)。
 
@@ -36,6 +37,7 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 | --- | --- |
 | `build/bundle/.themebridge-import-v2` | 标识引擎支持版本 2 个人主题配置，打包时保留此隐藏文件 |
 | `build/bundle/themes/` | Adwaita 三种变体各有九种强调色，每种颜色含浅色与深色 GTK 3/4 主题，共 54 个入口 |
+| `build/bundle/gtk3/libthemebridge-gtk3.so` | GTK 3 开关、标签页在按住和松开时使用的事件模块 |
 | `build/bundle/gtk-shared/` | 按内容复用 GTK 3 基础样式和原生规则、GTK 4 模板和配色。两个版本共用图片目录 |
 | `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
 | `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
@@ -98,6 +100,12 @@ python3 -m unittest discover -s tests -p test_split_package.py -v
 检测到 `xvfb-run` 时，运行时验证还会在专用 Xvfb 上自动对照三个变体的浅色 1× 阅读清单常态和[三栏分区](visual/README.md#场景)切换前后两帧。完整的明暗、双缩放、窄窗和交互使用[阅读清单整窗检查](visual/README.md#阅读清单整窗检查)。运行前确保有 Qt 5/6 XCB 平台插件和 `qml6`。
 
 构建完成后，可用 `python3 -m unittest discover -s tests -p test_build.py -v` 在临时目录中测试缺少风格文件、GTK 参数不匹配等情况。
+
+### GTK 3 按住反馈
+
+通过 `tools/check-visual.sh --case standard soft enhanced --framework gtk3 --apply --output build/gtk3-press` 对照明暗和双缩放。预览使用当前构建的模块。桌面集成在 `environment.d/99-themebridge-gtk3.conf` 中设置 `GTK3_MODULES`，沿用已有模块路径。GTK 3 启动后仅对加载 ThemeBridge 样式的开关和标签页提供按住状态，标签的颜色以同变体的 libadwaita 为准。
+
+升级旧部署时重新应用一次，完整退出登录会话后再登录。在原有模块列表的账号上检查 `printenv GTK3_MODULES`，第一个路径应指向上表中的模块，随后仍有原模块。用 GTK 3 应用按住开关、标签页，再松开，核对开关只切换一次、标签恢复悬停或选中底色。恢复后重新登录，确认原有列表和文件保持不变。不会继承该变量的应用可能只显示悬停反馈。
 
 ### GNOME Wayland 重新登录
 

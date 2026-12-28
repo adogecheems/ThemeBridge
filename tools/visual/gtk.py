@@ -255,6 +255,14 @@ def capture_states(win, controls, x11, display, xtest, *, scene=None):
         loop.run()
         clock.disconnect(token)
 
+    def check_press(widget, pressed):
+        if gtk4:
+            return
+        style = widget.get_style_context()
+        themed, _ = style.lookup_color("tb_tab_checked_active")
+        if style.has_class("themebridge-pressed") != (themed and pressed):
+            raise RuntimeError(f"GTK 3 {widget.get_name()} 按住反馈未随真实事件更新")
+
     settle()
     scale = win.get_scale_factor()
     surface = win.get_surface() if gtk4 else win.get_window()
@@ -306,11 +314,15 @@ def capture_states(win, controls, x11, display, xtest, *, scene=None):
                 if not surface.get_device_position(pointer)[-1] & Gdk.ModifierType.BUTTON1_MASK:
                     raise RuntimeError(f"{label} 未按下鼠标左键")
                 capture(win, i, label + "-pressed", scale)
+                if key == "tabs":
+                    check_press(widget, True)
                 xtest.XTestFakeMotionEvent(display, 0, 1, 1, 0)
                 settle()
             finally:
                 xtest.XTestFakeButtonEvent(display, 1, False, 0)
                 settle()
+            if key == "tabs":
+                check_press(widget, False)
             win.set_focus(None)
 
         for label in ("entry", "selected", "toggle", "sidebar"):
@@ -346,6 +358,8 @@ def capture_states(win, controls, x11, display, xtest, *, scene=None):
             if not surface.get_device_position(pointer)[-1] & Gdk.ModifierType.BUTTON1_MASK:
                 raise RuntimeError(f"{key} 未按下鼠标左键")
             capture(win, i, key + "-pressed", scale)
+            if key == "switch":
+                check_press(widget, True)
         finally:
             xtest.XTestFakeButtonEvent(display, 1, False, 0)
             x11.XSync(display, False)
@@ -353,6 +367,7 @@ def capture_states(win, controls, x11, display, xtest, *, scene=None):
     win.set_focus(None)
     settle()
     switch = controls["switch"]
+    check_press(switch, False)
     if switch.get_active() or controls["slider"].get_value() != 50:
         raise RuntimeError("开关点击失败或滑块值发生变化")
     capture(win, list(controls).index("switch"), "switch-off", scale)

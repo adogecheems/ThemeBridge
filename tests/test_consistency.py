@@ -74,11 +74,20 @@ class ConsistencyTests(unittest.TestCase):
         self.assertTrue(row["failed"])
         self.assertIn("文字", row["problems"][0])
 
-    def test_gtk3_fallback_requires_actual_hover_frame(self):
+    def test_gtk3_tab_press_checks_the_fill_even_if_a_label_changed(self):
+        self.draw("gtk3", "tabs-hover")
+        self.draw("libadwaita", "tabs-hover")
+        row = self.compare("tabs-pressed", key="gtk3", actual=[(31, 30, 0xffffff)],
+                           reference=[(15, 28, 0x208da0)])
+        self.assertTrue(row["failed"])
+        self.assertIn("取色", row["problems"][0])
+
+    def test_gtk3_hover_cannot_replace_press(self):
         self.draw("gtk3", "switch-hover")
         self.draw("libadwaita", "switch-hover")
         row = self.compare("switch-pressed", key="gtk3", reference=[(113, 36, 0x208da0)])
-        self.assertIn("limitation", row)
+        self.assertTrue(row["failed"])
+        self.assertIn("悬停", row["problems"][-1])
         row = self.compare("switch-pressed", key="gtk3", actual=[(113, 36, 0x404040)])
-        self.assertNotIn("limitation", row)
+        self.assertFalse(any("悬停" in problem for problem in row["problems"]))
         self.assertTrue(row["failed"])
