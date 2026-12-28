@@ -74,7 +74,10 @@ ApplicationWindow {
             custom.K.Theme.colorSet = K.Theme.Button
             check(Qt.colorEqual(custom.K.Theme.backgroundColor, "#123456"), "更换颜色组后自定底色")
             custom.K.Theme.colorSet = K.Theme.View
+            custom.K.Theme.backgroundColor = "transparent"
+            check(Qt.colorEqual(custom.K.Theme.backgroundColor, "transparent"), "应用自定透明底色")
             custom.K.Theme.backgroundColor = undefined
+            check(custom.K.Theme.backgroundColor === frame.background.color, "重置透明底色")
             custom.K.Theme.textColor = undefined
             check(custom.K.Theme.backgroundColor === frame.background.color
                   && custom.K.Theme.textColor === ThemeBridge.text, "重置自定颜色")

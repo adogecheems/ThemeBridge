@@ -5,6 +5,7 @@
 #include <Kirigami/Platform/PlatformTheme>
 #include <Kirigami/Platform/Units>
 #include <QGuiApplication>
+#include <QScopedValueRollback>
 
 using namespace Kirigami::Platform;
 
@@ -21,6 +22,12 @@ public:
         setConstructing(true);
 #endif
         connect(source, &ThemeBridgeTheme::changed, this, &ThemeBridgePlatformTheme::sync);
+        // 恢复应用自定颜色时，Kirigami 先置透明。原值恰好是透明时只发信号，
+        // 没有单独的颜色事件。跳过本次同步引发的通知。
+        connect(this, &PlatformTheme::colorsChanged, this, [this] {
+            if (!updating)
+                sync();
+        });
         if (auto item = qobject_cast<QQuickItem *>(parent))
             connect(item, &QQuickItem::enabledChanged, this, &ThemeBridgePlatformTheme::sync);
         sync();
@@ -35,23 +42,23 @@ protected:
     bool event(QEvent *event) override
     {
         using namespace PlatformThemeEvents;
-        // Kirigami 在更改继承关系时会替换共享色板。取消自定颜色时先写入透明值。
+        // Kirigami 在更改继承关系时会替换共享色板。
         const auto type = event->type();
         if (type == DataChangedEvent::type || type == ColorSetChangedEvent::type
-            || type == ColorGroupChangedEvent::type
-            || (type == ColorChangedEvent::type
-                && static_cast<ColorChangedEvent *>(event)->newValue == Qt::transparent))
+            || type == ColorGroupChangedEvent::type)
             sync();
         return PlatformTheme::event(event);
     }
 
 private:
     ThemeBridgeTheme *const source;
+    bool updating = false;
 
     void sync()
     {
         if (QCoreApplication::closingDown())
             return;
+        QScopedValueRollback guard(updating, true);
         const auto &c = source->colors();
         const auto item = qobject_cast<QQuickItem *>(parent());
         const auto group = item && !item->isEnabled() ? QPalette::Disabled : QPalette::ColorGroup(colorGroup());
