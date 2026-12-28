@@ -32,6 +32,7 @@
 @define-color tb_selected_active alpha(@accent_bg_color, .39);
 @define-color tb_tab_bar transparent;
 @define-color tb_tab_active @tb_hover;
+@define-color tb_tab_checked_active @tb_tab_active;
 @define-color tb_tab_checked transparent;
 @define-color tb_tab_checked_hover @tb_hover;
 
@@ -197,7 +198,8 @@ notebook {
           box-shadow: inset $shadow $accent_bg_color;
           &:hover { background-color: gtkcolor(tb_tab_checked_hover); }
         }
-        &:active, &:checked:active { background-color: gtkcolor(tb_tab_active); }
+        &:active { background-color: gtkcolor(tb_tab_active); }
+        &:checked:active { background-color: gtkcolor(tb_tab_checked_active); }
       }
     }
   }
@@ -208,8 +210,9 @@ menubar, .menubar {
   box-shadow: inset 0 -1px $border_color;
 }
 
-// 与 GtkColumnView 的表头对齐。高亮文字时保留中性的列标题背景。
+// 与 GtkColumnView 的表头对齐，列标题与列表使用相同底色。
 treeview.view header button {
+  background-color: gtkcolor(tb_browse);
   padding: 3px 6px;
   border: none;
   border-left: 1px solid transparent;
@@ -217,11 +220,11 @@ treeview.view header button {
   color: gtkalpha($view_fg_color, .40);
   &:first-child { border-left-width: 0; }
   &:hover {
-    background-color: $view_bg_color;
+    background-color: gtkcolor(tb_browse);
     color: gtkalpha($view_fg_color, .70);
   }
   &:active {
-    background-color: $view_bg_color;
+    background-color: gtkcolor(tb_browse);
     color: $view_fg_color;
   }
 }
