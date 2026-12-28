@@ -60,12 +60,12 @@ def overlay_sheets(profile):
     if drawing not in NATIVE_DRAWINGS:
         return ("surfaces.css", "profile.css")
     sheets = []
-    if profile["mix"]["surface"] or drawing == "tinted":
+    if profile["mix"]["surface"] or drawing in ("relaxed", "tinted"):
         sheets.append("surfaces.css")
     size = profile["metrics"]
     if drawing == "relaxed" or any(size[key] != NATIVE_METRICS[key] for key in ("radius", "controlHeight")):
         sheets.append("relaxed.css")
-    if drawing == "tinted":
+    if drawing in ("relaxed", "tinted"):
         sheets.append("tinted.css")
     return tuple(sheets)
 
@@ -87,7 +87,7 @@ list.boxed-list > row:last-child:not(.expander) {
   border-bottom-right-radius: var(--themebridge-gtk-token-card-radius);
 }""")
     row = "list:not(.osd) > row:not(.expander):not(:disabled)"
-    if drawing_style(profile) != "tinted":
+    if drawing_style(profile) not in ("relaxed", "tinted"):
         for field, state in (("hover", ".activatable:hover:not(:selected):not(:active)"),
                              ("selected", ":selected:not(:hover):not(:active)"),
                              ("selectedHover", ":selected:hover:not(:active)")):
@@ -120,12 +120,24 @@ def _native_palette(profile, scheme):
     css = _named(names)
     if names:
         css += ":root {\n" + _variables(names) + "}\n"
+    if drawing_style(profile) in ("relaxed", "tinted"):
+        surface = profile["mix"]["surface"]
+        css += ":root {\n"
+        for role in ("bar", "sidebar", "tab", "browse"):
+            weight = surface_weight(surface, role, dark)
+            if role == "browse" and "view" in changed:
+                weight = 0
+            css += f"  --tb-{role}-weight: {weight}%;\n"
+        # 原生深色卡片为半透明白，先固定其未着色的合成结果，避免透出窗口的第二层染色。
+        if surface and "base" not in changed:
+            base = DARK_CARD if dark else "@card_bg_color"
+            weight = surface_weight(surface, "card", dark)
+            css += f"  --card-bg-color: color-mix(in srgb, @accent_bg_color {weight}%, {base});\n"
+        css += "}\n"
     if tint:
         # 只画窗口自身，栏位仍从原始 --window-bg-color 混色，不重复叠加。
         css += f"{_WINDOW}, .background.tb-window-preview {{\n"
         css += f"  background-color: color-mix(in srgb, var(--accent-bg-color) {tint}%, var(--window-bg-color));\n"
-        if dark and "base" not in changed:
-            css += f"  --card-bg-color: {DARK_CARD};\n"
         css += "}\n"
     if "button" in changed:
         css += """box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
@@ -167,8 +179,12 @@ def render_tokens(profile: dict) -> str:
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
         tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
     drawing = drawing_style(profile)
-    if drawing == "tinted":
+    if drawing in ("relaxed", "tinted"):
         mix = profile["mix"]
+        hover = "currentColor" if drawing == "relaxed" else "@accent_bg_color"
+        tokens.append(f"  --tb-hover-ink: {hover};")
+        press = press_weight(mix["hover"], mix["selected"])
+        tokens.append(f"  --tb-press-weight: {press}%;")
         pressed = pressed_weight(mix["selected"], mix["selectedHover"])
         tokens.append(f"  --themebridge-gtk-press-weight: {pressed}%;")
     if "relaxed.css" in overlay_sheets(profile):
