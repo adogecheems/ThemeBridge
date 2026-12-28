@@ -346,12 +346,16 @@ class DesktopIntegration:
             check_link(path, source)
         return links
 
-    def _switch(self, changes, links, values, rollback):
+    def _switch(self, changes, links, values, rollback, *, current=None):
         for path, source, target in links:
             if target is not None:
                 change_link(path, source, target, rollback)
                 gtk_adapter.check_entry(self.data, path.name)
+        if current and not current({}):
+            return False
         self._write_preferences(changes, values, rollback)
+        if current and not current(values):
+            return False
         # 设置写入可能触发其他进程操作入口。复核新入口后再撤下旧链接。
         for path, source, target in links:
             if target is not None:
@@ -360,6 +364,7 @@ class DesktopIntegration:
         for path, source, target in links:
             if target is None:
                 change_link(path, source, target, rollback)
+        return True
 
     def _write_preferences(self, changes, values, rollback):
         for path, before, after in changes:
@@ -520,34 +525,60 @@ class DesktopIntegration:
 
     def sync(self, *, automatic=False):
         with self.lock():
-            old = self.state()
+            # 切换中又收到改色时重读一次。持续变化交给下一轮通知，避免长时间占锁。
+            for _ in range(2):
+                result = self._sync_once(automatic)
+                if result is not None:
+                    return result
+            return False
+
+    def _sync_once(self, automatic):
+        old = self.state()
+
+        def enabled():
             if not old or self.desktop.high_contrast:
                 return False
-            if automatic and (not old["auto"] or not self.autostart.is_file()
-                              or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))):
-                return False
-            now = self.desktop.current()
-            name = now["gtk-theme"]
-            if name not in old["themes"]:
-                return False
-            catalog = CATALOG
-            if gtk_adapter.personal(name):
-                # 监听进程可能比刚导入的主题更早启动。
-                catalog = load_themes(BUILTINS, theme_folder())
-            pending = gtk_adapter.refresh(old, now, catalog, applied_style(old, now, catalog=catalog))
-            if not pending:
-                return False
-            new = pending.updated(old, self.runtime, catalog, read)
-            links = self._links(old, new)
-            # 配色未变时也修复旧的独立引擎导入。
-            change = self._css_change(old, new)
-            values = {"gtk-theme": pending.target} if name != pending.target else {}
-            if not values and new == old and change[1] == change[2]:
-                gtk_adapter.check_entry(self.data, name)
-                return False
-            with ExitStack() as rollback:
-                self._switch([change], links, values, rollback)
-                if new != old:
-                    self._publish(old, new, rollback)
-                rollback.pop_all()
-            return True
+            return not automatic or (old["auto"] and self.autostart.is_file()
+                                     and (old["root"], old["bundle"]) == (str(ROOT), str(BUNDLE)))
+
+        def current(written):
+            # 其他设置工具不持有部署锁。只在主题名、配色和无障碍选项仍匹配时提交。
+            return enabled() and self.desktop.current() == now | written
+
+        if not enabled():
+            return False
+        now = self.desktop.current()
+        name = now["gtk-theme"]
+        if name not in old["themes"]:
+            return False
+        catalog = CATALOG
+        if gtk_adapter.personal(name):
+            # 监听进程可能比刚导入的主题更早启动。
+            catalog = load_themes(BUILTINS, theme_folder())
+        pending = gtk_adapter.refresh(old, now, catalog, applied_style(old, now, catalog=catalog))
+        if not pending:
+            return False
+        new = pending.updated(old, self.runtime, catalog, read)
+        links = self._links(old, new)
+        # 配色未变时也修复旧的独立引擎导入。
+        change = self._css_change(old, new)
+        values = {"gtk-theme": pending.target} if name != pending.target else {}
+        if not values and new == old and change[1] == change[2]:
+            gtk_adapter.check_entry(self.data, name)
+            return False
+        if gtk_adapter.personal(pending.target) and values:
+            # 只核对即将公开的配色。不能把被替换的私有文件作为新入口。
+            prefix = f"themes/{pending.target}/"
+            expected = {path[len(prefix):]: digest for path, digest in old["files"].items()
+                        if path.startswith(prefix)}
+            folder = self.runtime / "themes" / pending.target
+            if (folder.parent.is_symlink() or not expected
+                    or theme_cache.file_manifest(folder) != expected):
+                raise RuntimeError("个人主题资源存在本地修改，已暂停同步")
+        with ExitStack() as rollback:
+            if not self._switch([change], links, values, rollback, current=current):
+                return None
+            if new != old:
+                self._publish(old, new, rollback)
+            rollback.pop_all()
+        return True
