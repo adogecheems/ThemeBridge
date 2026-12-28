@@ -93,6 +93,12 @@ def collect(win, dest, key, contrast):
     sample("late", 3.95, (None, "重置") if fallback else (None,))
     win.tab()
     sample("back", 0, ("主按钮",))
+    # 焦点已经在重置按钮上时，同一次点击可能不会触发新的焦点事件。
+    win.tab(backward=True)
+    sample("backtab", 0, ("重置",))
+    time.sleep(3.9)
+    win.click(173, 375)
+    sample("same", 0, (None, "重置") if fallback else (None,))
     return samples
 
 

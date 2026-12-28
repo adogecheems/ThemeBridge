@@ -121,10 +121,15 @@ class Window:
         time.sleep(.05)
         self.move(2, 2)
 
-    def tab(self):
+    def tab(self, *, backward=False):
         code = self.x.XKeysymToKeycode(self.display, 0xff09)
+        if backward:
+            shift = self.x.XKeysymToKeycode(self.display, 0xffe1)
+            self.input.XTestFakeKeyEvent(self.display, shift, True, 0)
         for pressed in (True, False):
             self.input.XTestFakeKeyEvent(self.display, code, pressed, 0)
+        if backward:
+            self.input.XTestFakeKeyEvent(self.display, shift, False, 0)
         self.x.XSync(self.display, False)
 
     def resize(self, width, height):

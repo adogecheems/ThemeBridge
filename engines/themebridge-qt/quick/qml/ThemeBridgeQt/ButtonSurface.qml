@@ -4,19 +4,31 @@ import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
 
 Rectangle {
+    id: surface
     required property T.AbstractButton control
     property bool flat: false
     property bool primary: false
     property bool selected: control.checked
 
-    readonly property bool showFocus: control.visualFocus
-        || (control instanceof T.Button && control.activeFocus && control.focusReason === Qt.MouseFocusReason
+    property bool clickedWhileFocused: false
+    readonly property bool showFocus: (control.visualFocus && !clickedWhileFocused)
+        || (control instanceof T.Button && control.activeFocus
+            && (clickedWhileFocused || control.focusReason === Qt.MouseFocusReason)
             && control.Window.window && control.Window.window === ButtonFocus.window)
     readonly property bool tabFocus: control instanceof T.Button && control.visualFocus
         && (control.focusReason === Qt.TabFocusReason || control.focusReason === Qt.BacktabFocusReason)
     onTabFocusChanged: {
+        clickedWhileFocused = false
         if (tabFocus)
             ButtonFocus.navigate(control.Window.window)
+    }
+    // 再次点击已聚焦的按钮时，Quick 可能保留上次的键盘焦点原因。
+    PointHandler {
+        parent: surface.control
+        target: null
+        enabled: surface.tabFocus
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: if (active) surface.clickedWhileFocused = true
     }
 
     readonly property bool compact: {
