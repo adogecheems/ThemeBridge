@@ -6,7 +6,8 @@
   }
 
   /* GTK 的 :not() 不能匹配祖先。让这些区域内的多层容器继承原生尺寸。 */
-  headerbar, .titlebar, .toolbar, .top-bar, .bottom-bar, actionbar,
+  headerbar, .titlebar, .top-bar, .bottom-bar, actionbar,
+  .toolbar, .primary-toolbar, .inline-toolbar,
   .navigation-sidebar, .sidebar-pane, popover, .osd, .linked,
   columnview, treeview, .data-table, .compact, row > box, row > grid {
     --themebridge-gtk-relaxed-height: var(--tb-compact-height);
