@@ -531,7 +531,7 @@ def run():
     assert "完全退出" in dialog.get_body()
     dialog.close()
     flush()
-    with patch.object(type(win.store), "paths_changed", new_callable=PropertyMock, return_value=True):
+    with patch.object(type(win.store), "login_changed", new_callable=PropertyMock, return_value=True):
         win.apply_button.emit("clicked")
         flush()
         dialog = win.get_visible_dialog()
