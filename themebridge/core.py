@@ -107,6 +107,12 @@ def applied_style(state, current, *, catalog=CATALOG):
     return None
 
 
+def gtk_follow_text(enabled, fixed):
+    if not enabled:
+        return "不跟随系统配色"
+    return "只跟随明暗模式" if fixed else "跟随明暗模式和强调色"
+
+
 @dataclass(frozen=True)
 class AppliedTheme:
     """已应用选择与当前 GTK 请求可以不同，后者只决定是否同步。"""
@@ -115,10 +121,22 @@ class AppliedTheme:
     gtk_managed: bool = False
     multiple_entries: bool = False
     gtk_enabled: bool = True
+    gtk_auto: bool = False
+    fixed: bool = False
 
     @property
     def preview_style(self):
         return self.style or CATALOG.default
+
+    def gtk_status(self, autostart, high_contrast):
+        if not self.name or not self.gtk_enabled or "gtk" not in INSTALLED:
+            return ""
+        enabled = self.gtk_auto and autostart
+        if not self.gtk_managed:
+            return "当前使用其他 GTK 主题" + ("，已暂停跟随系统配色" if enabled else "")
+        if enabled and (high_contrast or not self.style):
+            return "GTK 主题已暂停跟随系统配色"
+        return "GTK 主题" + gtk_follow_text(enabled, self.fixed)
 
 
 def applied_theme(state, current, *, catalog=CATALOG):
@@ -126,8 +144,15 @@ def applied_theme(state, current, *, catalog=CATALOG):
     if not state:
         return AppliedTheme()
     name = catalog.styles[style]["name"] if style else "主题库中缺少已应用的变体"
-    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"], len(state["themes"]) > 1,
-                        bool(state["themes"]))
+    # 优先按应用时的配色说明跟随范围，个人主题文件之后可能已被修改。
+    profile = state["selection"]["profile"] if style and "selection" in state else catalog.profiles.get(style)
+    try:
+        fixed = "accent" in profile["palette"]["light"]
+    except (KeyError, TypeError):
+        fixed = False
+    return AppliedTheme(style, name, gtk_managed=current["gtk-theme"] in state["themes"],
+                        multiple_entries=len(state["themes"]) > 1, gtk_enabled=bool(state["themes"]),
+                        gtk_auto=state.get("auto", False), fixed=fixed)
 
 
 def components(bundle, accent, dark, style=CATALOG.default):

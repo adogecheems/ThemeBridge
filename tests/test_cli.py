@@ -104,7 +104,8 @@ class SessionTest(unittest.TestCase):
     def test_help_explains_desktop_changes(self):
         for command, hints in (
             ("preview", ("不更改桌面", "上次应用", "Adwaita 标准")),
-            ("apply", ("重新登录", "--no-sync", "GTK 自动同步")),
+            ("apply", ("重新登录", "--no-sync", "GTK 主题不跟随系统配色")),
+            ("sync", ("更新一次 GTK 主题", "不改变跟随设置")),
             ("restore", ("首次应用前", "手动更改", "已导入的主题")),
             ("migrate", ("恢复记录", "移除", "菜单入口")),
         ):
@@ -119,6 +120,7 @@ class SessionTest(unittest.TestCase):
         self.command(CLI, "import", ROOT / "examples/harbor.tbtheme")
         self.setting("set", "accent-color", "green")
         self.command(CLI, "apply", "--style", "user-harbor-daybreak", "--no-sync")
+        self.assertIn("GTK 主题不跟随系统配色", self.command(CLI, "status"))
         self.assertEqual(self.setting("get", "accent-color"), "'green'")
         current = "ThemeBridge-user-harbor-daybreak-green"
         self.check_entry(current, self.integration)
@@ -134,7 +136,8 @@ class SessionTest(unittest.TestCase):
         self.assertIn("未更改", self.command(CLI, "sync"))
         status = self.command(CLI, "status")
         self.assertIn("已应用　海港 晨潮", status)
-        self.assertIn("GTK 同步已暂停", status)
+        self.assertIn("当前使用其他 GTK 主题", status)
+        self.assertNotIn("暂停跟随", status)
         self.assertIn("GTK Other", status)
         self.command("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast", "true")
         status = self.command(CLI, "status")
@@ -146,6 +149,24 @@ class SessionTest(unittest.TestCase):
         self.assertFalse((self.integration / "gtk").exists())
         self.assertIn("已应用　无", self.command(CLI, "status"))
         self.assertEqual(self.setting("get", "gtk-theme"), "'Other'")
+
+    def test_follow_status_distinguishes_fixed_colors_and_pauses(self):
+        self.command(CLI, "import", ROOT / "examples/harbor.tbtheme")
+        self.command(CLI, "apply", "--style", "user-harbor-daybreak")
+        # 主题文件改为跟随强调色，但尚未重新应用。
+        saved = self.home / "config/themebridge/themes/harbor.tbtheme"
+        theme = json.loads(saved.read_text())
+        for palette in theme["defaults"]["palette"].values():
+            del palette["accent"], palette["ink"]
+        saved.write_text(json.dumps(theme))
+        self.assertIn("GTK 主题只跟随明暗模式", self.command(CLI, "status"))
+        self.command("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast", "true")
+        status = self.command(CLI, "status")
+        self.assertIn("GTK 主题已暂停跟随系统配色", status)
+        self.assertNotIn("只跟随明暗模式", status)
+        self.command("gsettings", "set", "org.gnome.desktop.a11y.interface", "high-contrast", "false")
+        self.setting("set", "gtk-theme", "Other")
+        self.assertIn("当前使用其他 GTK 主题，已暂停跟随系统配色", self.command(CLI, "status"))
 
     def test_missing_personal_variant_only_falls_back_on_apply(self):
         self.setting("set", "gtk-theme", "Original")
@@ -200,6 +221,7 @@ class SessionTest(unittest.TestCase):
         self.assertIn("请求主题　“Adwaita 标准”", status)
         self.assertIn("Qt 5/6 Widgets　已加载“Adwaita 标准”", status)
         self.assertIn("桌面集成 已配置", status)
+        self.assertIn("GTK 主题跟随明暗模式和强调色", status)
         self.assertNotIn("主题链接指向其他目录", status)
         self.check_paths(cli, bundle, "ThemeBridge-standard-pink-dark")
         self.assertEqual(snapshot(), original)

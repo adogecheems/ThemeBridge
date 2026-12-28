@@ -253,6 +253,14 @@ def run():
     assert win.style_label.get_label() == "Adwaita 标准"
     assert win.modes.get_active_name() == "default"
     assert win.modes.get_toggle_by_name("default").get_label() == "跟随系统"
+    assert win.auto.get_title() == "跟随系统配色" and win.auto.get_active()
+    assert win.auto.get_subtitle() == "应用后，GTK 跟随明暗模式和强调色"
+    win.auto.set_active(False)
+    assert win.auto.get_subtitle() == "应用后，GTK 不跟随系统配色"
+    assert win.dirty and not win.store.integrated and initial == settings.explicit()
+    flush("follow-off")
+    win.reset.emit("clicked")
+    assert win.auto.get_active() and not win.dirty and "强调色" in win.auto.get_subtitle()
     assert all("跟随系统" in text for text in (
         win.library.summary.get_label(), win.badge.get_label(), win.gnome.get_subtitle()))
     assert win.library.hero.large and isinstance(win.library.hero.get_child(), Gtk.DrawingArea)
@@ -406,7 +414,7 @@ def run():
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel"
     assert "GNOME" in dialog.get_body() and "安装" not in dialog.get_body()
-    assert "重新登录" in dialog.get_body() and "开启 GTK 自动同步" in dialog.get_body()
+    assert "重新登录" in dialog.get_body() and "GTK 主题跟随明暗模式和强调色" in dialog.get_body()
     dialog.close()
     flush()
     assert initial == settings.explicit() and not win.store.integrated
@@ -523,6 +531,7 @@ def run():
         subprocess.run(["desktop-file-validate", win.store.autostart], check=True)
     win.go_to(3)
     flush("integrated")
+    assert "GTK 主题跟随明暗模式和强调色" in win.active.get_subtitle()
     check_width(win.restore_button)
     win.apply_button.emit("clicked")
     flush("switch")

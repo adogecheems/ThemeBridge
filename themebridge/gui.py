@@ -13,7 +13,7 @@ from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   AppliedTheme, Desktop, applied_theme, framework_report, import_theme, is_imported,
+                   AppliedTheme, Desktop, applied_theme, framework_report, gtk_follow_text, import_theme, is_imported,
                    read_themes, reload_themes, supports_imports)
 from .visual import suggested_color
 from .engines import ACTIONS, INSTALLED, REGISTRY, STATUS
@@ -362,7 +362,7 @@ class Window(Adw.ApplicationWindow):
         group.add(self.fixed_card)
         page.append(group)
         following = Adw.PreferencesGroup()
-        self.auto = Adw.SwitchRow(title="自动同步 GTK 主题", tooltip_text="跟随 GNOME 的强调色和明暗模式")
+        self.auto = Adw.SwitchRow(title="跟随系统配色")
         self.auto.set_visible("gtk" in INSTALLED)
         self.auto.connect("notify::active", self.changed)
         following.add(self.auto)
@@ -517,16 +517,14 @@ class Window(Adw.ApplicationWindow):
             status = f"{label}　{applied.name}" if applied.style else applied.name
             if not applied.gtk_enabled:
                 status += "，仅应用于 Qt"
-            elif not applied.gtk_managed:
-                status += "\n当前使用其他主题，GTK 同步已暂停"
-            elif not high_contrast:
-                status += "，GTK 自动同步" + ("已开启" if self.store.autostart.is_file() else "已关闭")
+            elif follow := applied.gtk_status(self.store.autostart.is_file(), high_contrast):
+                status += "\n" + follow
             if applied.multiple_entries:
                 status += "\n旧版 GTK 入口待迁移，请运行 themebridge migrate"
         else:
             status = "未应用"
         if high_contrast:
-            status += "\n高对比度下无法应用或同步主题"
+            status += "\n高对比度下无法应用主题"
         self.active.set_subtitle(GLib.markup_escape_text(status))
         self.restore_button.set_visible(integrated)
         self.apply_button.set_sensitive(bool(INSTALLED) and not high_contrast)
@@ -550,7 +548,7 @@ class Window(Adw.ApplicationWindow):
         self.fixed = fixed_accent(self.style_id, self.dark)
         self.palette.set_visible(not self.fixed)
         self.fixed_card.set_visible(bool(self.fixed))
-        self.auto.set_tooltip_text("跟随 GNOME 的明暗模式" if self.fixed else "跟随 GNOME 的强调色和明暗模式")
+        self.auto.set_subtitle("应用后，GTK " + gtk_follow_text(self.auto.get_active(), self.fixed))
         label = "固定配色" if self.fixed else ACCENTS[self.accent]["label"]
         self.library.update_preview(self.accent, SCHEMES[self.scheme], self.dark, label)
         fill = self.fixed or ACCENTS[self.accent]["fill"]
@@ -704,11 +702,11 @@ class Window(Adw.ApplicationWindow):
         except (OSError, RuntimeError, ValueError) as exc:
             self.error(str(exc))
             return
-        sync = "开启 GTK 自动同步" if self.auto.get_active() else "关闭 GTK 自动同步"
+        sync = "GTK 主题" + gtk_follow_text(self.auto.get_active(), self.fixed)
         if "gtk" not in INSTALLED:
             sync = "仅使用 Qt 适配器"
         elif "qt" not in INSTALLED:
-            sync += "，仅使用 GTK 适配器"
+            sync += "\n仅使用 GTK 适配器"
         desc = f"{self.badge.get_label()}\n{sync}"
         if self.applied.multiple_entries:
             desc += "\n仅保留所选配色的 GTK 入口，原恢复记录不变。"
@@ -716,7 +714,7 @@ class Window(Adw.ApplicationWindow):
             desc += "\n保留 GNOME 的强调色"
         if relogin:
             self.confirm("为当前用户应用主题？", f"{desc}\n\n将更新 GNOME 外观和所选主题。\n"
-                         "请重新登录，让应用加载新的主题设置。", "应用", False)
+                         "请重新登录，让新设置生效。", "应用", False)
         else:
             self.confirm("切换主题？", f"{desc}\n\n若应用仍显示旧外观，\n请完全退出后再打开。", "应用", False)
 
@@ -799,7 +797,7 @@ class Window(Adw.ApplicationWindow):
             result.connect("button-clicked", self.show_running_apps)
         self.toast.add_toast(result)
         if watcher_failed:
-            self.toast.add_toast(Adw.Toast(title="GTK 自动同步启动失败，重新登录时重试"))
+            self.toast.add_toast(Adw.Toast(title="无法跟随系统配色，重新登录时重试"))
 
     def about(self):
         dialog = Adw.AboutDialog(application_name="ThemeBridge", version=__version__,

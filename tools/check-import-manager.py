@@ -212,8 +212,12 @@ def run():
     library.next.emit("activated")
     assert win.style_label.get_label() == "海港 晨潮"
     assert win.fixed_row.get_mapped() and not win.palette.get_mapped()
+    win.auto.set_active(True)
+    assert win.auto.get_subtitle() == "应用后，GTK 只跟随明暗模式"
     win.modes.set_active_name("prefer-dark")
     assert win.color_label.get_label() == "#087f81" and snapshot() != light
+    assert "强调色" not in win.auto.get_subtitle()
+    win.auto.set_active(False)
     win.go_to(0)
     library.buttons[second][0].set_active(True)
     assert win.import_button.grab_focus()
@@ -256,7 +260,7 @@ def run():
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
-    assert "关闭 GTK 自动同步" in dialog.get_body()
+    assert "GTK 主题不跟随系统配色" in dialog.get_body()
     dialog.set_close_response("ok")
     with patch("themebridge.gui.start_watcher") as start:
         dialog.close()
@@ -380,7 +384,8 @@ def run():
         desktop.a11y.set_boolean("high-contrast", False)
         wait_for(lambda: win.apply_button.get_sensitive())
         assert "海港 晨潮" in win.active.get_subtitle() and not warning.get_revealed()
-        assert "GTK 同步已暂停" in win.active.get_subtitle()
+        assert "当前使用其他 GTK 主题" in win.active.get_subtitle()
+        assert "暂停" not in win.active.get_subtitle()
         check.assert_called_once()
     win.set_default_size(930, 730)
     app.get_style_manager().set_color_scheme(Adw.ColorScheme.DEFAULT)

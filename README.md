@@ -78,13 +78,15 @@ python3 tools/build.py --check
 
 启用 GTK 适配器并应用或同步后，`$XDG_DATA_HOME/themes/` 中只保留一个由 ThemeBridge 管理的 GTK 链接。第三方主题选择器只列出 ThemeBridge 的当前配色。切换变体请用管理器或 `apply --style`。已有主题和自建链接会保留，目标路径被占用时会停止切换。
 
-### 自动同步
+### 跟随系统配色
 
-安装 GTK 适配器后，GTK 默认跟随 GNOME 的强调色和明暗模式。可在“外观”中关闭“自动同步 GTK 主题”后应用，或给 `apply` 加上 `--no-sync`。要手动同步一次，运行 `./bin/themebridge sync`。
+安装 GTK 适配器后，“外观”中的**跟随系统配色**默认开启。点击**应用**后，GTK 主题跟随 GNOME 的明暗模式和强调色。固定配色主题只跟随明暗模式。
 
-- 关闭自动同步只影响 GTK。Qt 和原生 libadwaita 仍响应系统设置。
-- 用其他工具切换到外部 GTK 主题后，GTK 同步暂停，Qt 沿用上次应用的变体。再次应用主题即可切回。
-- 开启系统高对比度后，ThemeBridge 暂停应用主题和同步 GTK，仍可恢复桌面设置。
+- 关闭开关再应用，本次选择仍会生效。Qt 和原生 libadwaita 仍跟随系统。
+- 换用其他 GTK 主题后，GTK 暂停跟随，Qt 沿用上次应用的变体。重新应用即可切回。
+- 高对比度下暂停应用和跟随，仍可恢复桌面设置。
+
+`apply` 默认开启跟随，加 `--no-sync` 可关闭。只更新一次可运行 `./bin/themebridge sync`。
 
 ### 恢复桌面设置
 
@@ -111,7 +113,7 @@ python3 tools/build.py --check
 
 **改用仅 Qt 的精简包**时，旧版有多个 GTK 入口的用户可以直接运行 `./bin/themebridge apply`。省略 `--style` 会沿用旧变体并撤下全部受管 GTK 入口。若旧版自动安装了程序副本，请先用原管理器恢复，或装上 GTK 适配器完成迁移。
 
-`migrate` 会保留当前选择、自动同步开关和最初的恢复记录。重复执行不会再次迁移。若受管链接、配置或个人主题有冲突，迁移会停止并保留现场。完成迁移后请重新登录，再用 `status` 核对。
+`migrate` 会保留当前选择、“跟随系统配色”开关和最初的恢复记录。重复执行不会再次迁移。若受管链接、配置或个人主题有冲突，迁移会停止并保留现场。完成迁移后请重新登录，再用 `status` 核对。
 
 ### 默认写入范围
 
@@ -125,7 +127,7 @@ python3 tools/build.py --check
 | `~/.config/gtk-4.0/gtk.css` | libadwaita 样式导入，标准变体沿用原生绘制 |
 | `~/.config/environment.d/99-themebridge-gtk3.conf` | GTK 3 的开关和标签页按住反馈，保留已有模块路径 |
 | `~/.config/environment.d/99-themebridge.conf` | Qt 样式键 `ThemeBridgeQt` 和插件搜索路径 |
-| `~/.config/autostart/themebridge-sync.desktop` | 登录后启动 GTK 自动同步 |
+| `~/.config/autostart/themebridge-sync.desktop` | 登录后让 GTK 主题跟随系统配色 |
 | `~/.cache/themebridge/` | 锁文件和个人变体缓存 |
 | `org.gnome.desktop.interface` | 按需设置 `gtk-theme`、`accent-color` 和 `color-scheme` |
 
@@ -133,7 +135,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 ## 检查主题是否生效
 
-[桌面集成](docs/integration.png)显示 GNOME 当前外观、上次成功应用的主题和 GTK 同步状态。预览、取消或应用失败都不会改写这条记录。通过命令行切换主题后，切回已打开的管理器即可查看新状态。原窗口会保留未应用的更改。
+[桌面集成](docs/integration.png)显示 GNOME 当前外观、上次成功应用的主题，以及 GTK 是否跟随系统配色。预览、取消或应用失败都不会改写这条记录。通过命令行切换主题后，切回已打开的管理器即可查看新状态。原窗口会保留未应用的更改。
 
 | 想检查什么 | 使用哪个命令 |
 | --- | --- |

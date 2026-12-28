@@ -72,7 +72,7 @@ def run():
     assert win.style_id == "standard" and not win.dirty
     check_entry(theme_name("pink", False, "standard"))
     # 先让外部部署完成，在处理排队的 GSettings 通知之前重新激活。
-    other.apply("teal", "prefer-dark", auto=False, style="soft")
+    other.apply("teal", "prefer-dark", auto=True, style="soft")
     app.activate()
     assert app.get_active_window() == win
     assert (win.style_id, win.accent, win.dark, win.dirty) == ("soft", "teal", True, False)
@@ -87,7 +87,7 @@ def run():
     other.desktop.write({"gtk-theme": theme_name("teal", True, "enhanced")})
     wait(lambda: "ThemeBridge-teal-dark" in win.gnome.get_subtitle())
     assert win.style_id == "soft" and "Adwaita 柔和" in win.active.get_subtitle()
-    assert "GTK 同步已暂停" in win.active.get_subtitle()
+    assert "已暂停跟随系统配色" in win.active.get_subtitle()
     assert not other.sync()
     assert previous == (other.marker.read_bytes(), other.css.read_bytes())
     check_entry(theme_name("teal", True, "soft"))
@@ -105,13 +105,16 @@ def run():
     assert win.dirty and (win.style_id, win.accent, win.dark) == ("standard", "teal", True)
     win.reload()
     assert not win.dirty and (win.style_id, win.accent, win.dark) == ("soft", "pink", False)
-    other.apply(auto=False, style=personal)
+    other.apply(auto=True, style=personal)
     app.activate()
     assert win.library.name == "海港" and win.style_id == personal
     assert "海港 晨潮" in win.active.get_subtitle() and win.fixed == "#006d70"
     check_entry(theme_name("pink", False, personal))
     marker = other.marker.read_bytes()
     win.library.select("enhanced")
+    win.go_to(3)
+    assert "GTK 主题只跟随明暗模式" in win.active.get_subtitle()
+    assert "强调色" in win.auto.get_subtitle()
     win.confirm_apply()
     dialog = win.get_visible_dialog()
     assert dialog.get_close_response() == "cancel"
@@ -122,7 +125,7 @@ def run():
     app.activate()
     assert win.style_id == "enhanced" and win.dirty and not win.dark
     status = win.active.get_subtitle()
-    assert "上次应用　海港 晨潮" in status and "GTK 同步已暂停" in status
+    assert "上次应用　海港 晨潮" in status and "已暂停跟随系统配色" in status
     assert "染色" not in status
     assert other.marker.read_bytes() == marker
     check_entry(theme_name("pink", False, personal))

@@ -53,15 +53,16 @@ def parser():
                              help="默认沿用上次应用的变体，不可用时选用 Adwaita 标准")
         command.add_argument("--accent", choices=ACCENTS, help="强调色（默认沿用 GNOME 设置）")
         command.add_argument("--scheme", choices=SCHEMES, help="明暗模式（默认沿用 GNOME 设置）")
-    apply.add_argument("--no-sync", action="store_true", help="关闭 GTK 自动同步")
+    apply.add_argument("--no-sync", action="store_true", help="应用后，GTK 主题不跟随系统配色")
     commands.add_parser("restore", help="恢复首次应用前的设置并移除桌面集成",
                         description="恢复首次应用前的设置，移除桌面集成。保留手动更改和已导入的主题。"
                                     "请重新登录，让应用加载新的主题设置。")
     commands.add_parser("migrate", help="合并旧版 GTK 入口，移除旧版自动安装的副本及菜单入口",
                         description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
                                     "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
-    commands.add_parser("sync", help="按 GNOME 设置同步一次 GTK 主题")
-    commands.add_parser("watch", help="在前台监听 GNOME 外观变化")
+    commands.add_parser("sync", help="按系统配色更新一次 GTK 主题",
+                        description="按系统配色更新一次 GTK 主题，不改变跟随设置。")
+    commands.add_parser("watch", help="在前台监听系统配色变化")
     processes = commands.add_parser("processes", help="检查运行中的应用是否加载主题插件")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
     processes.add_argument("--wait", action="store_true",
@@ -74,7 +75,7 @@ def _start_sync(app):
         try:
             start_watcher(app)
         except OSError as exc:
-            print(f"GTK 自动同步启动失败，重新登录时重试。{exc}", file=sys.stderr)
+            print(f"无法跟随系统配色，重新登录时重试。{exc}", file=sys.stderr)
 
 
 def main():
@@ -140,10 +141,11 @@ def main():
             print("已应用　" + (applied.name or "无"))
             if state and tuple(deployed(state)) != INSTALLED:
                 print("已安装的适配器有变化，请重新应用主题或恢复桌面集成")
-            if state and applied.gtk_enabled and not applied.gtk_managed:
-                print("当前使用其他 GTK 主题，GTK 同步已暂停")
+            high_contrast = app.desktop.high_contrast
+            if follow := applied.gtk_status(app.autostart.is_file(), high_contrast):
+                print(follow)
             print("主题诊断（独立进程）")
-            print(diagnose(current, app.desktop.high_contrast))
+            print(diagnose(current, high_contrast))
             print("GTK", current["gtk-theme"])
             print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
             print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
@@ -153,7 +155,6 @@ def main():
                 print("桌面集成 已配置，旧版 GTK 入口待迁移，请运行 themebridge migrate")
             else:
                 print("桌面集成", "已配置" if app.integrated else "未配置")
-            print("GTK 自动同步", "已配置" if state and state["auto"] and app.autostart.is_file() else "未配置")
             validate(BUNDLE, applied.style)
             print("本地引擎", "、".join(ENGINES) or "未安装")
             print("主题包检查通过", BUNDLE)
