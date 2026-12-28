@@ -38,7 +38,16 @@ def visual_rules():
     lines += ["};", f"inline constexpr unsigned int darkCard = 0x{visual.DARK_CARD[1:]};"]
     for name, n in (visual.NATIVE_METRICS | visual.NATIVE_STATES).items():
         lines.append(f"inline constexpr int {name} = {n};")
-    lines += [f"inline constexpr int buttonHover = {visual.BUTTON_HOVER};",
+    for role, (light, dark) in visual.SURFACE_SHARES.items():
+        lines.append(f"inline constexpr int {role}Share[] = {{{light}, {dark}}};")
+    lines += ["inline constexpr int surfaceWeight(int surface, int share) {",
+              "    const int weight = (surface * share + 50) / 100;",
+              "    return weight > 100 ? 100 : weight;",
+              "}",
+              "inline constexpr int pressWeight(int hover, int selected) {",
+              "    return (hover + selected + 1) / 2;",
+              "}",
+              f"inline constexpr int buttonHover = {visual.BUTTON_HOVER};",
               f"inline constexpr int buttonPress = {visual.BUTTON_PRESS};",
               f"inline constexpr int windowShare = {visual.WINDOW_SHARE};",
               f"inline constexpr int buttonDuration = {visual.BUTTON_DURATION};",

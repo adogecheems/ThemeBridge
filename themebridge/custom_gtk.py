@@ -7,7 +7,8 @@ import shutil
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
 from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
-                     PRIMARY_LIMIT, SIDEBARS, native_colors, pressed_weight, window_tint)
+                     PRIMARY_LIMIT, SIDEBARS, native_colors, press_weight, pressed_weight,
+                     surface_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
 from .gtk_resources import NATIVE, check_shared, relocate
 

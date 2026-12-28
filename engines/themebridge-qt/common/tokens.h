@@ -47,7 +47,7 @@ inline constexpr Style styles[] = {
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
         "tinted",
     },
-    {"soft", 12, 12, 40, 46, 4, 7, 25, 32, 0,
+    {"soft", 12, 14, 40, 46, 4, 7, 17, 24, 0,
         "adwaita", "soft",
         {0xfafafb, 0xffffff, 0xffffff, 0x2e2e32, 0x606066, 0xe6e6e7, 0xdddddd},
         {0x222226, 0x2e2e32, 0x1d1d20, 0xf5f5f6, 0xc2c2c6, 0x38383b, 0x434346},
@@ -74,6 +74,18 @@ inline constexpr int barHeight = 46;
 inline constexpr int hover = 7;
 inline constexpr int selected = 25;
 inline constexpr int selectedHover = 32;
+inline constexpr int browseShare[] = {38, 40};
+inline constexpr int cardShare[] = {25, 33};
+inline constexpr int barShare[] = {90, 90};
+inline constexpr int sidebarShare[] = {120, 120};
+inline constexpr int tabShare[] = {188, 180};
+inline constexpr int surfaceWeight(int surface, int share) {
+    const int weight = (surface * share + 50) / 100;
+    return weight > 100 ? 100 : weight;
+}
+inline constexpr int pressWeight(int hover, int selected) {
+    return (hover + selected + 1) / 2;
+}
 inline constexpr int buttonHover = 6;
 inline constexpr int buttonPress = 22;
 inline constexpr int windowShare = 40;
