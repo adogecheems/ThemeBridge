@@ -125,9 +125,11 @@ def check_theme(current, high_contrast):
         for key in ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES"):
             env.pop(key, None)
         # 相互独立的探测共用同一份设置快照，某个运行库超时不应拖累其他引擎。
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        with ThreadPoolExecutor(max_workers=6) as pool:
             qt = {target.key: pool.submit(_qt, qt_request, env, target.key)
                   for target in qt_adapter.targets("diagnose")} if "qt" in INSTALLED else {}
+            if "qt" in INSTALLED:
+                kirigami = pool.submit(qt_adapter.diagnose_kirigami, BUNDLE, env, qt_request, _probe, _style)
             gtk = {}
             if check_loading:
                 for version, target in gtk_adapter.diagnostics().items():
@@ -138,7 +140,9 @@ def check_theme(current, high_contrast):
                 reports["Qt 5/6 Widgets"] = results.pop("qt5")
                 results.pop("qt6")
             reports.update((REGISTRY[key].name, report) for key, report in results.items())
-            if "qt" not in INSTALLED:
+            if "qt" in INSTALLED:
+                reports["Qt 6 Kirigami"] = _report(kirigami)
+            else:
                 reports["Qt"] = ThemeCheck("未安装适配器")
             if "gtk" not in INSTALLED:
                 reports["GTK"] = ThemeCheck("未安装适配器")

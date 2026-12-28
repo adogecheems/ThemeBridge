@@ -14,6 +14,8 @@ python3 tools/build.py --check
 - C++17 编译器、GNU Make、pkg-config、GLib/GIO 开发文件，以及 Qt 5.15 和 Qt 6.10 或更新版本的开发文件。构建脚本使用 `qmake-qt5` 与 `qmake6`。安装 Pango 开发文件还可启用界面字体适配。
 - 运行 Qt 预览时需要对应的 Qt 平台插件、Qt SVG 以及 Qt 6 的 Qt Quick Controls。GTK 运行时和管理器依赖见[项目说明](../README.md)。
 
+默认检测 Qt 6 安装前缀下的 KF6 Kirigami Platform 开发文件。找到所需接口时同时构建可选插件，常规 Qt 插件无需链接 Kirigami。可用 `python3 tools/build.py --kirigami on` 要求构建，或用 `--kirigami off` 跳过。打包前用 `python3 tools/build.py --check --kirigami on` 核对产物。本机验证版本为 Kirigami 6.33 和 Kirigami Addons 1.16。
+
 脚本首先查找 PATH 中的 `sass`，随后查找项目根目录和 `engines/themebridge-gtk` 各自的 `.build-tools/node_modules/.bin`。如果系统没有 Dart Sass，可以预先安装一份项目内副本。此步骤需要 npm 和网络。
 
 ```sh
@@ -41,6 +43,7 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 | `build/bundle/gtk-shared/` | 按内容复用 GTK 3 基础样式和原生规则、GTK 4 模板和配色。两个版本共用图片目录 |
 | `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
 | `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
+| `build/bundle/qt/qt6/kf6/kirigami/platform/ThemeBridgeQt.so` | 可选的 Kirigami 平台插件，提供配色和尺寸 |
 | `build/bundle/samples/` | Qt 5 和 Qt 6 Widgets 的原生预览程序 |
 | `build/bundle/tokens.json`、`build/bundle/builtins/*.tbtheme` | 本次构建使用的共享参数与内置主题原文件 |
 
@@ -71,7 +74,7 @@ build/package/usr/bin/themebridge styles
 
 ### 分包与精简组合
 
-未指定组件时暂存完整发行包。加一次 `--component` 只暂存该包独占的文件，重复指定可模拟多个包合装。分包使用同一次完整构建。在发行版的依赖声明中让每个可选包依赖相同版本的核心，包括同一个打包修订号。推荐的默认安装包含四个包。
+未指定组件时暂存完整发行包。加一次 `--component` 只暂存该包独占的文件，重复指定可模拟多个包合装。分包使用同一次完整构建。在发行版的依赖声明中让每个可选包依赖相同版本的核心，包括同一个打包修订号。推荐的默认安装包含前四个包。若构建了 Kirigami 插件，完整暂存会带上它，单独暂存 `qt` 不包含它。
 
 | 组件 | 文件归属 | 运行依赖 |
 | --- | --- | --- |
@@ -79,6 +82,7 @@ build/package/usr/bin/themebridge styles
 | `manager` | 图形管理器、缩略图程序、图标、唯一的应用菜单入口 | 核心、GTK 4 和 libadwaita 类型库、PyCairo。缩略图需要 GTK 适配器 |
 | `gtk` | GTK 适配器、模板生成器、主题与共享资源、预览及诊断程序、引擎许可 | 核心、GTK 3 和 GTK 4，预览和诊断需要对应类型库 |
 | `qt` | Qt 适配器、两个 Widgets 插件、Quick 样式、预览及诊断程序、引擎许可 | 核心、Qt 5 和 6 Widgets、Qt SVG、Qt 6 Quick Controls，Quick 预览及诊断需要 qml6 |
+| `kirigami` | 仅含 Kirigami 平台插件 | 同版本 Qt 适配器和 KF6 Kirigami Platform，诊断需要 qml6 和 Kirigami QML 模块 |
 
 ```sh
 for component in core manager gtk qt; do
@@ -89,7 +93,9 @@ build/qt-only/usr/bin/themebridge frameworks
 python3 -m unittest discover -s tests -p test_split_package.py -v
 ```
 
-将每个目录作为独立的包根目录，保留权限、隐藏文件和相对链接，安装时合并目录。单独的适配器包不带核心程序。不要在安装钩子中调用主题切换命令。测试按文件内容和链接目标对比四个包与完整包，模拟增减适配器、保留外部设置、损坏插件和移除适配器后的恢复。
+已构建扩展时，运行 `python3 tools/stage_package.py --component kirigami --destdir build/packages/kirigami` 单独暂存。用 `python3 engines/themebridge-qt/kirigami/check.py` 在隔离目录检查三变体明暗、动态切换、应用自定颜色和高对比度。装有 Kirigami Addons 时加 `--formcard`，对照真实表单卡片与 Quick 控件。
+
+将每个目录作为独立的包根目录，保留权限、隐藏文件和相对链接，安装时合并目录。单独的适配器包不带核心程序。不要在安装钩子中调用主题切换命令。测试按文件内容和链接目标对比所有已构建的分包与完整包，模拟增减适配器、保留外部设置、损坏插件和移除适配器后的恢复。
 
 ## 运行时验证
 

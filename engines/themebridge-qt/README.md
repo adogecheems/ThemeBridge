@@ -24,7 +24,10 @@
 | Qt 5 Widgets | `build/qt5/styles/libthemebridgeqt5.so` |
 | Qt 6 Widgets | `build/qt6/styles/libthemebridgeqt6.so` |
 | Qt 6 Quick Controls | `build/qml/ThemeBridgeQt/` |
+| 可选的 Kirigami 平台插件 | `build/qt6/kf6/kirigami/platform/ThemeBridgeQt.so` |
 | QML 模块 `ThemeBridgeQt.Theme` | `build/qml/ThemeBridgeQt/Theme/libthemebridgeqttheme.so` |
+
+默认检测 KF6 Kirigami Platform 开发文件。用 `./build.sh on` 要求构建平台插件，或用 `./build.sh off` 跳过。该插件使用现有 Qt 6 搜索路径，读取与 Widgets 和 Quick 相同的主题。Kirigami 的 View 对应卡片底色，Header 对应栏位底色，应用指定的颜色优先。Kirigami Addons 自行决定窄窗卡片是否保留圆角，以及行悬停、焦点与按下时的叠加比例。
 
 ## 全局应用到当前用户
 

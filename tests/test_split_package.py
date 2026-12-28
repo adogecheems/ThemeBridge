@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+from themebridge.engines import KIRIGAMI_PLUGIN
 from tools import build, stage_package
 
 
@@ -21,7 +22,7 @@ class SplitPackageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory(dir=build.BUILD)))
-        for component in stage_package.MODULES:
+        for component in stage_package.default_components():
             stage_package.stage_package(cls.root / component, [component])
 
     def setUp(self):
@@ -73,7 +74,7 @@ class SplitPackageTests(unittest.TestCase):
 
     def test_disjoint_components_reproduce_default_package(self):
         files = {}
-        for key in stage_package.MODULES:
+        for key in stage_package.default_components():
             component = inventory(self.root / key)
             self.assertTrue(files.keys().isdisjoint(component))
             files.update(component)
@@ -85,6 +86,28 @@ class SplitPackageTests(unittest.TestCase):
         for bad in ([], ["core", "core"], ["unknown"]):
             with self.assertRaises(ValueError):
                 stage_package.stage_package(self.work / "invalid", bad)
+
+    def test_optional_kirigami_does_not_gate_qt(self):
+        self.install("qt")
+        self.command(self.cli, "apply", "--style", "soft")
+        self.check_active("qt")
+        original = self.login.read_bytes()
+        report = self.command(self.cli, "status")
+        self.assertIn("Kirigami　未安装可选插件", report)
+        if shutil.which("qml6"):
+            self.assertIn("Qt Quick 6　已加载“Adwaita 柔和”", report)
+        if (build.TARGET / KIRIGAMI_PLUGIN).exists():
+            self.assertEqual(set(inventory(self.root / "kirigami")),
+                             {Path("usr/lib/themebridge") / KIRIGAMI_PLUGIN})
+            self.install("kirigami")
+            if shutil.which("qml6"):
+                self.assertIn("Kirigami　已加载“Adwaita 柔和”", self.command(self.cli, "status"))
+            self.remove("kirigami")
+        self.command(self.cli, "apply", "--style", "enhanced")
+        self.assertEqual(self.login.read_bytes(), original)
+        self.command(self.cli, "restore")
+        self.assertFalse(self.login.exists())
+        self.assertFalse(self.record.exists())
 
     def test_core_preserves_desktop_and_restores_after_uninstall(self):
         self.assertIn("适配器", self.command(self.cli, "apply", fail=True))

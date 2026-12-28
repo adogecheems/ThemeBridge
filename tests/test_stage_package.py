@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from themebridge import APP_ID
+from themebridge.engines import KIRIGAMI_PLUGIN
 from tools import build, stage_package
 
 
@@ -39,6 +40,21 @@ class PackageStageTests(unittest.TestCase):
                 stage_package.stage_package(self.dest)
         self.assertEqual(list(self.work.iterdir()), [self.dest])
         self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_optional_platform_package_requires_its_own_build(self):
+        with patch.object(build, "TARGET", self.work / "bundle"):
+            self.assertNotIn("kirigami", stage_package.default_components())
+            with self.assertRaisesRegex(ValueError, "kirigami on"):
+                stage_package.stage_package(self.dest, ["kirigami"])
+            plugin = build.TARGET / KIRIGAMI_PLUGIN
+            plugin.parent.mkdir(parents=True)
+            plugin.touch()
+            with self.assertRaisesRegex(ValueError, "kirigami on"):
+                stage_package.stage_package(self.dest, ["kirigami"])
+            plugin.write_bytes(b"plugin")
+            self.assertIn("kirigami", stage_package.default_components())
+            target = stage_package.stage_package(self.dest, ["kirigami"])
+            self.assertEqual((target / KIRIGAMI_PLUGIN).read_bytes(), b"plugin")
 
     @unittest.skipUnless((build.TARGET / "tokens.json").is_file(), "请先构建主题包")
     def test_excludes_unregistered_artifacts(self):

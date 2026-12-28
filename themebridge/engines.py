@@ -6,6 +6,8 @@ from pathlib import Path
 GTK3_MODULE = "gtk3/libthemebridge-gtk3.so"
 QT_STYLE = "ThemeBridgeQt"
 QT_QML = f"qt/qml/{QT_STYLE}"
+# Kirigami 复用 Qt 6 插件路径，缺少它不影响常规 Quick 控件。
+KIRIGAMI_PLUGIN = f"qt/qt6/kf6/kirigami/platform/{QT_STYLE}.so"
 OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
 ACTIONS = {"generate": "生成", "preview": "预览", "deploy": "应用", "refresh": "同步",
            "diagnose": "诊断", "export": "导出"}

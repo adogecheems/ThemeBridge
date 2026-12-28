@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
-from themebridge.engines import GTK3_MODULE, OVERLAY_TEMPLATES, PROVIDERS, artifacts, plan
+from themebridge.engines import GTK3_MODULE, KIRIGAMI_PLUGIN, OVERLAY_TEMPLATES, PROVIDERS, artifacts, plan
 from themebridge.gtk_resources import NATIVE, REFERENCE, SHARED, link_shared, resources, shared_import
 from tools import tokens
 
@@ -131,12 +131,12 @@ def build_gtk(work, out, catalog):
                 install_pair(dest, key, accent)
 
 
-def build_qt(work, out):
+def build_qt(work, out, kirigami):
     # The upstream build script writes next to its sources. Run in a private
     # copy to leave standalone builds and previously generated plugins intact.
     src = shutil.copytree(QT, work / QT.name,
                           ignore=shutil.ignore_patterns("build", "__pycache__"))
-    run("bash", src / "build.sh")
+    run("bash", src / "build.sh", kirigami)
     (out / "qt").mkdir()
     (out / "samples").mkdir()
     for part in ("qt5", "qt6", "qml"):
@@ -159,7 +159,7 @@ def bundle_files(out=None, *, providers=PROVIDERS, core=True):
         yield from resources(out or TARGET, themes)
 
 
-def verify(out, *, providers=PROVIDERS):
+def verify(out, *, providers=PROVIDERS, kirigami="auto"):
     files = inputs(ROOT)
     if inputs(out) != files:
         raise SystemExit("内置主题文件有增减，请重新运行 python3 tools/build.py。")
@@ -196,10 +196,15 @@ def verify(out, *, providers=PROVIDERS):
         parts.append(f"{len(catalog.themes)} 个 GTK 主题")
     if "qt" in providers:
         parts.append("Qt 5/6 Widgets 和 Qt 6 Quick")
+    plugin = out / KIRIGAMI_PLUGIN
+    if kirigami == "on" or (kirigami == "auto" and plugin.exists()):
+        if not plugin.is_file() or not plugin.stat().st_size or plugin.is_symlink():
+            raise SystemExit(f"缺少或损坏的 Kirigami 插件 {plugin}")
+        parts.append("Kirigami")
     print("已检查" + "、".join(parts) + "。")
 
 
-def build(work):
+def build(work, kirigami="auto"):
     marker = TARGET / MARKER
     if TARGET.is_symlink() or (TARGET.exists() and
             (marker.is_symlink() or not marker.is_file() or marker.read_bytes() != b"ThemeBridge\n")):
@@ -210,11 +215,11 @@ def build(work):
     (out / "builtins").mkdir()
     for filename in inputs(ROOT):
         shutil.copyfile(ROOT / filename, out / filename, follow_symlinks=False)
-    builders = {"gtk": lambda: build_gtk(work, out, load_catalog(out)), "qt": lambda: build_qt(work, out)}
+    builders = {"gtk": lambda: build_gtk(work, out, load_catalog(out)), "qt": lambda: build_qt(work, out, kirigami)}
     for provider in plan("deploy"):
         builders[provider]()
     (out / IMPORT_MARKER).write_text("ThemeBridge\n")
-    verify(out)
+    verify(out, kirigami=kirigami)
     (out / MARKER).write_text("ThemeBridge\n")
     previous = work / "previous"
     if TARGET.exists():
@@ -231,9 +236,11 @@ def build(work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="仅检查当前产物")
+    parser.add_argument("--kirigami", choices=("auto", "on", "off"), default="auto",
+                        help="构建或检查 Kirigami 插件，默认自动检测，可用 on 强制要求或 off 跳过")
     args = parser.parse_args()
     if args.check:
-        verify(TARGET)
+        verify(TARGET, kirigami=args.kirigami)
         return
     if BUILD.is_symlink():
         raise SystemExit(f"构建目录不可使用符号链接 {BUILD}")
@@ -241,7 +248,7 @@ def main():
     with (BUILD / ".build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with tempfile.TemporaryDirectory(dir=BUILD, prefix=".staging-") as tmp:
-            build(Path(tmp))
+            build(Path(tmp), args.kirigami)
 
 
 if __name__ == "__main__":

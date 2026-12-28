@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from themebridge import diagnostics, qt_adapter
-from themebridge.engines import REGISTRY
+from themebridge.engines import KIRIGAMI_PLUGIN, REGISTRY
 
 GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 
@@ -113,6 +113,50 @@ class QtAdapterTests(unittest.TestCase):
                         self.assertIn(str(path.relative_to(self.bundle)), check.details)
                         path.write_text("plugin")
         probe.assert_not_called()
+
+    def test_kirigami_missing_broken_or_fallback_is_independent_of_quick(self):
+        probe = Mock()
+        def check():
+            return qt_adapter.diagnose_kirigami(self.bundle, {}, "soft", probe, str)
+
+        plugin = self.bundle / KIRIGAMI_PLUGIN
+        plugin.parent.mkdir(parents=True)
+        self.assertFalse(check().has_problem)
+        plugin.touch()
+        self.assertTrue(check().has_problem)
+        probe.assert_not_called()
+        plugin.write_bytes(b"test")
+        with patch("shutil.which", return_value=None):
+            self.assertIn("未找到 qml6", check().details)
+        with patch("shutil.which", return_value="qml6"):
+            probe.return_value = 'ThemeBridge:{"loaded":false}'
+            fallback = check()
+            self.assertTrue(fallback.has_problem)
+            self.assertIn("回退到 Kirigami", fallback.details)
+            self.assertEqual(probe.call_args.args[1]["QT_PLUGIN_PATH"], str(self.bundle / "qt/qt6"))
+            probe.return_value = 'ThemeBridge:{"loaded":true}'
+            self.assertIn("未返回有效", check().details)
+
+    @unittest.skipUnless(shutil.which("qml6") and (diagnostics.BUNDLE / KIRIGAMI_PLUGIN).is_file(),
+                         "需要 qml6 和已构建的 Kirigami 平台插件")
+    def test_real_kirigami_detects_platform_fallback_with_working_quick(self):
+        env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home),
+                   XDG_CACHE_HOME=str(self.home), XDG_DATA_HOME=str(self.home),
+                   XDG_RUNTIME_DIR=str(self.home), GSETTINGS_BACKEND="memory",
+                   DBUS_SESSION_BUS_ADDRESS="disabled:")
+        # 只让 Qt 看见常规 Quick 控件及其主题，验证探针不会把默认平台误报为成功。
+        def without_platform(command, child, **kwargs):
+            child["QT_PLUGIN_PATH"] = str(self.bundle)
+            return diagnostics._probe(command, child, **kwargs)
+
+        bundle = diagnostics.BUNDLE
+        normal = qt_adapter.diagnose_kirigami(bundle, env, None, diagnostics._probe, str)
+        self.assertIn("尚未应用主题", normal.details)
+        quick = qt_adapter.diagnose(bundle, self.quick, env, None, without_platform, str)
+        self.assertIn("尚未应用主题", quick.details)
+        fallback = qt_adapter.diagnose_kirigami(bundle, env, None, without_platform, str)
+        self.assertTrue(fallback.has_problem)
+        self.assertIn("回退到 Kirigami", fallback.details)
 
     def test_missing_qml_runner_is_inconclusive(self):
         with patch.object(qt_adapter, "present", return_value=True), patch("shutil.which", return_value=None):
