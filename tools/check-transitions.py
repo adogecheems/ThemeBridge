@@ -63,17 +63,25 @@ def check(home):
         dialog.close()
         wait(ready)
 
-    def check_entry(target):
-        link = store.data / "themes" / target
+    def check_entry(name):
+        link = store.data / "themes" / name
         assert list(link.parent.glob("ThemeBridge-*")) == [link]
         state = store.state()
-        assert state["themes"] == [target] and state["last"]["gtk-theme"] == target
-        if target.startswith("ThemeBridge-user-"):
-            source = store.runtime
-            assert len(list((source / "themes").glob("*/themebridge.json"))) == 18
+        assert state["themes"] == [name] and state["last"]["gtk-theme"] == name
+        entries = store.runtime / "gtk"
+        assert Path(state["bundle"]) == core.BUNDLE
+        if name.startswith("ThemeBridge-user-"):
+            assert not entries.exists()
+            assert link.readlink() == store.runtime / "themes" / name
+            assert len(list((store.runtime / "themes").glob("*/themebridge.json"))) == 18
         else:
-            source = core.BUNDLE
-        assert link.readlink() == source / "themes" / target
+            assert list(entries.iterdir()) == [entries / name]
+            assert link.readlink() == entries / name
+            for version in ("gtk-3.0", "gtk-4.0"):
+                for sheet in ("gtk.css", "gtk-dark.css"):
+                    path = core.BUNDLE / "themes" / name / version / sheet
+                    assert path.is_file()
+                    assert (link / version / sheet).read_text() == f'@import url("{path.as_uri()}");\n'
         return state
 
     def inspect(style, accent="pink", dark=False):
@@ -154,6 +162,7 @@ def check(home):
     wait(ready)
     assert not store.integrated and store.state() is None
     assert not list((store.data / "themes").glob("ThemeBridge-*"))
+    assert not (store.runtime / "gtk").exists()
     assert store.desktop.explicit() == initial | {"accent-color": "green", "color-scheme": "prefer-dark"}
     assert saved.read_bytes() == original
     assert not win.dirty and win.style_id == "standard"

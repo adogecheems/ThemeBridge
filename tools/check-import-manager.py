@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def run():
-    from themebridge.core import CATALOG, Desktop, theme_folder
+    from themebridge.core import BUNDLE, CATALOG, Desktop, theme_folder
     from themebridge.integration import DesktopIntegration
     from gi.repository import Gio, GLib
 
@@ -32,14 +32,27 @@ def run():
     def check_entry():
         links = list((store.data / "themes").glob("ThemeBridge-*"))
         if not store.integrated:
-            assert not links
+            assert not links and not (store.runtime / "gtk").exists()
             return
         name = desktop.current()["gtk-theme"]
-        assert store.state()["themes"] == [name]
-        assert links == [store.data / "themes" / name] and links[0].is_symlink()
+        state = store.state()
+        assert state["themes"] == [name]
+        link = store.data / "themes" / name
+        assert links == [link]
+        entries = store.runtime / "gtk"
+        assert Path(state["bundle"]) == BUNDLE
         if name.startswith("ThemeBridge-user-"):
-            assert links[0].readlink() == store.runtime / "themes" / name
+            assert not entries.exists()
+            assert link.readlink() == store.runtime / "themes" / name
             assert len(list((store.runtime / "themes").glob("*/themebridge.json"))) == 18
+        else:
+            assert list(entries.iterdir()) == [entries / name]
+            assert link.readlink() == entries / name
+            for version in ("gtk-3.0", "gtk-4.0"):
+                for sheet in ("gtk.css", "gtk-dark.css"):
+                    path = BUNDLE / "themes" / name / version / sheet
+                    assert path.is_file()
+                    assert (link / version / sheet).read_text() == f'@import url("{path.as_uri()}");\n'
 
     store.css.parent.mkdir(parents=True, exist_ok=True)
     legacy = store.data / "themes/adw-gtk3/gtk-4.0/accent-widgets.css"

@@ -181,8 +181,22 @@ class ThemeIntegrationTest(unittest.TestCase):
 
         def check_entry(name, source):
             self.assertEqual(list(links.glob("ThemeBridge-*")), [links / name])
-            self.assertEqual((links / name).readlink(), source / "themes" / name)
-            self.assertEqual(json.loads(marker.read_text())["themes"], [name])
+            state = json.loads(marker.read_text())
+            self.assertEqual(state["themes"], [name])
+            self.assertEqual(Path(state["bundle"]), bundle)
+            entries = integration / "gtk"
+            if source == integration:
+                self.assertFalse(entries.exists())
+                self.assertEqual((links / name).readlink(), integration / "themes" / name)
+            else:
+                self.assertEqual(list(entries.iterdir()), [entries / name])
+                self.assertEqual((links / name).readlink(), entries / name)
+                for version in ("gtk-3.0", "gtk-4.0"):
+                    for sheet in ("gtk.css", "gtk-dark.css"):
+                        path = source / "themes" / name / version / sheet
+                        self.assertTrue(path.is_file())
+                        text = (links / name / version / sheet).read_text()
+                        self.assertEqual(text, f'@import url("{path.as_uri()}");\n')
 
         check_entry("ThemeBridge-soft-pink", bundle)
         self.assertEqual(launcher.read_bytes(), original)
@@ -240,7 +254,7 @@ class ThemeIntegrationTest(unittest.TestCase):
         check_entry(target, integration)
         run(cli, "apply", "--style", "standard")
         check_entry("ThemeBridge-standard-pink", bundle)
-        self.assertEqual({p.name for p in integration.iterdir()}, {marker.name})
+        self.assertEqual({p.name for p in integration.iterdir()}, {marker.name, "gtk"})
         run(cli, "apply", "--style", FIRST)
         check_entry(f"ThemeBridge-{FIRST}-pink", integration)
         self.assertEqual(identities(), first_files)

@@ -922,6 +922,84 @@ else:
         self.desktop.write({"accent-color": "teal"})
         glib.idle_add.assert_called_once()
 
+    def test_sync_uses_latest_preferences_when_link_creation_races(self):
+        self.app.apply("blue", "prefer-light", style="soft")
+        self.desktop.write({"accent-color": "red"})
+        change_link = self.integration.change_link
+
+        def change(path, source, target, rollback):
+            change_link(path, source, target, rollback)
+            if target and path.name == "ThemeBridge-soft-red":
+                self.desktop.write({"accent-color": "teal", "color-scheme": "prefer-dark"})
+
+        with patch.object(self.integration, "change_link", change):
+            self.assertTrue(self.app.sync(automatic=True))
+        self.assert_single_entry()
+        self.assertEqual(self.desktop.current()["gtk-theme"], "ThemeBridge-soft-teal-dark")
+        self.assertFalse(self.app.sync())
+        self.assertTrue(self.app.restore())
+
+    def test_sync_preserves_external_choice_during_switch(self):
+        self.app.apply("pink", style="enhanced")
+        self.desktop.write({"accent-color": "red"})
+        state = self.app.state()
+        name, = state["themes"]
+        write = self.desktop.write
+
+        def external(values):
+            write(values)
+            write({"gtk-theme": "Other"})
+
+        with patch.object(self.desktop, "write", external):
+            self.assertFalse(self.app.sync())
+        self.assertEqual(self.app.state(), state)
+        self.assertEqual(self.desktop.current()["gtk-theme"], "Other")
+        self.assertEqual(list(self.public.iterdir()), [self.public / name])
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.current()["gtk-theme"], "Other")
+
+    def test_sync_stops_when_high_contrast_or_autostart_changes_during_preparation(self):
+        self.app.apply("blue", style="standard")
+        self.desktop.write({"accent-color": "pink"})
+        expected = self.app.state()
+        check = self.integration.gtk_adapter.check_entry
+        for preference in ("contrast", "autostart"):
+            def interrupt(data, name, state):
+                check(data, name, state)
+                if preference == "contrast":
+                    self.desktop.a11y.set_boolean("high-contrast", True)
+                else:
+                    self.app.autostart.unlink()
+
+            original = self.app.autostart.read_bytes()
+            with patch.object(self.integration.gtk_adapter, "check_entry", interrupt):
+                self.assertFalse(self.app.sync(automatic=True))
+            self.assert_single_entry()
+            self.assertEqual(self.app.state(), expected)
+            self.desktop.a11y.set_boolean("high-contrast", False)
+            if not self.app.autostart.exists():
+                self.app.autostart.write_bytes(original)
+        self.assertTrue(self.app.sync())
+        self.assertTrue(self.app.restore())
+
+    def test_sync_does_not_publish_modified_private_color(self):
+        style = self.add_personal_theme()
+        self.app.apply("pink", "prefer-light", auto=False, style=style)
+        self.desktop.write({"accent-color": "red"})
+        name = self.core.theme_name("red", False, style)
+        sheet = self.app.runtime / "themes" / name / "gtk-4.0/tokens.css"
+        original = sheet.read_bytes()
+        sheet.write_text("/* 手动修改 */")
+        before = self.snapshot()
+        with self.assertRaisesRegex(RuntimeError, "本地修改"):
+            self.app.sync()
+        self.assertEqual(self.snapshot(), before)
+        sheet.write_bytes(original)
+        self.assertFalse(self.app.sync(automatic=True))
+        self.assertTrue(self.app.sync())
+        self.assert_single_entry()
+        self.assertTrue(self.app.restore())
+
     def test_sync_and_manual_user_choices(self):
         self.assertFalse(self.app.sync())
         self.app.apply("pink", "prefer-dark")

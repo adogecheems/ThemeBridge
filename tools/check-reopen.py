@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def run():
-    from themebridge.core import Desktop, ROOT, import_theme, theme_folder, theme_name
+    from themebridge.core import BUNDLE, Desktop, ROOT, import_theme, theme_folder, theme_name
     from themebridge.integration import DesktopIntegration
     from themebridge.gui import Gio, GLib, Gtk, Manager
 
@@ -45,8 +45,20 @@ def run():
         assert list(link.parent.glob("ThemeBridge-*")) == [link]
         state = other.state()
         assert state["themes"] == [name] and state["last"]["gtk-theme"] == name
-        source = other.runtime if name.startswith("ThemeBridge-user-") else Path(state["bundle"])
-        assert link.readlink() == source / "themes" / name
+        entries = other.runtime / "gtk"
+        assert Path(state["bundle"]) == BUNDLE
+        if name.startswith("ThemeBridge-user-"):
+            assert not entries.exists()
+            assert link.readlink() == other.runtime / "themes" / name
+            assert len(list((other.runtime / "themes").glob("*/themebridge.json"))) == 18
+        else:
+            assert list(entries.iterdir()) == [entries / name]
+            assert link.readlink() == entries / name
+            for version in ("gtk-3.0", "gtk-4.0"):
+                for sheet in ("gtk.css", "gtk-dark.css"):
+                    path = BUNDLE / "themes" / name / version / sheet
+                    assert path.is_file()
+                    assert (link / version / sheet).read_text() == f'@import url("{path.as_uri()}");\n'
 
     def check_import():
         check_entry(other.desktop.current()["gtk-theme"])
@@ -126,6 +138,7 @@ def run():
     assert not other.css.exists() and not app.user_css.to_string()
     assert not win.store.integrated and not win.dirty
     assert not list((other.data / "themes").glob("ThemeBridge-*"))
+    assert not (other.runtime / "gtk").exists()
     win.close()
     print("管理器重新激活、外部换主题暂停同步、同名应用、保留草稿与恢复通过")
 
