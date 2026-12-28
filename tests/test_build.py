@@ -53,6 +53,17 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, build.GTK3_MODULE):
             build.verify(self.root)
 
+    def test_optional_kirigami_distinguishes_absent_from_dangling_link(self):
+        (self.root / "qt").unlink()
+        shutil.copytree(build.TARGET / "qt", self.root / "qt", symlinks=True)
+        plugin = self.root / build.KIRIGAMI_PLUGIN
+        plugin.unlink(missing_ok=True)
+        build.verify(self.root)
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        plugin.symlink_to("missing.so")
+        with self.assertRaisesRegex(SystemExit, "损坏的 Kirigami"):
+            build.verify(self.root)
+
     def test_shared_files_checked_before_deployment_and_reuse(self):
         from themebridge import core
         from themebridge.gtk_resources import REFERENCE

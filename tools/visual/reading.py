@@ -32,7 +32,8 @@ def add_frameworks(parser):
 
 def verify_qt_plugins(target, mappings):
     # Kirigami 必须同时加载本次构建的 Quick 样式和平台插件。
-    modules = {line.split(maxsplit=5)[-1] for line in mappings.splitlines() if line.strip()}
+    rows = (line.split(maxsplit=5) for line in mappings.splitlines())
+    modules = {row[5] for row in rows if len(row) == 6 and "x" in row[1]}
     for plugin in target.paths(core.BUNDLE, ""):
         if plugin.suffix == ".so" and str(plugin.resolve()) not in modules:
             raise RuntimeError(f"未加载指定 Qt 插件 {plugin.name}")

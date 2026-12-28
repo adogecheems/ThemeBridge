@@ -78,7 +78,8 @@ class ReadingTests(unittest.TestCase):
         quick, platform = mapping("quick"), mapping("kirigami")
         verify_qt_plugins(REGISTRY["quick"], quick)
         verify_qt_plugins(REGISTRY["kirigami"], platform + quick)
-        for partial in (quick, platform, quick + platform.replace(".so", ".so.old")):
+        for partial in (quick, platform, quick + platform.replace(".so", ".so.old"),
+                        quick + platform.replace("r-xp", "r--p")):
             with self.assertRaisesRegex(RuntimeError, "未加载指定 Qt 插件"):
                 verify_qt_plugins(REGISTRY["kirigami"], partial)
 

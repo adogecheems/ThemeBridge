@@ -31,7 +31,7 @@ enable-animations=false
 [org/gnome/desktop/a11y/interface]
 high-contrast={str(contrast).lower()}
 """)
-    env = environment(bundle, REGISTRY["quick"], dict(
+    env = environment(bundle, REGISTRY["kirigami"], dict(
         PATH=os.environ["PATH"], LANG="C.UTF-8", HOME=str(home), XDG_RUNTIME_DIR=str(home),
         XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(data), XDG_CURRENT_DESKTOP="GNOME",
         GSETTINGS_BACKEND="keyfile", DBUS_SESSION_BUS_ADDRESS="disabled:",
