@@ -13,7 +13,7 @@ Reading {
         text: "阅读清单"
         font.pointSize: Math.round(window.em * 1.2) * 72 / 96
         font.letterSpacing: window.em * 1.2 - Math.round(window.em * 1.2)
-        font.bold: true
+        font.weight: Font.Bold
         verticalAlignment: Text.AlignVCenter
     }
 
