@@ -6,9 +6,9 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-from . import gtk_adapter
+from . import gtk_state
 from .catalog import IMPORT_MARKER, load_catalog
-from .engines import REGISTRY, artifacts, present
+from .engines import INSTALLED, REGISTRY, artifacts, present
 from .gtk_resources import resources
 from .packages import load_themes, save_theme
 from .rules import validate_profile
@@ -75,10 +75,11 @@ def check_engine(bundle, style):
 
 
 def gtk_template(bundle, accent, dark, style):
-    return gtk_adapter.template(bundle, CATALOG, BUILTINS, accent, dark, style)
+    return gtk_state.template(bundle, CATALOG, BUILTINS, accent, dark, style)
 
 
 def prepare_theme(bundle, root, accent, dark, style, *, overlay_only=False):
+    from . import gtk_adapter
     return gtk_adapter.generate(bundle, root, CATALOG, BUILTINS, accent, dark, style, overlay_only=overlay_only)
 
 
@@ -113,6 +114,7 @@ class AppliedTheme:
     name: str = ""
     gtk_managed: bool = False
     multiple_entries: bool = False
+    gtk_enabled: bool = True
 
     @property
     def preview_style(self):
@@ -124,7 +126,8 @@ def applied_theme(state, current, *, catalog=CATALOG):
     if not state:
         return AppliedTheme()
     name = catalog.styles[style]["name"] if style else "主题库中缺少已应用的变体"
-    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"], len(state["themes"]) > 1)
+    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"], len(state["themes"]) > 1,
+                        bool(state["themes"]))
 
 
 def components(bundle, accent, dark, style=CATALOG.default):
@@ -134,7 +137,9 @@ def components(bundle, accent, dark, style=CATALOG.default):
 
 def framework_report(bundle, accent="blue", dark=False, style=CATALOG.default):
     theme = gtk_template(bundle, accent, dark, style).name
-    return {key: item.probe(bundle, theme) for key, item in REGISTRY.items()}
+    return {key: item.probe(bundle, theme) if item.provider in INSTALLED else
+            dict(name=item.name, engine=item.engine, status="absent", actions=[], missing=[])
+            for key, item in REGISTRY.items()}
 
 
 def validate(bundle, style=None):
@@ -147,9 +152,15 @@ def validate(bundle, style=None):
             or built.profiles != BUILTINS.profiles or built.themes != BUILTINS.themes):
         raise RuntimeError(f"设计参数已经更新。{message}")
     check_engine(bundle, style)
-    for name in artifacts(THEMES):
+    for provider, folder in (("gtk", "themes"), ("qt", "qt")):
+        if provider not in INSTALLED and (bundle / folder).is_dir():
+            if any(p.is_file() for p in (bundle / folder).rglob("*")):
+                raise RuntimeError(f"{provider} 适配器缺失但引擎文件仍在，请修复安装或完整移除该组件。")
+    for name in artifacts(THEMES, providers=INSTALLED):
         if not present(bundle / name):
             raise RuntimeError(f"缺少 {name}。{message}")
+    if "gtk" not in INSTALLED:
+        return
     try:
         resources(bundle, THEMES)
     except OSError as error:

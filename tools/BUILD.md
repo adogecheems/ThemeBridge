@@ -67,6 +67,28 @@ build/package/usr/bin/themebridge styles
 | `/usr/share/icons/hicolor/scalable/apps/io.github.themebridge.Manager.svg` | 应用菜单和管理器共用的图标 |
 | `/usr/share/licenses/themebridge/` | GTK 和 Qt 引擎的许可文件 |
 
+### 分包与精简组合
+
+未指定组件时暂存完整发行包。加一次 `--component` 只暂存该包独占的文件，重复指定可模拟多个包合装。分包使用同一次完整构建。在发行版的依赖声明中让每个可选包依赖相同版本的核心，包括同一个打包修订号。推荐的默认安装包含四个包。
+
+| 组件 | 文件归属 | 运行依赖 |
+| --- | --- | --- |
+| `core` | CLI、内置定义、共享状态、诊断入口、部署和恢复 | Python 3、PyGObject、GIO、支持强调色的 GNOME 设置架构 |
+| `manager` | 图形管理器、缩略图程序、图标、唯一的应用菜单入口 | 核心、GTK 4 和 libadwaita 类型库、PyCairo。缩略图需要 GTK 适配器 |
+| `gtk` | GTK 适配器、模板生成器、主题与共享资源、预览及诊断程序、引擎许可 | 核心、GTK 3 和 GTK 4，预览和诊断需要对应类型库 |
+| `qt` | Qt 适配器、两个 Widgets 插件、Quick 样式、预览及诊断程序、引擎许可 | 核心、Qt 5 和 6 Widgets、Qt SVG、Qt 6 Quick Controls，Quick 预览及诊断需要 qml6 |
+
+```sh
+for component in core manager gtk qt; do
+    python3 tools/stage_package.py --component "$component" --destdir "build/packages/$component"
+done
+python3 tools/stage_package.py --destdir build/qt-only --component core --component qt
+build/qt-only/usr/bin/themebridge frameworks
+python3 -m unittest discover -s tests -p test_split_package.py -v
+```
+
+将每个目录作为独立的包根目录，保留权限、隐藏文件和相对链接，安装时合并目录。单独的适配器包不带核心程序。不要在安装钩子中调用主题切换命令。测试按文件内容和链接目标对比四个包与完整包，模拟增减适配器、保留外部设置、损坏插件和移除适配器后的恢复。
+
 ## 运行时验证
 
 在可用的图形会话中运行 `tools/check-runtime.sh`。如需使用虚拟显示，可运行 `GDK_BACKEND=x11 xvfb-run -a tools/check-runtime.sh`。此项额外依赖 Python 的 PyGObject 及 GTK 3、GTK 4 类型库，Qt 测试还需 Qt 6 Quick 开发文件。

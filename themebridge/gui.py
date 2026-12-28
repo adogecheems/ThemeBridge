@@ -15,8 +15,8 @@ from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    AppliedTheme, Desktop, applied_theme, framework_report, import_theme, is_imported,
                    read_themes, reload_themes, supports_imports)
-from .custom_gtk import suggested_color
-from .engines import ACTIONS, REGISTRY, STATUS
+from .visual import suggested_color
+from .engines import ACTIONS, INSTALLED, REGISTRY, STATUS
 from .integration import DesktopIntegration
 from .sync import start_watcher
 from .library import ThemeLibrary
@@ -363,6 +363,7 @@ class Window(Adw.ApplicationWindow):
         page.append(group)
         following = Adw.PreferencesGroup()
         self.auto = Adw.SwitchRow(title="自动同步 GTK 主题", tooltip_text="跟随 GNOME 的强调色和明暗模式")
+        self.auto.set_visible("gtk" in INSTALLED)
         self.auto.connect("notify::active", self.changed)
         following.add(self.auto)
         page.append(following)
@@ -420,7 +421,7 @@ class Window(Adw.ApplicationWindow):
 
     def _sync_preference(self):
         # 迁移保留原有同步选择，只有从未配置过桌面集成时才默认开启。
-        return self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy)
+        return "gtk" in INSTALLED and (self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy))
 
     def _read_applied(self, current):
         self._state_error = None
@@ -486,7 +487,7 @@ class Window(Adw.ApplicationWindow):
         integrated = not legacy and self.store.integrated
         high_contrast = self.store.desktop.high_contrast
         applied = self.applied
-        target = current if applied.style and applied.gtk_managed and not high_contrast else None
+        target = current if applied.style and (applied.gtk_managed or not applied.gtk_enabled) and not high_contrast else None
         if recheck or target != self._check_target:
             self._check_target = target
             self._theme_report = None
@@ -501,7 +502,9 @@ class Window(Adw.ApplicationWindow):
             status = "无法读取桌面集成记录，" + self._state_error
         elif applied.name:
             status = ("加载异常" if problem else "已应用") + "　" + applied.name
-            if not applied.gtk_managed:
+            if not applied.gtk_enabled:
+                status += "，仅应用于 Qt"
+            elif not applied.gtk_managed:
                 status += "，当前使用其他 GTK 主题，GTK 同步已暂停"
             elif not high_contrast:
                 status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
@@ -513,8 +516,9 @@ class Window(Adw.ApplicationWindow):
             status += "，高对比度下暂停应用与同步"
         self.active.set_subtitle(GLib.markup_escape_text(status))
         self.restore_button.set_visible(integrated)
-        self.apply_button.set_sensitive(not high_contrast)
-        self.apply_button.set_tooltip_text("高对比度下无法应用主题" if high_contrast else None)
+        self.apply_button.set_sensitive(bool(INSTALLED) and not high_contrast)
+        self.apply_button.set_tooltip_text("请先安装 GTK 或 Qt 适配器" if not INSTALLED else
+                                           "高对比度下无法应用主题" if high_contrast else None)
 
     def changed(self, *_args):
         if not self.loading:
@@ -554,11 +558,17 @@ class Window(Adw.ApplicationWindow):
         report = framework_report(BUNDLE, self.accent, self.dark, self.style_id)
         issues = {}
         missing = 0
+        optional = 0
         for key, item in report.items():
             actions = [] if outdated else item["actions"]
             self.framework_rows[key].set_subtitle("、".join(ACTIONS[a] for a in actions) or "暂无可用操作")
             if key in self.preview_rows:
                 self.preview_rows[key].set_sensitive("preview" in actions)
+            if REGISTRY[key].provider not in INSTALLED:
+                optional += 1
+                self.files[key].set_label("未安装")
+                self.files[key].set_css_classes(["dim-label"])
+                continue
             if item["status"] != "ready":
                 missing += 1
                 issues[key] = STATUS[item["status"]]
@@ -571,7 +581,7 @@ class Window(Adw.ApplicationWindow):
         elif outdated:
             summary = "需更新引擎"
         else:
-            summary = f"{len(report)} 项就绪"
+            summary = f"{len(report) - optional} 项就绪"
         self.file_summary.set_label(summary)
         # 仅在异常变化时展开，保留用户选择的展开状态。
         if issues and issues != self.file_issues:
@@ -682,14 +692,18 @@ class Window(Adw.ApplicationWindow):
             self.error(str(exc))
             return
         sync = "开启 GTK 自动同步" if self.auto.get_active() else "关闭 GTK 自动同步"
+        if "gtk" not in INSTALLED:
+            sync = "仅使用 Qt 适配器"
+        elif "qt" not in INSTALLED:
+            sync += "，仅使用 GTK 适配器"
         desc = f"{self.badge.get_label()}\n{sync}"
         if self.applied.multiple_entries:
             desc += "\n应用后只保留所选配色的 GTK 入口，保留最初的恢复记录。"
         if self.fixed:
             desc += "\n保留 GNOME 的强调色"
         if relogin:
-            self.confirm("应用到当前用户？", f"{desc}\n\n将更新 GNOME 外观和 GTK 主题。\n"
-                         "Qt 设置将在重新登录后生效。", "应用", False)
+            self.confirm("应用到当前用户？", f"{desc}\n\n将更新 GNOME 外观和所选主题。\n"
+                         "请重新登录，让应用加载新的主题设置。", "应用", False)
         else:
             self.confirm("切换主题？", f"{desc}\n\n若仍显示旧外观，请完全退出相关应用后再打开。", "应用", False)
 
@@ -697,7 +711,7 @@ class Window(Adw.ApplicationWindow):
         if self.busy:
             return
         self.confirm("恢复之前的主题？", "将移除桌面集成，保留手动更改和已导入的主题。\n"
-                     "Qt 设置将在重新登录后生效。", "恢复", True)
+                     "请重新登录，让应用加载新的主题设置。", "恢复", True)
 
     def _set_busy(self, busy, restore=False):
         self.busy = busy
@@ -737,7 +751,7 @@ class Window(Adw.ApplicationWindow):
                 GLib.idle_add(self._commit_failed, str(exc))
                 return
             watcher_failed = False
-            if not restore and store.autostart.is_file():
+            if not restore and "gtk" in INSTALLED and store.autostart.is_file():
                 try:
                     start_watcher(store)
                 except OSError:
@@ -764,7 +778,7 @@ class Window(Adw.ApplicationWindow):
         if not refreshed:
             text += "，请重开主题桥查看新外观"
         if relogin:
-            text += "，重新登录后 Qt 生效"
+            text += "，请重新登录"
         self.toast.add_toast(Adw.Toast(title=text))
         if watcher_failed:
             self.toast.add_toast(Adw.Toast(title="自动同步将在重新登录时重试"))

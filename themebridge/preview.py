@@ -7,10 +7,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from . import gtk_adapter, qt_adapter
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
-from .engines import REGISTRY
+from .engines import INSTALLED, REGISTRY
 from .integration import INTEGRATION_VERSION, MARKER
+
+if "gtk" in INSTALLED:
+    from . import gtk_adapter
+if "qt" in INSTALLED:
+    from . import qt_adapter
+
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -77,6 +82,8 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     check_engine(bundle, style)
     target = REGISTRY[framework]
     provider = target.require("preview")
+    if provider not in INSTALLED:
+        raise RuntimeError(f"未安装 {target.engine} 适配器")
     if provider == "gtk":
         required = components(bundle, accent, dark, style)[framework]
     elif provider == "qt":

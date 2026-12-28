@@ -8,7 +8,7 @@ from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
 from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
                      PRIMARY_LIMIT, SIDEBARS, native_colors, press_weight, pressed_weight,
-                     surface_weight, window_tint)
+                     suggested_color, surface_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
 from .gtk_resources import NATIVE, check_shared, relocate
 
@@ -228,23 +228,6 @@ def render_overlay(source: Path, target: Path, profile: dict):
     for name in ("accent-widgets.css", *overlay_sheets(profile)):
         (css / name).write_text(relocate((source / "gtk-4.0" / name).read_text(), source))
     (css / "tokens.css").write_text(render_tokens(profile))
-
-
-def suggested_color(accent: str) -> str:
-    """Leave room for the 10% white hover overlay, as in GTK 4 and Qt."""
-    def linear(c):
-        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
-
-    def encode(n):
-        srgb = n * 12.92 if n <= .0031308 else 1.055 * n ** (1 / 2.4) - .055
-        return int(255 * srgb + .5)
-
-    rgb = [linear(int(accent[i:i + 2], 16) / 255) for i in (1, 3, 5)]
-    y = sum(w * c for c, w in zip(rgb, (.2126, .7152, .0722)))
-    limit = PRIMARY_LIMIT
-    if y <= limit:
-        return accent
-    return "#" + "".join(f"{encode(c * limit / y):02x}" for c in rgb)
 
 
 def _gtk3_cards(size):

@@ -10,6 +10,7 @@ import stat
 import tempfile
 
 from .core import ACCENTS, TOKENS, gtk_template, xdg
+from .engines import INSTALLED
 from .gtk_resources import SHARED, check_shared
 
 # 每项含九色明暗共 18 个目录。缓存只存引擎资源，不保存桌面恢复记录。
@@ -81,9 +82,10 @@ def source_key(bundle, profile):
     if (bundle / SHARED).exists():
         templates[str(bundle.resolve() / SHARED)] = file_manifest(bundle / SHARED, source=True)
     renderer = {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                for name in ("core.py", "gtk_adapter.py", "gtk_resources.py", "custom_gtk.py",
+                for name in ("core.py", "gtk_state.py", "gtk_adapter.py", "gtk_resources.py", "custom_gtk.py",
                              "visual.py", "capabilities.py", "catalog.py")}
-    return _digest([profile, TOKENS, templates, renderer, file_manifest(bundle / "qt", source=True)])
+    qt = file_manifest(bundle / "qt", source=True) if "qt" in INSTALLED else {}
+    return _digest([profile, TOKENS, templates, renderer, qt])
 
 
 def stamp(key, files):
