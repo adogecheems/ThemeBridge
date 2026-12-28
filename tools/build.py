@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT))
 from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
-from themebridge.engines import artifacts, plan
+from themebridge.engines import OVERLAY_TEMPLATES, artifacts, plan
+from themebridge.gtk_resources import NATIVE, REFERENCE, SHARED, link_shared, resources, shared_import
 from tools import tokens
 
 GTK = ROOT / tokens.GTK.parent
@@ -71,6 +72,15 @@ def build_gtk(work, out, catalog):
         templates.setdefault(tokens.render_sass(data), []).append(key)
     sass = source / "src/sass"
 
+    shared = out / SHARED
+    shared.mkdir()
+    base = stage / "usr/share/themes" / GTK.name
+    shutil.copytree(base / "gtk-3.0/assets", shared / "assets")
+    # 相同的 SVG 同时供两个 GTK 版本使用。
+    for asset in (base / "gtk-4.0/assets").iterdir():
+        if (shared / "assets" / asset.name).read_bytes() != asset.read_bytes():
+            raise ValueError(f"GTK 图片不一致 {asset.name}")
+
     def compile_pair(pair):
         template, accent = pair
         keys = templates[template]
@@ -83,27 +93,37 @@ def build_gtk(work, out, catalog):
             f"{sass}/gtk.scss:{dest}/gtk.css",
             f"{sass}/gtk-dark.scss:{dest}/gtk-dark.css",
             f"{sass}/gtk4/libadwaita-tweaks.scss:{dest}/libadwaita-tweaks.css")
-        for key in keys:
-            install_pair(dest, key, accent)
+        return dest, keys, accent
 
     def install_pair(dest, key, accent):
         for dark in (False, True):
             template = GTK.name + ("-dark" if dark else "")
             name = catalog.theme_name(accent, dark, key)
-            theme = shutil.copytree(stage / "usr/share/themes" / template, themes / name)
+            theme = shutil.copytree(stage / "usr/share/themes" / template, themes / name,
+                                    ignore=shutil.ignore_patterns("assets"))
+            link_shared(theme)
             index = theme / "index.theme"
             index.write_text(index.read_text().replace(template, name))
             profile = catalog.profiles[key]
             for sheet in ("gtk.css", "gtk-dark.css"):
                 is_dark = dark or sheet == "gtk-dark.css"
                 template_css = (dest / ("gtk-dark.css" if is_dark else "gtk.css")).read_text()
-                (theme / "gtk-3.0" / sheet).write_text(render_gtk3(template_css, profile, is_dark))
-            shutil.copyfile(dest / "libadwaita-tweaks.css", theme / "gtk-4.0/libadwaita-tweaks.css")
+                base_css, marker, native = template_css.partition(NATIVE)
+                css = shared_import(shared, base_css)
+                if marker:
+                    css += marker + "\n" + shared_import(shared, native)
+                (theme / "gtk-3.0" / sheet).write_text(render_gtk3(css, profile, is_dark))
+            for sheet in ("libadwaita.css", "libadwaita-tweaks.css", *OVERLAY_TEMPLATES):
+                target = theme / "gtk-4.0" / sheet
+                source = dest / sheet if sheet == "libadwaita-tweaks.css" else target
+                target.write_text(shared_import(shared, source.read_text()))
             (theme / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
 
     pairs = [(template, accent) for template in templates for accent in catalog.tokens["accents"]]
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        list(pool.map(compile_pair, pairs))
+        for dest, keys, accent in pool.map(compile_pair, pairs):
+            for key in keys:
+                install_pair(dest, key, accent)
 
 
 def build_qt(work, out):
@@ -124,10 +144,13 @@ def build_qt(work, out):
             "-o", out / "samples" / f"qt{version}", *shlex.split(flags))
 
 
-def bundle_files():
+def bundle_files(out=None):
     yield from inputs(ROOT)
     yield IMPORT_MARKER
-    yield from artifacts(load_catalog(ROOT).themes, gtk=GTK, qt=QT)
+    themes = load_catalog(ROOT).themes
+    yield from artifacts(themes, gtk=GTK, qt=QT)
+    if out is not None or TARGET.is_dir():
+        yield from resources(out or TARGET, themes)
 
 
 def verify(out):
@@ -152,12 +175,13 @@ def verify(out):
                     raise SystemExit(f"GTK 4 风格参数不符 {theme}")
                 for name in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/libadwaita-tweaks.css"):
                     content = (theme / name).read_text()
-                    if expected not in content.lower():
+                    base = REFERENCE.match(content)
+                    if not base or expected not in (out / SHARED / base[1]).read_text().lower():
                         raise SystemExit(f"强调色不符 {theme / name}")
                     if name.startswith("gtk-3.0/") and not content.endswith(
                             gtk3_overrides(profile, dark or name.endswith("gtk-dark.css"))):
                         raise SystemExit(f"GTK 3 风格参数不符 {theme / name}")
-    for name in bundle_files():
+    for name in bundle_files(out):
         path = out / name
         if not path.is_file() or not path.stat().st_size:
             raise SystemExit(f"缺失或为空的文件 {path}")

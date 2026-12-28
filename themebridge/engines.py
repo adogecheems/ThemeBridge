@@ -132,9 +132,7 @@ def artifacts(themes, *, gtk=None, qt=None):
         extra = {"index.theme", "gtk-3.0/thumbnail.png"}
         for asset in (gtk / "src/assets").iterdir():
             if asset.suffix in (".png", ".svg"):
-                extra.add(f"gtk-3.0/assets/{asset.name}")
-            if asset.suffix == ".svg":
-                extra.add(f"gtk-4.0/assets/{asset.name}")
+                files.add(f"gtk-shared/assets/{asset.name}")
         files.update(f"themes/{theme}/{name}" for theme in themes for name in extra)
     if qt:
         for source in (qt / "quick/qml").rglob("*"):

@@ -42,8 +42,8 @@ class PackageStageTests(unittest.TestCase):
 
     @unittest.skipUnless((build.TARGET / "tokens.json").is_file(), "请先构建主题包")
     def test_excludes_unregistered_artifacts(self):
-        bundle = shutil.copytree(build.TARGET, self.work / "bundle")
-        extra = ("qt/qt6/styles/other.so", "qt/qml/ThemeBridgeQt/Local.qml", "samples/local",
+        bundle = shutil.copytree(build.TARGET, self.work / "bundle", symlinks=True)
+        extra = ("gtk-shared/other.css", "qt/qt6/styles/other.so", "qt/qml/ThemeBridgeQt/Local.qml", "samples/local",
                  "themes/ThemeBridge-blue/gtk-4.0/other.so", "themes/ThemeBridge-user-demo/extra")
         for name in extra:
             path = bundle / name

@@ -125,6 +125,10 @@ ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的�
 
 ### 模板与资源生成
 
+[GTK 共享资源](../themebridge/gtk_resources.py)按样式表内容命名。内置主题通过包内的相对链接 `shared` 引用 `gtk-shared/`，因此可以整体移动程序目录。图片路径相对于共享样式表。暂存时只复制已登记的入口、它们引用的共享样式和引擎声明的图片，重新建立固定的相对链接。
+
+个人主题保留独立的变体参数，引用当前程序目录中共享样式的绝对文件地址。缓存键包含安装路径、共享资源和生成器版本。更换程序来源或更新引擎后重新应用即可生成新的引用。旧版自包含模板仍可读取。
+
 [能力清单](../themebridge/capabilities.py)定义可用模板和回退。[绘制模板](theme-format.md#绘制风格和引擎能力)先取变体的 `drawingStyle`，再取主题默认值，两者均省略时使用 `standard`。引擎不会按名称或参数组合推断模板。合法但未知的标识回退到 `enhanced`，报告 `unknown-drawing-style`，保留主题参数。内置标准明确使用 `native`。
 
 - **GTK**　内置和个人主题共用[样式生成器](../themebridge/custom_gtk.py)。GTK 3 先移除模板附带的色板，再写入当前变体的规则。GTK 4 生成包含明暗模式的 `tokens.css`，供普通 GTK 4 与 libadwaita 共用。原生模板只对偏离参考值的色板角色添加覆盖。显式按钮底色另行生成样式。普通文字按钮须直接放在不带 `.linked` 的 `box` 或 `grid` 中才会匹配。

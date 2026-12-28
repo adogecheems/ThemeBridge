@@ -119,6 +119,12 @@ def tree_digest(folder, files=None):
     result = hashlib.sha256()
     for file in sorted(folder.rglob("*") if files is None else files):
         if file.is_symlink():
+            # 仅允许构建器生成的包内链接。目标目录本身仍按普通文件逐项核对。
+            relative = file.relative_to(folder)
+            if (files is None and len(relative.parts) == 3 and relative.match("themes/ThemeBridge-*/shared")
+                    and file.readlink() == Path("../../gtk-shared") and file.is_dir()):
+                result.update(os.fsencode(relative) + b"\0link:" + os.fsencode(file.readlink()))
+                continue
             raise ValueError(f"采集输入含符号链接，{file}")
         if file.is_file():
             result.update(os.fsencode(file.relative_to(folder)) + b"\0" + digest(file).encode())
@@ -194,7 +200,7 @@ def capture(args):
         subprocess.run([sys.executable, "-B", "tools/build.py", "--check"], cwd=ROOT, check=True)
         report["themes"] = snapshot_themes(output / "themes")
         if args.matrix:
-            shutil.copytree(BUNDLE, output / "bundle")
+            shutil.copytree(BUNDLE, output / "bundle", symlinks=True)
             if tree_digest(output / "bundle") != report["bundleSha256"]:
                 raise RuntimeError("构建副本与原件不一致")
         for filename, theme in report["themes"].items():

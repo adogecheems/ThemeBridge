@@ -20,6 +20,25 @@ class MigrationBaselineTests(unittest.TestCase):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory(dir=baseline.BUILD)))
         self.output = self.work / "run"
 
+    def test_bundle_digest_keeps_only_fixed_internal_links(self):
+        bundle = self.work / "bundle"
+        shared = bundle / "gtk-shared"
+        shared.mkdir(parents=True)
+        link = bundle / "themes/ThemeBridge-blue/shared"
+        link.parent.mkdir(parents=True)
+        before = baseline.tree_digest(bundle)
+        link.symlink_to("../../gtk-shared")
+        linked = baseline.tree_digest(bundle)
+        self.assertNotEqual(before, linked)
+        (shared / "base.css").write_text("/* 样式 */")
+        self.assertNotEqual(linked, baseline.tree_digest(bundle))
+        with self.assertRaisesRegex(ValueError, "符号链接"):
+            baseline.tree_digest(bundle, [link])
+        link.unlink()
+        link.symlink_to(shared)
+        with self.assertRaisesRegex(ValueError, "符号链接"):
+            baseline.tree_digest(bundle)
+
     def test_output_must_be_new_and_inside_build(self):
         baseline.new_output(self.output)
         old = self.output / "report.json"
