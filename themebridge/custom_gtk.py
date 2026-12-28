@@ -9,6 +9,7 @@ from .catalog import METRICS, MIX
 from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
                      PRIMARY_LIMIT, SIDEBARS, native_colors, pressed_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
+from .gtk_resources import NATIVE, check_shared, relocate
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
 _SEARCH_INSET = {"enhanced": 9, "soft": 13}
@@ -208,7 +209,7 @@ def render_overlay(source: Path, target: Path, profile: dict):
     css = target / "gtk-4.0"
     css.mkdir()
     for name in ("accent-widgets.css", *overlay_sheets(profile)):
-        shutil.copyfile(source / "gtk-4.0" / name, css / name)
+        (css / name).write_text(relocate((source / "gtk-4.0" / name).read_text(), source))
     (css / "tokens.css").write_text(render_tokens(profile))
 
 
@@ -415,16 +416,23 @@ def render_gtk3(template: str, profile: dict, dark: bool) -> str:
     # accent cannot leak into a theme that follows the desktop accent.
     base = template.partition(_GTK3_MARKER)[0]
     if drawing_style(profile) not in NATIVE_DRAWINGS:
-        base = base.partition("/* ThemeBridge GTK 3 native */")[0]
+        base = base.partition(NATIVE)[0]
     return base + gtk3_overrides(profile, dark)
 
 
 def render_gtk(source: Path, target: Path, dark: bool, profile: dict):
-    """Write one self-contained theme in a private staging directory."""
+    """私有目录只保存入口和个人参数。旧版自包含模板仍可使用。"""
     index = (source / "index.theme").read_text()
     (target / "index.theme").write_text(index.replace(source.name, target.name))
+    shared = check_shared(source)
     for subdir in ("gtk-3.0", "gtk-4.0"):
-        shutil.copytree(source / subdir, target / subdir)
+        if shared:
+            folder = target / subdir
+            folder.mkdir()
+            for sheet in (source / subdir).glob("*.css"):
+                (folder / sheet.name).write_text(relocate(sheet.read_text(), source))
+        else:
+            shutil.copytree(source / subdir, target / subdir)
     (target / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
     for filename in ("gtk.css", "gtk-dark.css"):
         sheet = target / "gtk-3.0" / filename

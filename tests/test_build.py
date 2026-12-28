@@ -20,6 +20,7 @@ class BundleTests(unittest.TestCase):
         shutil.copytree(build.TARGET / "builtins", self.root / "builtins")
         for name in ("tokens.json", build.IMPORT_MARKER, "qt", "samples"):
             (self.root / name).symlink_to(build.TARGET / name)
+        shutil.copytree(build.TARGET / "gtk-shared", self.root / "gtk-shared")
         self.themes = self.root / "themes"
         self.themes.mkdir()
         self.catalog = build.load_catalog(self.root)
@@ -41,6 +42,37 @@ class BundleTests(unittest.TestCase):
                         validate(self.root)
                 finally:
                     link.symlink_to(build.TARGET / "themes" / name)
+
+    def test_shared_files_checked_before_deployment_and_reuse(self):
+        from themebridge import core
+        from themebridge.gtk_resources import REFERENCE
+        theme = build.TARGET / "themes" / self.catalog.themes[0]
+        ref = REFERENCE.match((theme / "gtk-3.0/gtk.css").read_text())
+        shared = self.root / "gtk-shared"
+        path = shared / ref[1]
+        original = path.read_bytes()
+        path.write_bytes(original + b" ")
+        with self.assertRaisesRegex(RuntimeError, "共享样式损坏"):
+            core.validate(self.root)
+        path.write_bytes(original)
+        (shared / "assets/check-symbolic.svg").unlink()
+        with self.assertRaisesRegex(RuntimeError, "共享图片"):
+            core.validate(self.root)
+
+    def test_cache_key_includes_shared_files_and_rejects_foreign_links(self):
+        from themebridge import theme_cache
+        root = self.root / "copy"
+        shutil.copytree(build.TARGET, root, symlinks=True)
+        profile = self.catalog.profiles[self.catalog.default]
+        key = theme_cache.source_key(root, profile)
+        image = root / "gtk-shared/assets/check-symbolic.svg"
+        image.write_bytes(image.read_bytes() + b" ")
+        self.assertNotEqual(key, theme_cache.source_key(root, profile))
+        link = root / "themes" / self.catalog.theme_name("blue", False, self.catalog.default) / "shared"
+        link.unlink()
+        link.symlink_to(build.TARGET / "gtk-shared")
+        with self.assertRaisesRegex(RuntimeError, "共享资源入口"):
+            theme_cache.source_key(root, profile)
 
     def test_changed_palette_or_set_of_builtins_requires_rebuild(self):
         from themebridge.core import validate
@@ -69,7 +101,7 @@ class BundleTests(unittest.TestCase):
         theme = self.themes / self.catalog.themes[-1]
         original = theme.readlink()
         theme.unlink()
-        shutil.copytree(original, theme)
+        shutil.copytree(original, theme, symlinks=True)
         (theme / "gtk-4.0/tokens.css").write_text(":root { --wrong: 1px; }")
         with self.assertRaisesRegex(SystemExit, theme.name):
             build.verify(self.root)

@@ -9,6 +9,7 @@ from gi.repository import Gio, GLib
 from . import gtk_adapter
 from .catalog import IMPORT_MARKER, load_catalog
 from .engines import REGISTRY, artifacts, present
+from .gtk_resources import resources
 from .packages import load_themes, save_theme
 from .rules import validate_profile
 
@@ -148,6 +149,10 @@ def validate(bundle, style=None):
     for name in artifacts(THEMES):
         if not present(bundle / name):
             raise RuntimeError(f"缺少 {name}。{message}")
+    try:
+        resources(bundle, THEMES)
+    except OSError as error:
+        raise RuntimeError(f"GTK 共享资源不可用。{message}。{error}") from error
 
 
 def settings(schema, keys):

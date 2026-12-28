@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from themebridge.catalog import load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_gtk, render_gtk3, render_overlay, render_tokens
+from themebridge.gtk_resources import relocate
 from themebridge.packages import read_theme, register
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -184,7 +185,8 @@ class ImportedGtkTests(unittest.TestCase):
                         self.assertTrue(original.is_relative_to(BUNDLE))
                         self.assertTrue(copy.is_relative_to(tmp))
                         for sheet in ("gtk-3.0/gtk.css", "gtk-3.0/gtk-dark.css", "gtk-4.0/tokens.css"):
-                            self.assertEqual((original / sheet).read_bytes(), (copy / sheet).read_bytes(), sheet)
+                            expected = relocate((original / sheet).read_text(), original)
+                            self.assertEqual(expected, (copy / sheet).read_text(), sheet)
 
     def test_unspecified_template_changed_palette_keeps_its_own_entry_color(self):
         from themebridge import core

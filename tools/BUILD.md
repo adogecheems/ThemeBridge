@@ -24,7 +24,7 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 ## 从风格定义到主题
 
 1. [风格目录](../themebridge/catalog.py) 载入 [tokens.json](../tokens.json) 和 [内置主题文件](../builtins/adwaita.tbtheme)。每份 `builtins/<id>.tbtheme` 使用与个人主题相同的[版本 2 格式](../docs/theme-format.md)。[解析器](../themebridge/definition.py)先校验 `defaults`，再合并各变体的参数，按模式保留显式控件色。文件损坏、版本错误、缺少默认变体或标识冲突都会中止构建。
-2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表和校验表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器使用 Dart Sass 生成 GTK 3 的明暗样式和 GTK 4 的调整规则，再写入每个变体的参数。GTK 4 的 `accent-widgets.css` 从 `tokens.css` 加载当前变体需要的规则。每份资源保留四张模板样式表，供个人主题选择。
+2. 参数生成器写出默认 GTK 参数与供 Qt 引擎使用的完整风格表和校验表。ThemeBridge GTK 的 Meson 工程在临时源码副本中生成 `themebridge-gtk` 和 `themebridge-gtk-dark` 两个模板，提供原生主题目录和资源。构建器使用 Dart Sass 生成 GTK 3 的明暗样式和 GTK 4 的调整规则，再写入每个变体的参数。GTK 4 的 `accent-widgets.css` 从 `tokens.css` 加载当前变体需要的规则。四张模板样式表按内容共享，个人主题只引用需要的规则。
 3. [ThemeBridge Qt](../engines/themebridge-qt/) 编译一组共享的插件，按当前风格切换参数。新增主题或变体后，重新构建即可更新 Qt 内置色板和尺寸。无需逐个修改构建命令或复制 Qt 插件。
 4. 构建器核对所有注册主题的索引、强调色、GTK 3/4 参数、Qt 文件及程序。验证通过后才会发布到 `build/bundle/`。
 
@@ -35,7 +35,8 @@ npm install --prefix .build-tools --ignore-scripts --no-audit --no-fund --save-e
 | 相对路径 | 内容 |
 | --- | --- |
 | `build/bundle/.themebridge-import-v2` | 标识引擎支持版本 2 个人主题配置，打包时保留此隐藏文件 |
-| `build/bundle/themes/` | Adwaita 三种变体各有九种强调色，每种颜色含浅色与深色 GTK 3/4 主题，共 54 份 |
+| `build/bundle/themes/` | Adwaita 三种变体各有九种强调色，每种颜色含浅色与深色 GTK 3/4 主题，共 54 个入口 |
+| `build/bundle/gtk-shared/` | 按内容复用 GTK 3 基础样式和原生规则、GTK 4 模板和配色。两个版本共用图片目录 |
 | `build/bundle/qt/qt5/styles/`、`build/bundle/qt/qt6/styles/` | 以 `ThemeBridgeQt` 加载的 `libthemebridgeqt5.so` 和 `libthemebridgeqt6.so` |
 | `build/bundle/qt/qml/ThemeBridgeQt/` | Qt 6 Quick Controls 样式和 `Theme/libthemebridgeqttheme.so` 插件 |
 | `build/bundle/samples/` | Qt 5 和 Qt 6 Widgets 的原生预览程序 |

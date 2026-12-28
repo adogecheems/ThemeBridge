@@ -11,6 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge import APP_ID
+from themebridge.gtk_resources import link_shared
 from tools import build
 
 
@@ -25,6 +26,8 @@ def populate(usr):
     runtime = usr / "lib/themebridge"
     for name in build.bundle_files():
         copy(build.TARGET / name, runtime / name)
+    for theme in build.load_catalog(build.ROOT).themes:
+        link_shared(runtime / "themes" / theme)
     for pattern in ("*.py", "samples/*.py", "samples/*.qml"):
         for source in (ROOT / "themebridge").glob(pattern):
             copy(source, runtime / source.relative_to(ROOT))

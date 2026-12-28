@@ -10,6 +10,7 @@ import stat
 import tempfile
 
 from .core import ACCENTS, TOKENS, gtk_template, xdg
+from .gtk_resources import SHARED, check_shared
 
 # 每项含九色明暗共 18 个目录。缓存只存引擎资源，不保存桌面恢复记录。
 MAX_VARIANTS = 4
@@ -40,6 +41,8 @@ def file_manifest(root, *, skip=None, source=False):
                     name = prefix + entry.name
                     if entry.is_dir(follow_symlinks=False):
                         visit(entry.name, name + "/", directory)
+                        continue
+                    if source and name == skip and entry.is_symlink():
                         continue
                     if entry.is_symlink():
                         raise RuntimeError(f"目录中出现符号链接，已保留 {root / name}")
@@ -73,9 +76,13 @@ def source_key(bundle, profile):
     for accent in ACCENTS:
         for dark in (False, True):
             source = gtk_template(bundle, accent, dark, profile["style"])
-            templates[source.name] = file_manifest(source, source=True)
+            shared = check_shared(source)
+            templates[source.name] = file_manifest(source, skip="shared" if shared else None, source=True)
+    if (bundle / SHARED).exists():
+        templates[str(bundle.resolve() / SHARED)] = file_manifest(bundle / SHARED, source=True)
     renderer = {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                for name in ("core.py", "gtk_adapter.py", "custom_gtk.py", "visual.py", "capabilities.py", "catalog.py")}
+                for name in ("core.py", "gtk_adapter.py", "gtk_resources.py", "custom_gtk.py",
+                             "visual.py", "capabilities.py", "catalog.py")}
     return _digest([profile, TOKENS, templates, renderer, file_manifest(bundle / "qt", source=True)])
 
 
