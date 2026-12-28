@@ -46,7 +46,7 @@ def check_card(surface, profile, palette, fill, dark):
     search = mix(toolbar, (255, 255, 255), 10) if dark else mix(toolbar, (0, 0, 6), 8)
     check_pixel(width // 2, height // 5, "search", search)
     # 2× 缩略图中取加号右侧的底色，验证原生 libadwaita 的动态强调色。
-    center_y = 18 + profile["metrics"]["controlHeight"]
+    center_y = 18 + 34  # 主工具栏保持原生控件高度。
     check_pixel(width - 30, center_y, "primary", accent)
     # The unlabelled end of the selected row, clear of its rounded edges.
     card = (51, 51, 55) if dark else color("base")
@@ -78,8 +78,8 @@ def check_native_copy(root):
         for image, expected in ((custom, True), (standard, False)):
             offset = image.get_height() // 5 * image.get_stride() // 4 + image.get_width() // 2
             assert (image.get_data().cast("I")[offset] & 0xffffff == fill) == expected, (scheme, expected)
-        # 搜索框和列表行分别增加 4 逻辑像素，缩略图按两倍分辨率输出。
-        assert custom.get_height() == standard.get_height() + 16
+        # 工具栏内的搜索框保持紧凑，只有普通列表行增加 4 逻辑像素。
+        assert custom.get_height() == standard.get_height() + 4 * 2, (scheme, custom.get_height(), standard.get_height())
 
 
 def check_contrast(root, variants):

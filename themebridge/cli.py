@@ -137,7 +137,8 @@ def main():
         elif args.command == "apply":
             relogin = app.paths_changed
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
-            print(f"已应用 {target}。" + ("请重新登录，让 Qt 设置生效。" if relogin else ""))
+            hint = "请重新登录，让 Qt 设置生效。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
+            print(f"已应用 {target}。{hint}")
             _start_sync(app)
         elif args.command == "migrate":
             if app.migrate():
