@@ -3,6 +3,7 @@
 @use 'accent';
 @forward 'views';
 
+@define-color tb_tree_backdrop #{gtkmix($view_fg_color, $view_bg_color, 12%)};
 @define-color tb_tree_hover #{gtkmix($accent_bg_color, $view_bg_color, accent.$hover * 1%)};
 @define-color tb_tree_selected #{gtkmix($accent_bg_color, $view_bg_color, accent.$selected * 1%)};
 @define-color tb_tree_selected_hover #{gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%)};
@@ -36,7 +37,7 @@
   &.cell:not(.trough):not(.progressbar):not(.check):not(.radio):not(.expander):not(.separator):not(:drop(active)) {
     &:selected {
       @include _tree-row-fill(gtkcolor(tb_tree_selected), $padding);
-      &:backdrop { @include _tree-row-fill(gtkmix($view_fg_color, $view_bg_color, 12%), $padding); }
+      &:backdrop { @include _tree-row-fill(gtkcolor(tb_tree_backdrop), $padding); }
     }
 
     &:not(:backdrop):not(:disabled):hover {

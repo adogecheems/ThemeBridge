@@ -94,6 +94,23 @@ static QColor rowPixel(QListWidget &list, QStyle::State state)
     return filledPixel(image);
 }
 
+// 查找对话框的未选框叠在卡片上，取上边中点避开圆角和抗锯齿。
+static QColor choicePixel(QStyle &style, const QColor &background, bool hover)
+{
+    QStyleOptionButton option;
+    option.state = QStyle::State_Enabled | QStyle::State_Off;
+    if (hover)
+        option.state |= QStyle::State_MouseOver;
+    option.rect = QRect(0, 0, 20, 20);
+    const auto factor = qApp->devicePixelRatio();
+    QImage image(option.rect.size() * factor, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(factor);
+    image.fill(background);
+    QPainter painter(&image);
+    style.drawPrimitive(QStyle::PE_IndicatorCheckBox, &option, &painter);
+    return image.pixelColor(image.width() / 2, qRound(factor));
+}
+
 static QColor controlPixel(QWidget &widget, QStyle::ControlElement element, QStyleOption &option, QColor surface)
 {
     QImage image(120, 40, QImage::Format_ARGB32_Premultiplied);
@@ -336,6 +353,10 @@ int main(int argc, char **argv)
         const QColor sidebar = nativeFill(QColor(dark ? "#2e2e32" : "#ebebed"), sideWeight);
         const QColor secondary = nativeFill(QColor(dark ? "#28282c" : "#f3f3f5"), sideWeight);
         const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
+        // 与同一块底色上的 libadwaita 对照，浅色前景本身为八成不透明。
+        const QColor markInk = dark ? QColor(Qt::white) : shade;
+        const QColor choice = contrast ? text : tint(cardColor, markInk, dark ? 15 : 12);
+        const QColor choiceHover = contrast ? text : tint(cardColor, markInk, dark ? 20 : 16);
         const QColor hovered = contrast ? tint(normal, feedback, 6) : surface(dark ? 38 : 30);
         const QColor pressed = contrast ? tint(normal, feedback, 22) : surface(dark ? 76 : 61, dark ? 0 : 1);
         const int duration = animate ? 200 : 0;
@@ -367,6 +388,8 @@ int main(int argc, char **argv)
                       tint(QColor::fromRgb(colors.view), accent, source.selected));
             }
             if (bar) {
+                check("未选框描边", closeColor(choicePixel(*style, cardColor, false), choice), true);
+                check("未选框悬停", closeColor(choicePixel(*style, cardColor, true), choiceHover), true);
                 check("按钮默认色", button->palette().button().color(), normal);
                 check("表头默认字色", records->header()->palette().buttonText().color(), text);
                 check("表格浏览区", records->viewport()->palette().base().color(), browse);
@@ -463,7 +486,9 @@ int main(int argc, char **argv)
             check("Quick search", quick->property("searchFill").value<QColor>(), normal);
             check("Quick 浏览区", quick->property("browserFill").value<QColor>(),
                   layered ? browse : QColor(Qt::transparent));
-            if (!contrast)
+            if (contrast)
+                check("Quick 高对比度未选框", quick->property("choiceOutline").value<QColor>(), text);
+            else
                 check("Quick 未选框", qRound(quick->property("choiceOutline").value<QColor>().alphaF() * 100), dark ? 15 : 12);
             check("Quick editor", quick->property("document").value<QColor>(), view);
             check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());

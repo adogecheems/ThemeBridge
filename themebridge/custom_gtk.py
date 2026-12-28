@@ -341,12 +341,12 @@ def _gtk3_states(colors, mix, drawing, dark):
                       tb_toggle_active="@tb_selected_active")
 
 
-def _gtk3_tree_selection(fill):
-    # GTK 3 没有对比色函数。应用可强制 treeview 黑字，主题层只能调整选中行底色。
+def _gtk3_tree_fill(fill, lift):
+    # GTK 3 没有对比色函数。应用可强制 treeview 黑字，主题层只能调整行底色。
     # 8 位 RGB 的最小非零 HSL 亮度为 1/510，故 shade 将非黑前景变为白色。
-    # GTK 3 的 mix 允许外推。此式等于 fill + (white - 前景掩码) / 2，
-    # 仅在纯黑前景下提亮，灰色、语义色和正常白字均保留原选区。
-    return f"mix(shade(currentColor, 510), mix({fill}, white, {1 / 3}), 1.5)"
+    # GTK 3 的 mix 允许外推。此式等于 fill + (white - 前景掩码) * lift，
+    # 仅在纯黑前景下提亮，灰色、语义色和正常白字均保留原底色。
+    return f"mix(shade(currentColor, 510), mix({fill}, white, {lift / (1 + lift)}), {1 + lift})"
 
 
 def _gtk3_native(profile, dark):
@@ -376,9 +376,15 @@ def _gtk3_native(profile, dark):
     if "button" in changed:
         colors["tb_normal"] = changed["button"]
     _gtk3_states(colors, mix, drawing, dark)
-    if variant and dark and not custom_tree and not mix["selectedText"]:
-        for key in ("tb_tree_selected", "tb_tree_selected_hover"):
-            colors[key] = _gtk3_tree_selection(colors[key])
+    if dark and not custom_tree and not mix["selectedText"]:
+        colors["tb_tree_row"] = "@tb_browse" if variant else "@view_bg_color"
+        colors["tb_tree_backdrop"] = "mix(@view_fg_color, @view_bg_color, 0.88)"
+        # 纯黑字落在原生深色树表时，常态底色从 #1d1d20 提到 #79797c。
+        # 选中与失焦选区分别保留色调和中性反馈，不能和常态混在一起。
+        for key in ("tb_tree_row", "tb_tree_hover"):
+            colors[key] = _gtk3_tree_fill(colors[key], 0.36)
+        for key in ("tb_tree_selected", "tb_tree_selected_hover", "tb_tree_backdrop"):
+            colors[key] = _gtk3_tree_fill(colors[key], 0.5)
     css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
     if tint:
         css += f"{_WINDOW} {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
