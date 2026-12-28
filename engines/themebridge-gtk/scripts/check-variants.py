@@ -10,6 +10,7 @@ import gi
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from themebridge.catalog import load_catalog
 from themebridge.capabilities import drawing_style
+from themebridge.visual import DARK_CARD, pressed_weight, surface_weight, window_tint
 
 api = sys.argv[1]
 gtk4 = api == "4"
@@ -105,6 +106,9 @@ def panes():
         inactive = box("sidebar-pane", height=46)
         append(parent, box(child=inactive))
         inactive.set_state_flags(Gtk.StateFlags.BACKDROP, False)
+    # 浏览列表单独染色，文档和其他使用 view 的容器保留原始底色。
+    append(panel, styled(Gtk.ListBox(height_request=46), "view"))
+    append(panel, Gtk.TextView(height_request=46))
     return panel
 
 
@@ -229,7 +233,9 @@ def check(catalog, style, dark):
     palette = profile["palette"]["dark" if dark else "light"]
     fill = catalog.tokens["accents"]["teal"]["fill"]
     accent = bytes.fromhex(fill[1:])
-    tinted = drawing_style(profile) == "tinted"
+    drawing = drawing_style(profile)
+    variant = drawing in ("relaxed", "tinted")
+    mix = profile["mix"]
     white = (255, 255, 255)
     ink = white if dark else (0, 0, 6)
 
@@ -239,11 +245,15 @@ def check(catalog, style, dark):
         return [(round(b * amount * 257) >> 8) + round(a * (255 - alpha) / 255)
                 for a, b in zip(base, color)]
 
-    def mix(base, role):
-        amount = profile["mix"][role] / 100
-        if role == "surface":
-            return [round(a + (b - a) * amount) for a, b in zip(base, accent)]
-        return blend(base, accent, amount)
+    def weight(role):
+        return surface_weight(mix["surface"], role, dark) if variant else 0
+
+    def surface(base, role):
+        # 原始底色只混合一次。标签选中态按透明层叠在实际栏位上。
+        return [round(a + (b - a) * weight(role) / 100) for a, b in zip(base, accent)]
+
+    def tab(base):
+        return blend(base, accent, weight("tab") / 100)
 
     def shade(base, alpha):
         return blend(base, ink, alpha if dark else alpha * .8)
@@ -258,18 +268,26 @@ def check(catalog, style, dark):
 
     base, view, bar = (bytes.fromhex(palette[key][1:]) for key in ("window", "view", "base"))
     # 栏位和卡片从原始底色绘制，半透明按钮和滑块才叠加在新窗口底色上。
-    tint = {"standard": 0, "soft": 2, "enhanced": 6}[style]
+    tint = window_tint(mix["surface"]) if variant else 0
     window = [round(a + (b - a) * tint / 100) for a, b in zip(base, accent)]
     h = profile["metrics"]["controlHeight"]
-    card = blend(base, white, .08) if dark else white
-    row_height = 50 if drawing_style(profile) == "relaxed" else 44
-    # 独立导航列表透明，只对行的交互状态叠色。
+    card = surface(bytes.fromhex(DARK_CARD[1:]) if dark else white, "card")
+    row_height = 50 if drawing == "relaxed" else 44
+    selected, selected_hover = mix["selected"] / 100, mix["selectedHover"] / 100
+    selected_press = pressed_weight(mix["selected"], mix["selectedHover"]) / 100
+    toolbar = surface(base, "bar")
+
+    def checked_color(weight, opacity):
+        # 独立导航列表透明，与切换按钮一样叠在窗口底色上。
+        return blend(window, accent, weight) if variant else shade(window, opacity)
+
     # 36 像素导航行，底部间距 2，上下各留 6 和 4 像素。卡片里的标签高 40。
-    expected = [(h, shade(window, .10)), (h, shade(mix(base, "surface"), .10)),
-                (h, shade(window, .15)), (h, mix(window, "selected") if tinted else shade(window, .30)),
+    # 内容区遵循控件高度，工具栏搜索框维持紧凑布局。
+    expected = [(h, shade(window, .10)), (34, shade(toolbar, .10)),
+                (h, shade(window, .15)), (h, checked_color(selected, .30)),
                 (h, shade(window, .30)),
-                (48, mix(window, "selected") if tinted else shade(window, .10)),
-                (row_height, mix(card, "selected")), (h, accent), (h, blend(accent, white, .10)),
+                (48, checked_color(selected, .10)),
+                (row_height, blend(card, accent, selected)), (h, accent), (h, blend(accent, white, .10)),
                 (h, blend(accent, (0, 0, 6), .20))]
     y = 0
     for height, color in expected:
@@ -297,24 +315,29 @@ def check(catalog, style, dark):
         y += 52
 
     # 未选悬停、选中悬停和选中按下。正文里的普通按钮仍保持原生交互色。
-    for toggle_opacity, nav_opacity, row_color, weight in (
-        (.15, .07, shade(card, .03), .12),
-        (.35, .13, mix(card, "selectedHover"), .38),
-        (.40, .19, blend(card, accent, .39), .46),
+    def hover_color(base, opacity):
+        if drawing == "tinted":
+            return blend(base, accent, mix["hover"] / 100)
+        return shade(base, mix["hover"] / 100 if variant else opacity)
+
+    for toggle, navigation, row in (
+        (hover_color(window, .15), hover_color(window, .07), hover_color(card, .03)),
+        (checked_color(selected_hover, .35), checked_color(selected_hover, .13), blend(card, accent, selected_hover)),
+        (checked_color(selected_press, .40), checked_color(selected_press, .19), blend(card, accent, selected_press)),
     ):
-        sample(48, y + h // 2, blend(window, accent, weight) if tinted else shade(window, toggle_opacity))
+        sample(48, y + h // 2, toggle)
         y += h
-        sample(48, y + 24, blend(window, accent, weight) if tinted else shade(window, nav_opacity))
+        sample(48, y + 24, navigation)
         y += 48
-        sample(48, y + row_height // 2, blend(card, accent, weight) if tinted else row_color)
+        sample(48, y + row_height // 2, row)
         y += row_height
 
     # 连体按钮和标签页不随柔和布局放大。标签页保留下划线和中性内容区。
     sample(48, y + 17, shade(window, .10))
     y += 34
-    tab_bar = mix(base, "surface") if tinted else window
+    tab_bar = toolbar if variant else window
     sample(240, y + 18, tab_bar)
-    sample(14, y + 18, mix(tab_bar, "selected") if tinted else window)
+    sample(14, y + 18, tab(tab_bar))
     sample(14, y + 36, accent)
     sample(14, y + 60, view)
     y += 79
@@ -330,7 +353,7 @@ def check(catalog, style, dark):
             sample(x + 2, center, window)
             sample(x + 7, center, shade(window, opacity))
         y += row.get_height()
-    sample(48, y + 23, mix(bar, "surface"))
+    sample(48, y + 23, surface(bar, "bar"))
     y += 47
     if not gtk4:
         sample(48, y + 17, window)
@@ -348,20 +371,21 @@ def check(catalog, style, dark):
     for y in (0, 83):
         sample(204, y + 20, view)
         sample(204, y + 60, view)
-        sample(14, y + 60, mix(view, "selected") if tinted else view)
+        sample(14, y + 60, tab(view))
         for offset in range(76, 80):
             sample(14, y + offset, accent)
         sample(14, y + 80, view)
 
-    primary = mix((46, 46, 50) if dark else (235, 235, 237), "surface")
-    secondary = mix((40, 40, 44) if dark else (243, 243, 245), "surface")
+    primary = surface((46, 46, 50) if dark else (235, 235, 237), "sidebar")
+    secondary = surface((40, 40, 44) if dark else (243, 243, 245), "sidebar")
     inactive = (40, 40, 44) if dark else (242, 242, 244)
     inactive_secondary = (37, 37, 41) if dark else (246, 246, 250)
     y = 166
     # 平坦顶底栏与三种导航控件均透出主侧栏，边线也不能被中断。
     sections = [(primary, 255)] * 5
-    sections += [(secondary, 255), (view, 255), (mix(bar, "surface"), None),
+    sections += [(secondary, 255), (view, 255), (surface(bar, "bar"), None),
                  (secondary, 255), (primary, 0), (inactive_secondary, 255), (inactive, 255)]
+    sections += [(surface(view, "browse"), None), (view, None)]
     for fill, edge in sections:
         sample(204, y + 23, fill)
         if edge is not None:
