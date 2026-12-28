@@ -40,6 +40,8 @@ GTK_THEME=themebridge-gtk-dark python3 scripts/preview.py
 
 内置主题和自绘控件可以自行决定外观。GIMP 可在首选项中选择 System 主题来使用系统样式。用 GTK_THEME 测试时，先完全退出该应用，避免命令被已运行的实例接收。
 
+当 GIMP 的 System 主题选用浅色、桌面却使用深色时，应用会把图层名设成纯黑。通过主题桥应用的三个 Adwaita 变体会在这种情况下提亮 GTK 3 树表和选区，画布与图像保留原色。个人主题修改了视图底色、文字、强调色或选中文字混色时，优先使用个人设置。若其他自绘控件仍难以辨认，可先将应用内的明暗设置调至与桌面一致。
+
 ## 移除独立主题
 
 若在桌面设置中选用了这两个独立主题，先切换回原主题，并撤销手动添加的 CSS 导入。再将 `~/.local/share/themes/` 下的 `themebridge-gtk` 和 `themebridge-gtk-dark` 移到备份目录，重新打开应用。管理器部署的 `ThemeBridge-*` 主题请通过[恢复流程](../../README.md#应用和恢复)处理。
