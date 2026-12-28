@@ -43,4 +43,4 @@ PY
 
 检查成功时退出码为 0。字段错误时退出码为 1，标准错误会指出路径，例如 `variants.water.controls.button.background.light`。请按[字段说明](theme-format.md#根据错误字段修改配置)修正。旧格式请按[升级步骤](theme-format.md#从版本-1-升级)另存副本。检查工具不核对个人主题库中的重名冲突，也不检测本机引擎是否已更新。
 
-要核对实际控件，可用 [`--buttons` 测试](../tools/visual/button-cases.md)分别改动浅色和深色字段，检查六个框架中的预览、隔离应用与恢复。对照报告的判读方法见[单字段影响检查](../tools/visual/impact.md)。
+要核对实际控件，可用 [`--buttons` 测试](../tools/visual/button-cases.md)分别改动浅色和深色字段，检查各框架中的预览、隔离应用与恢复。对照报告的判读方法见[单字段影响检查](../tools/visual/impact.md)。
