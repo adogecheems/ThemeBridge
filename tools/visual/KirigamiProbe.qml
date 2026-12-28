@@ -25,6 +25,10 @@ ApplicationWindow {
     }
 
     readonly property QtObject platformTheme: root.K.Theme.themeBridge ?? null
+    // KF6 的小间距以 4 为起点，按内容区行高调整后仍须在 1 和大间距之间。
+    readonly property int rowAdjustment: Math.trunc((ThemeBridge.controlHeight - ThemeBridge.compactHeight) / 2)
+    readonly property int expectedPadding: K.Units.largeSpacing
+        + Math.max(1, Math.min(K.Units.largeSpacing, 4 + rowAdjustment))
     readonly property bool platformLoaded: root instanceof Style.ApplicationWindow
         && !!platformTheme && K.Units.themeBridgeUnits === true
         && platformTheme.styleId === ThemeBridge.styleId
@@ -37,7 +41,7 @@ ApplicationWindow {
         && color === ThemeBridge.window && header.K.Theme.backgroundColor === ThemeBridge.bar
         && platformCard.background.color === ThemeBridge.card
         && platformCard.background.radius === ThemeBridge.cardRadius
-        && platformCard.padding === 12 + Math.trunc((ThemeBridge.controlHeight - ThemeBridge.compactHeight) / 2)
+        && platformCard.padding === expectedPadding
 
     readonly property var platform: ({
         loaded: platformLoaded, cardWidth: platformCard.visible ? platformCard.width : 0,

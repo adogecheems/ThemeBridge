@@ -107,7 +107,7 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 
 `kirigami` 和 `quick` 分别启动 Qt 6 进程，使用相同的交互顺序与画布。Kirigami 进程另加载 [KirigamiProbe.qml](KirigamiProbe.qml)，由平台主题提供窗口底色，用 `Kirigami.AbstractCard` 承载选中行。检查卡片是否铺满 224 像素宽的选区，并在同变体下对照纯色和尺寸。卡片自带的细边和阴影需结合原图复核。分栏和搜索框不显示卡片，仍检查同一窗口中的平台主题和尺寸。
 
-普通 Quick 样式加载后还要核对 Kirigami 平台插件的配色、尺寸、当前变体及回退原因。报告的 `probes` 中每个 Kirigami 场景单独记录窗口、标题栏和卡片颜色，以及卡片圆角和按表单规则计算的单侧内边距。标准和染色的圆角与内边距都是 12，柔和分别为 14 和 15。高对比度应沿用标准尺寸。另用 [表单检查](../../engines/themebridge-qt/kirigami/check.py) 的 `--formcard` 选项检查 Kirigami Addons 实际表单行，并保留 KDE Connect 实窗对照。
+普通 Quick 样式加载后还要核对 Kirigami 平台插件的配色、尺寸、当前变体及回退原因。报告的 `probes` 中每个 Kirigami 场景单独记录窗口、标题栏和卡片颜色，以及卡片圆角和按表单规则计算的单侧内边距。标准和染色的圆角与内边距都是 12，柔和分别为 14 和 15。高对比度应沿用标准尺寸。个人主题改变内容行高时，平台用行高差的一半调整小间距，最小为 1，最大为大间距。另用 [表单检查](../../engines/themebridge-qt/kirigami/check.py) 的 `--formcard` 选项检查 Kirigami Addons 实际表单行，并保留 KDE Connect 实窗对照。
 
 ### 后续联测
 
