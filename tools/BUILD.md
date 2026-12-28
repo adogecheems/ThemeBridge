@@ -77,6 +77,25 @@ build/package/usr/bin/themebridge styles
 
 构建完成后，可用 `python3 -m unittest discover -s tests -p test_build.py -v` 在临时目录中测试缺少风格文件、GTK 参数不匹配等情况。
 
+### GNOME Wayland 重新登录
+
+在可注销的虚拟机中使用两个临时账号，分别验证全新环境和已有 Qt 配置。第二个账号在首次登录前准备 `~/.config/environment.d/80-existing.conf`，设置已有的 `QT_PLUGIN_PATH`、`QML_IMPORT_PATH`、`QT_STYLE_OVERRIDE` 和 `QT_QUICK_CONTROLS_STYLE`。可用带空格的目录和两段插件路径，原样式分别选 `Fusion` 和 `Basic`。保留文件副本，记录初始 GTK 主题与四个变量。
+
+1. 在项目根目录运行 `./bin/themebridge apply --style soft --accent pink --scheme default`。注销并等待该账号的旧会话和 systemd 用户管理器退出，再从 GDM 登录同一账号。用 `loginctl list-sessions` 和 `loginctl show-session <会话编号> -p Type` 核对会话编号已变，类型为 `wayland`。
+2. 从桌面新开的终端进入项目根目录，运行下列命令。保留登录时继承的环境，直接启动样例。`status` 和预览会自行设置插件路径，无法单独证明登录继承。
+
+   ```sh
+   printenv QT_PLUGIN_PATH QML_IMPORT_PATH QT_STYLE_OVERRIDE QT_QUICK_CONTROLS_STYLE
+   systemctl --user list-units '*themebridge*'
+   build/bundle/samples/qt5 --diagnose
+   build/bundle/samples/qt6 --diagnose
+   QT_FORCE_STDERR_LOGGING=1 qml6 themebridge/samples/Diagnose.qml
+   ```
+
+3. 确认 `build/bundle/qt/` 下的 `qt6`、`qt5` 依次排在插件路径开头，`qml` 排在 QML 导入路径开头，原路径按原顺序各保留一次。两个样式变量均为 `ThemeBridgeQt`。三个样例的 `styleId` 均为 `soft`，回退原因均为空，Quick 还应报告 `loaded=true`。
+4. 保持登录时自动启动的同步进程，在 GNOME 设置中先改为青色，再改为深色。每步核对 `gsettings get org.gnome.desktop.interface gtk-theme` 和 `~/.local/share/themes/` 中唯一受管链接，依次为 `ThemeBridge-soft-teal`、`ThemeBridge-soft-teal-dark`。再次运行三个样例。
+5. 运行 `./bin/themebridge restore`，注销并重新登录。核对原 GTK 主题、四个变量和原配置文件均已恢复，手动选择的青色和深色保留。确认没有 ThemeBridge 同步进程、受管链接、登录配置和自启动项。
+
 ### 已应用变体与预览草稿
 
 在图形会话中运行 `python3 tools/check-transitions.py`，或使用 `GDK_BACKEND=x11 xvfb-run -a python3 tools/check-transitions.py`。脚本使用独立用户目录和 GSettings 键文件，重复从标准切到柔和、染色、标准、海港晨潮、标准。每次对照管理器、命令行、引擎加载结果与首次应用前的设置。随后在另一个进程中应用个人主题，复测取消确认、清缓存、外部改色、切换明暗、保留草稿与恢复。
