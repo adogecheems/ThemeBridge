@@ -25,17 +25,22 @@ class GtkAdapterTests(unittest.TestCase):
         self.style = register(self.catalog, read_theme(ROOT / "examples/harbor.tbtheme"))
 
     def deployment(self, style):
-        return gtk.deployment(self.bundle, self.runtime, self.catalog, self.builtins, style)
+        name = self.catalog.theme_name("teal", True, style)
+        return gtk.deployment(self.bundle, self.runtime, self.catalog, self.builtins, style, name)
 
     def test_private_resources_and_public_names_are_separate(self):
         standard = self.deployment("standard")
         self.assertFalse(standard.colors)
+        self.assertEqual(standard.themes, ("ThemeBridge-standard-teal-dark",))
         self.assertIn("ThemeBridge-standard-blue/gtk-4.0/accent-widgets.css", standard.block)
         personal = self.deployment(self.style)
         self.assertEqual(len(set(personal.colors)), 18)
         self.assertIn(self.runtime.as_uri(), personal.block)
         self.assertNotIn(self.bundle.as_uri(), personal.block)
-        self.assertTrue(all(gtk.valid_name(name) for name in personal.themes))
+        self.assertEqual(personal.themes, (self.catalog.theme_name("teal", True, self.style),))
+        with self.assertRaisesRegex(RuntimeError, "变体"):
+            gtk.deployment(self.bundle, self.runtime, self.catalog, self.builtins,
+                           self.style, standard.themes[0])
         self.assertEqual(list(self.data.iterdir()), [])
 
     def test_handoff_and_restore_plan_always_checks_unchanged_links(self):
@@ -96,10 +101,14 @@ class GtkAdapterTests(unittest.TestCase):
         self.assertIsNone(gtk.refresh(state, current | {"gtk-theme": "Adwaita"}, self.catalog, "soft"))
         pending = gtk.refresh(state, current, self.catalog, "soft")
         for item in gtk.targets("refresh"):
-            entry = item.paths(self.data, name)[0]
-            entry.parent.mkdir(parents=True, exist_ok=True)
-            entry.write_text("/* loaded */")
-        self.assertEqual(pending.updated(state, self.data, self.runtime, self.catalog, Path.read_text), state)
+            for entry in item.paths(self.data, name):
+                entry.parent.mkdir(parents=True, exist_ok=True)
+                entry.write_text("/* loaded */")
+        gtk.check_entry(self.data, name)
+        self.assertEqual(pending.updated(state, self.runtime, self.catalog, Path.read_text), state)
+        changed = gtk.refresh(state, current | {"accent-color": "red"}, self.catalog, "soft")
+        self.assertEqual(changed.updated(state, self.runtime, self.catalog, Path.read_text)["themes"],
+                         ["ThemeBridge-soft-red-dark"])
         (self.data / "themes" / name / "gtk-4.0/gtk.css").write_text("")
         with self.assertRaisesRegex(RuntimeError, "主题文件不完整"):
-            pending.updated(state, self.data, self.runtime, self.catalog, Path.read_text)
+            gtk.check_entry(self.data, name)

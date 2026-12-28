@@ -28,6 +28,19 @@ def run():
     # GTK 启动前已经有个人相对导入和旧主题。应用时只暂停旧主题，恢复时重新生效。
     store = DesktopIntegration(desktop)
     assert store.css.is_relative_to(Path.home()) and store.data.is_relative_to(Path.home())
+
+    def check_entry():
+        links = list((store.data / "themes").glob("ThemeBridge-*"))
+        if not store.integrated:
+            assert not links
+            return
+        name = desktop.current()["gtk-theme"]
+        assert store.state()["themes"] == [name]
+        assert links == [store.data / "themes" / name] and links[0].is_symlink()
+        if name.startswith("ThemeBridge-user-"):
+            assert links[0].readlink() == store.runtime / "themes" / name
+            assert len(list((store.runtime / "themes").glob("*/themebridge.json"))) == 18
+
     store.css.parent.mkdir(parents=True, exist_ok=True)
     legacy = store.data / "themes/adw-gtk3/gtk-4.0/accent-widgets.css"
     legacy.parent.mkdir(parents=True)
@@ -225,6 +238,7 @@ def run():
     wait_for(lambda: win.get_visible_dialog() is None)
     assert initial == desktop.explicit() and not win.store.integrated
     assert win.active.get_subtitle() == "未应用" and not win.theme_warning.get_revealed()
+    check_entry()
     check_imports(applied=False)
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
@@ -235,6 +249,7 @@ def run():
         wait_for(lambda: win.get_visible_dialog() is None and not win.busy)
         start.assert_not_called()
     assert win.store.integrated and win.style_id == first and desktop.current()["accent-color"] == "pink"
+    check_entry()
     check_imports(applied=True)
     assert not win.store.autostart.exists()
     assert not list((win.store.data / "applications").glob("*.desktop"))
@@ -359,6 +374,7 @@ def run():
     win.commit(True)
     wait_for(lambda: not win.busy)
     assert initial == desktop.explicit() and not win.store.integrated
+    check_entry()
     check_imports(applied=False)
     assert store.css.read_text() == original_css
     assert not list((win.store.data / "applications").glob("*.desktop"))
@@ -385,6 +401,7 @@ def run():
     assert win.style_id == "standard" and not store.integrated
     desktop.write(initial)
     store.apply("pink", style="enhanced", auto=False)
+    check_entry()
     record = store.state()
     del record["selection"]
     store.marker.write_text(json.dumps(record))
@@ -396,6 +413,7 @@ def run():
     win.reset.emit("clicked")
     assert win.style_id == "enhanced" and not win.dirty
     store.restore()
+    check_entry()
     desktop.write({"gtk-theme": "ThemeBridge-user-missing-one-pink"})
     wait_for(lambda: win.style_id == "standard")
     assert not win.dirty and desktop.current()["gtk-theme"] == "ThemeBridge-user-missing-one-pink"
@@ -406,8 +424,10 @@ def run():
     desktop.write({"gtk-theme": "ThemeBridge-user-paper-reading-pink"})
     wait_for(lambda: win.style_id == "user-paper-reading")
     assert library.name == "纸墨" and win.palette.get_visible() and not win.dirty
+    check_entry()
     snapshot()
     store.restore()
+    check_entry()
     desktop.write(initial)
     wait_for(lambda: win.style_id == "standard")
     win.close()

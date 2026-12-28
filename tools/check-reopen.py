@@ -40,7 +40,16 @@ def run():
     def height():
         return win.library.next.measure(Gtk.Orientation.VERTICAL, -1).minimum
 
+    def check_entry(name):
+        link = other.data / "themes" / name
+        assert list(link.parent.glob("ThemeBridge-*")) == [link]
+        state = other.state()
+        assert state["themes"] == [name] and state["last"]["gtk-theme"] == name
+        source = other.runtime if name.startswith("ThemeBridge-user-") else Path(state["bundle"])
+        assert link.readlink() == source / "themes" / name
+
     def check_import():
+        check_entry(other.desktop.current()["gtk-theme"])
         expected = Gtk.CssProvider()
         expected.load_from_path(str(other.css))
         assert app.user_css.to_string() == expected.to_string()
@@ -48,6 +57,7 @@ def run():
     wait(lambda: win.get_mapped() and not win._checking)
     normal = height()
     assert win.style_id == "standard" and not win.dirty
+    check_entry(theme_name("pink", False, "standard"))
     # 先让外部部署完成，在处理排队的 GSettings 通知之前重新激活。
     other.apply("teal", "prefer-dark", auto=False, style="soft")
     app.activate()
@@ -59,11 +69,17 @@ def run():
         app.activate()
         reload_css.assert_not_called()
 
-    # 外部先改主题名，稍后同步才会改用户样式。第二步没有新的设置通知。
+    # 外部选择另一个内置名称不会发布新变体。随后显式应用同名主题，可能没有新的设置通知。
+    previous = other.marker.read_bytes(), other.css.read_bytes()
     other.desktop.write({"gtk-theme": theme_name("teal", True, "enhanced")})
     wait(lambda: "ThemeBridge-teal-dark" in win.gnome.get_subtitle())
     assert win.style_id == "soft" and "Adwaita 柔和" in win.active.get_subtitle()
-    assert other.sync()
+    assert "GTK 同步已暂停" in win.active.get_subtitle()
+    assert not other.sync()
+    assert previous == (other.marker.read_bytes(), other.css.read_bytes())
+    check_entry(theme_name("teal", True, "soft"))
+    other.apply(auto=False, style="enhanced")
+    app.activate()
     wait(lambda: win.style_id == "enhanced" and height() == normal and not win._checking)
     check_import()
 
@@ -80,6 +96,7 @@ def run():
     app.activate()
     assert win.library.name == "海港" and win.style_id == personal
     assert "海港 晨潮" in win.active.get_subtitle() and win.fixed == "#006d70"
+    check_entry(theme_name("pink", False, personal))
     marker = other.marker.read_bytes()
     win.library.select("enhanced")
     win.confirm_apply()
@@ -94,6 +111,7 @@ def run():
     status = win.active.get_subtitle()
     assert "海港 晨潮" in status and "GTK 同步已暂停" in status
     assert other.marker.read_bytes() == marker
+    check_entry(theme_name("pink", False, personal))
     win.reload()
     assert win.style_id == personal and win.dark and win.fixed == "#087f81" and not win.dirty
     other.apply(style=personal, auto=False)
@@ -107,8 +125,9 @@ def run():
     wait(lambda: height() == normal and not win._checking)
     assert not other.css.exists() and not app.user_css.to_string()
     assert not win.store.integrated and not win.dirty
+    assert not list((other.data / "themes").glob("ThemeBridge-*"))
     win.close()
-    print("管理器重新激活、延迟同步、保留草稿与外部恢复通过")
+    print("管理器重新激活、外部换主题暂停同步、同名应用、保留草稿与恢复通过")
 
 
 if __name__ == "__main__":
