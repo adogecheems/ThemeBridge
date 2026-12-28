@@ -96,13 +96,29 @@ def run():
     wait(lambda: win.style_id == "enhanced" and height() == normal and not win._checking)
     check_import()
 
-    # 脏草稿保留，窗口本身、桌面状态和恢复操作仍要反映最新部署。
+    # 外部明确关闭跟随后，管理器只在用户再次应用时恢复默认跟随。
+    assert not other.autostart.exists() and not other.state()["auto"]
+    assert "GTK 主题不跟随系统配色" in win.active.get_subtitle()
+    other.desktop.write({"gtk-theme": "Other"})
+    wait(lambda: "当前使用其他 GTK 主题" in win.active.get_subtitle())
+    assert "暂停" not in win.active.get_subtitle()
+    win.commit(False)
+    wait(lambda: not win.busy and not win._checking)
+    assert other.autostart.is_file() and other.state()["auto"]
     win.library.select("standard")
     assert win.dirty
+    other.desktop.write({"accent-color": "green"})
+    assert other.sync(automatic=True)
+    wait(lambda: win.accent == "green" and "ThemeBridge-green-dark" in win.gnome.get_subtitle())
+    assert win.style_id == "standard" and win.dirty
+    check_entry(theme_name("green", True, "enhanced"))
+
+    # 保留未应用的变体，但配色和窗口样式要跟上最新部署。
     other.apply("pink", "prefer-light", auto=False, style="soft")
     app.activate()
     wait(lambda: height() == normal + 6 and "ThemeBridge-soft-pink" in win.gnome.get_subtitle())
-    assert win.dirty and (win.style_id, win.accent, win.dark) == ("standard", "teal", True)
+    assert win.dirty and (win.style_id, win.accent, win.dark) == ("standard", "pink", False)
+    assert win.library.thumbnails.key == ("pink", False)
     win.reload()
     assert not win.dirty and (win.style_id, win.accent, win.dark) == ("soft", "pink", False)
     other.apply(auto=True, style=personal)
@@ -112,9 +128,9 @@ def run():
     check_entry(theme_name("pink", False, personal))
     marker = other.marker.read_bytes()
     win.library.select("enhanced")
-    win.go_to(3)
-    assert "GTK 主题只跟随明暗模式" in win.active.get_subtitle()
-    assert "强调色" in win.auto.get_subtitle()
+    win.go_to(2)
+    assert "海港 晨潮" in win.active.get_subtitle() and "Adwaita 染色" in win.badge.get_label()
+    assert "GTK 主题" not in win.active.get_subtitle()
     win.confirm_apply()
     dialog = win.get_visible_dialog()
     assert dialog.get_close_response() == "cancel"
@@ -123,7 +139,7 @@ def run():
     other.desktop.write({"gtk-theme": "Other", "color-scheme": "prefer-dark"})
     assert not other.sync()
     app.activate()
-    assert win.style_id == "enhanced" and win.dirty and not win.dark
+    assert win.style_id == "enhanced" and win.dirty and win.dark
     status = win.active.get_subtitle()
     assert "上次应用　海港 晨潮" in status and "已暂停跟随系统配色" in status
     assert "染色" not in status

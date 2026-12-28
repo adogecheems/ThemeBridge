@@ -13,7 +13,7 @@ from . import APP_ID, __version__
 from .appearance import CARD_SCALE, card_radius, fixed_accent, picture
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
-                   AppliedTheme, Desktop, applied_theme, framework_report, gtk_follow_text, import_theme, is_imported,
+                   AppliedTheme, Desktop, applied_theme, framework_report, import_theme, is_imported,
                    read_themes, reload_themes, supports_imports)
 from .visual import suggested_color
 from .engines import ACTIONS, INSTALLED, REGISTRY, STATUS
@@ -41,31 +41,20 @@ button.tb-choice:active .tb-scene { background: rgb(from var(--window-fg-color) 
 @media (prefers-contrast: more) {
   button.tb-choice .tb-check { background: var(--window-fg-color); color: var(--window-bg-color); }
 }
-.tb-hero { border-radius: 10px; }
-.tb-hero picture { box-shadow: 0 2px 6px rgba(0,0,0,.18); }
 .tb-heading {font-size: 1.08em; font-weight: 700;}
 .tb-nav > row {min-height: 40px; padding: 0 13px;}
 .tb-nav {margin: 6px 10px;}
-.tb-swatches flowboxchild {padding: 5px;}
-button.tb-tone {min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%; box-shadow: none;}
-button.tb-tone image {opacity: 0;}
-button.tb-tone:checked image {opacity: 1;}
-button.tb-tone:hover {filter: brightness(1.1);}
-button.tb-tone:focus-visible {outline: 2px solid var(--window-fg-color); outline-offset: 2px;}
-""" + "".join(f"""
-button.tb-{key} {{ background: {tone['fill']}; color: #fff; }}
-""" for key, tone in ACCENTS.items())
+"""
 
 
 def preview_css():
     return "".join(f"""
-    .tb-hero .tb-preview-{key} {{ border-radius: {card_radius(key)}px; }}
     .tb-scene .tb-preview-{key} {{ border-radius: {round(card_radius(key) * CARD_SCALE)}px; }}
     """ for key in CATALOG.styles)
 
 
 def draft_css(style, fill):
-    # 原生模板只预览草稿强调色，主按钮和导航项的交互由 libadwaita 绘制。
+    # 原生模板使用当前配色，主按钮和导航项的交互由 libadwaita 绘制。
     profile = CATALOG.profiles[style]
     overrides = ""
     if drawing_style(profile) not in NATIVE_DRAWINGS:
@@ -85,7 +74,6 @@ def draft_css(style, fill):
           }}
         """
     return f"""
-        .tb-fixed-tone {{ background-color: {fill}; border-radius: 50%; }}
         @media (prefers-contrast: no-preference) {{
           window.tb-manager {{
             --accent-bg-color: {fill};
@@ -214,7 +202,7 @@ class Window(Adw.ApplicationWindow):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
                                transition_duration=140)
         body.set_content(self.stack)
-        for index, make_page in enumerate((self._themes, self._appearance, self._preview, self._integration)):
+        for index, make_page in enumerate((self._themes, self._preview, self._integration)):
             clamp = Adw.Clamp(maximum_size=610, tightening_threshold=500,
                               margin_top=18, margin_bottom=24, margin_start=19, margin_end=19)
             clamp.set_child(make_page())
@@ -246,7 +234,6 @@ class Window(Adw.ApplicationWindow):
 
     def _sidebar(self):
         self.tabs = (("view-grid-symbolic", "主题库"),
-                     ("applications-graphics-symbolic", "外观"),
                      ("view-dual-symbolic", "控件预览"),
                      ("preferences-system-symbolic", "桌面集成"))
         panel = Adw.ToolbarView()
@@ -278,7 +265,7 @@ class Window(Adw.ApplicationWindow):
         index = row.get_index()
         self.title_bar.set_label(self.tabs[index][1])
         self.import_button.set_visible(index == 0)
-        if index == 3:
+        if index == 2:
             self.update_files()
             self.update_status(recheck=True)
         self.stack.set_visible_child_name(str(index))
@@ -317,57 +304,6 @@ class Window(Adw.ApplicationWindow):
         button, _ = self.library.families[self.library.name]
         button.get_parent().child_focus(Gtk.DirectionType.TAB_FORWARD)
         self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，桌面外观未变", use_markup=False))
-
-    def _appearance(self):
-        page = column(22)
-        self.style_label = Gtk.Label(css_classes=["heading"], wrap=True, xalign=0,
-                                     wrap_mode=Pango.WrapMode.WORD_CHAR)
-        hero = column(12)
-        hero.append(self.style_label)
-        hero.append(self.library.hero)
-        page.append(hero)
-        mode = Adw.PreferencesGroup(title="明暗模式")
-        self.modes = Adw.ToggleGroup(homogeneous=True)
-        for key, name in SCHEMES.items():
-            self.modes.add(Adw.Toggle(name=key, label=name,
-                                      tooltip="由 GNOME 决定明暗模式" if key == "default" else None))
-        self.modes.connect("notify::active-name", self.changed)
-        mode.add(self.modes)
-        page.append(mode)
-        self.color_label = Gtk.Label(css_classes=["dim-label"])
-        group = Adw.PreferencesGroup(title="强调色", header_suffix=self.color_label)
-        self.palette = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                                   max_children_per_line=9, min_children_per_line=3,
-                                   css_classes=["tb-swatches"])
-        self.swatches = {}
-        first = None
-        for key, tone in ACCENTS.items():
-            button = Gtk.ToggleButton(tooltip_text=tone["label"], icon_name="object-select-symbolic",
-                                      css_classes=["tb-tone", "tb-" + key], halign=Gtk.Align.CENTER)
-            button.update_property([Gtk.AccessibleProperty.LABEL], [tone["label"]])
-            if first is None:
-                first = button
-            else:
-                button.set_group(first)
-            button.connect("toggled", self.changed)
-            self.swatches[key] = button
-            self.palette.append(Gtk.FlowBoxChild(child=button, focusable=False))
-        group.add(self.palette)
-        self.fixed_row = Adw.ActionRow(title="固定配色", subtitle="保留 GNOME 的强调色")
-        self.fixed_row.add_prefix(Gtk.Box(css_classes=["tb-fixed-tone"], width_request=28,
-                                          height_request=28, valign=Gtk.Align.CENTER))
-        # 切换整个卡片，避免隐藏唯一一行后空列表仍然投下阴影。
-        self.fixed_card = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        self.fixed_card.append(self.fixed_row)
-        group.add(self.fixed_card)
-        page.append(group)
-        following = Adw.PreferencesGroup()
-        self.auto = Adw.SwitchRow(title="跟随系统配色")
-        self.auto.set_visible("gtk" in INSTALLED)
-        self.auto.connect("notify::active", self.changed)
-        following.add(self.auto)
-        page.append(following)
-        return page
 
     def _preview(self):
         page = column(12)
@@ -429,10 +365,6 @@ class Window(Adw.ApplicationWindow):
         if not self.get_visible_dialog():
             RunningApps(self.get_application().get_dbus_connection()).present(self)
 
-    def _sync_preference(self):
-        # 迁移保留原有同步选择，只有从未配置过桌面集成时才默认开启。
-        return "gtk" in INSTALLED and (self.store.autostart.is_file() or not (self.store.integrated or self.store.legacy))
-
     def _read_applied(self, current):
         self._state_error = None
         if self.store.legacy or not self.store.integrated:
@@ -466,11 +398,8 @@ class Window(Adw.ApplicationWindow):
             self.library.rebuild(self.applied.preview_style)
         else:
             self.library.select(self.applied.preview_style)
-        self.swatches[current["accent-color"]].set_active(True)
-        self.modes.set_active_name(current["color-scheme"])
-        self.auto.set_active(self._sync_preference())
         self.loading = False
-        self.refresh()
+        self.refresh(current)
         self.update_status(recheck=recheck, current=current)
 
     def external_change(self, *, activated=False):
@@ -482,7 +411,11 @@ class Window(Adw.ApplicationWindow):
         if not self.dirty:
             self.reload(recheck=recheck, refresh_imports=activated or recheck)
         else:
-            self.update_status(recheck=recheck)
+            # 只保留未应用的变体，预览配色始终取自当前桌面。
+            current = self.store.desktop.current()
+            self.applied = self._read_applied(current)
+            self.refresh(current)
+            self.update_status(recheck=recheck, current=current)
         return GLib.SOURCE_REMOVE
 
     def update_status(self, *, recheck=False, current=None):
@@ -517,7 +450,7 @@ class Window(Adw.ApplicationWindow):
             status = f"{label}　{applied.name}" if applied.style else applied.name
             if not applied.gtk_enabled:
                 status += "，仅应用于 Qt"
-            elif follow := applied.gtk_status(self.store.autostart.is_file(), high_contrast):
+            elif follow := applied.gtk_status(self.store.autostart.is_file(), high_contrast, only_issues=True):
                 status += "\n" + follow
             if applied.multiple_entries:
                 status += "\n旧版 GTK 入口待迁移，请运行 themebridge migrate"
@@ -535,30 +468,21 @@ class Window(Adw.ApplicationWindow):
         if not self.loading:
             self.refresh()
 
-    def refresh(self):
-        active = next((key for key, button in self.swatches.items() if button.get_active()), None)
-        if not active:
-            return
-        self.accent = active
+    def refresh(self, current=None):
+        if current is None:
+            current = self.store.desktop.current()
         self.style_id = self.library.style_id
-        title = f"{self.library.name} {CATALOG.families[self.library.name][self.style_id]}"
-        self.style_label.set_label(title)
-        self.scheme = self.modes.get_active_name()
+        self.accent = current["accent-color"]
+        self.scheme = current["color-scheme"]
         self.dark = self.scheme == "prefer-dark"
         self.fixed = fixed_accent(self.style_id, self.dark)
-        self.palette.set_visible(not self.fixed)
-        self.fixed_card.set_visible(bool(self.fixed))
-        self.auto.set_subtitle("应用后，GTK " + gtk_follow_text(self.auto.get_active(), self.fixed))
         label = "固定配色" if self.fixed else ACCENTS[self.accent]["label"]
         self.library.update_preview(self.accent, SCHEMES[self.scheme], self.dark, label)
         fill = self.fixed or ACCENTS[self.accent]["fill"]
         self.css.load_from_string(CSS + preview_css() + draft_css(self.style_id, fill))
-        self.color_label.set_label(self.fixed or label)
+        title = CATALOG.styles[self.style_id]["name"]
         self.badge.set_label(f'{title}，{label}，{SCHEMES[self.scheme]}')
-        current = self.store.desktop.current()
-        self.dirty = (self.accent != current["accent-color"] or self.scheme != current["color-scheme"]
-                      or self.style_id != self.applied.preview_style
-                      or self.auto.get_active() != self._sync_preference())
+        self.dirty = self.style_id != self.applied.preview_style
         self.reset.set_visible(self.dirty)
         self.update_files()
 
@@ -702,19 +626,15 @@ class Window(Adw.ApplicationWindow):
         except (OSError, RuntimeError, ValueError) as exc:
             self.error(str(exc))
             return
-        sync = "GTK 主题" + gtk_follow_text(self.auto.get_active(), self.fixed)
+        desc = CATALOG.styles[self.style_id]["name"]
         if "gtk" not in INSTALLED:
-            sync = "仅使用 Qt 适配器"
+            desc += "\n仅应用于 Qt"
         elif "qt" not in INSTALLED:
-            sync += "\n仅使用 GTK 适配器"
-        desc = f"{self.badge.get_label()}\n{sync}"
-        if self.applied.multiple_entries:
+            desc += "\n仅应用于 GTK"
+        if self.applied.multiple_entries and "gtk" in INSTALLED:
             desc += "\n仅保留所选配色的 GTK 入口，原恢复记录不变。"
-        if self.fixed:
-            desc += "\n保留 GNOME 的强调色"
         if relogin:
-            self.confirm("为当前用户应用主题？", f"{desc}\n\n将更新 GNOME 外观和所选主题。\n"
-                         "请重新登录，让新设置生效。", "应用", False)
+            self.confirm("为当前用户应用主题？", f"{desc}\n\n请重新登录，让新设置生效。", "应用", False)
         else:
             self.confirm("切换主题？", f"{desc}\n\n若应用仍显示旧外观，\n请完全退出后再打开。", "应用", False)
 
@@ -735,7 +655,7 @@ class Window(Adw.ApplicationWindow):
             self.apply_button.set_tooltip_text("正在恢复主题" if restore else "正在应用主题")
         self.apply_button.set_label("稍候" if busy else "应用")
         for widget in (self.apply_button, self.import_button, self.reset, self.restore_button,
-                       self.library.collection, self.library.variants, self.modes, self.palette, self.auto):
+                       self.library.collection, self.library.variants):
             widget.set_sensitive(not busy)
         if not busy:
             # 禁用按钮会清空焦点。用户已移动焦点时保持新位置。
@@ -747,8 +667,8 @@ class Window(Adw.ApplicationWindow):
         if self.busy:
             return
         store = self.store
-        # 在主线程取出确认时的草稿。完整的主题包校验由 apply 在部署锁内执行一次。
-        draft = (None if self.fixed else self.accent, self.scheme, self.auto.get_active(), self.style_id)
+        # 只提交变体。部署时在锁内读取系统配色，避免覆盖确认期间的更改。
+        style = self.style_id
         self._set_busy(True, restore)
 
         def run():
@@ -757,7 +677,7 @@ class Window(Adw.ApplicationWindow):
                 if restore:
                     store.restore()
                 else:
-                    store.apply(*draft)
+                    store.apply(style=style)
             except Exception as exc:
                 GLib.idle_add(self._commit_failed, str(exc))
                 return
