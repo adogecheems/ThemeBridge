@@ -1337,24 +1337,56 @@ else:
         self.assertTrue(self.app.restore())
         self.assertIn("#142536", theme.read_text())
 
+    def select_during_removal(self, choice):
+        change_link = self.integration.change_link
+
+        def switch(path, source, target, rollback):
+            change_link(path, source, target, rollback)
+            if path.name == choice and target is None:
+                self.desktop.write({"gtk-theme": choice})
+
+        return patch.object(self.integration, "change_link", switch)
+
     def test_migrate_v1_restores_links_if_user_switches_during_cleanup(self):
         self.app.apply(style="standard")
         self.create_multi_entry()
         settings, files = self.snapshot()
-        change_link = self.integration.change_link
         choice = self.core.theme_name("pink", True, "soft")
-
-        def switch(path, source, target, rollback):
-            change_link(path, source, target, rollback)
-            if path.name == choice:
-                self.desktop.write({"gtk-theme": choice})
-
-        with patch.object(self.integration, "change_link", switch):
+        with self.select_during_removal(choice):
             with self.assertRaisesRegex(RuntimeError, "GTK 主题已改变"):
                 self.app.migrate()
         self.assertEqual(self.snapshot(), (settings | {"gtk-theme": choice}, files))
         self.assertTrue(self.app.migrate())
         self.assert_single_entry()
+        self.assertTrue(self.app.restore())
+
+    def test_migrate_v1_sync_rechecks_choice_when_retiring_links(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                self.app.apply("green", "prefer-light", style="standard")
+                self.create_multi_entry()
+                if shared:
+                    (self.bundle / "gtk-shared").mkdir()
+                choice = self.core.theme_name("green", False, "soft")
+                with self.select_during_removal(choice):
+                    self.assertTrue(self.app.sync(automatic=shared))
+                self.assertEqual(self.desktop.current()["gtk-theme"], choice)
+                state = self.app.state()
+                self.assertEqual(state["themes"], [choice])
+                self.assertEqual(state["selection"], self.core.CATALOG.selection("soft"))
+                self.assertEqual(list(self.public.iterdir()), [self.public / choice])
+                self.integration.gtk_adapter.check_entry(self.app.data, choice, state)
+                self.assertTrue(self.app.restore())
+
+    def test_migrate_v1_apply_preserves_concurrent_choice_during_cleanup(self):
+        self.app.apply("green", "prefer-light", style="standard")
+        self.create_multi_entry()
+        settings, files = self.snapshot()
+        choice = self.core.theme_name("green", False, "soft")
+        with self.select_during_removal(choice):
+            with self.assertRaisesRegex(RuntimeError, "GTK 主题已改变"):
+                self.app.apply("pink", style="enhanced")
+        self.assertEqual(self.snapshot(), (settings | {"gtk-theme": choice}, files))
         self.assertTrue(self.app.restore())
 
     def test_migrate_v1_preserves_unlisted_link_and_external_choice(self):

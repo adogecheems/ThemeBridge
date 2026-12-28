@@ -387,7 +387,7 @@ class DesktopIntegration:
             raise RuntimeError("桌面恢复记录已改变，已停止操作")
         change_file(self.marker, previous, json.dumps(new, indent=2), rollback)
 
-    def deploy(self, old, new, changes, links, values, *, stage=None, current=None, migrating=None):
+    def deploy(self, old, new, changes, links, values, *, stage=None, current=None, expected_theme=None):
         """在同一把锁内切换资源、入口和设置。最后才原子发布已应用的选择。"""
         with tempfile.TemporaryDirectory(dir=self.data, prefix=".themebridge-backup-") as tmp:
             backup = Path(tmp) / "previous"
@@ -426,15 +426,18 @@ class DesktopIntegration:
                 if new is not None:
                     if stage is not None:
                         check_resources(self.runtime, new["files"])
-                    if migrating is not None and self.desktop.current()["gtk-theme"] != migrating:
-                        raise RuntimeError("迁移期间 GTK 主题已改变，已撤回迁移，请重试")
+                    # 清理旧清单时用户仍可能改选刚撤下的入口。先回滚，再按最新选择同步。
+                    if current and not current(values):
+                        return False
+                    if expected_theme is not None and self.desktop.current()["gtk-theme"] != expected_theme:
+                        raise RuntimeError("切换期间 GTK 主题已改变，已撤回操作，请重试")
                     self._publish(None if legacy else old, new, rollback)
                 rollback.pop_all()
             if old and not legacy and (backup / "themes").is_dir():
                 theme_cache.put(backup, old.get("resources"))
             return True
 
-    def _configure(self, old, style, auto, values, *, extra_changes=(), migrating=None, entry=None):
+    def _configure(self, old, style, auto, values, *, extra_changes=(), expected_theme=None, entry=None):
         validate(BUNDLE, style)
         if auto and not os.access(self.executable, os.X_OK):
             raise RuntimeError(f"找不到可执行的同步程序 {self.executable}")
@@ -442,6 +445,8 @@ class DesktopIntegration:
         if entry is not None:
             # 早期同步可能只更新系统主题名。迁移不重写桌面偏好。
             last["gtk-theme"] = entry
+        elif old and len(old["themes"]) > 1:
+            expected_theme = last["gtk-theme"]
         gtk = gtk_adapter.deployment(BUNDLE, self.runtime, CATALOG, BUILTINS, style, last["gtk-theme"])
         data = dict(version=INTEGRATION_VERSION, config=str(self.config), root=str(ROOT), bundle=str(BUNDLE),
                     before=old["before"] if old else self.desktop.explicit(),
@@ -460,7 +465,7 @@ class DesktopIntegration:
             if old and old["style"] == style and old.get("resources") == theme_cache.stamp(key, old["files"]):
                 # 已在锁内核对当前文件。切换配色只需随桌面设置一起更新恢复记录。
                 data.update(files=old["files"], resources=old["resources"])
-                self.deploy(old, data, changes, links, values, migrating=migrating)
+                self.deploy(old, data, changes, links, values, expected_theme=expected_theme)
                 return
 
         self.data.mkdir(parents=True, exist_ok=True)
@@ -483,7 +488,7 @@ class DesktopIntegration:
                     data["files"] = manifest(stage)
                     data["resources"] = theme_cache.stamp(key, data["files"])
             try:
-                self.deploy(old, data, changes, links, values, stage=stage, migrating=migrating)
+                self.deploy(old, data, changes, links, values, stage=stage, expected_theme=expected_theme)
             except BaseException:
                 # 当前资源移回暂存区后，再判断能否丢弃或缓存，避免丢失操作中的修改。
                 try:
@@ -556,7 +561,7 @@ class DesktopIntegration:
             current = self.desktop.current()
             style, name = self._migration_entry(old, current)
             self._configure(old, style, old["auto"], {}, extra_changes=changes,
-                            migrating=current["gtk-theme"], entry=name)
+                            expected_theme=current["gtk-theme"], entry=name)
             return True
 
     def restore(self):
@@ -638,6 +643,8 @@ class DesktopIntegration:
             if not self._switch([change], links, values, rollback, new, current=current):
                 return None
             if new != old:
+                if not current(values):
+                    return None
                 self._publish(old, new, rollback)
             rollback.pop_all()
         return True
