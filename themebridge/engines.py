@@ -17,7 +17,8 @@ STATUS = {"ready": "文件就绪", "missing": "缺少文件", "absent": "未安�
 _COMMON = ("button.background", "button.radius", "button.hover", "button.pressed", "entry.focus",
            "row.selected", "slider.accent", "switch.accent", "search.translucent")
 _QUICK_FILES = tuple(f"{QT_QML}/{file}" for file in
-                     ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml"))
+                     ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml",
+                      "Frame.qml", "Card.qml"))
 _QUICK_EFFECTS = (*_COMMON, "switch.animation")
 _GTK_EFFECTS = (*_COMMON, "search.inset", "switch.animation")
 _GTK = ("generate", "deploy", "refresh", "diagnose")

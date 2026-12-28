@@ -28,7 +28,7 @@ class IntegrationTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import APP_ID, core, integration
         from themebridge.custom_gtk import OVERLAY_TEMPLATES
-        from themebridge.engines import GTK3_MODULE
+        from themebridge.engines import GTK3_MODULE, REGISTRY
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
@@ -49,8 +49,8 @@ class IntegrationTests(unittest.TestCase):
         self.enterContext(patch.object(integration, "ROOT", self.bundle))
         self.put(self.bundle / "tokens.json", json.dumps(core.TOKENS))
         shutil.copytree(core.ROOT / "builtins", self.bundle / "builtins")
-        for name in ("qmldir", "Theme/qmldir", "Button.qml"):
-            self.put(self.bundle / "qt/qml/ThemeBridgeQt" / name)
+        for path in REGISTRY["quick"].paths(self.bundle, ""):
+            self.put(path)
         self.put(self.bundle / GTK3_MODULE)
         self.put(self.bundle / "bin/themebridge")
         (self.bundle / "bin/themebridge").chmod(0o755)

@@ -86,6 +86,22 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(target.probe(self.bundle, "")["missing"], [quick.files[0]])
         self.assertEqual(target.probe(self.bundle, "")["actions"], [])
 
+    def test_missing_card_components_disable_both_previews(self):
+        from themebridge.engines import QT_QML
+        for path in REGISTRY["kirigami"].paths(self.bundle, ""):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test")
+        for name in ("Frame.qml", "Card.qml"):
+            missing = f"{QT_QML}/{name}"
+            (self.bundle / missing).unlink()
+            for key in ("quick", "kirigami"):
+                with self.subTest(file=name, framework=key):
+                    report = REGISTRY[key].probe(self.bundle, "")
+                    self.assertEqual(report["status"], "missing")
+                    self.assertEqual(report["missing"], [missing])
+                    self.assertNotIn("preview", report["actions"])
+            (self.bundle / missing).write_text("test")
+
     def test_kirigami_checks_both_qml_files_only_for_preview(self):
         target = REGISTRY["kirigami"]
         for path in target.paths(self.bundle, ""):
