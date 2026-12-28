@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from os.path import lexists
 from pathlib import Path
 
+SAMPLES = Path(__file__).resolve().parent / "samples"
 GTK3_MODULE = "gtk3/libthemebridge-gtk3.so"
 QT_STYLE = "ThemeBridgeQt"
 QT_QML = f"qt/qml/{QT_STYLE}"
@@ -43,6 +44,8 @@ class Framework:
     effects: tuple[str, ...] = ()
     fallback: str = ""
     optional: bool = False
+    # 第一个文件为入口，后续为复用的样例。与编译产物不同，它们随 Python 包分发。
+    qml_samples: tuple[str, ...] = ()
 
     def __post_init__(self):
         if not set(self.actions) <= ACTIONS.keys() or bool(self.preview) != ("preview" in self.actions):
@@ -63,7 +66,7 @@ class Framework:
     def probe(self, bundle, theme):
         """只判定本地文件，运行中的加载情况由适配器诊断。"""
         paths = self.paths(bundle, theme)
-        missing = [p for p in paths if not present(p)]
+        missing = [str(p.relative_to(bundle)) for p in paths if not present(p)]
         state = "ready"
         available = list(self.actions)
         if self.uninstalled(bundle):
@@ -72,12 +75,14 @@ class Framework:
         elif missing:
             state = "missing" if paths[0].parent.is_dir() else "absent"
             available = []
-        elif self.sample and not present(Path(bundle) / self.sample):
-            state = "missing"
-            missing.append(Path(bundle) / self.sample)
-            available.remove("preview")
-        return dict(name=self.name, engine=self.engine, status=state, actions=available,
-                    missing=[str(p.relative_to(bundle)) for p in missing])
+        else:
+            if self.sample and not present(Path(bundle) / self.sample):
+                missing.append(self.sample)
+            missing.extend(f"themebridge/samples/{name}" for name in self.qml_samples if not present(SAMPLES / name))
+            if missing:
+                state = "missing"
+                available.remove("preview")
+        return dict(name=self.name, engine=self.engine, status=state, actions=available, missing=missing)
 
 
 def present(path):
@@ -116,9 +121,11 @@ REGISTRY = registry(
     _widgets("qt5", "Qt 5 Widgets"),
     _widgets("qt6", "Qt 6 Widgets"),
     Framework("quick", "Qt Quick 6", "ThemeBridge Qt", "qt", (*_QT, "preview"),
-              _QUICK_FILES, "quick", effects=_QUICK_EFFECTS, fallback="保留 Quick 样式的默认效果"),
+              _QUICK_FILES, "quick", qml_samples=("Reading.qml",),
+              effects=_QUICK_EFFECTS, fallback="保留 Quick 样式的默认效果"),
     Framework("kirigami", "Qt 6 Kirigami", "ThemeBridge Qt", "qt", (*_QT, "preview"),
               (KIRIGAMI_PLUGIN, *_QUICK_FILES), "quick", optional=True,
+              qml_samples=("ReadingKirigami.qml", "Reading.qml"),
               effects=(*_QUICK_EFFECTS, "card.background", "card.radius", "card.spacing", "header.background"),
               fallback="沿用 Kirigami 的默认效果，保留应用自定外观"),
 )
