@@ -49,10 +49,22 @@ class SessionTest(unittest.TestCase):
     def check_entry(self, name, source):
         link = self.links / name
         self.assertEqual(list(self.links.glob("ThemeBridge-*")), [link])
-        self.assertEqual(link.readlink(), source / "themes" / name)
-        self.assertTrue((link / "gtk-3.0/gtk.css").is_file())
-        self.assertTrue((link / "gtk-4.0/gtk.css").is_file())
         state = json.loads(self.marker.read_text())
+        entries = self.integration / "gtk"
+        if source == self.integration:
+            self.assertFalse(entries.exists())
+            self.assertEqual(link.readlink(), source / "themes" / name)
+            self.assertTrue((link / "gtk-3.0/gtk.css").is_file())
+            self.assertTrue((link / "gtk-4.0/gtk.css").is_file())
+        else:
+            self.assertEqual(Path(state["bundle"]), source)
+            self.assertEqual(list(entries.iterdir()), [entries / name])
+            self.assertEqual(link.readlink(), entries / name)
+            for version in ("gtk-3.0", "gtk-4.0"):
+                for sheet in ("gtk.css", "gtk-dark.css"):
+                    path = source / "themes" / name / version / sheet
+                    self.assertTrue(path.is_file())
+                    self.assertEqual((link / version / sheet).read_text(), f'@import url("{path.as_uri()}");\n')
         self.assertEqual(state["themes"], [name])
         self.assertEqual(state["last"]["gtk-theme"], name)
 
@@ -68,7 +80,7 @@ class SessionTest(unittest.TestCase):
 
     def check_paths(self, cli, bundle, name):
         self.check_entry(name, bundle)
-        self.assertEqual({p.name for p in self.integration.iterdir()}, {".themebridge-integration.json"})
+        self.assertEqual({p.name for p in self.integration.iterdir()}, {self.marker.name, "gtk"})
         self.assertFalse(list(self.menu.glob("*.desktop")))
         environment = self.environment.read_text()
         for directory in ("qt5", "qt6", "qml"):
@@ -119,6 +131,7 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.marker.read_bytes(), before)
         self.command(CLI, "restore")
         self.assertFalse(list(self.links.glob("ThemeBridge-*")))
+        self.assertFalse((self.integration / "gtk").exists())
         self.assertIn("已应用　无", self.command(CLI, "status"))
         self.assertEqual(self.setting("get", "gtk-theme"), "'Other'")
 
@@ -147,6 +160,7 @@ class SessionTest(unittest.TestCase):
         self.assertFalse(profile.exists())
         self.command(CLI, "restore")
         self.assertFalse(list(self.links.glob("ThemeBridge-*")))
+        self.assertFalse((self.integration / "gtk").exists())
         self.assertEqual(self.setting("get", "gtk-theme"), "'Original'")
         self.assertEqual(self.setting("get", "accent-color"), "'teal'")
         self.assertEqual(json.loads(saved.with_suffix(".bak").read_text())["id"], "copy")
@@ -191,6 +205,7 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(snapshot(), original)
         self.command(cli, "restore")
         self.assertFalse(list(self.links.glob("ThemeBridge-*")))
+        self.assertFalse((self.integration / "gtk").exists())
         self.assertEqual(watcher.wait(timeout=5), 0)
         self.assertIn("没有需要恢复的桌面集成", self.command(cli, "restore"))
         self.assertEqual(self.setting("get", "gtk-theme"), initial)
@@ -243,6 +258,7 @@ Gio.Settings.sync()
             self.assertEqual((report["styleId"], report["drawingStyle"]), (key, drawing))
         self.command(cli, "restore")
         self.assertFalse(list(self.links.glob("ThemeBridge-*")))
+        self.assertFalse((self.integration / "gtk").exists())
         self.assertEqual(new.wait(timeout=5), 0)
         self.assertEqual(self.setting("get", "gtk-theme"), "'Original'")
         self.assertEqual(launcher.read_bytes(), original)

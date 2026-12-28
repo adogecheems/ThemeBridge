@@ -43,6 +43,35 @@ class GtkAdapterTests(unittest.TestCase):
                            self.style, standard.themes[0])
         self.assertEqual(list(self.data.iterdir()), [])
 
+    def test_delayed_imports_resolve_after_retracting_the_public_name(self):
+        bundle = self.data / "程序 包"
+        (bundle / "gtk-shared").mkdir(parents=True)
+        name = self.catalog.theme_name("green", True, "soft")
+        state = dict(bundle=str(bundle), themes=[name])
+        old = state.copy()
+        gtk.plan_entry(state)
+        gtk.prepare_entry(self.runtime, state)
+        path, original, entry = next(gtk.links(self.data, self.runtime, old, state))
+        self.assertEqual(original, bundle / "themes" / name)
+        self.assertEqual(entry, self.runtime / "gtk" / name)
+        for item in gtk.targets("refresh"):
+            for sheet in item.paths(bundle, name):
+                sheet.parent.mkdir(parents=True, exist_ok=True)
+                sheet.write_text("/* 已加载 */")
+        path.parent.mkdir()
+        path.symlink_to(entry)
+        gtk.check_entry(self.data, name, state)
+        files = [p.relative_to(entry) for p in entry.rglob("*.css")]
+        self.assertEqual(len(files), 4)
+        pending = {file: (path / file).read_text() for file in files}
+        with self.assertRaisesRegex(RuntimeError, "本地修改"):
+            (path / files[0]).write_text("/* 外部修改 */")
+            gtk.check_entry(self.data, name, state)
+        path.unlink()
+        for file, text in pending.items():
+            self.assertEqual(text, f'@import url("{(original / file).as_uri()}");\n')
+            self.assertTrue((original / file).is_file())
+
     def test_handoff_and_restore_plan_always_checks_unchanged_links(self):
         builtin = self.catalog.theme_name("teal", True, "enhanced")
         personal = self.catalog.theme_name("teal", False, self.style)

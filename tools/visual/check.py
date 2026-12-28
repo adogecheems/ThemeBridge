@@ -13,7 +13,7 @@ import sys
 
 import cairo
 
-from themebridge import core
+from themebridge import core, gtk_adapter
 from themebridge.custom_gtk import render_tokens
 from themebridge.engines import QT_STYLE
 from themebridge.preview import SAMPLES, write_preview_selection
@@ -96,6 +96,7 @@ def deployment(home, scene, accent, dark):
     subprocess.run([cli, "apply", "--no-sync", "--style", scene.style], check=True)
     try:
         if (not folder.is_symlink() or theme() != repr(folder.name)
+                or app.state()["themes"] != [folder.name]
                 or app.css.read_text() != app.css_block(scene.style)
                 or app.environment.read_text() != app.files(False)[app.environment]):
             raise ValueError(f"{folder.name} 的主题路径、样式导入或环境配置错误")
@@ -151,7 +152,8 @@ def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied,
         if applied:
             # 实际应用从用户 gtk.css 导入统一入口。禁止探针再添加自己的 provider。
             env["TB_VISUAL_DEPLOYED"] = "1"
-            folder = folder.parent / core.theme_name("blue", False, case.style)
+            overlay = gtk_adapter.overlay_path(core.BUNDLE, home / "data/themebridge", core.CATALOG, case.style)
+            folder = overlay.parent.parent
         if (folder / "gtk-4.0/tokens.css").read_text() != render_tokens(core.CATALOG.profiles[case.style]):
             raise ValueError(f"{folder.name} 的叠加参数与请求的变体不符")
         env["TB_VISUAL_OVERLAY"] = str(folder / "gtk-4.0/accent-widgets.css")
