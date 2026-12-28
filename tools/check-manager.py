@@ -344,8 +344,8 @@ def run():
                 assert win.framework_rows[key].get_subtitle() == "、".join(ACTIONS[a] for a in item["actions"])
             # 未安装可选扩展时保持折叠，损坏时只禁用相应预览并提示修复。
             with patch("themebridge.gui.framework_report", return_value=report):
-                original = report["kirigami"]
-                report["kirigami"] = dict(original, status="absent", actions=[])
+                kirigami = report["kirigami"]
+                report["kirigami"] = dict(kirigami, status="absent", actions=[])
                 win.refresh()
                 assert not details.get_expanded() and not win.file_issues
                 assert win.files["kirigami"].get_label() == "未安装"
@@ -357,7 +357,7 @@ def run():
                 assert details.get_expanded() and win.file_issues == {"kirigami": "缺少文件"}
                 assert not win.preview_rows["kirigami"].get_sensitive()
                 assert win.preview_rows["quick"].get_sensitive()
-                report["kirigami"] = original
+                report["kirigami"] = kirigami
                 details.set_expanded(False)
                 win.refresh()
                 assert win.preview_rows["kirigami"].get_sensitive() == ("kirigami" in available)
