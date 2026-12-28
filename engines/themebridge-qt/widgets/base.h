@@ -9,11 +9,12 @@
 class ThemeBridgeBase : public QProxyStyle
 {
     ThemeBridgeTheme desktop;
+    bool syncPlatformPalette = false;
     std::optional<QFont> originalFont, appliedFont;
     QHash<QWidget *, QMetaObject::Connection> pageUpdates;
     QPointer<QWidget> pressedWidget;
     QPoint pressedPoint;
-    void polishSurface(QWidget *widget);
+    void polishSurface(QWidget *widget, bool showing = false);
     void restoreSurface(QWidget *widget);
 protected:
     QPointer<QFocusFrame> focusFrame;

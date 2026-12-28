@@ -73,7 +73,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         const bool hover = enabled && (b.state & State_MouseOver);
         const bool flat = b.features & QStyleOptionButton::Flat;
         const auto *button = qobject_cast<const QAbstractButton *>(w);
-        const bool toggle = c.tinted && button && (button->isCheckable() || ThemeBridgeExtension::pageStack(w));
+        const bool toggle = c.layered && button && (button->isCheckable() || ThemeBridgeExtension::pageStack(w));
         const bool compact = compactControl(w);
         const int radius = compact ? c.compactRadius : c.radius;
         QColor bg = b.palette.button().color(), fg = b.palette.buttonText().color();
@@ -227,9 +227,11 @@ class ThemeBridgeStyle final : public ComplexStyle
         p->save();
         if (!enabled)
             p->setOpacity(p->opacity() * 0.48);
-        const auto bg = filled ? (c.highContrast ? c.primary : c.accent) : hover ? c.hover : QColor(Qt::transparent);
+        const bool down = enabled && (o->state & State_Sunken);
+        const auto bg = filled ? (c.highContrast ? c.primary : c.accent)
+                              : down ? c.choicePressed : QColor(Qt::transparent);
         surface(p, r, radio ? size / 2.0 : size * 0.30, bg,
-                hover ? c.focus : c.border, filled ? 0 : 2);
+                hover ? c.choiceHover : c.choiceBorder, filled || (down && !c.highContrast) ? 0 : 2);
         if (filled) {
             p->setRenderHint(QPainter::Antialiasing);
             p->translate(r.topLeft());
@@ -390,7 +392,7 @@ class ThemeBridgeStyle final : public ComplexStyle
             p->restore();
             return;
         }
-        const QColor fill = selected ? (hover ? c.selectedHover : c.selected) : idle;
+        const QColor fill = selected || hover || down ? c.cells.fill(selected, hover, down) : idle;
         if (ThemeBridgeExtension::table(w)) {
             // Paint a continuous selection across columns. Clip the rounded
             // ends at the viewport too, even with hidden or reordered columns.
@@ -839,7 +841,7 @@ public:
             if (ThemeBridgeExtension::heading(w)) {
                 const bool hover = o->state & State_MouseOver;
                 const bool pressed = o->state & State_Sunken;
-                p->fillRect(r, c.view);
+                p->fillRect(r, c.browse);
                 if (hover || pressed)
                     surface(p, r.adjusted(1, 2, -1, -3), c.compactRadius - 2, pressed ? c.pressed : c.hover);
                 p->fillRect(r.left(), r.bottom(), r.width(), 1, c.border);
@@ -947,7 +949,8 @@ public:
                 const bool enabled = o->state & State_Enabled;
                 if (!ThemeBridgeExtension::flatBar(w)) p->fillRect(r, c.bar);
                 if (active && enabled)
-                    surface(p, r, c.compactRadius, c.nativeControls && !c.highContrast ? c.hover : c.selectionOverlay);
+                    surface(p, r, c.compactRadius, c.tinted ? c.rows.fill(false, true, o->state & State_Sunken)
+                                : c.nativeControls && !c.highContrast ? c.hover : c.selectionOverlay);
                 if (!menu->icon.isNull()) {
                     const int size = pixelMetric(PM_SmallIconSize, o, w);
                     menu->icon.paint(p, alignedRect(o->direction, Qt::AlignCenter, QSize(size, size), r),
@@ -988,7 +991,8 @@ public:
                 copy.palette.setColor(QPalette::Window, c.base);
                 copy.palette.setColor(QPalette::Button, c.base);
                 if (selected) {
-                    surface(p, r, c.compactRadius, c.nativeControls && !c.highContrast ? c.hover : c.selectionOverlay);
+                    surface(p, r, c.compactRadius, c.tinted ? c.rows.fill(false, true, o->state & State_Sunken)
+                                : c.nativeControls && !c.highContrast ? c.hover : c.selectionOverlay);
                     copy.state &= ~(State_Selected | State_Sunken);
                     copy.palette.setColor(QPalette::Window, Qt::transparent);
                     copy.palette.setColor(QPalette::Button, Qt::transparent);

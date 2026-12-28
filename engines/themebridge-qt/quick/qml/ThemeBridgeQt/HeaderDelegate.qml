@@ -15,7 +15,8 @@ T.HeaderViewDelegate {
                              implicitContentHeight + topPadding + bottomPadding)
     font.weight: orientation === Qt.Horizontal ? Font.DemiBold : Font.Normal
     highlighted: selected
-    palette.highlight: ThemeBridge.selected
+    palette.base: ThemeBridge.browse
+    palette.highlight: ThemeBridge.cells.fill(true, false, false)
     palette.highlightedText: ThemeBridge.controlSelectedText
 
     contentItem: Text {
