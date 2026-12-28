@@ -121,6 +121,62 @@ def move(source, target, rollback):
     source.rename(target)
 
 
+def exchange(left, right, rollback):
+    """同名个人变体原地更新。Linux 的目录交换不会让当前入口短暂悬空。"""
+    import ctypes
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise RuntimeError("当前系统不支持原子交换主题目录，已保留原主题")
+    at_fdcwd, rename_exchange = -100, 2
+
+    def swap():
+        if rename(at_fdcwd, os.fsencode(left), at_fdcwd, os.fsencode(right), rename_exchange):
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), left)
+
+    incoming = right.lstat()
+
+    def undo():
+        if os.path.samestat(incoming, left.lstat()):
+            swap()
+
+    rollback.callback(undo)
+    swap()
+
+
+def stage_themes(active, incoming, backup, rollback):
+    """先让新旧配色都可读。返回在旧链接移除后才能执行的回收操作。"""
+    if active.is_symlink() or incoming.is_symlink():
+        raise RuntimeError("个人资源目录是符号链接，已停止操作")
+    if not active.exists():
+        if incoming.exists():
+            move(incoming, active, rollback)
+        return None
+    backup.mkdir()
+    previous = backup / "themes"
+    if not incoming.exists():
+        return lambda: move(active, previous, rollback)
+
+    old = {path.name for path in active.iterdir()}
+    new = {path.name for path in incoming.iterdir()}
+    if old == new:
+        exchange(active, incoming, rollback)
+        move(incoming, previous, rollback)
+        return None
+    if not old.isdisjoint(new):
+        raise RuntimeError("个人变体资源目录存在冲突，已保留")
+    for name in sorted(new):
+        move(incoming / name, active / name, rollback)
+
+    def retire():
+        previous.mkdir()
+        rollback.callback(remove_empty, previous)
+        for name in sorted(old):
+            move(active / name, previous / name, rollback)
+
+    return retire
+
+
 def remove_empty(path):
     try:
         path.rmdir()
@@ -282,12 +338,28 @@ class DesktopIntegration:
                 raise RuntimeError(f"存在其他配置或本地改动，已保留 {path}")
             changes.append((path, current, desired.get(path)))
 
-        links = []
-        for path, source, target in gtk_adapter.links(self.data, self.runtime, old, new):
+        return changes, self._links(old, new)
+
+    def _links(self, old, new):
+        links = list(gtk_adapter.links(self.data, self.runtime, old, new))
+        for path, source, target in links:
             check_link(path, source)
-            if source != target:
-                links.append((path, source, target))
-        return changes, links
+        return links
+
+    def _switch(self, changes, links, values, rollback):
+        for path, source, target in links:
+            if target is not None:
+                change_link(path, source, target, rollback)
+                gtk_adapter.check_entry(self.data, path.name)
+        self._write_preferences(changes, values, rollback)
+        # 设置写入可能触发其他进程操作入口。复核新入口后再撤下旧链接。
+        for path, source, target in links:
+            if target is not None:
+                check_link(path, target)
+                gtk_adapter.check_entry(self.data, path.name)
+        for path, source, target in links:
+            if target is None:
+                change_link(path, source, target, rollback)
 
     def _write_preferences(self, changes, values, rollback):
         for path, before, after in changes:
@@ -324,20 +396,12 @@ class DesktopIntegration:
                 if not old or legacy:
                     self.runtime.mkdir(mode=0o700)
                     rollback.callback(remove_empty, self.runtime)
+                retire = None
                 if stage is not None:
-                    # 不移动现有记录。读者在整个切换期间始终能读取上一次选择。
-                    if old and not legacy and (self.runtime / "themes").exists():
-                        backup.mkdir()
-                        move(self.runtime / "themes", backup / "themes", rollback)
-                    if (stage / "themes").exists():
-                        move(stage / "themes", self.runtime / "themes", rollback)
-                for path, source, target in links:
-                    if target:
-                        change_link(path, source, target, rollback)
-                self._write_preferences(changes, values, rollback)
-                for path, source, target in links:
-                    if not target:
-                        change_link(path, source, target, rollback)
+                    retire = stage_themes(self.runtime / "themes", stage / "themes", backup, rollback)
+                self._switch(changes, links, values, rollback)
+                if retire:
+                    retire()
                 if new is None:
                     if self.state() != old:
                         raise RuntimeError("桌面恢复记录已改变，已停止操作")
@@ -346,6 +410,8 @@ class DesktopIntegration:
                     # 资源生成或设置写入期间也可能发生手改，清理前再核对一次。
                     check_resources(backup, old["files"], LEGACY_MARKER if legacy else MARKER)
                 if new is not None:
+                    if stage is not None:
+                        check_resources(self.runtime, new["files"])
                     self._publish(None if legacy else old, new, rollback)
                 rollback.pop_all()
             if old and not legacy and backup.exists():
@@ -355,10 +421,11 @@ class DesktopIntegration:
         validate(BUNDLE, style)
         if auto and not os.access(self.executable, os.X_OK):
             raise RuntimeError(f"找不到可执行的同步程序 {self.executable}")
-        gtk = gtk_adapter.deployment(BUNDLE, self.runtime, CATALOG, BUILTINS, style)
+        last = (old["last"] if old else {}) | values
+        gtk = gtk_adapter.deployment(BUNDLE, self.runtime, CATALOG, BUILTINS, style, last["gtk-theme"])
         data = dict(version=INTEGRATION_VERSION, config=str(self.config), root=str(ROOT), bundle=str(BUNDLE),
                     before=old["before"] if old else self.desktop.explicit(),
-                    last=(old["last"] if old else {}) | values, auto=auto,
+                    last=last, auto=auto,
                     css_existed=old["css_existed"] if old else False, block=gtk.block,
                     style=style, selection=CATALOG.selection(style), themes=list(gtk.themes))
         changes, links = self.plan(old, data)
@@ -470,16 +537,16 @@ class DesktopIntegration:
             pending = gtk_adapter.refresh(old, now, catalog, applied_style(old, now, catalog=catalog))
             if not pending:
                 return False
-            for path, source in pending.entries(self.data, self.runtime, Path(old["bundle"])):
-                check_link(path, source)
-            new = pending.updated(old, self.data, self.runtime, catalog, read)
+            new = pending.updated(old, self.runtime, catalog, read)
+            links = self._links(old, new)
             # 配色未变时也修复旧的独立引擎导入。
             change = self._css_change(old, new)
             values = {"gtk-theme": pending.target} if name != pending.target else {}
             if not values and new == old and change[1] == change[2]:
+                gtk_adapter.check_entry(self.data, name)
                 return False
             with ExitStack() as rollback:
-                self._write_preferences([change], values, rollback)
+                self._switch([change], links, values, rollback)
                 if new != old:
                     self._publish(old, new, rollback)
                 rollback.pop_all()

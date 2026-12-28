@@ -15,6 +15,7 @@ from unittest.mock import patch
 from themebridge import APP_ID
 from themebridge.catalog import load_catalog
 from themebridge.packages import LIMIT, load_themes, save_theme
+from themebridge.rules import ACCENTS
 from tools.stage_package import stage_package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,11 +177,17 @@ class ThemeIntegrationTest(unittest.TestCase):
         run(cli, "apply", "--style", "soft")
         integration = home / "data/themebridge"
         links = home / "data/themes"
-        self.assertEqual((links / "ThemeBridge-soft-pink").readlink(), bundle / "themes/ThemeBridge-soft-pink")
+        marker = integration / ".themebridge-integration.json"
+
+        def check_entry(name, source):
+            self.assertEqual(list(links.glob("ThemeBridge-*")), [links / name])
+            self.assertEqual((links / name).readlink(), source / "themes" / name)
+            self.assertEqual(json.loads(marker.read_text())["themes"], [name])
+
+        check_entry("ThemeBridge-soft-pink", bundle)
         self.assertEqual(launcher.read_bytes(), original)
         self.assertNotIn("user-adwaita-", run(cli, "styles"))
         self.assertFalse((home / "config/themebridge/themes").exists())
-        marker = integration / ".themebridge-integration.json"
         before = marker.read_bytes()
         watcher = self.enterContext(subprocess.Popen([cli, "watch"], cwd=home, env=env))
         self.addCleanup(watcher.terminate)
@@ -191,6 +198,7 @@ class ThemeIntegrationTest(unittest.TestCase):
         run(cli, "import", SAMPLE)
         self.assertIn(SECOND, run(cli, "styles"))
         self.assertEqual(marker.read_bytes(), before)
+        check_entry("ThemeBridge-soft-pink", bundle)
         self.assertEqual(setting("get", "gtk-theme"), "'ThemeBridge-soft-pink'")
         saved = home / "config/themebridge/themes/harbor.tbtheme"
         self.assertTrue(saved.is_file())
@@ -206,13 +214,13 @@ class ThemeIntegrationTest(unittest.TestCase):
             current = f"ThemeBridge-{style}-pink-dark"
             self.assertEqual(setting("get", "gtk-theme"), repr(current))
             self.assertEqual(setting("get", "accent-color"), "'pink'")
-            imported = {p.name for p in links.glob("ThemeBridge-user-*")}
-            self.assertEqual(len(imported), 18)
+            check_entry(current, integration)
             folder = links / current
             self.assertEqual({p.name for p in integration.iterdir()}, {marker.name, "themes"})
             generated = integration / "themes"
-            self.assertEqual(folder.readlink(), generated / current)
-            self.assertEqual({p.name for p in generated.iterdir()}, imported)
+            expected = {f"ThemeBridge-{style}-{accent}{suffix}"
+                        for accent in ACCENTS for suffix in ("", "-dark")}
+            self.assertEqual({p.name for p in generated.iterdir()}, expected)
             self.assertEqual(launcher.read_bytes(), original)
             self.assertEqual(json.loads((folder / "themebridge.json").read_text())["style"], style)
             self.assertIn("#10272e", (folder / "gtk-4.0/tokens.css").read_text())
@@ -224,13 +232,17 @@ class ThemeIntegrationTest(unittest.TestCase):
                 self.assertEqual(identities(), first_files)
         setting("set", "color-scheme", "prefer-light")
         deadline = time.monotonic() + 10
-        while setting("get", "gtk-theme") != f"'ThemeBridge-{SECOND}-pink'":
+        target = f"ThemeBridge-{SECOND}-pink"
+        while (setting("get", "gtk-theme") != repr(target)
+               or json.loads(marker.read_text())["themes"] != [target]):
             self.assertLess(time.monotonic(), deadline, "导入前启动的监听服务未跟随明暗设置")
             time.sleep(.1)
+        check_entry(target, integration)
         run(cli, "apply", "--style", "standard")
-        self.assertFalse(list(links.glob("ThemeBridge-user-*")))
+        check_entry("ThemeBridge-standard-pink", bundle)
         self.assertEqual({p.name for p in integration.iterdir()}, {marker.name})
         run(cli, "apply", "--style", FIRST)
+        check_entry(f"ThemeBridge-{FIRST}-pink", integration)
         self.assertEqual(identities(), first_files)
         run(cli, "restore")
         self.assertEqual(watcher.wait(timeout=10), 0)

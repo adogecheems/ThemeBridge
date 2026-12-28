@@ -63,6 +63,19 @@ def check(home):
         dialog.close()
         wait(ready)
 
+    def check_entry(target):
+        link = store.data / "themes" / target
+        assert list(link.parent.glob("ThemeBridge-*")) == [link]
+        state = store.state()
+        assert state["themes"] == [target] and state["last"]["gtk-theme"] == target
+        if target.startswith("ThemeBridge-user-"):
+            source = store.runtime
+            assert len(list((source / "themes").glob("*/themebridge.json"))) == 18
+        else:
+            source = core.BUNDLE
+        assert link.readlink() == source / "themes" / target
+        return state
+
     def inspect(style, accent="pink", dark=False):
         wait(ready)
         title = core.STYLES[style]["name"]
@@ -77,7 +90,7 @@ def check(home):
         target = core.theme_name(accent, dark, style)
         assert "GTK " + target in status.splitlines(), status
         assert store.desktop.current()["gtk-theme"] == target
-        state = store.state()
+        state = check_entry(target)
         assert state["before"] == initial and state["selection"] == core.CATALOG.selection(style)
         assert not win.theme_warning.get_revealed()
         provider = Gtk.CssProvider()
@@ -122,6 +135,7 @@ def check(home):
     win.library.select("soft")
     respond(False)
     assert win.dirty and store.marker.read_bytes() == before
+    check_entry(core.theme_name("pink", False, harbor))
     cache = home / "cache/themebridge"
     if cache.exists():
         shutil.rmtree(cache)
@@ -139,11 +153,12 @@ def check(home):
     app.activate()
     wait(ready)
     assert not store.integrated and store.state() is None
+    assert not list((store.data / "themes").glob("ThemeBridge-*"))
     assert store.desktop.explicit() == initial | {"accent-color": "green", "color-scheme": "prefer-dark"}
     assert saved.read_bytes() == original
     assert not win.dirty and win.style_id == "standard"
     win.close()
-    print("切换、取消、缓存复用与清理、重新激活、外部同步和恢复通过")
+    print("单入口切换、取消、缓存复用与清理、重新激活、外部同步和恢复通过")
 
 
 if __name__ == "__main__":

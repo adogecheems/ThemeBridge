@@ -29,6 +29,8 @@ class SessionTest(unittest.TestCase):
         for name in ("CONFIG", "DATA", "CACHE", "STATE"):
             self.env[f"XDG_{name}_HOME"] = str(self.home / name.lower())
         self.integration = self.home / "data/themebridge"
+        self.links = self.home / "data/themes"
+        self.marker = self.integration / ".themebridge-integration.json"
         self.menu = self.home / "data/applications"
         self.autostart = self.home / "config/autostart/themebridge-sync.desktop"
         self.environment = self.home / "config/environment.d/99-themebridge.conf"
@@ -44,17 +46,28 @@ class SessionTest(unittest.TestCase):
     def setting(self, op, key, *args):
         return self.command("gsettings", op, "org.gnome.desktop.interface", key, *args).strip()
 
-    def wait_for(self, name):
+    def check_entry(self, name, source):
+        link = self.links / name
+        self.assertEqual(list(self.links.glob("ThemeBridge-*")), [link])
+        self.assertEqual(link.readlink(), source / "themes" / name)
+        self.assertTrue((link / "gtk-3.0/gtk.css").is_file())
+        self.assertTrue((link / "gtk-4.0/gtk.css").is_file())
+        state = json.loads(self.marker.read_text())
+        self.assertEqual(state["themes"], [name])
+        self.assertEqual(state["last"]["gtk-theme"], name)
+
+    def wait_for(self, name, bundle):
+        # GSettings 通知可早于回收旧入口和发布新记录。
         for _ in range(60):
-            if self.setting("get", "gtk-theme") == repr(name):
+            if (self.setting("get", "gtk-theme") == repr(name)
+                    and json.loads(self.marker.read_text())["themes"] == [name]):
+                self.check_entry(name, bundle)
                 return
             time.sleep(0.06)
         self.fail(f"GTK 未切换到 {name}")
 
-    def check_paths(self, cli, bundle):
-        for name in ("ThemeBridge-standard-pink-dark", "ThemeBridge-pink-dark"):
-            link = self.home / "data/themes" / name
-            self.assertEqual(link.readlink(), bundle / "themes" / name)
+    def check_paths(self, cli, bundle, name):
+        self.check_entry(name, bundle)
         self.assertEqual({p.name for p in self.integration.iterdir()}, {".themebridge-integration.json"})
         self.assertFalse(list(self.menu.glob("*.desktop")))
         environment = self.environment.read_text()
@@ -83,8 +96,15 @@ class SessionTest(unittest.TestCase):
         self.setting("set", "accent-color", "green")
         self.command(CLI, "apply", "--style", "user-harbor-daybreak", "--no-sync")
         self.assertEqual(self.setting("get", "accent-color"), "'green'")
-        marker = self.integration / ".themebridge-integration.json"
-        before = marker.read_bytes()
+        current = "ThemeBridge-user-harbor-daybreak-green"
+        self.check_entry(current, self.integration)
+        before = self.marker.read_bytes()
+        # 内置变体名也可能由外部工具写入。未发布该入口时不能接管。
+        self.setting("set", "gtk-theme", "ThemeBridge-soft-green")
+        self.assertIn("未更改", self.command(CLI, "sync"))
+        self.assertEqual(self.setting("get", "gtk-theme"), "'ThemeBridge-soft-green'")
+        self.assertEqual(self.marker.read_bytes(), before)
+        self.check_entry(current, self.integration)
         self.setting("set", "gtk-theme", "Other")
         self.setting("set", "color-scheme", "prefer-dark")
         self.assertIn("未更改", self.command(CLI, "sync"))
@@ -96,8 +116,9 @@ class SessionTest(unittest.TestCase):
         status = self.command(CLI, "status")
         self.assertIn("高对比度", status)
         self.assertIn("已应用　海港 晨潮", status)
-        self.assertEqual(marker.read_bytes(), before)
+        self.assertEqual(self.marker.read_bytes(), before)
         self.command(CLI, "restore")
+        self.assertFalse(list(self.links.glob("ThemeBridge-*")))
         self.assertIn("已应用　无", self.command(CLI, "status"))
         self.assertEqual(self.setting("get", "gtk-theme"), "'Other'")
 
@@ -111,6 +132,7 @@ class SessionTest(unittest.TestCase):
                      "--scheme", "prefer-light")
         name = "ThemeBridge-user-copy-enhanced-pink"
         self.assertEqual(self.setting("get", "gtk-theme"), repr(name))
+        self.check_entry(name, self.integration)
         profile = self.integration / "themes" / name / "themebridge.json"
         self.assertEqual(json.loads(profile.read_text())["drawingStyle"], "tinted")
         # 主题文件暂时不可用时，后台同步不能擅自换成标准。
@@ -121,8 +143,10 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.setting("get", "gtk-theme"), repr(name))
         self.command(CLI, "apply")
         self.assertEqual(self.setting("get", "gtk-theme"), "'ThemeBridge-standard-teal'")
+        self.check_entry("ThemeBridge-standard-teal", BUNDLE)
         self.assertFalse(profile.exists())
         self.command(CLI, "restore")
+        self.assertFalse(list(self.links.glob("ThemeBridge-*")))
         self.assertEqual(self.setting("get", "gtk-theme"), "'Original'")
         self.assertEqual(self.setting("get", "accent-color"), "'teal'")
         self.assertEqual(json.loads(saved.with_suffix(".bak").read_text())["id"], "copy")
@@ -151,21 +175,22 @@ class SessionTest(unittest.TestCase):
         self.assertIn("Qt 5/6 Widgets　已加载“Adwaita 标准”", status)
         self.assertIn("桌面集成 已配置", status)
         self.assertNotIn("主题链接指向其他目录", status)
-        self.check_paths(cli, bundle)
+        self.check_paths(cli, bundle, "ThemeBridge-standard-pink-dark")
         self.assertEqual(snapshot(), original)
         styles = self.command(cli, "styles").splitlines()
         self.assertEqual(styles[0], "Adwaita")
         self.assertEqual([line.split("，")[0].split() for line in styles[1:4]],
                          [["standard", "标准"], ["soft", "柔和"], ["enhanced", "染色"]])
         self.assertNotIn("重新登录", self.command(cli, "apply", "--style", "soft"))
-        self.wait_for("ThemeBridge-soft-pink-dark")
-        watcher = self.watch(self.check_paths(cli, bundle))
+        self.wait_for("ThemeBridge-soft-pink-dark", bundle)
+        watcher = self.watch(self.check_paths(cli, bundle, "ThemeBridge-soft-pink-dark"))
         self.setting("set", "accent-color", "green")
-        self.wait_for("ThemeBridge-soft-green-dark")
+        self.wait_for("ThemeBridge-soft-green-dark", bundle)
         self.setting("set", "color-scheme", "prefer-light")
-        self.wait_for("ThemeBridge-soft-green")
+        self.wait_for("ThemeBridge-soft-green", bundle)
         self.assertEqual(snapshot(), original)
         self.command(cli, "restore")
+        self.assertFalse(list(self.links.glob("ThemeBridge-*")))
         self.assertEqual(watcher.wait(timeout=5), 0)
         self.assertIn("没有需要恢复的桌面集成", self.command(cli, "restore"))
         self.assertEqual(self.setting("get", "gtk-theme"), initial)
@@ -183,14 +208,14 @@ class SessionTest(unittest.TestCase):
         # 旧版默认的 GTK 名称不含变体前缀，换到发行包后仍要沿用染色。
         self.command(CLI, "apply", "--style", "enhanced", "--accent", "pink", "--scheme", "prefer-dark")
         self.assertEqual(self.setting("get", "gtk-theme"), "'ThemeBridge-pink-dark'")
-        old = self.watch(self.check_paths(CLI, BUNDLE))
+        old = self.watch(self.check_paths(CLI, BUNDLE, "ThemeBridge-pink-dark"))
         self.setting("set", "accent-color", "green")
-        self.wait_for("ThemeBridge-green-dark")
+        self.wait_for("ThemeBridge-green-dark", BUNDLE)
         # 暂停测试启动的旧进程，模拟新进程争用尚未释放的监听锁。
         old.send_signal(signal.SIGSTOP)
         try:
             self.assertIn("重新登录", self.command(cli, "apply"))
-            new = self.watch(self.check_paths(cli, bundle))
+            new = self.watch(self.check_paths(cli, bundle, "ThemeBridge-green-dark"))
             time.sleep(.4)
         finally:
             old.send_signal(signal.SIGCONT)
@@ -205,7 +230,7 @@ settings.set_string("color-scheme", "prefer-light")
 settings.apply()
 Gio.Settings.sync()
 """)
-        self.wait_for("ThemeBridge-teal")
+        self.wait_for("ThemeBridge-teal", bundle)
         self.assertIsNone(new.poll())
         css = (self.home / "config/gtk-4.0/gtk.css").read_text()
         self.assertIn((bundle / "themes/ThemeBridge-blue").as_uri(), css)
@@ -217,6 +242,7 @@ Gio.Settings.sync()
             report = json.loads(self.command(cli, "capabilities", *args, "--json"))
             self.assertEqual((report["styleId"], report["drawingStyle"]), (key, drawing))
         self.command(cli, "restore")
+        self.assertFalse(list(self.links.glob("ThemeBridge-*")))
         self.assertEqual(new.wait(timeout=5), 0)
         self.assertEqual(self.setting("get", "gtk-theme"), "'Original'")
         self.assertEqual(launcher.read_bytes(), original)

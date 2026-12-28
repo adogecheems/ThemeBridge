@@ -136,13 +136,15 @@ class Deployment:
     block: str
 
 
-def deployment(bundle, runtime, catalog, builtins, style):
+def deployment(bundle, runtime, catalog, builtins, style, current):
     """公开入口与私有配色分别规划。只为本次选择的个人变体生成资源。"""
     if not targets("deploy"):
         raise RuntimeError("GTK 适配器不支持桌面集成")
     colors = () if style in builtins.styles else tuple(product(ACCENTS, (False, True)))
-    themes = builtins.themes + tuple(catalog.theme_name(accent, dark, style) for accent, dark in colors)
-    return Deployment(themes, colors, overlay_block(overlay_path(bundle, runtime, catalog, style)))
+    entry = catalog.identify(current)
+    if not entry or entry[0] != style:
+        raise RuntimeError("GTK 入口与所选变体不匹配")
+    return Deployment((current,), colors, overlay_block(overlay_path(bundle, runtime, catalog, style)))
 
 
 def links(data, runtime, old, new):
@@ -155,29 +157,28 @@ def links(data, runtime, old, new):
         yield data / "themes" / theme, source, target
 
 
+def check_entry(data, name):
+    """沿实际的公开入口检查两个 GTK 版本的样式文件。"""
+    paths = {path for item in targets("refresh") for path in item.paths(data, name)}
+    if not paths or not all(present(path) for path in paths):
+        raise RuntimeError("主题文件不完整，已停止切换")
+
+
 @dataclass(frozen=True)
 class Refresh:
     style: str
-    current: str
     target: str
 
-    def entries(self, data, runtime, bundle):
-        for theme in dict.fromkeys((self.current, self.target)):
-            yield data / "themes" / theme, theme_path(bundle, runtime, theme)
-
-    def updated(self, old, data, runtime, catalog, read):
-        # 核心先确认入口仍归本程序管理，再跟随链接读取样式和变体快照。
-        paths = [item.paths(data, self.target)[0] for item in targets("refresh")]
-        if not paths or not all(present(path) for path in paths):
-            raise RuntimeError("主题文件不完整，暂停同步")
-        new = dict(old, last=old["last"] | {"gtk-theme": self.target})
+    def updated(self, old, runtime, catalog, read):
+        # 目标可能还没有公开入口。切换仅使用上次部署的资源来源。
+        new = dict(old, last=old["last"] | {"gtk-theme": self.target}, themes=[self.target])
         if self.style != old["style"] or "selection" not in old:
             sheet = overlay_path(Path(old["bundle"]), runtime, catalog, self.style)
             if not present(sheet):
                 raise RuntimeError("主题文件不完整，暂停同步")
             selection = catalog.selection(self.style)
             if personal(self.target):
-                profile = read(data / "themes" / self.target / "themebridge.json")
+                profile = read(runtime / "themes" / self.target / "themebridge.json")
                 if not profile or json.loads(profile) != selection["profile"]:
                     raise RuntimeError("个人主题已更改或不可用，请重新应用")
             new.update(style=self.style, selection=selection, block=overlay_block(sheet))
@@ -195,9 +196,7 @@ def refresh(old, current, catalog, style):
     if not style:
         return None
     target = catalog.theme_name(current["accent-color"], current["color-scheme"] == "prefer-dark", style)
-    if target not in old["themes"]:
-        return None
-    return Refresh(style, theme, target)
+    return Refresh(style, target)
 
 
 def diagnostics():
