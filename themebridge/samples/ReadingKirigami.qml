@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import org.kde.kirigami as Kirigami
 import ThemeBridgeQt as Style
+import ThemeBridgeQt.Theme
 
 Reading {
     id: window
@@ -14,6 +15,7 @@ Reading {
         font.pointSize: Math.round(window.em * 1.2) * 72 / 96
         font.letterSpacing: window.em * 1.2 - Math.round(window.em * 1.2)
         font.weight: Font.Bold
+        color: ThemeBridge.controlText
         verticalAlignment: Text.AlignVCenter
     }
 
