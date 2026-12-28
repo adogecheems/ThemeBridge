@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from themebridge import cli, processes
 from themebridge.core import BUNDLE, FRAMEWORKS
@@ -220,7 +220,7 @@ class ProcessTests(unittest.TestCase):
 
     def test_cli_is_opt_in_and_rejects_invalid_pid(self):
         with redirect_stderr(io.StringIO()):
-            for pid in ("0", "-1", "1/comm", "self", "1_2"):
+            for pid in ("0", "-1", "1/comm", "self", "1_2", "2147483648"):
                 with self.assertRaises(SystemExit):
                     cli.parser().parse_args(["processes", "--pid", pid])
         self.assertIsNone(cli.parser().parse_args(["processes"]).pid)
@@ -237,6 +237,50 @@ class ProcessTests(unittest.TestCase):
             self.assertEqual(cli.main(), 0)
             self.assertEqual(report.call_args.args[-1], 42)
             diagnose.assert_called_once()
+
+    def test_wait_needs_an_explicit_pid_and_never_scans_maps(self):
+        with redirect_stderr(io.StringIO()), patch.object(cli, "Desktop") as desktop, \
+                patch.object(processes, "_scan") as scan, patch.object(processes, "wait_for_exit") as wait, \
+                redirect_stdout(io.StringIO()) as out, patch.object(sys, "argv", ["themebridge", "processes", "--wait"]):
+            with self.assertRaises(SystemExit):
+                cli.main()
+            desktop.assert_not_called()
+            wait.assert_not_called()
+            sys.argv.extend(["--pid", "42"])
+            wait.side_effect = lambda pid, ready: ready()
+            self.assertEqual(cli.main(), 0)
+            self.assertIn("正在等待 PID 42", out.getvalue())
+            self.assertIn("原进程已退出", out.getvalue())
+            desktop.assert_not_called()
+            scan.assert_not_called()
+
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "需要 Linux pidfd")
+    def test_wait_for_exit_never_closes_the_application(self):
+        with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
+            try:
+                ready = Mock()
+                with self.assertRaisesRegex(RuntimeError, "仍在运行"):
+                    processes.wait_for_exit(child.pid, ready, timeout=0)
+                ready.assert_called_once_with()
+                self.assertIsNone(child.poll())
+                with patch.object(os, "getuid", return_value=os.getuid() + 1):
+                    with self.assertRaisesRegex(RuntimeError, "当前用户"):
+                        processes.wait_for_exit(child.pid, self.fail)
+                processes.wait_for_exit(child.pid, child.stdin.close, timeout=5)
+                self.assertEqual(child.wait(timeout=5), 0)
+                with self.assertRaisesRegex(RuntimeError, "已退出或不可见"):
+                    processes.wait_for_exit(child.pid, self.fail)
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "需要 Linux pidfd")
+    def test_wait_does_not_report_exit_if_pid_was_reused_during_owner_check(self):
+        with patch.object(processes.select, "poll") as poll:
+            poll.return_value.poll.return_value = [(7, processes.select.POLLIN)]
+            with self.assertRaisesRegex(RuntimeError, "已退出或无法确认"):
+                processes.wait_for_exit(os.getpid(), self.fail)
+            poll.return_value.poll.assert_called_once_with(0)
 
     @unittest.skipUnless((BUNDLE / QT_PLUGINS["qt6"]).is_file() and Path("/proc/self/maps").is_file(),
                          "需要 Linux proc 和已构建的 Qt 6 插件")

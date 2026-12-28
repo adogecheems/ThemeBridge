@@ -7,18 +7,18 @@ import sys
 from gi.repository import GLib
 
 from . import __version__, capabilities
-from .core import (ACCENTS, BUNDLE, FRAMEWORKS, SCHEMES, Desktop, validate, CATALOG,
+from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
-from .engines import ACTIONS, ENGINES, STATUS
-from .integration import DesktopIntegration
+from .engines import ACTIONS, ENGINES, INSTALLED, STATUS
+from .integration import DesktopIntegration, deployed
 from .rules import identifier
 from .sync import start_watcher, watch
 
 
 def _pid(value):
-    if not value.isascii() or not value.isdecimal() or int(value) <= 0:
-        raise argparse.ArgumentTypeError("PID 应为正整数")
+    if not value.isascii() or not value.isdecimal() or not 0 < int(value) < 2**31:
+        raise argparse.ArgumentTypeError("PID 应为 1 至 2147483647 的整数")
     return int(value)
 
 
@@ -47,7 +47,7 @@ def parser():
                                   description="预览使用独立设置，不更改桌面外观。")
     preview.add_argument("framework", choices=FRAMEWORKS)
     apply = commands.add_parser("apply", help="为当前用户应用主题并启用桌面集成",
-                                description="将主题应用到当前桌面。首次应用或更换程序路径后，请重新登录以启用 Qt 设置。")
+                                description="将主题应用到当前桌面。首次应用、更换程序路径或调整适配器后，请重新登录。")
     for command in (preview, apply):
         command.add_argument("--style", choices=STYLES,
                              help="默认沿用上次应用的变体，不可用时选用 Adwaita 标准")
@@ -56,7 +56,7 @@ def parser():
     apply.add_argument("--no-sync", action="store_true", help="关闭 GTK 自动同步")
     commands.add_parser("restore", help="恢复首次应用前的设置并移除桌面集成",
                         description="恢复首次应用前的设置，移除桌面集成。保留手动更改和已导入的主题。"
-                                    "重新登录后，Qt 设置生效。")
+                                    "请重新登录，让应用加载新的主题设置。")
     commands.add_parser("migrate", help="合并旧版 GTK 入口，移除旧版自动安装的副本及菜单入口",
                         description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
                                     "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
@@ -64,11 +64,13 @@ def parser():
     commands.add_parser("watch", help="在前台监听 GNOME 外观变化")
     processes = commands.add_parser("processes", help="检查运行中的应用是否加载主题插件")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
+    processes.add_argument("--wait", action="store_true",
+                           help="等待指定的 PID 退出，最多 30 秒，不会关闭应用")
     return p
 
 
 def _start_sync(app):
-    if app.autostart.is_file():
+    if "gtk" in INSTALLED and app.autostart.is_file():
         try:
             start_watcher(app)
         except OSError as exc:
@@ -76,9 +78,23 @@ def _start_sync(app):
 
 
 def main():
-    args = parser().parse_args()
+    command = parser()
+    args = command.parse_args()
     try:
+        if args.command == "processes" and args.wait:
+            if args.pid is None:
+                command.error("--wait 需要用 --pid 指定一个进程")
+            from .processes import wait_for_exit
+
+            def ready():
+                print(f"正在等待 PID {args.pid} 退出。请先保存工作，再自行退出应用。", flush=True)
+
+            wait_for_exit(args.pid, ready)
+            print(f"PID {args.pid} 对应的原进程已退出，可以重新打开应用。")
+            return 0
         if args.command in (None, "gui"):
+            if not (ROOT / "themebridge/gui.py").is_file():
+                raise RuntimeError("未安装图形管理器，请安装 themebridge-manager 或使用命令行。")
             from .gui import Manager
             return Manager().run([sys.argv[0]])
         if args.command == "import":
@@ -122,7 +138,9 @@ def main():
         if args.command == "status":
             print("GNOME", current["accent-color"], current["color-scheme"])
             print("已应用　" + (applied.name or "无"))
-            if state and not applied.gtk_managed:
+            if state and tuple(deployed(state)) != INSTALLED:
+                print("已安装的适配器有变化，请重新应用主题或恢复桌面集成")
+            if state and applied.gtk_enabled and not applied.gtk_managed:
                 print("当前使用其他 GTK 主题，GTK 同步已暂停")
             print("主题诊断（独立进程）")
             print(diagnose(current, app.desktop.high_contrast))
@@ -135,9 +153,9 @@ def main():
                 print("桌面集成 已配置，旧版 GTK 入口待迁移，请运行 themebridge migrate")
             else:
                 print("桌面集成", "已配置" if app.integrated else "未配置")
-            print("GTK 自动同步", "已配置" if app.autostart.is_file() else "未配置")
+            print("GTK 自动同步", "已配置" if state and state["auto"] and app.autostart.is_file() else "未配置")
             validate(BUNDLE, applied.style)
-            print("本地引擎", "、".join(ENGINES))
+            print("本地引擎", "、".join(ENGINES) or "未安装")
             print("主题包检查通过", BUNDLE)
         elif args.command == "preview":
             from .preview import launch
@@ -146,25 +164,30 @@ def main():
                           (args.scheme or current["color-scheme"]) == "prefer-dark",
                           args.style or applied.preview_style).wait()
         elif args.command == "apply":
-            relogin = app.paths_changed
+            relogin = app.login_changed
             target = app.apply(args.accent, args.scheme, auto=not args.no_sync, style=args.style)
-            hint = "请重新登录，让 Qt 设置生效。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
+            hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
             print(f"已应用 {target}。{hint}")
+            print("用 themebridge processes 检查关窗后仍在运行的应用。")
             _start_sync(app)
         elif args.command == "migrate":
             legacy = app.legacy
-            relogin = legacy or (app.integrated and app.paths_changed)
+            relogin = legacy or (app.integrated and app.login_changed)
             if app.migrate():
                 print("已迁移桌面集成，仅保留一个受管 GTK 入口。桌面设置和原恢复记录不变。")
                 if legacy:
                     print("已移除旧版自动安装的程序副本和菜单入口。")
                 if relogin:
-                    print("请重新登录，让 Qt 设置生效。")
+                    print("请重新登录，让应用加载新的主题设置。")
                 _start_sync(app)
             else:
                 print("没有需要迁移的旧版桌面集成。")
         elif args.command == "restore":
-            print("已恢复。重新登录后 Qt 将使用原有设置。" if app.restore() else "没有需要恢复的桌面集成。")
+            if app.restore():
+                print("已恢复。请重新登录，让应用读取原有设置。")
+                print("用 themebridge processes 检查关窗后仍在运行的应用。")
+            else:
+                print("没有需要恢复的桌面集成。")
         elif args.command == "sync":
             print("已更新 GTK 主题配置" if app.sync() else "未更改 GTK 主题配置")
         elif args.command == "watch":

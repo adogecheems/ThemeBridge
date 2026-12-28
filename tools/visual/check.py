@@ -15,7 +15,7 @@ import cairo
 
 from themebridge import core, gtk_adapter
 from themebridge.custom_gtk import render_tokens
-from themebridge.engines import QT_STYLE
+from themebridge.engines import QT_STYLE, REGISTRY
 from themebridge.preview import SAMPLES, write_preview_selection
 from themebridge.integration import DesktopIntegration
 from .cases import DEFAULT, GROUPS, VARIANTS, drawing_theme, inject, scenarios
@@ -98,7 +98,8 @@ def deployment(home, scene, accent, dark):
         if (not folder.is_symlink() or theme() != repr(folder.name)
                 or app.state()["themes"] != [folder.name]
                 or app.css.read_text() != app.css_block(scene.style)
-                or app.environment.read_text() != app.files(False)[app.environment]):
+                or app.environment.read_text() != app.files(False)[app.environment]
+                or app.gtk3_environment.read_text() != app.files(False)[app.gtk3_environment]):
             raise ValueError(f"{folder.name} 的主题路径、样式导入或环境配置错误")
         if scene.contrast:
             settings(home, accent, dark, folder.name, True)
@@ -106,7 +107,7 @@ def deployment(home, scene, accent, dark):
     finally:
         subprocess.run([cli, "restore"], check=True)
         if (theme() != "'Default'" or folder.is_symlink() or app.css.exists()
-                or app.environment.exists() or app.integrated):
+                or app.environment.exists() or app.gtk3_environment.exists() or app.integrated):
             raise ValueError(f"{folder.name} 未完整恢复")
 
 
@@ -166,14 +167,14 @@ def run_probe(home, framework, dest, case, accent, dark, scale, folder, applied,
             env["GDK_SCALE"] = str(scale)
             if framework in ("adw", "libadwaita"):
                 env["ADW_DEBUG_ACCENT_COLOR"] = accent
-            elif case.contrast:
-                system = "HighContrastInverse" if dark else "HighContrast"
-                env["GTK_THEME"] = system if framework == "gtk3" else "Default"
             else:
-                version = framework[-1]
-                sheet = folder / f"gtk-{version}.0/gtk.css"
-                info["css"] = run([sys.executable, SAMPLES / "gtk_diagnose.py", version, folder.name, sheet])
-                env["GTK_THEME"] = folder.name
+                if not case.contrast:
+                    version = framework[-1]
+                    sheet = folder / f"gtk-{version}.0/gtk.css"
+                    info["css"] = run([sys.executable, SAMPLES / "gtk_diagnose.py", version, folder.name, sheet])
+                # Xvfb 没有用户登录环境，根据已核对的构建和部署路径启动实际模块。
+                env.update(gtk_adapter.preview_environment(core.BUNDLE, REGISTRY[framework],
+                                                           folder.name, dark, case.contrast))
             cmd = [sys.executable, HERE / "gtk.py", framework, dest, core.ACCENTS[accent]["fill"]]
         else:
             version = "qt5" if framework == "qt5" else "qt6"
@@ -212,12 +213,10 @@ def compare_frame(args, data, path, case_id, framework, control, state, scale, r
                     int(core.ACCENTS[accent]["fill"][1:], 16), original=original)
                 metrics.update(measurements)
             elif kind == "variant":
+                problems = deviations(root, data["probes"], target, path, reference, actual,
+                                      framework, control, state, scale)
                 if held_like_hover(root, path, target, actual, reference, scale):
-                    # 悬停帧另有完整的同变体检查。保留并单列未能表达的按下状态。
-                    metrics["limitation"] = "GTK 3 的按下帧与悬停帧相同，缺少独立的按下反馈"
-                else:
-                    problems = deviations(root, data["probes"], target, path, reference, actual,
-                                          framework, control, state, scale)
+                    problems.append("GTK 3 的按下帧与悬停帧相同，缺少独立的按下反馈")
         except (OSError, ValueError, KeyError, cairo.Error) as exc:
             data["errors"].append(f"{path} 与 {target} 对照失败，{exc}")
             continue

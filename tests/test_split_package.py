@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""按发行包文件归属模拟安装、增减适配器和交接，不接触用户桌面。"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tools import build, stage_package
+
+
+def inventory(root):
+    return {p.relative_to(root): (p.readlink() if p.is_symlink() else p.read_bytes())
+            for p in root.rglob("*") if p.is_symlink() or p.is_file()}
+
+
+@unittest.skipUnless((build.TARGET / "tokens.json").is_file(), "请先构建主题包")
+class SplitPackageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory(dir=build.BUILD)))
+        for component in stage_package.MODULES:
+            stage_package.stage_package(cls.root / component, [component])
+
+    def setUp(self):
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory(dir=self.root)))
+        self.home = self.work / "home"
+        self.home.mkdir()
+        self.prefix = self.work / "发行包"
+        self.cli = self.prefix / "usr/bin/themebridge"
+        self.env = dict(os.environ, HOME=str(self.home), GSETTINGS_BACKEND="keyfile",
+                        DBUS_SESSION_BUS_ADDRESS="disabled:", PYTHONPATH="")
+        for key in ("CONFIG", "CACHE", "DATA", "STATE"):
+            self.env[f"XDG_{key}_HOME"] = str(self.home / key.lower())
+        self.data = self.home / "data"
+        self.config = self.home / "config"
+        self.login = self.config / "environment.d/99-themebridge.conf"
+        self.gtk_login = self.config / "environment.d/99-themebridge-gtk3.conf"
+        self.auto = self.config / "autostart/themebridge-sync.desktop"
+        self.css = self.config / "gtk-4.0/gtk.css"
+        self.record = self.data / "themebridge/.themebridge-integration.json"
+        self.install("core")
+
+    def install(self, component):
+        shutil.copytree(self.root / component, self.prefix, symlinks=True, dirs_exist_ok=True)
+
+    def remove(self, component):
+        for path in inventory(self.root / component):
+            (self.prefix / path).unlink()
+
+    def command(self, *args, fail=False):
+        p = subprocess.run(args, cwd=self.home, env=self.env, text=True, timeout=30, capture_output=True)
+        self.assertEqual(p.returncode, int(fail), (args, p.stdout, p.stderr))
+        self.assertNotIn("Traceback", p.stderr)
+        return p.stderr if fail else p.stdout
+
+    def setting(self, action, *args):
+        return self.command("gsettings", action, "org.gnome.desktop.interface", "gtk-theme", *args).strip()
+
+    def check_active(self, *providers):
+        record = json.loads(self.record.read_text())
+        self.assertEqual(record["providers"], list(providers))
+        self.assertEqual(self.login.is_file(), "qt" in providers)
+        self.assertEqual(self.gtk_login.is_file(), "gtk" in providers)
+        self.assertEqual(self.auto.is_file(), "gtk" in providers)
+        self.assertEqual(sorted(p.name for p in (self.data / "themes").glob("ThemeBridge-*")), record["themes"])
+        self.assertEqual(len(record["themes"]), int("gtk" in providers))
+        self.assertEqual("gtk-theme" in record["last"], "gtk" in providers)
+        self.assertEqual(self.css.exists(), "gtk" in providers)
+
+    def test_disjoint_components_reproduce_default_package(self):
+        files = {}
+        for key in stage_package.MODULES:
+            component = inventory(self.root / key)
+            self.assertTrue(files.keys().isdisjoint(component))
+            files.update(component)
+        stage_package.stage_package(self.work / "all")
+        self.assertEqual(files, inventory(self.work / "all"))
+        modules = {p.stem for p in (build.ROOT / "themebridge").glob("*.py")}
+        self.assertEqual(modules, {p.stem for p in files if p.parent == Path("usr/lib/themebridge/themebridge")})
+        self.assertFalse(list(self.home.iterdir()))
+        for bad in ([], ["core", "core"], ["unknown"]):
+            with self.assertRaises(ValueError):
+                stage_package.stage_package(self.work / "invalid", bad)
+
+    def test_core_preserves_desktop_and_restores_after_uninstall(self):
+        self.assertIn("适配器", self.command(self.cli, "apply", fail=True))
+        self.assertIn("管理器", self.command(self.cli, "gui", fail=True))
+        self.assertFalse(self.record.exists())
+        self.install("gtk")
+        self.install("qt")
+        self.command(self.cli, "apply", "--style", "enhanced")
+        self.check_active("gtk", "qt")
+        self.remove("gtk")
+        self.remove("qt")
+        self.assertIn("适配器", self.command(self.cli, "status"))
+        self.command(self.cli, "restore")
+        for f in (self.record, self.css, self.auto, self.login, self.gtk_login):
+            self.assertFalse(f.exists(), f)
+        self.assertFalse(list((self.data / "themes").iterdir()))
+
+    def test_default_apply_after_removing_gtk_from_multi_entry_install(self):
+        self.setting("set", "Original")
+        self.install("qt")
+        self.install("gtk")
+        self.command(self.cli, "apply", "--style", "soft")
+        # 还原旧版的直连入口与清单。旧同步服务只改了桌面上的变体名。
+        record = json.loads(self.record.read_text())
+        names = sorted(p.name for p in (Path(record["bundle"]) / "themes").iterdir() if p.is_dir())
+        self.assertEqual(len(names), 54)
+        public = self.data / "themes"
+        (public / record["themes"][0]).unlink()
+        shutil.rmtree(self.record.parent / "gtk")
+        for name in names:
+            (public / name).symlink_to(Path(record["bundle"]) / "themes" / name)
+        for key in ("providers", "gtk_entry", "gtk3_module"):
+            record.pop(key, None)
+        (self.config / "environment.d/99-themebridge-gtk3.conf").unlink(missing_ok=True)
+        self.record.write_text(json.dumps(record | {"themes": names, "files": {}}))
+        self.setting("set", "ThemeBridge-pink-dark")
+        self.remove("gtk")
+        self.remove("qt")
+        self.assertIn("适配器", self.command(self.cli, "apply", fail=True))
+        self.assertEqual(len(list(public.iterdir())), 54)
+        self.install("qt")
+        self.command(self.cli, "apply")
+        self.check_active("qt")
+        self.assertEqual(json.loads(self.record.read_text())["style"], "enhanced")
+        self.assertEqual(self.setting("get"), "'Original'")
+        self.command(self.cli, "restore")
+        self.assertFalse(self.record.exists())
+        self.assertFalse(self.login.exists())
+        self.assertEqual(self.setting("get"), "'Original'")
+
+    def test_adapter_changes_keep_external_preferences_and_personal_theme(self):
+        self.setting("set", "Original")
+        self.install("qt")
+        self.command(self.cli, "import", build.ROOT / "examples/harbor.tbtheme")
+        self.command(self.cli, "apply", "--style", "user-harbor-daybreak")
+        self.check_active("qt")
+        self.assertEqual(self.setting("get"), "'Original'")
+        self.assertIn("未安装", self.command(self.cli, "preview", "gtk4", fail=True))
+        self.assertIn("未更改", self.command(self.cli, "sync"))
+        self.setting("set", "External")
+        self.install("gtk")
+        self.command(self.cli, "apply")
+        self.check_active("gtk", "qt")
+        self.remove("qt")
+        self.command(self.cli, "apply")
+        self.check_active("gtk")
+        self.assertIn("未安装", self.command(self.cli, "preview", "quick", fail=True))
+        self.assertEqual(json.loads(self.record.read_text())["style"], "user-harbor-daybreak")
+        self.install("qt")
+        self.remove("gtk")
+        self.command(self.cli, "apply")
+        self.check_active("qt")
+        self.assertEqual(self.setting("get"), "'External'")
+        self.command(self.cli, "restore")
+        self.assertEqual(self.setting("get"), "'External'")
+        self.assertFalse(self.login.exists())
+
+    def test_unowned_files_untouched_and_broken_plugin_not_optional(self):
+        self.install("qt")
+        self.css.parent.mkdir(parents=True)
+        self.css.write_text("/* 用户样式 */")
+        self.command(self.cli, "apply")
+        saved = self.record.read_bytes()
+        plugin = self.prefix / "usr/lib/themebridge/qt/qt6/styles/libthemebridgeqt6.so"
+        plugin.unlink()
+        self.assertIn(plugin.name, self.command(self.cli, "apply", "--style", "soft", fail=True))
+        self.assertEqual(self.record.read_bytes(), saved)
+        self.assertEqual(self.css.read_text(), "/* 用户样式 */")
+        self.command(self.cli, "restore")
+        self.assertEqual(self.css.read_text(), "/* 用户样式 */")

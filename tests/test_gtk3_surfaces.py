@@ -60,7 +60,7 @@ class Gtk3SurfaceTests(unittest.TestCase):
                 self.assertIn("tb_tab_checked_active @tb_selected_active;", css)
 
     def test_dark_tree_fallback_respects_explicit_ink_and_palette(self):
-        for style in ("soft", "enhanced"):
+        for style in ("standard", "soft", "enhanced"):
             profile = self.profiles[style]
             self.assertNotIn("shade(currentColor", gtk3_overrides(profile, False))
             for role in ("view", "text", "accent"):
@@ -70,10 +70,9 @@ class Gtk3SurfaceTests(unittest.TestCase):
                 self.assertNotIn("shade(currentColor", gtk3_overrides(custom, True))
             profile["mix"]["selectedText"] = 28
             self.assertNotIn("shade(currentColor", gtk3_overrides(profile, True))
-        self.assertNotIn("shade(currentColor", gtk3_overrides(self.profiles["standard"], True))
 
     def test_dark_tree_fallback_in_gtk(self):
-        # 用 GTK 3 自身计算颜色，检查其 mix 外推行为以及选择后悬停状态。
+        # 模拟应用在深色树表上强制纯黑文字。保留不同前景的原底色，核对各状态可辨。
         path = os.pathsep.join((str(ROOT / "build/bin"), os.environ["PATH"]))
         if any(not shutil.which(name, path=path) for name in ("xvfb-run", "Xvfb", "xauth")):
             self.skipTest("未找到独立的 Xvfb 测试环境")
@@ -85,10 +84,11 @@ from pathlib import Path
 from themebridge.catalog import load_catalog
 from themebridge.custom_gtk import gtk3_overrides
 profiles = load_catalog(Path.cwd()).profiles
-for style in ('soft', 'enhanced'):
+for style in ('standard', 'soft', 'enhanced'):
     css = '@define-color accent_bg_color #d56199; @define-color view_bg_color #1d1d20;'
     css += gtk3_overrides(profiles[style], True)
-    for state in ('selected', 'selected_hover'):
+    black_fills = set()
+    for state in ('row', 'hover', 'selected', 'selected_hover', 'backdrop'):
         for ink in ('white', '#777777', '#010000', '#760042', '#24a148', 'black'):
             provider = Gtk.CssProvider()
             rule = 'treeview {color: %s; background-color: @tb_tree_%s;}' % (ink, state)
@@ -101,9 +101,12 @@ for style in ('soft', 'enhanced'):
             if ink == 'white':
                 normal = rgb
             if ink == 'black':
-                assert min(rgb) > .5, (style, state, ink, rgb)
+                # 每个通道至少为 #767676 的亮度，黑字对比度超过 4.5∶1。
+                assert min(rgb) >= 118 / 255, (style, state, ink, rgb)
+                black_fills.add(tuple(round(c * 255) for c in rgb))
             else:
                 assert rgb == normal, (style, state, ink, rgb)
+    assert len(black_fills) == 5, (style, black_fills)
 """
         with tempfile.TemporaryDirectory() as home:
             env = dict(HOME=home, PATH=path, GSETTINGS_BACKEND="memory", GDK_BACKEND="x11",

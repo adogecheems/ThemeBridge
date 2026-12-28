@@ -7,10 +7,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from . import gtk_adapter, qt_adapter
 from .core import ACCENTS, CATALOG, FRAMEWORKS, Desktop, check_engine, components, prepare_theme, theme_name
-from .engines import REGISTRY
+from .engines import INSTALLED, REGISTRY
 from .integration import INTEGRATION_VERSION, MARKER
+
+if "gtk" in INSTALLED:
+    from . import gtk_adapter
+if "qt" in INSTALLED:
+    from . import qt_adapter
+
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -77,6 +82,8 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     check_engine(bundle, style)
     target = REGISTRY[framework]
     provider = target.require("preview")
+    if provider not in INSTALLED:
+        raise RuntimeError(f"未安装 {target.engine} 适配器")
     if provider == "gtk":
         required = components(bundle, accent, dark, style)[framework]
     elif provider == "qt":
@@ -108,7 +115,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
                            f"enable-animations={animations}\n[org/gnome/desktop/a11y/interface]\n"
                            f"high-contrast={str(contrast).lower()}\n")
         env = os.environ.copy()
-        for key in ("GTK_MODULES", "GTK_THEME"):
+        for key in ("GTK_MODULES", "GTK3_MODULES", "GTK_THEME"):
             env.pop(key, None)
         env.update(
             XDG_CONFIG_HOME=str(root / "config"),
@@ -116,7 +123,7 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
             XDG_DATA_DIRS=f"{bundle}:" + (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"),
         )
         if provider == "gtk":
-            env.update(gtk_adapter.preview_environment(target, name, dark, contrast))
+            env.update(gtk_adapter.preview_environment(bundle, target, name, dark, contrast))
         elif provider == "qt":
             env = qt_adapter.environment(bundle, target, env)
             env["THEMEBRIDGE_PREVIEW_FONT"] = "1"

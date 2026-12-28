@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+GTK3_MODULE = "gtk3/libthemebridge-gtk3.so"
 QT_STYLE = "ThemeBridgeQt"
 QT_QML = f"qt/qml/{QT_STYLE}"
 OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
@@ -79,9 +80,9 @@ def registry(*items):
     return result
 
 
-def _gtk(key, name, folder, files, fallback, preview=""):
+def _gtk(key, name, folder, files, fallback, preview="", *, extras=()):
     return Framework(key, name, "ThemeBridge GTK", "gtk", _GTK + (("preview",) if preview else ()),
-                     tuple(f"themes/{{theme}}/{folder}/{file}" for file in files),
+                     tuple(f"themes/{{theme}}/{folder}/{file}" for file in files) + extras,
                      preview, effects=_GTK_EFFECTS, fallback=fallback)
 
 
@@ -92,7 +93,8 @@ def _widgets(key, name):
 
 
 REGISTRY = registry(
-    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css"), "保留 GTK 3 模板的默认效果", "gtk3"),
+    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css"), "保留 GTK 3 模板的默认效果", "gtk3",
+         extras=(GTK3_MODULE,)),
     _gtk("gtk4", "GTK 4", "gtk-4.0", ("gtk.css", "gtk-dark.css", "accent-widgets.css",
          "libadwaita-tweaks.css", "tokens.css", *OVERLAY_TEMPLATES), "保留 GTK 4 模板的默认效果", "gtk4"),
     _gtk("libadwaita", "libadwaita", "gtk-4.0", ("libadwaita.css", "libadwaita-tweaks.css",
@@ -104,7 +106,10 @@ REGISTRY = registry(
                     ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml")),
               "quick", effects=(*_COMMON, "switch.animation"), fallback="保留 Quick 样式的默认效果"),
 )
-ENGINES = tuple(dict.fromkeys(item.engine for item in REGISTRY.values()))
+# 模块归相应适配器包所有。已安装的适配器缺少单个文件时仍须报错。
+PROVIDERS = tuple(dict.fromkeys(item.provider for item in REGISTRY.values() if "deploy" in item.actions))
+INSTALLED = tuple(key for key in PROVIDERS if Path(__file__).with_name(f"{key}_adapter.py").is_file())
+ENGINES = tuple(dict.fromkeys(item.engine for item in REGISTRY.values() if item.provider in INSTALLED))
 QT_PLUGINS = {item.key: item.files[0] for item in REGISTRY.values() if item.provider == "qt"}
 
 
@@ -117,10 +122,12 @@ def plan(action, frameworks=None):
     return selected
 
 
-def artifacts(themes, *, gtk=None, qt=None):
+def artifacts(themes, *, gtk=None, qt=None, providers=PROVIDERS):
     """应用检查必需文件。构建和打包另取预览程序、主题索引、图片及声明式控件。"""
     files = set()
     for item in REGISTRY.values():
+        if item.provider not in providers:
+            continue
         for name in item.files:
             if "{theme}" in name:
                 files.update(name.format(theme=theme) for theme in themes)
@@ -128,13 +135,13 @@ def artifacts(themes, *, gtk=None, qt=None):
                 files.add(name)
         if qt and item.sample:
             files.add(item.sample)
-    if gtk:
+    if gtk and "gtk" in providers:
         extra = {"index.theme", "gtk-3.0/thumbnail.png"}
         for asset in (gtk / "src/assets").iterdir():
             if asset.suffix in (".png", ".svg"):
                 files.add(f"gtk-shared/assets/{asset.name}")
         files.update(f"themes/{theme}/{name}" for theme in themes for name in extra)
-    if qt:
+    if qt and "qt" in providers:
         for source in (qt / "quick/qml").rglob("*"):
             if source.name == "qmldir" or source.suffix in (".qml", ".qmltypes"):
                 files.add(f"qt/{source.relative_to(qt / 'quick')}")

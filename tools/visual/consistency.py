@@ -75,6 +75,9 @@ def deviations(root, probes, target, path, reference, actual, framework, control
     sample(4, 4)
     for x in FILLS.get(control, ()):
         sample(x, 36)
+    if framework == "gtk3" and control == "tabs":
+        # 选中标签左侧，避开文字和底部的强调色下划线。
+        sample(15, 28)
     if control == "suggested" and state == "disabled":
         # 不按字体点阵匹配。在主按钮中央取白字覆盖最完整处，检出文字被重复淡化。
         def brightest(image):

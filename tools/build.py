@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
-from themebridge.engines import OVERLAY_TEMPLATES, artifacts, plan
+from themebridge.engines import GTK3_MODULE, OVERLAY_TEMPLATES, PROVIDERS, artifacts, plan
 from themebridge.gtk_resources import NATIVE, REFERENCE, SHARED, link_shared, resources, shared_import
 from tools import tokens
 
@@ -74,6 +74,11 @@ def build_gtk(work, out, catalog):
 
     shared = out / SHARED
     shared.mkdir()
+    (out / GTK3_MODULE).parent.mkdir()
+    compiler = shlex.split(os.environ.get("CC") or "cc")
+    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk+-3.0"], text=True)
+    run(*compiler, "-std=c11", "-shared", "-fPIC", source / "src/pressed.c",
+        "-o", out / GTK3_MODULE, *shlex.split(flags))
     base = stage / "usr/share/themes" / GTK.name
     shutil.copytree(base / "gtk-3.0/assets", shared / "assets")
     # 相同的 SVG 同时供两个 GTK 版本使用。
@@ -144,16 +149,17 @@ def build_qt(work, out):
             "-o", out / "samples" / f"qt{version}", *shlex.split(flags))
 
 
-def bundle_files(out=None):
-    yield from inputs(ROOT)
-    yield IMPORT_MARKER
+def bundle_files(out=None, *, providers=PROVIDERS, core=True):
+    if core:
+        yield from inputs(ROOT)
+        yield IMPORT_MARKER
     themes = load_catalog(ROOT).themes
-    yield from artifacts(themes, gtk=GTK, qt=QT)
-    if out is not None or TARGET.is_dir():
+    yield from artifacts(themes, gtk=GTK, qt=QT, providers=providers)
+    if "gtk" in providers and (out is not None or TARGET.is_dir()):
         yield from resources(out or TARGET, themes)
 
 
-def verify(out):
+def verify(out, *, providers=PROVIDERS):
     files = inputs(ROOT)
     if inputs(out) != files:
         raise SystemExit("内置主题文件有增减，请重新运行 python3 tools/build.py。")
@@ -161,7 +167,7 @@ def verify(out):
         if (out / filename).read_bytes() != (ROOT / filename).read_bytes():
             raise SystemExit(f"{filename} 已修改，请重新运行 python3 tools/build.py。")
     catalog = load_catalog(out)
-    for style in catalog.styles:
+    for style in catalog.styles if "gtk" in providers else ():
         profile = catalog.profiles[style]
         css = render_tokens(profile)
         for accent, colors in catalog.tokens["accents"].items():
@@ -181,11 +187,16 @@ def verify(out):
                     if name.startswith("gtk-3.0/") and not content.endswith(
                             gtk3_overrides(profile, dark or name.endswith("gtk-dark.css"))):
                         raise SystemExit(f"GTK 3 风格参数不符 {theme / name}")
-    for name in bundle_files(out):
+    for name in bundle_files(out, providers=providers):
         path = out / name
         if not path.is_file() or not path.stat().st_size:
             raise SystemExit(f"缺失或为空的文件 {path}")
-    print(f"已检查 {len(catalog.themes)} 个 GTK 主题、Qt 5/6 Widgets 和 Qt 6 Quick。")
+    parts = ["核心"]
+    if "gtk" in providers:
+        parts.append(f"{len(catalog.themes)} 个 GTK 主题")
+    if "qt" in providers:
+        parts.append("Qt 5/6 Widgets 和 Qt 6 Quick")
+    print("已检查" + "、".join(parts) + "。")
 
 
 def build(work):

@@ -9,10 +9,15 @@ import tempfile
 
 from gi.repository import GLib
 
-from . import gtk_adapter, qt_adapter
 from .core import BUNDLE, CATALOG, STYLES, xdg
-from .engines import REGISTRY, ThemeCheck
+from .engines import INSTALLED, REGISTRY, ThemeCheck
 from .integration import MARKER, read, read_state, source_bundle
+
+if "gtk" in INSTALLED:
+    from . import gtk_adapter
+if "qt" in INSTALLED:
+    from . import qt_adapter
+
 
 GTK_PROBLEMS = {
     "adwaita": "回退到系统 Adwaita，缺少主题样式表",
@@ -92,7 +97,7 @@ def check_theme(current, high_contrast):
     """只读当前部署。临时设置同时支持内存后端和桌面设置的跨进程复核。"""
     name = current["gtk-theme"]
     entry = CATALOG.identify(name)
-    check_loading = entry is not None and not high_contrast
+    check_loading = entry is not None and not high_contrast and "gtk" in INSTALLED
     request = _style(entry[0]) if entry else name
     lines = [f"请求主题　“{request}”"]
     data = xdg("XDG_DATA_HOME", ".local/share")
@@ -122,7 +127,7 @@ def check_theme(current, high_contrast):
         # 相互独立的探测共用同一份设置快照，某个运行库超时不应拖累其他引擎。
         with ThreadPoolExecutor(max_workers=5) as pool:
             qt = {target.key: pool.submit(_qt, qt_request, env, target.key)
-                  for target in qt_adapter.targets("diagnose")}
+                  for target in qt_adapter.targets("diagnose")} if "qt" in INSTALLED else {}
             gtk = {}
             if check_loading:
                 for version, target in gtk_adapter.diagnostics().items():
@@ -133,7 +138,11 @@ def check_theme(current, high_contrast):
                 reports["Qt 5/6 Widgets"] = results.pop("qt5")
                 results.pop("qt6")
             reports.update((REGISTRY[key].name, report) for key, report in results.items())
-            if high_contrast:
+            if "qt" not in INSTALLED:
+                reports["Qt"] = ThemeCheck("未安装适配器")
+            if "gtk" not in INSTALLED:
+                reports["GTK"] = ThemeCheck("未安装适配器")
+            elif high_contrast:
                 reports["GTK"] = ThemeCheck("系统高对比度优先，跳过普通主题检查")
             elif not entry:
                 reports["GTK"] = ThemeCheck("主题库无法识别当前 GTK 主题，跳过加载检查")
