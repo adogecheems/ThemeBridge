@@ -92,6 +92,7 @@ void resolveDrawing(ThemeBridgeColors &c)
         c.drawingFallbackReason = "unknown-drawing-style";
     }
     c.tinted = !c.highContrast && c.drawingStyle == "tinted";
+    c.layered = c.tinted || (!c.highContrast && c.drawingStyle == "relaxed");
     c.nativeControls = c.tinted || c.drawingStyle == "native" || c.drawingStyle == "relaxed";
 }
 } // namespace
@@ -148,16 +149,28 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         ? (dark ? QColor(Qt::white) : mix(c.window, shade, 80)) : c.text;
     c.card = c.nativeControls && dark && c.base == QColor::fromRgb(reference.base)
         ? QColor::fromRgb(Visual::darkCard) : c.base;
-    c.header = mix(c.base, c.accent, style.surface);
-    c.bar = c.nativeControls ? mix(c.window, c.accent, style.surface) : c.header;
+    // 浏览区、卡片和栏位独立从原始色板取色，编辑区仍使用未染色的 view。
+    const auto weight = [&](const int *share) { return Visual::surfaceWeight(style.surface, share[dark]); };
+    c.browse = c.view;
+    if (c.layered) {
+        if (c.view == QColor::fromRgb(reference.view))
+            c.browse = windowFill(c.view, c.accent, weight(Visual::browseShare));
+        if (c.base == QColor::fromRgb(reference.base))
+            c.card = windowFill(c.card, c.accent, weight(Visual::cardShare));
+    }
+    c.browseAlternate = mix(c.browse, c.text, 4);
+    const int barWeight = c.layered ? weight(Visual::barShare) : style.surface;
+    c.header = mix(c.base, c.accent, barWeight);
+    c.bar = c.nativeControls ? mix(c.window, c.accent, barWeight) : c.header;
     // 原生侧栏各自从未染色的底色出发。个人色板另设窗底时，保留其明暗关系。
     c.windowBase = c.window;
     const bool defaultWindow = c.windowBase == QColor::fromRgb(reference.window);
     const auto pane = defaultWindow ? QColor::fromRgb(Visual::sidebars[dark][0]) : c.windowBase;
     const auto secondary = defaultWindow ? QColor::fromRgb(Visual::sidebars[dark][1]) : c.windowBase;
     if (c.nativeControls) {
-        c.sidebar = windowFill(pane, c.accent, style.surface);
-        c.secondarySidebar = windowFill(secondary, c.accent, style.surface);
+        const int sideWeight = c.layered ? weight(Visual::sidebarShare) : style.surface;
+        c.sidebar = windowFill(pane, c.accent, sideWeight);
+        c.secondarySidebar = windowFill(secondary, c.accent, sideWeight);
     } else {
         c.sidebar = c.secondarySidebar = mix(c.windowBase, c.accent, style.surface);
     }
@@ -169,19 +182,15 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     };
     c.sidebarBorder = divider(c.sidebar);
     c.secondarySidebarBorder = divider(c.secondarySidebar);
-    const int windowTint = (style.surface * Visual::windowShare + 50) / 100;
-    if (!highContrast && (c.tinted || c.drawingStyle == "relaxed") && windowTint > 0
-        && defaultWindow) {
-        c.window = windowFill(c.windowBase, c.accent, windowTint);
-    }
+    if (c.layered && defaultWindow)
+        c.window = windowFill(c.windowBase, c.accent, Visual::surfaceWeight(style.surface, Visual::windowShare));
     // 原生按钮和单行输入框在窗口上叠加前景色，保留个人色板的独立覆盖。
     const bool nativeButton = c.nativeControls && !highContrast
         && c.windowBase == QColor::fromRgb(reference.window) && c.button == QColor::fromRgb(reference.button);
     const QColor buttonInk = dark ? QColor(Qt::white) : shade;
     if (nativeButton)
         c.button = nativeSurface(c.window, buttonInk, dark ? 10 : 8);
-    // 柔和的标签栏透出窗口底色，染色有独立的栏位底色。
-    c.tabBar = !c.nativeControls ? c.sidebar : c.tinted ? c.bar : c.window;
+    c.tabBar = !c.nativeControls ? c.sidebar : c.layered ? c.bar : c.window;
     c.field = c.search = c.button;
     if (!highContrast && !c.nativeControls && c.drawingStyle != "standard")
         c.search = overlay(c.text, 10);
@@ -219,8 +228,14 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     if (highContrast) {
         c.rows = {c.hover, c.pressed, c.primary, c.primary, c.primary};
         c.navigation = c.toggles = c.tabs = c.rows;
-    } else if (c.tinted || !c.nativeControls) {
-        c.rows = {hover, c.tinted ? down : active, c.selectionOverlay, active, c.tinted ? down : active};
+    } else if (c.layered) {
+        const auto over = c.tinted ? hover : overlay(foreground, style.hover);
+        const auto press = overlay(c.accent, Visual::pressWeight(style.hover, style.selected));
+        c.rows = {over, press, c.selectionOverlay, active, down};
+        c.navigation = c.toggles = c.tabs = c.rows;
+        c.tabs.selected = overlay(c.accent, weight(Visual::tabShare));
+    } else if (!c.nativeControls) {
+        c.rows = {hover, active, c.selectionOverlay, active, active};
         c.navigation = c.toggles = c.tabs = c.rows;
     } else {
         // 原生行与导航保留各自的前景叠色，只为个人主题明确改动的状态使用强调色。
@@ -234,6 +249,15 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.toggles = {c.hover, c.pressed, overlay(foreground, 30), overlay(foreground, 35), overlay(foreground, 40)};
         c.tabs = {c.hover, c.pressed, Qt::transparent, c.hover, c.pressed};
     }
+    // 树形表格的行、缩进和单元格可能重叠绘制，使用同一组不透明底色。
+    c.cells = {c.hover, c.pressed, c.selected, c.selectedHover, c.selectedHover};
+    if (c.layered) {
+        const auto cell = [&](const QColor &state) {
+            return nativeSurface(c.browse, state, qRound(100 * state.alphaF()));
+        };
+        c.cells = {cell(c.rows.hover), cell(c.rows.pressed), cell(c.rows.selected),
+                   cell(c.rows.selectedHover), cell(c.rows.selectedPressed)};
+    }
     c.sidebarSelected = mix(c.sidebar, c.navigation.selected, qRound(100 * c.navigation.selected.alphaF()));
     // 原生浅色文字在控件的实际底色上叠加近黑，深色为白色。
     // 调色板保留不透明的文字角色，个人主题显式修改的前景色优先。
@@ -244,6 +268,14 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.controlText = dark ? QColor(Qt::white) : overlay(QColor(0, 0, 5), 80);
         c.disabled = mix(c.window, dark ? c.controlText : mix(c.button, shade, 80), 50);
     }
+    // 复选框使用原生 15%、20%、25% 前景叠色。浅色文字本身为八成不透明。
+    const bool nativeChoice = c.nativeControls && !highContrast && c.border == QColor::fromRgb(reference.border);
+    const auto mark = [&](int percent) {
+        return overlay(c.controlText, qRound(percent * c.controlText.alphaF()));
+    };
+    c.choiceBorder = nativeChoice ? mark(15) : c.border;
+    c.choiceHover = nativeChoice ? mark(20) : c.focus;
+    c.choicePressed = nativeChoice ? mark(25) : c.pressed;
     c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;

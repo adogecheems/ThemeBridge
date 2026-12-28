@@ -144,7 +144,8 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
 {
     const QRect r = o->rect;
     const auto visual = [&](const QRect &part) { return visualRect(o->direction, r, part); };
-    const int side = qBound(0, r.height() - 2, cc == CC_SpinBox ? colors().controlHeight - 2 : 32);
+    const int height = compactControl(w) ? colors().compactHeight : colors().controlHeight;
+    const int side = qBound(0, r.height() - 2, cc == CC_SpinBox ? height - 2 : 32);
     if (cc == CC_ComboBox) {
         const int arrow = qMin(side, r.width() / 2);
         if (sc == SC_ComboBoxArrow)
@@ -290,6 +291,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
     const auto part = [&](SubControl sc) { return subControlRect(cc, o, sc, w); };
     const auto show = [&](SubControl sc) { return o->subControls.testFlag(sc); };
     const auto active = [&](SubControl sc) { return o->activeSubControls.testFlag(sc); };
+    const int fieldRadius = compactControl(w) ? c.compactRadius : c.radius;
     const auto ring = [&](const QRect &rect, int radius, bool focused) {
         const auto outline = cc == CC_ComboBox || cc == CC_SpinBox ? c.fieldFocus : c.focus;
         if (focused || c.highContrast)
@@ -369,14 +371,14 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
     } else if (const auto *combo = cc == CC_ComboBox ? qstyleoption_cast<const QStyleOptionComboBox *>(o) : nullptr) {
         if (combo->frame && show(SC_ComboBoxFrame)) {
             const QColor normal = combo->editable ? c.field : c.button;
-            surface(p, o->rect, c.radius, down ? c.buttonPressed : hovered ? c.buttonHover : normal);
-            ring(o->rect, c.radius, focus);
+            surface(p, o->rect, fieldRadius, down ? c.buttonPressed : hovered ? c.buttonHover : normal);
+            ring(o->rect, fieldRadius, focus);
         }
         if (show(SC_ComboBoxArrow))
             chevron(p, part(SC_ComboBoxArrow), !c.nativeControls && enabled && (hovered || focus) ? c.ink : ink);
     } else if (const auto *spin = cc == CC_SpinBox ? qstyleoption_cast<const QStyleOptionSpinBox *>(o) : nullptr) {
         if (spin->frame && show(SC_SpinBoxFrame))
-            surface(p, o->rect, c.radius, c.field);
+            surface(p, o->rect, fieldRadius, c.field);
         for (const auto sc : {SC_SpinBoxDown, SC_SpinBoxUp}) {
             const QRect rect = part(sc);
             if (!show(sc) || rect.isEmpty()) continue;
@@ -385,7 +387,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                                                                            : QAbstractSpinBox::StepDownEnabled);
             const bool hot = allowed && active(sc);
             if (hot && (hovered || down))
-                surface(p, rect.adjusted(2, 2, -2, -2), c.radius - 2, down ? c.pressed : c.hover);
+                surface(p, rect.adjusted(2, 2, -2, -2), fieldRadius - 2, down ? c.pressed : c.hover);
             const int edge = o->direction == Qt::LeftToRight ? rect.left() : rect.right();
             p->fillRect(QRect(edge, rect.top() + 5, 1, rect.height() - 10), c.border);
             const QColor glyph = allowed ? (hot && !c.nativeControls ? c.ink : c.text) : c.disabled;
@@ -399,7 +401,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
             }
         }
         if (spin->frame)
-            ring(o->rect, c.radius, focus);
+            ring(o->rect, fieldRadius, focus);
     } else if (const auto *tool = cc == CC_ToolButton ? qstyleoption_cast<const QStyleOptionToolButton *>(o) : nullptr) {
         const bool checked = o->state.testFlag(State_On);
         const bool split = splitButton(tool);
@@ -407,7 +409,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
         const bool flat = o->state.testFlag(State_AutoRaise);
         const auto *button = qobject_cast<const QToolButton *>(w);
         const auto &states = flat ? c.navigation : c.toggles;
-        const bool toggle = checked || (c.tinted && button && button->isCheckable());
+        const bool toggle = checked || (c.layered && button && button->isCheckable());
         const QColor idle = checked ? states.selected : flat ? QColor(Qt::transparent) : c.button;
         const QColor hot = toggle ? states.fill(checked, true, false) : flat ? c.hover : c.buttonHover;
         const QColor held = toggle ? states.fill(checked, hovered, true) : flat ? c.pressed : c.buttonPressed;

@@ -46,10 +46,10 @@ Rectangle {
         anchors.topMargin: 1
         anchors.bottomMargin: 1
         visible: cell.control.highlighted || cell.control.down || cell.control.hovered || cell.pointerOnly || cell.alternate
-        color: cell.control.highlighted ? (cell.control.hovered || cell.control.down
-                                           ? ThemeBridge.selectedHover : cell.control.palette.highlight)
-               : cell.control.down ? ThemeBridge.pressed : cell.control.hovered || cell.pointerOnly ? ThemeBridge.hover
-               : cell.control.palette.alternateBase
+        color: cell.control.highlighted && !cell.control.down && !cell.control.hovered ? cell.control.palette.highlight
+               : cell.control.highlighted || cell.control.hovered || cell.pointerOnly || cell.control.down
+                 ? ThemeBridge.cells.fill(cell.control.highlighted, cell.control.hovered || cell.pointerOnly, cell.control.down)
+                 : cell.control.palette.alternateBase
         topLeftRadius: cell.single || cell.first ? ThemeBridge.compactRadius : 0
         topRightRadius: cell.single || cell.last ? ThemeBridge.compactRadius : 0
         bottomLeftRadius: topLeftRadius

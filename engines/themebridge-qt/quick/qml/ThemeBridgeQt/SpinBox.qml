@@ -8,6 +8,7 @@ Basic.SpinBox {
     id: spin
 
     // Put both steppers at the trailing edge, as in a GTK spin button.
+    readonly property int stepHeight: surface.compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
     readonly property real stepperWidth: up.implicitIndicatorWidth + down.implicitIndicatorWidth
     leftPadding: mirrored ? stepperWidth : 0
     rightPadding: mirrored ? 0 : stepperWidth
@@ -35,13 +36,13 @@ Basic.SpinBox {
         readonly property bool onLeft: increment && spin.mirrored
         readonly property bool onRight: increment && !spin.mirrored
 
-        implicitWidth: ThemeBridge.controlHeight - 2
-        implicitHeight: ThemeBridge.controlHeight - 2
+        implicitWidth: spin.stepHeight - 2
+        implicitHeight: spin.stepHeight - 2
         height: spin.height - 4
         y: 2
-        topLeftRadius: onLeft ? ThemeBridge.radius - 2 : 0
+        topLeftRadius: onLeft ? surface.radius - 2 : 0
         bottomLeftRadius: topLeftRadius
-        topRightRadius: onRight ? ThemeBridge.radius - 2 : 0
+        topRightRadius: onRight ? surface.radius - 2 : 0
         bottomRightRadius: topRightRadius
         color: pressed ? ThemeBridge.pressed : hovered && enabled ? ThemeBridge.hover : "transparent"
 
@@ -79,6 +80,7 @@ Basic.SpinBox {
                          : spin.width - spin.up.implicitIndicatorWidth - width - 2
     }
     background: FieldSurface {
+        id: surface
         implicitWidth: 42 + spin.stepperWidth
         focused: spin.activeFocus
     }

@@ -17,6 +17,7 @@ Basic.MenuItem {
         implicitHeight: ThemeBridge.compactHeight - 2
         radius: ThemeBridge.compactRadius
         color: item.highlighted && ThemeBridge.highContrast ? ThemeBridge.primary
+             : ThemeBridge.tinted ? ThemeBridge.rows.fill(false, item.highlighted || item.hovered, item.down)
              : item.down ? ThemeBridge.pressed : item.highlighted && !ThemeBridge.nativeControls ? ThemeBridge.selectionOverlay
              : item.highlighted || item.hovered ? ThemeBridge.hover : "transparent"
         border.width: item.highlighted && ThemeBridge.highContrast ? 1 : 0

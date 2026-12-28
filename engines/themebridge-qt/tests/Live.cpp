@@ -18,6 +18,9 @@
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QThread>
+#include <QTextEdit>
+#include <QTreeWidget>
+#include <QHeaderView>
 #include <cstdlib>
 #include <cmath>
 #include <iterator>
@@ -114,6 +117,8 @@ int main(int argc, char **argv)
     std::unique_ptr<QLineEdit> field;
     std::unique_ptr<QListWidget> card;
     std::unique_ptr<QListWidget> reading;
+    std::unique_ptr<QTreeWidget> records;
+    std::unique_ptr<QTextEdit> editor;
     QStyle *style = nullptr;
     const QColor customLink("#5871a1");
     if (quickOnly) {
@@ -147,6 +152,11 @@ int main(int argc, char **argv)
         reading->viewport()->setAutoFillBackground(false);
         reading->addItems({"One", "Two", "Three"});
         reading->ensurePolished();
+        records = std::make_unique<QTreeWidget>(button.get());
+        records->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        records->show();
+        editor = std::make_unique<QTextEdit>(button.get());
+        editor->ensurePolished();
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -163,6 +173,15 @@ int main(int argc, char **argv)
             TextField { id: field; visible: false }
             SearchField { id: search; visible: false }
             TextArea { id: editor; visible: false }
+            ScrollView {
+                id: browser
+                visible: false
+                ListView { model: 0 }
+            }
+            CheckBox { id: choice; visible: false }
+            readonly property color choiceOutline: choice.indicator.border.color
+            readonly property color browserFill: browser.background.color
+            readonly property color cellFill: ThemeBridge.cells.fill(true, false, false)
             Frame {
                 id: card
                 visible: false
@@ -282,7 +301,12 @@ int main(int argc, char **argv)
         const QColor base = QColor::fromRgb(colors.base);
         const QColor view = QColor::fromRgb(colors.view);
         const bool tinted = QLatin1String(source.drawingStyle) == "tinted";
-        const int windowTint = tinted ? 6 : QLatin1String(source.drawingStyle) == "relaxed" ? 2 : 0;
+        const bool soft = QLatin1String(source.drawingStyle) == "relaxed";
+        const bool layered = tinted || soft;
+        const int windowTint = tinted ? 6 : soft ? 2 : 0;
+        const int tabWeight = tinted ? (dark ? 27 : 28) : soft ? (dark ? 7 : 8) : 0;
+        const int sideWeight = tinted ? 18 : soft ? 5 : 0;
+        const int selectedPress = tinted ? 46 : soft ? 31 : 39;
         // 以 GTK 实际绘制的 16 位通道高字节为准。
         const auto nativeFill = [&](const QColor &base, int percent) {
             const auto channel = [=](double a, double b) {
@@ -301,12 +325,16 @@ int main(int argc, char **argv)
             return QColor(over(window.red()), over(window.green()), over(window.blue()) + blue);
         };
         const QColor normal = contrast ? QColor::fromRgb(colors.button) : surface(dark ? 25 : 20);
-        const QColor cardColor = dark ? QColor("#333337") : base;
-        const QColor toolbar = tint(windowBase, accent, source.surface);
-        const QColor tabBar = tinted ? toolbar : window;
+        const auto &original = dark ? styles[0].dark : styles[0].light;
+        const int cardTint = tinted ? (dark ? 5 : 4) : soft ? 1 : 0;
+        const QColor cardColor = colors.base == original.base
+            ? nativeFill(dark ? QColor("#333337") : base, cardTint) : base;
+        const QColor browse = colors.view == original.view ? nativeFill(view, windowTint) : view;
+        const QColor toolbar = tint(windowBase, accent, tinted ? 14 : soft ? 4 : 0);
+        const QColor tabBar = layered ? toolbar : window;
         const QColor text = contrast ? QColor(dark ? Qt::white : Qt::black) : QColor::fromRgb(colors.text);
-        const QColor sidebar = nativeFill(QColor(dark ? "#2e2e32" : "#ebebed"), source.surface);
-        const QColor secondary = nativeFill(QColor(dark ? "#28282c" : "#f3f3f5"), source.surface);
+        const QColor sidebar = nativeFill(QColor(dark ? "#2e2e32" : "#ebebed"), sideWeight);
+        const QColor secondary = nativeFill(QColor(dark ? "#28282c" : "#f3f3f5"), sideWeight);
         const QColor feedback = contrast ? text : dark ? QColor(Qt::white) : tint(windowBase, shade, 80);
         const QColor hovered = contrast ? tint(normal, feedback, 6) : surface(dark ? 38 : 30);
         const QColor pressed = contrast ? tint(normal, feedback, 22) : surface(dark ? 76 : 61, dark ? 0 : 1);
@@ -339,6 +367,10 @@ int main(int argc, char **argv)
                       tint(QColor::fromRgb(colors.view), accent, source.selected));
             }
             if (bar) {
+                check("按钮默认色", button->palette().button().color(), normal);
+                check("表头默认字色", records->header()->palette().buttonText().color(), text);
+                check("表格浏览区", records->viewport()->palette().base().color(), browse);
+                check("编辑区", editor->viewport()->palette().base().color(), view);
                 check("widget button height", button->sizeHint().height(), source.controlHeight);
                 check("widget card row height", card->sizeHintForRow(0), source.controlHeight - 8);
                 check("widget hover delivery", card->viewport()->testAttribute(Qt::WA_Hover), true);
@@ -371,22 +403,23 @@ int main(int argc, char **argv)
                 for (const QStyle::State state : {QStyle::State_None, QStyle::State_MouseOver, QStyle::State_Sunken}) {
                     const bool down = state & QStyle::State_Sunken;
                     const bool hover = state & QStyle::State_MouseOver;
-                    const int percent = down ? (tinted ? 46 : 39) : hover ? source.selectedHover : source.selected;
+                    const int percent = down ? selectedPress : hover ? source.selectedHover : source.selected;
                     const auto expected = contrast ? p.highlight().color() : tint(cardColor, accent, percent);
                     check("widget card selection", closeColor(rowPixel(*card, state | QStyle::State_Selected), expected), true);
                     if (contrast) continue;
-                    const auto flat = tinted ? tint(cardColor, accent, down ? 46 : hover ? 12 : 0)
-                                             : tint(cardColor, feedback, down ? 8 : hover ? 3 : 0);
+                    const auto flat = layered && down ? tint(cardColor, accent, tinted ? 21 : 12)
+                                      : tinted ? tint(cardColor, accent, hover ? 12 : 0)
+                                      : tint(cardColor, feedback, down ? 8 : hover ? (soft ? 7 : 3) : 0);
                     check("widget row", closeColor(rowPixel(*card, state), flat), true);
                     QStyleOptionTab tab;
                     tab.state = QStyle::State_Enabled | QStyle::State_Selected | state;
-                    const auto selectedTab = tinted ? tint(tabBar, accent, percent)
+                    const auto selectedTab = layered ? tint(tabBar, accent, down || hover ? percent : tabWeight)
                                                     : tint(tabBar, feedback, down ? 16 : hover ? 7 : 0);
                     check("widget tab", closeColor(controlPixel(*button, QStyle::CE_TabBarTabShape, tab, tabBar),
                           selectedTab), true);
                     QStyleOptionButton toggle;
                     toggle.state = QStyle::State_Enabled | QStyle::State_On | state;
-                    const auto on = tinted ? tint(window, accent, percent)
+                    const auto on = layered ? tint(window, accent, percent)
                                            : tint(window, feedback, down ? 40 : hover ? 35 : 30);
                     check("widget toggle", closeColor(controlPixel(*button, QStyle::CE_PushButtonBevel, toggle,
                           window), on), true);
@@ -428,6 +461,10 @@ int main(int argc, char **argv)
             check("Quick button", quick->property("ordinary").value<QColor>(), normal);
             check("Quick field", quick->property("entry").value<QColor>(), normal);
             check("Quick search", quick->property("searchFill").value<QColor>(), normal);
+            check("Quick 浏览区", quick->property("browserFill").value<QColor>(),
+                  layered ? browse : QColor(Qt::transparent));
+            if (!contrast)
+                check("Quick 未选框", qRound(quick->property("choiceOutline").value<QColor>().alphaF() * 100), dark ? 15 : 12);
             check("Quick editor", quick->property("document").value<QColor>(), view);
             check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());
             check("Quick text", quick->property("foreground").value<QColor>(), text);
@@ -465,20 +502,22 @@ int main(int argc, char **argv)
             check("Quick view selection", selection, selectedOn(view, source.selected));
             check("Quick view hover", quick->property("selectionHover").value<QColor>(),
                   selectedOn(view, source.selectedHover));
+            check("Quick 表格选中", closeColor(quick->property("cellFill").value<QColor>(),
+                  selectedOn(browse, source.selected)), true);
             check("Quick card selection", closeColor(quick->property("cardSelection").value<QColor>(),
                   selectedOn(cardColor, source.selected)), true);
             check("Quick sidebar selection", closeColor(quick->property("sidebarSelection").value<QColor>(),
-                  contrast || tinted ? selectedOn(sidebar, source.selected) : tint(sidebar, feedback, 10)), true);
+                  contrast || layered ? selectedOn(sidebar, source.selected) : tint(sidebar, feedback, 10)), true);
             check("Quick tab selection", closeColor(quick->property("tabFill").value<QColor>(),
-                  contrast || tinted ? selectedOn(tabBar, source.selected) : tabBar), true);
+                  contrast || layered ? selectedOn(tabBar, tabWeight) : tabBar), true);
             check("Quick toggle", closeColor(quick->property("toggleFill").value<QColor>(),
-                  contrast || tinted ? selectedOn(window, source.selected) : tint(window, feedback, 30)), true);
+                  contrast || layered ? selectedOn(window, source.selected) : tint(window, feedback, 30)), true);
             check("Quick held row", closeColor(quick->property("heldFill").value<QColor>(),
-                  selectedOn(window, tinted ? 46 : 39)), true);
+                  selectedOn(window, selectedPress)), true);
             check("Quick neutral press", qRound(quick->property("pressed").value<QColor>().alphaF() * 100), 16);
             check("Quick button hover", quick->property("buttonHover").value<QColor>(), hovered);
             check("Quick button press", quick->property("buttonPressed").value<QColor>(), pressed);
-            for (const auto &background : {view, base, sidebar})
+            for (const auto &background : {view, base, sidebar, cardColor, browse})
                 for (const int percent : {source.selected, source.selectedHover})
                     check("selection contrast", contrastRatio(selectedOn(background, percent), selectionText) >= 4.5, true);
             check("workspace contrast", contrastRatio(quick->property("workspace").value<QColor>(), text) >= 7, true);
@@ -529,6 +568,13 @@ int main(int argc, char **argv)
         auto modified = styles[1];
         modified.radius = 11;
         publish("updated");
+        verify(last, dark, false, true, modified);
+        // 在同一模板里明确改写两块底色，不再叠加变体的染色。
+        modified.light.base = 0xf7faf6;
+        modified.light.view = 0xf7f9ff;
+        modified.dark.base = 0x243229;
+        modified.dark.view = 0x1d1e29;
+        publish("custom");
         verify(last, dark, false, true, modified);
         // 不同时改动任何系统偏好，单独确认恢复后回到标准。
         if (!QFile::remove(marker))

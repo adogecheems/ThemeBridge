@@ -31,6 +31,9 @@ for key in catalog.styles:
 updated = catalog.selection(sorted(set(catalog.styles) - {catalog.default})[0])
 updated["profile"]["metrics"]["radius"] = 11
 Path.home().joinpath("updated.json").write_text(json.dumps(dict(version=1, selection=updated)))
+updated["profile"]["palette"]["light"].update(base="#f7faf6", view="#f7f9ff")
+updated["profile"]["palette"]["dark"].update(base="#243229", view="#1d1e29")
+Path.home().joinpath("custom.json").write_text(json.dumps(dict(version=1, selection=updated)))
 PYTHON
 cd "$tmp"
 for version in 5 6; do
