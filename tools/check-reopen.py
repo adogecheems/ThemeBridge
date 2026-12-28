@@ -122,7 +122,8 @@ def run():
     app.activate()
     assert win.style_id == "enhanced" and win.dirty and not win.dark
     status = win.active.get_subtitle()
-    assert "海港 晨潮" in status and "GTK 同步已暂停" in status
+    assert "上次应用　海港 晨潮" in status and "GTK 同步已暂停" in status
+    assert "染色" not in status
     assert other.marker.read_bytes() == marker
     check_entry(theme_name("pink", False, personal))
     win.reload()

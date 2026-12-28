@@ -21,8 +21,8 @@ if "qt" in INSTALLED:
 
 GTK_PROBLEMS = {
     "adwaita": "回退到系统 Adwaita，缺少主题样式表",
-    "missing": "缺少部署的样式表，无法确认实际主题",
-    "invalid": "样式表不完整或解析失败，无法确认实际主题",
+    "missing": "缺少主题样式表，无法确认加载结果",
+    "invalid": "样式表不完整或解析失败",
     "mismatch": "按名称加载的样式与部署文件不符",
 }
 
@@ -111,7 +111,7 @@ def check_theme(current, high_contrast):
     except (OSError, ValueError, RuntimeError):
         source = None
     if source != BUNDLE:
-        lines.append("无法确认桌面使用当前程序的引擎。Qt 仅检查当前程序自带的插件。")
+        lines.append("桌面可能使用其他引擎。Qt 仅检查本程序自带的插件。")
     with tempfile.TemporaryDirectory(prefix="themebridge-diagnose-") as tmp:
         root = Path(tmp)
         settings = root / "glib-2.0/settings/keyfile"
@@ -145,7 +145,7 @@ def check_theme(current, high_contrast):
             elif high_contrast:
                 reports["GTK"] = ThemeCheck("系统高对比度优先，跳过普通主题检查")
             elif not entry:
-                reports["GTK"] = ThemeCheck("主题不在当前目录中，无法确认")
+                reports["GTK"] = ThemeCheck("主题库无法识别当前 GTK 主题，跳过加载检查")
             else:
                 for title, task in gtk.items():
                     reports[title] = _report(task)

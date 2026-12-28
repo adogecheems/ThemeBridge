@@ -11,10 +11,10 @@ from .rules import field_path, valid_id
 SAMPLES = Path(__file__).resolve().parent / "samples"
 QT_REASONS = {
     "missing": "已应用记录缺少变体或绘制参数",
-    "unreadable": "无法读取 桌面集成记录 或文件是符号链接",
-    "invalid": "桌面集成记录 格式或字段无效",
-    "mismatch": "桌面集成记录 的风格标识与请求不符",
-    "unsupported-version": "不支持此版本的 桌面集成记录",
+    "unreadable": "桌面集成记录无法读取或是符号链接",
+    "invalid": "桌面集成记录的格式或字段无效",
+    "mismatch": "桌面集成记录中的变体标识与请求不符",
+    "unsupported-version": "不支持此版本的桌面集成记录",
 }
 
 
