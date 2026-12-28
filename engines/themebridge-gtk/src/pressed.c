@@ -1,9 +1,71 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // GTK 3 的开关和标签内部节点不会稳定地向样式表提供 :active。
-// 只添加独立的样式类，不写控件状态，不截取事件，也不接管点击、拖动或焦点。
+// 只调整按住样式和焦点线可见性，不截取事件或移动输入焦点。
 #include <gtk/gtk.h>
 
 #define PRESSED "themebridge-pressed"
+#define LAST_KEY "themebridge-last-key"
+#define FOCUS_TIMEOUT "themebridge-focus-timeout"
+#define FOCUS_DURATION_MS 3000
+
+static gboolean uses_themebridge(GtkWidget *widget)
+{
+    GdkRGBA marker;
+    return gtk_style_context_lookup_color(gtk_widget_get_style_context(widget),
+                                          "tb_tab_checked_active", &marker);
+}
+
+static void cancel_timeout(gpointer id)
+{
+    g_source_remove(GPOINTER_TO_UINT(id));
+}
+
+static void focus_changed(GtkWindow *window, GtkWidget *focus G_GNUC_UNUSED, gpointer data G_GNUC_UNUSED)
+{
+    g_object_set_data(G_OBJECT(window), FOCUS_TIMEOUT, NULL);
+}
+
+static gboolean hide_mouse_focus(gpointer data)
+{
+    GtkWindow *window = data;
+    GtkWidget *focus = gtk_window_get_focus(window);
+    g_object_steal_data(G_OBJECT(window), FOCUS_TIMEOUT);
+    if (GTK_IS_BUTTON(focus) && gtk_window_get_focus_visible(window) && uses_themebridge(focus)) {
+        // GTK 3 的属性通知不会主动刷新按钮。
+        gtk_widget_queue_draw(focus);
+        gtk_window_set_focus_visible(window, FALSE);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+// GTK 4 默认从最近一次按键算起保留约三秒。GTK 3 的焦点线会一直保留。
+// 仅在键盘导航后改用鼠标点按钮时补上剩余时长，再次按键或改选控件会取消计时。
+static void focus_event(GtkWidget *widget, GdkEvent *event, gpointer data G_GNUC_UNUSED)
+{
+    if (GTK_IS_WINDOW(widget)) {
+        if (event->type == GDK_KEY_PRESS || event->type == GDK_KEY_RELEASE) {
+            g_object_set_data(G_OBJECT(widget), FOCUS_TIMEOUT, NULL);
+            g_object_set_data(G_OBJECT(widget), LAST_KEY, GUINT_TO_POINTER(event->key.time));
+        }
+        return;
+    }
+    if (event->type != GDK_BUTTON_PRESS || event->button.button != GDK_BUTTON_PRIMARY
+            || gtk_get_event_widget(event) != widget || !gtk_widget_has_visible_focus(widget)
+            || !gtk_widget_get_focus_on_click(widget) || !uses_themebridge(widget))
+        return;
+
+    GObject *window = G_OBJECT(gtk_widget_get_toplevel(widget));
+    guint32 key = GPOINTER_TO_UINT(g_object_get_data(window, LAST_KEY));
+    if (!key || g_object_get_data(window, FOCUS_TIMEOUT))
+        return;
+    guint32 elapsed = event->button.time - key;
+    if (elapsed >= FOCUS_DURATION_MS) {
+        hide_mouse_focus(window);
+        return;
+    }
+    guint id = g_timeout_add(FOCUS_DURATION_MS - elapsed, hide_mouse_focus, window);
+    g_object_set_data_full(window, FOCUS_TIMEOUT, GUINT_TO_POINTER(id), cancel_timeout);
+}
 
 static void reset_press(GtkWidget *widget, gpointer data G_GNUC_UNUSED)
 {
@@ -39,16 +101,22 @@ static void after_event(GtkWidget *widget, GdkEvent *event, gpointer data)
     if (gtk_get_event_widget(event) != widget || !gtk_widget_is_sensitive(widget)
             || !gtk_widget_get_mapped(widget))
         return;
-    GtkStyleContext *style = gtk_widget_get_style_context(widget);
-    GdkRGBA marker;
-    if (gtk_style_context_lookup_color(style, "tb_tab_checked_active", &marker))
-        gtk_style_context_add_class(style, PRESSED);
+    if (uses_themebridge(widget))
+        gtk_style_context_add_class(gtk_widget_get_style_context(widget), PRESSED);
 }
 
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
+    if (GTK_IS_WINDOW(widget) || GTK_IS_BUTTON(widget)) {
+        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, focus_event, NULL)) {
+            g_signal_connect(widget, "event-after", G_CALLBACK(focus_event), NULL);
+            if (GTK_IS_WINDOW(widget))
+                g_signal_connect(widget, "set-focus", G_CALLBACK(focus_changed), NULL);
+        }
+        return TRUE;
+    }
     if (!GTK_IS_SWITCH(widget) && !GTK_IS_NOTEBOOK(widget))
         return TRUE;
     // 同一控件可多次销毁和重建窗口，信号只接入一次。
