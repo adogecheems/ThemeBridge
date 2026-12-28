@@ -69,7 +69,10 @@ def check(home):
         status = command("status")
         assert "已应用　" + title in win.active.get_subtitle(), win.active.get_subtitle()
         assert "已应用　" + title in status.splitlines(), status
-        for engine in ("GTK 3", "GTK 4", "Qt 5/6 Widgets"):
+        engines = ["GTK 3", "GTK 4", "Qt 5/6 Widgets"]
+        if shutil.which("qml6"):
+            engines.append("Qt Quick 6")
+        for engine in engines:
             assert f"{engine}　已加载“{title}”" in status, status
         target = core.theme_name(accent, dark, style)
         assert "GTK " + target in status.splitlines(), status

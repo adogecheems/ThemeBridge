@@ -17,6 +17,13 @@ _QT = ("deploy", "refresh", "diagnose")
 
 
 @dataclass(frozen=True)
+class ThemeCheck:
+    """只有确认主题加载异常时才提示用户，检查未完成时仍保留详情。"""
+    details: str
+    has_problem: bool = False
+
+
+@dataclass(frozen=True)
 class Framework:
     key: str
     name: str

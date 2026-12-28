@@ -2,7 +2,6 @@
 """用独立进程检查当前桌面请求，保留已部署资源，不重新生成导入配置。"""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,32 +9,17 @@ import tempfile
 
 from gi.repository import GLib
 
-from . import gtk_adapter
+from . import gtk_adapter, qt_adapter
 from .core import BUNDLE, CATALOG, STYLES, xdg
-from .engines import QT_STYLE, REGISTRY
+from .engines import REGISTRY, ThemeCheck
 from .integration import MARKER, read, read_state, source_bundle
-from .rules import field_path, valid_id
 
-QT_REASONS = {
-    "missing": "已应用记录缺少变体或绘制参数",
-    "unreadable": "无法读取 桌面集成记录 或文件是符号链接",
-    "invalid": "桌面集成记录 格式或字段无效",
-    "mismatch": "桌面集成记录 的风格标识与请求不符",
-    "unsupported-version": "不支持此版本的 桌面集成记录",
-}
 GTK_PROBLEMS = {
     "adwaita": "回退到系统 Adwaita，缺少主题样式表",
     "missing": "缺少部署的样式表，无法确认实际主题",
     "invalid": "样式表不完整或解析失败，无法确认实际主题",
     "mismatch": "按名称加载的样式与部署文件不符",
 }
-
-
-@dataclass(frozen=True)
-class ThemeCheck:
-    """只有确认主题加载异常时才提示用户，检查未完成时仍保留详情。"""
-    details: str
-    has_problem: bool = False
 
 
 @dataclass(frozen=True)
@@ -49,10 +33,11 @@ def _style(key):
     return STYLES[key]["name"] if key in STYLES else key
 
 
-def _probe(command, env):
+def _probe(command, env, *, stderr=False):
     try:
-        return subprocess.run(command, env=env, capture_output=True, text=True,
-                              check=True, timeout=15).stdout.strip()
+        result = subprocess.run(command, env=env, capture_output=True, text=True,
+                                check=True, timeout=15)
+        return (result.stderr if stderr else result.stdout).strip()
     except (OSError, subprocess.CalledProcessError, UnicodeError):
         return None
 
@@ -64,39 +49,8 @@ def _report(task):
         return ThemeCheck("检查超时，请稍后重试")
 
 
-def _qt(name, env, version):
-    # 让随管理器构建的插件实际解析配置，避免在 Python 中复制回退逻辑。
-    env = dict(env, QT_QPA_PLATFORM="offscreen", QT_QPA_PLATFORMTHEME="generic",
-               QT_PLUGIN_PATH=str(BUNDLE / "qt" / version), QT_STYLE_OVERRIDE=QT_STYLE)
-    output = _probe([BUNDLE / "samples" / version, "--diagnose"], env)
-    if not output:
-        return ThemeCheck("无法实测，请检查 Qt 运行库和本地引擎版本")
-    try:
-        result = json.loads(output)
-        if name is not None and result["requestedTheme"] != name and not result.get("fallbackReason"):
-            return ThemeCheck("检查期间主题请求不一致，请重试")
-        key, reason = result["styleId"], result["fallbackReason"]
-        field = result.get("validationField", "")
-        if not key or not all(isinstance(value, str) for value in (key, reason, field)):
-            raise ValueError
-    except (ValueError, TypeError, KeyError):
-        return ThemeCheck("引擎未返回有效的诊断信息")
-    if reason == "not-applied":
-        return ThemeCheck(f"尚未应用主题，使用“{_style(key)}”")
-    if reason == "high-contrast":
-        return ThemeCheck(f"系统高对比度覆盖配色，使用“{_style(key)}”的尺寸")
-    if reason:
-        detail = QT_REASONS.get(reason, "引擎未说明原因")
-        if field:
-            # 未知键来自配置文件，避免换行符和终端控制符混入报告。
-            detail += "，请检查字段 " + field_path("", field)
-        return ThemeCheck(f"回退到“{_style(key)}”，{detail}", has_problem=True)
-    if result.get("drawingFallbackReason") == "unknown-drawing-style":
-        requested, actual = result.get("requestedDrawingStyle"), result.get("drawingStyle")
-        if not valid_id(requested) or not valid_id(actual):
-            return ThemeCheck("引擎未返回有效的绘制风格信息")
-        return ThemeCheck(f"已加载“{_style(key)}”，未知绘制风格 {requested}，模板回退到 {actual}")
-    return ThemeCheck(f"已加载“{_style(key)}”")
+def _qt(name, env, key):
+    return qt_adapter.diagnose(BUNDLE, REGISTRY[key], env, name, _probe, _style)
 
 
 def _gtk(version, name, request, data, env, source=None):
@@ -166,17 +120,19 @@ def check_theme(current, high_contrast):
         for key in ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES"):
             env.pop(key, None)
         # 相互独立的探测共用同一份设置快照，某个运行库超时不应拖累其他引擎。
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            qt = [pool.submit(_qt, qt_request, env, key) for key in ("qt5", "qt6")]
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            qt = {target.key: pool.submit(_qt, qt_request, env, target.key)
+                  for target in qt_adapter.targets("diagnose")}
             gtk = {}
             if check_loading:
                 for version, target in gtk_adapter.diagnostics().items():
                     gtk[target.name] = pool.submit(_gtk, version, name, request, data, env, source)
-            qt5, qt6 = map(_report, qt)
-            if qt5 == qt6:
-                reports = {"Qt 5/6 Widgets": qt6}
-            else:
-                reports = {"Qt 5 Widgets": qt5, "Qt 6 Widgets": qt6}
+            results = {key: _report(task) for key, task in qt.items()}
+            reports = {}
+            if "qt5" in results and "qt6" in results and results["qt5"] == results["qt6"]:
+                reports["Qt 5/6 Widgets"] = results.pop("qt5")
+                results.pop("qt6")
+            reports.update((REGISTRY[key].name, report) for key, report in results.items())
             if high_contrast:
                 reports["GTK"] = ThemeCheck("系统高对比度优先，跳过普通主题检查")
             elif not entry:
