@@ -12,8 +12,9 @@ if __name__ == "__main__" and not __package__:
 
 from themebridge.capabilities import FRAMEWORKS
 from themebridge.catalog import ACCENTS
+from themebridge.engines import REGISTRY
 from tools.visual import compare
-from tools.visual.cases import GROUPS, scenarios
+from tools.visual.cases import GROUPS, check_kirigami, scenarios
 
 STYLES = {scene.name: scene.style for scene in scenarios(GROUPS)}
 OTHER_KINDS = ("native", "official", "canvas", "variant", "preview", "equivalent", "distinct")
@@ -56,6 +57,11 @@ def check_probe(probe, case, framework):
         if scene.startswith("applied-"):
             accent, dark = "blue", False
     else:
+        if framework == "kirigami":
+            try:
+                check_kirigami(probe)
+            except ValueError as exc:
+                raise ValueError(f"{folder} {exc}") from exc
         style = probe.get("styleId")
         if (not isinstance(style, str) or not style.strip() or probe.get("fallbackReason") != ""
                 or probe.get("validationField", "") != "" or probe.get("drawingFallbackReason", "") != ""):
@@ -142,8 +148,15 @@ def history(report, cases, frameworks):
     return groups, counts
 
 
-def check_impact(report, cases, frameworks=FRAMEWORKS, control="button", state=None):
+def check_impact(report, cases, frameworks=None, control="button", state=None):
     """返回目标变化和失败项。缺测、采集异常及无效记录抛出 ValueError。"""
+    if frameworks is None:
+        # 使用采集时的安装记录，不能因结果漏了一组就缩减检查范围。
+        absent = report.get("uninstalledFrameworks", []) if isinstance(report, dict) else []
+        optional = tuple(key for key, target in REGISTRY.items() if target.optional)
+        if not isinstance(absent, list) or any(key not in optional for key in absent):
+            raise ValueError("未安装框架记录无效")
+        frameworks = [key for key in FRAMEWORKS if key not in absent]
     cases, frameworks = tuple(cases), tuple(frameworks)
     if not cases or not frameworks or any(key not in FRAMEWORKS for key in frameworks):
         raise ValueError("请指定场景和实际应用主题的框架，原生 adw 仅作参考")
@@ -177,7 +190,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="带 --baseline 的 results.json")
     parser.add_argument("--case", nargs="+", required=True, help="完整场景名，可多选，如 teal/light/1x/enhanced")
-    parser.add_argument("--framework", nargs="+", choices=FRAMEWORKS, default=FRAMEWORKS, help="默认检查六个框架")
+    parser.add_argument("--framework", nargs="+", choices=FRAMEWORKS, help="默认检查七个框架，跳过报告列为未安装的可选框架")
     parser.add_argument("--control", default="button", help="目标控件，默认普通按钮 button")
     parser.add_argument("--state", help="只允许该状态变化，省略时要求常态变化并允许该控件其他状态变化")
     args = parser.parse_args(argv)

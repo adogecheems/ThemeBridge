@@ -4,6 +4,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 
+from themebridge.engines import REGISTRY
+
+QT_FRAMEWORKS = {key for key, target in REGISTRY.items() if target.provider == "qt"}
 VARIANTS = ("standard", "soft", "enhanced")
 DEFAULT = (*VARIANTS, "contrast", "fallback")
 GROUPS = (*DEFAULT, "copies", "profiles", "drawings", "examples", "examples-contrast", "layers", "layers-contrast")
@@ -37,7 +40,7 @@ class Case:
         return ("distinct" if inset else "equivalent"), "drawing-enhanced"
 
     def expected(self, framework, theme, dark, *, fields=False):
-        if framework.startswith("qt") or framework == "quick":
+        if framework in QT_FRAMEWORKS:
             reason = "invalid" if self.fault == "invalid-field" else self.fault
             if self.contrast:
                 reason = "high-contrast"
@@ -76,9 +79,23 @@ class Case:
         return "distinct" if control in changed else "canvas"
 
     def reference(self, framework):
-        if self.fault and not self.contrast and framework in ("qt5", "qt6", "quick"):
+        if self.fault and not self.contrast and framework in QT_FRAMEWORKS:
             return "standard"
         return self.equivalent
+
+
+def check_kirigami(probe, *, with_card=True):
+    # 即使 Quick 样式正确，平台配色和尺寸也可能各自回退。
+    platform = probe.get("kirigami")
+    if not isinstance(platform, dict) or platform.get("loaded") is not True:
+        raise ValueError("缺少 Kirigami 平台配色和尺寸的加载记录")
+    if with_card and platform.get("cardWidth") != 224:
+        raise ValueError("Kirigami 卡片未覆盖选中行")
+    style = probe.get("styleId")
+    if style in VARIANTS:
+        expected = (14, 15) if style == "soft" else (12, 12)
+        if (platform.get("radius"), platform.get("padding")) != expected:
+            raise ValueError(f"Kirigami 卡片圆角和间距预期 {expected}，实测 {platform}")
 
 
 def scenarios(groups):

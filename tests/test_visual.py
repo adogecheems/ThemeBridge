@@ -7,11 +7,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cairo
 
-from tools.visual.cases import HARBOR, Case, drawing_theme, inject, scenarios
-from tools.visual.check import baseline_commit, compare_frame
+from themebridge.engines import KIRIGAMI_PLUGIN, available_frameworks
+from tools.visual.cases import HARBOR, Case, check_kirigami, drawing_theme, inject, scenarios
+from tools.visual.check import baseline_commit, compare_frame, compile_probes, prepare
 from tools.visual.compare import FRAMES, difference, frames, read_image, search_inset
 
 
@@ -106,11 +108,42 @@ class VisualTests(unittest.TestCase):
         self.assertEqual(missing.reference("quick"), "standard")
         self.assertEqual(missing.expected("quick", "test", False)["styleId"], "standard")
 
+    def test_kirigami_needs_both_platform_and_card_evidence(self):
+        missing = Case("missing", HARBOR, fault="missing")
+        self.assertEqual(missing.reference("kirigami"), "standard")
+        self.assertEqual(missing.expected("kirigami", "", False, fields=True)["validationField"], "selection")
+        accepted = dict(loaded=True, radius=14, padding=15, cardWidth=224)
+        check_kirigami(dict(styleId="soft", kirigami=accepted))
+        for invalid in (None, {}, {"loaded": True}, accepted | {"loaded": False},
+                        accepted | {"padding": 12}, accepted | {"radius": 12}, accepted | {"cardWidth": 24}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Kirigami"):
+                check_kirigami(dict(styleId="soft", kirigami=invalid))
+        check_kirigami(dict(styleId="soft", kirigami=accepted | {"cardWidth": 0}), with_card=False)
+
+    def test_kirigami_explicit_or_broken_cannot_be_skipped(self):
+        with patch("tools.visual.check.core.BUNDLE", self.root):
+            self.assertNotIn("kirigami", available_frameworks(self.root))
+            with self.assertRaisesRegex(RuntimeError, "Kirigami"):
+                prepare(self.root, self.root, ["kirigami"])
+            plugin = self.root / KIRIGAMI_PLUGIN
+            plugin.parent.mkdir(parents=True)
+            plugin.touch()
+            self.assertIn("kirigami", available_frameworks(self.root))
+            with self.assertRaisesRegex(RuntimeError, "Kirigami"):
+                prepare(self.root, self.root, available_frameworks(self.root))
+
+    def test_only_qt6_probe_needed_for_kirigami(self):
+        with patch("tools.visual.check.subprocess.check_output", return_value=""), \
+                patch("tools.visual.check.subprocess.run") as compiler, patch.dict("os.environ", CXX="c++"):
+            compile_probes(self.root, ["kirigami", "libadwaita", "quick"])
+        compiler.assert_called_once()
+        self.assertIn(self.root / "qt6", compiler.call_args.args[0])
+
     def test_loaded_and_native_have_the_same_frames(self):
         native = frames("adw", "")
         self.assertEqual(native, frames("libadwaita", ""))
         self.assertEqual(len(set(native)), len(native))
-        for framework in ("gtk3", "gtk4", "qt5", "qt6", "quick"):
+        for framework in ("gtk3", "gtk4", "qt5", "qt6", "quick", "kirigami"):
             targets = frames(framework, "")
             self.assertEqual(frames(framework, "", normal_only=True),
                              [pair for pair in targets if pair[1] == "normal"])
@@ -139,7 +172,7 @@ class VisualTests(unittest.TestCase):
         names = set()
         for case in cases:
             self.assertNotIn(case.name, names)
-            for framework in ("gtk4", "qt6", "quick"):
+            for framework in ("gtk4", "qt6", "quick", "kirigami"):
                 if reference := case.reference(framework):
                     self.assertIn(reference, names)
             names.add(case.name)
