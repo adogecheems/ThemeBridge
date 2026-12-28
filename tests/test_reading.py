@@ -1,9 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """不启动桌面，用简单色块检验整窗测量和各项回归条件。"""
+import argparse
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import cairo
 
+from themebridge import core
+from themebridge.engines import KIRIGAMI_PLUGIN, REGISTRY
+from tools.visual.reading import add_frameworks, verify_qt_plugins
 from tools.visual.reading_layout import deviations, focus_ring, measure
 
 
@@ -48,6 +55,33 @@ def sample(scale=1, row=44, gap=1, fill=0xc7e3e8, show_title=True, omit=""):
 
 
 class ReadingTests(unittest.TestCase):
+    def test_optional_platform_is_only_skipped_by_default_when_absent(self):
+        def parse(*args):
+            parser = argparse.ArgumentParser()
+            add_frameworks(parser)
+            return parser.parse_args(args).framework
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(core, "BUNDLE", Path(folder)):
+            self.assertNotIn("kirigami", parse())
+            self.assertIn("quick", parse())
+            self.assertEqual(parse("--framework", "kirigami"), ["kirigami"])
+            plugin = Path(folder) / KIRIGAMI_PLUGIN
+            plugin.parent.mkdir(parents=True)
+            plugin.touch()
+            self.assertIn("kirigami", parse())
+
+    def test_kirigami_checks_both_plugins_in_the_preview_process(self):
+        def mapping(key):
+            path = (core.BUNDLE / REGISTRY[key].files[0]).resolve()
+            return f"1000-2000 r-xp 0000 00:00 42   {path}\n"
+
+        quick, platform = mapping("quick"), mapping("kirigami")
+        verify_qt_plugins(REGISTRY["quick"], quick)
+        verify_qt_plugins(REGISTRY["kirigami"], platform + quick)
+        for partial in (quick, platform, quick + platform.replace(".so", ".so.old")):
+            with self.assertRaisesRegex(RuntimeError, "未加载指定 Qt 插件"):
+                verify_qt_plugins(REGISTRY["kirigami"], partial)
+
     def test_original_height_gap_is_detected_at_both_scales(self):
         for scale in (1, 2):
             native = sample(scale)

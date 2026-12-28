@@ -13,6 +13,7 @@ import time
 import cairo
 
 from themebridge import core, preview
+from themebridge.engines import REGISTRY, available_frameworks
 from . import check, x11
 from .cases import VARIANTS
 from .compare import difference
@@ -21,6 +22,20 @@ from .report import write_report
 
 
 STATES = ("normal", "narrow", "hover", "pressed", "first", "last", "disabled", "off", "reset", "focus")
+
+
+def add_frameworks(parser):
+    available = [key for key in available_frameworks(core.BUNDLE) if key in core.FRAMEWORKS]
+    parser.add_argument("--framework", nargs="+", choices=core.FRAMEWORKS, default=available,
+                        help="指定预览框架，默认仅跳过未安装的可选扩展，始终对照 libadwaita")
+
+
+def verify_qt_plugins(target, mappings):
+    # Kirigami 必须同时加载本次构建的 Quick 样式和平台插件。
+    modules = {line.split(maxsplit=5)[-1] for line in mappings.splitlines() if line.strip()}
+    for plugin in target.paths(core.BUNDLE, ""):
+        if plugin.suffix == ".so" and str(plugin.resolve()) not in modules:
+            raise RuntimeError(f"未加载指定 Qt 插件 {plugin.name}")
 
 
 @contextmanager
@@ -34,10 +49,8 @@ def window(connection, key, style, accent, dark, scale):
         child = preview.launch(core.BUNDLE, key, accent, dark, style)
     try:
         win = x11.Window(connection, child, scale)
-        if key in ("qt5", "qt6", "quick"):
-            plugin = core.components(core.BUNDLE, accent, dark, style)[key]
-            if str(plugin.resolve()) not in Path(f"/proc/{child.pid}/maps").read_text():
-                raise RuntimeError("未加载指定 Qt 插件")
+        if key != "adw" and REGISTRY[key].provider == "qt":
+            verify_qt_plugins(REGISTRY[key], Path(f"/proc/{child.pid}/maps").read_text())
         yield win
     finally:
         child.terminate()
@@ -140,7 +153,7 @@ def run(args, connection, data):
         dest = args.output / group
         dest.mkdir(parents=True)
         print(f"采集阅读清单 {group}", flush=True)
-        for key in ("adw", *core.FRAMEWORKS):
+        for key in dict.fromkeys(("adw", *args.framework)):
             try:
                 minimum = collect(connection, dest, key, style, accent, mode == "dark", scale, args.normal_only)
                 info = dict(minimum=minimum, frames={})
@@ -165,6 +178,7 @@ def main():
     parser.add_argument("--scheme", nargs="+", choices=["light", "dark"], default=["light", "dark"])
     parser.add_argument("--scale", nargs="+", type=int, choices=[1, 2], default=[1, 2])
     parser.add_argument("--normal-only", action="store_true")
+    add_frameworks(parser)
     parser.set_defaults(tolerance=1, native_limit=None)
     args = parser.parse_args()
     args.output = args.output.resolve()

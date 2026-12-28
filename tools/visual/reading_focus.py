@@ -111,7 +111,7 @@ def main():
     parser.add_argument("--scale", type=int, choices=[1, 2], default=1)
     parser.add_argument("--font", nargs="+", type=int, choices=[11, 14], default=[11, 14])
     parser.add_argument("--high-contrast", action="store_true")
-    parser.add_argument("--framework", nargs="+", choices=core.FRAMEWORKS, default=list(core.FRAMEWORKS))
+    reading.add_frameworks(parser)
     args = parser.parse_args()
     output = args.output.resolve()
     check.prepare_output(Path.home(), output)
