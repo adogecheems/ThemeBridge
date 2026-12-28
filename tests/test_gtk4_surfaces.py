@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """检查 GTK 4 共用的浏览与编辑分区、个人配色及交互强度。"""
 from pathlib import Path
+import re
 import unittest
 
 from themebridge.catalog import load_catalog
@@ -49,3 +50,16 @@ class Gtk4SurfaceTests(unittest.TestCase):
                 self.assertIn(f"--tb-hover-ink: {hover};", css)
                 self.assertIn(f"--tb-press-weight: {active}%;", css)
                 self.assertIn(f"--themebridge-gtk-press-weight: {selected_active}%;", css)
+
+    def test_legacy_views_share_browse_and_selection_without_targeting_documents(self):
+        root = Path(__file__).resolve().parents[1]
+        css = (root / "engines/themebridge-gtk/src/theme-light/gtk4/tinted.css").read_text()
+        for rule, state in (("--view-bg-color: var(--tb-browse);", ""),
+                            ("background-color: var(--tb-selected);", ":selected")):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, css)
+                selectors = css.split(rule, 1)[0].rsplit("}", 1)[-1].split("{", 1)[0]
+                for node in ("iconview", "treeview.view"):
+                    self.assertRegex(selectors, rf"\b{re.escape(node)}[^,]*{state}\s*(?:,|$)")
+                self.assertNotIn("textview", selectors)
+                self.assertNotRegex(selectors, r"(?:^|,)\s*\.view\b")
