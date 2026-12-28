@@ -193,13 +193,13 @@ class Window(Adw.ApplicationWindow):
         self.import_button.update_property([Gtk.AccessibleProperty.LABEL], ["导入主题"])
         self.import_button.connect("clicked", self.choose_theme)
         header.pack_start(self.import_button)
-        self.reset = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="放弃更改")
+        self.reset = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="放弃未应用的更改")
         self.reset.connect("clicked", lambda *_: self.reload(refresh_imports=True))
         header.pack_start(self.reset)
         self.apply_button = action("应用", self.confirm_apply, css_classes=["suggested-action"])
         header.pack_end(self.apply_button)
         body.add_top_bar(header)
-        self.theme_warning = Adw.Banner(title="桌面主题未能完整加载", button_label="查看详情")
+        self.theme_warning = Adw.Banner(title="桌面主题加载异常", button_label="查看详情")
         self.theme_warning.connect("button-clicked", self.show_theme_problem)
         body.add_top_bar(self.theme_warning)
         self._check_target = None
@@ -227,7 +227,7 @@ class Window(Adw.ApplicationWindow):
 
     def cleanup(self, *_):
         if self.busy:
-            self.toast.add_toast(Adw.Toast(title="正在更新桌面设置，请稍后再关闭"))
+            self.toast.add_toast(Adw.Toast(title="正在更新桌面设置，请稍后关闭"))
             return True
         self._check_target = None
         self.library.thumbnails.close()
@@ -290,7 +290,7 @@ class Window(Adw.ApplicationWindow):
         return self.library
 
     def choose_theme(self, _button):
-        theme = Gtk.FileFilter(name="ThemeBridge 主题文件（*.tbtheme）")
+        theme = Gtk.FileFilter(name="主题文件（*.tbtheme）")
         theme.add_suffix("tbtheme")
         filters = Gio.ListStore.new(Gtk.FileFilter)
         filters.append(theme)
@@ -302,7 +302,7 @@ class Window(Adw.ApplicationWindow):
         try:
             path = dialog.open_finish(result).get_path()
             if not path:
-                raise ValueError("请选择本地的 .tbtheme 主题文件。")
+                raise ValueError("请选择本地 .tbtheme 文件。")
             style = import_theme(Path(path))
         except GLib.Error as exc:
             if not any(exc.matches(Gtk.DialogError.quark(), code) for code in
@@ -316,7 +316,7 @@ class Window(Adw.ApplicationWindow):
         # Enter through FlowBoxChild so arrow navigation starts on the imported theme.
         button, _ = self.library.families[self.library.name]
         button.get_parent().child_focus(Gtk.DirectionType.TAB_FORWARD)
-        self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，桌面设置未更改", use_markup=False))
+        self.toast.add_toast(Adw.Toast(title=f"已导入“{self.library.name}”，桌面外观未变", use_markup=False))
 
     def _appearance(self):
         page = column(22)
@@ -353,7 +353,7 @@ class Window(Adw.ApplicationWindow):
             self.swatches[key] = button
             self.palette.append(Gtk.FlowBoxChild(child=button, focusable=False))
         group.add(self.palette)
-        self.fixed_row = Adw.ActionRow(title="主题配色", subtitle="应用时保留 GNOME 的强调色")
+        self.fixed_row = Adw.ActionRow(title="固定配色", subtitle="保留 GNOME 的强调色")
         self.fixed_row.add_prefix(Gtk.Box(css_classes=["tb-fixed-tone"], width_request=28,
                                           height_request=28, valign=Gtk.Align.CENTER))
         # 切换整个卡片，避免隐藏唯一一行后空列表仍然投下阴影。
@@ -399,7 +399,7 @@ class Window(Adw.ApplicationWindow):
         status.add(self.active)
         page.append(status)
         group = Adw.PreferencesGroup()
-        self.file_details = Adw.ExpanderRow(title="本地引擎文件")
+        self.file_details = Adw.ExpanderRow(title="本地引擎文件", tooltip_text="按当前预览检查文件")
         self.file_summary = Gtk.Label(css_classes=["dim-label"])
         self.file_details.add_suffix(self.file_summary)
         self.files = {}
@@ -496,21 +496,24 @@ class Window(Adw.ApplicationWindow):
         problem = bool(self._theme_report and self._theme_report.problems)
         self.theme_warning.set_revealed(problem)
         if legacy:
-            status = "旧版桌面集成待迁移，请用新版执行 themebridge migrate"
+            status = "桌面集成待迁移，请用新版运行 themebridge migrate"
         elif self._state_error:
-            status = "无法读取桌面集成记录，" + self._state_error
+            status = "无法读取桌面集成记录\n" + self._state_error
         elif applied.name:
-            status = ("加载异常" if problem else "已应用") + "　" + applied.name
+            label = "已应用" if applied.gtk_managed else "上次应用"
+            if problem:
+                label = "加载异常"
+            status = f"{label}　{applied.name}" if applied.style else applied.name
             if not applied.gtk_managed:
-                status += "，当前使用其他 GTK 主题，GTK 同步已暂停"
+                status += "\n当前使用其他主题，GTK 同步已暂停"
             elif not high_contrast:
-                status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+                status += "，GTK 自动同步" + ("已开启" if self.store.autostart.is_file() else "已关闭")
             if applied.multiple_entries:
-                status += "，旧版 GTK 入口待迁移，请运行 themebridge migrate"
+                status += "\n旧版 GTK 入口待迁移，请运行 themebridge migrate"
         else:
             status = "未应用"
         if high_contrast:
-            status += "，高对比度下暂停应用与同步"
+            status += "\n高对比度下无法应用或同步主题"
         self.active.set_subtitle(GLib.markup_escape_text(status))
         self.restore_button.set_visible(integrated)
         self.apply_button.set_sensitive(not high_contrast)
@@ -620,8 +623,8 @@ class Window(Adw.ApplicationWindow):
         report = self._theme_report
         if not report or not report.problems:
             return
-        message = (f"部分应用可能无法显示“{report.requested}”的外观。"
-                   "如有文件缺失或被改动，请从备份还原后再检查。")
+        message = (f"部分应用可能未加载“{report.requested}”。\n"
+                   "请检查主题文件，必要时从备份还原。")
         dialog = Adw.AlertDialog(heading=self.theme_warning.get_title(), body=message, body_use_markup=False)
         dialog.set_extra_child(Gtk.Label(label=report.problems, xalign=0, wrap=True, selectable=True,
                                          wrap_mode=Pango.WrapMode.WORD_CHAR))
@@ -669,8 +672,8 @@ class Window(Adw.ApplicationWindow):
             return
         if self.store.legacy:
             command = shlex.join([str(self.store.executable), "migrate"])
-            dialog = Adw.AlertDialog(heading="需要迁移旧版桌面集成",
-                                     body="请在终端运行下方命令，移除旧版程序副本和菜单入口，保留桌面设置。")
+            dialog = Adw.AlertDialog(heading="请先迁移桌面集成",
+                                     body="在终端运行此命令可移除旧版程序副本和菜单入口，保留桌面设置。")
             dialog.set_extra_child(Gtk.Label(label=command, selectable=True, wrap=True,
                                              wrap_mode=Pango.WrapMode.WORD_CHAR))
             dialog.add_response("close", "关闭")
@@ -684,20 +687,20 @@ class Window(Adw.ApplicationWindow):
         sync = "开启 GTK 自动同步" if self.auto.get_active() else "关闭 GTK 自动同步"
         desc = f"{self.badge.get_label()}\n{sync}"
         if self.applied.multiple_entries:
-            desc += "\n应用后只保留所选配色的 GTK 入口，保留最初的恢复记录。"
+            desc += "\n仅保留所选配色的 GTK 入口，原恢复记录不变。"
         if self.fixed:
             desc += "\n保留 GNOME 的强调色"
         if relogin:
-            self.confirm("应用到当前用户？", f"{desc}\n\n将更新 GNOME 外观和 GTK 主题。\n"
-                         "Qt 设置将在重新登录后生效。", "应用", False)
+            self.confirm("为当前用户应用主题？", f"{desc}\n\n将更新 GNOME 外观和 GTK 主题。\n"
+                         "重新登录后，Qt 设置生效。", "应用", False)
         else:
-            self.confirm("切换主题？", f"{desc}\n\n若仍显示旧外观，请完全退出相关应用后再打开。", "应用", False)
+            self.confirm("切换主题？", f"{desc}\n\n若应用仍显示旧外观，\n请完全退出后再打开。", "应用", False)
 
     def confirm_restore(self):
         if self.busy:
             return
-        self.confirm("恢复之前的主题？", "将移除桌面集成，保留手动更改和已导入的主题。\n"
-                     "Qt 设置将在重新登录后生效。", "恢复", True)
+        self.confirm("恢复首次应用前的设置？", "将移除桌面集成。\n保留手动更改和已导入的主题。\n"
+                     "重新登录后，Qt 设置生效。", "恢复", True)
 
     def _set_busy(self, busy, restore=False):
         self.busy = busy
@@ -762,12 +765,12 @@ class Window(Adw.ApplicationWindow):
         self.reload(recheck=True)
         text = "已恢复" if restore else "已应用"
         if not refreshed:
-            text += "，请重开主题桥查看新外观"
+            text += "，请重启主题桥"
         if relogin:
             text += "，重新登录后 Qt 生效"
         self.toast.add_toast(Adw.Toast(title=text))
         if watcher_failed:
-            self.toast.add_toast(Adw.Toast(title="自动同步将在重新登录时重试"))
+            self.toast.add_toast(Adw.Toast(title="GTK 自动同步启动失败，重新登录时重试"))
 
     def about(self):
         dialog = Adw.AboutDialog(application_name="ThemeBridge", version=__version__,
@@ -838,7 +841,7 @@ class Manager(Adw.Application):
         if not self.reload_user_css():
             win = self.get_active_window()
             if win:
-                win.toast.add_toast(Adw.Toast(title="请完全退出并重开主题桥以更新外观"))
+                win.toast.add_toast(Adw.Toast(title="请重启主题桥以更新外观"))
         return True
 
     def reload_user_css(self):

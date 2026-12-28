@@ -23,37 +23,46 @@ def _pid(value):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="themebridge", description="ThemeBridge GNOME 桌面主题管理器")
-    p.add_argument("--version", action="version", version=__version__)
-    commands = p.add_subparsers(dest="command")
-    commands.add_parser("gui", help="打开图形管理器（默认）")
-    commands.add_parser("styles", help="列出内置和已导入的风格及控件尺寸")
-    frameworks = commands.add_parser("frameworks", help="列出框架、文件状态及可用操作")
+    p = argparse.ArgumentParser(prog="themebridge", description="在 GNOME 上预览和应用 GTK 与 Qt 主题",
+                                usage="%(prog)s [选项] [命令] ...", add_help=False)
+    options = p.add_argument_group("选项")
+    options.add_argument("-h", "--help", action="help", help="查看帮助")
+    options.add_argument("--version", action="version", version=__version__, help="显示版本号")
+    commands = p.add_subparsers(dest="command", title=argparse.SUPPRESS, metavar="命令",
+                                help="用 themebridge <命令> --help 查看用法")
+    commands.add_parser("gui", help="打开管理器（默认）")
+    commands.add_parser("styles", help="列出主题、变体标识和控件尺寸")
+    frameworks = commands.add_parser("frameworks", help="查看各框架的文件状态和可用操作")
     frameworks.add_argument("--json", action="store_true", help="输出 JSON")
-    query = commands.add_parser("capabilities", help="应用前查看引擎 API、绘制风格和效果回退")
-    query.add_argument("--style", choices=STYLES, default=CATALOG.default, help="查询变体，默认标准")
-    query.add_argument("--drawing-style", help="模拟指定绘制风格，不改变变体")
-    query.add_argument("--framework", choices=capabilities.FRAMEWORKS, help="只查看指定框架")
-    query.add_argument("--effect", action="append", default=[], help="检查控件效果，可重复，例如 search.inset")
+    query = commands.add_parser("capabilities", help="查询支持的控件效果和回退方式")
+    query.add_argument("--style", choices=STYLES, default=CATALOG.default, help="要查询的变体（默认 Adwaita 标准）")
+    query.add_argument("--drawing-style", help="模拟绘制模板，不修改主题")
+    query.add_argument("--framework", choices=capabilities.FRAMEWORKS, help="只查指定框架")
+    query.add_argument("--effect", action="append", default=[], help="检查控件效果，如 search.inset，可多次指定")
     query.add_argument("--json", action="store_true", help="输出 JSON")
-    add = commands.add_parser("import", help="导入主题配置，不更改桌面外观")
-    add.add_argument("file", metavar="FILE.tbtheme", help="ThemeBridge 主题文件")
-    commands.add_parser("status", help="查看桌面设置、主题诊断和主题包状态")
-    preview = commands.add_parser("preview", help="在隔离环境中预览原生控件")
+    add = commands.add_parser("import", help="导入主题，不更改桌面外观")
+    add.add_argument("file", metavar="FILE.tbtheme", help="版本 2 主题文件")
+    commands.add_parser("status", help="查看桌面设置和主题加载结果")
+    preview = commands.add_parser("preview", help="在独立窗口预览控件",
+                                  description="预览使用独立设置，不更改桌面外观。")
     preview.add_argument("framework", choices=FRAMEWORKS)
-    apply = commands.add_parser("apply", help="为当前用户应用主题并配置桌面集成")
+    apply = commands.add_parser("apply", help="为当前用户应用主题并启用桌面集成",
+                                description="将主题应用到当前桌面。首次应用或更换程序路径后，请重新登录以启用 Qt 设置。")
     for command in (preview, apply):
         command.add_argument("--style", choices=STYLES,
-                             help="省略时沿用当前 ThemeBridge 变体，无法识别时使用 Adwaita 标准")
-        command.add_argument("--accent", choices=ACCENTS, help="强调色，省略时保留 GNOME 设置")
-        command.add_argument("--scheme", choices=SCHEMES, help="外观模式，省略时保留 GNOME 设置")
-    apply.add_argument("--no-sync", action="store_true", help="关闭自动切换 GTK 主题")
-    commands.add_parser("restore", help="恢复之前的主题并移除桌面集成")
-    migration = "将旧版 GTK 入口合并为一个，保留当前桌面设置。如有旧版自动安装的副本，同时移除该副本和菜单入口"
-    commands.add_parser("migrate", help=migration, description=migration)
-    commands.add_parser("sync", help="同步 GTK 主题和 GTK 4 强调色导入")
-    commands.add_parser("watch", help="在前台监听 GNOME 设置（由 GNOME 自动启动）")
-    processes = commands.add_parser("processes", help="检查当前用户运行中的应用是否加载主题引擎")
+                             help="默认沿用上次应用的变体，不可用时选用 Adwaita 标准")
+        command.add_argument("--accent", choices=ACCENTS, help="强调色（默认沿用 GNOME 设置）")
+        command.add_argument("--scheme", choices=SCHEMES, help="明暗模式（默认沿用 GNOME 设置）")
+    apply.add_argument("--no-sync", action="store_true", help="关闭 GTK 自动同步")
+    commands.add_parser("restore", help="恢复首次应用前的设置并移除桌面集成",
+                        description="恢复首次应用前的设置，移除桌面集成。保留手动更改和已导入的主题。"
+                                    "重新登录后，Qt 设置生效。")
+    commands.add_parser("migrate", help="合并旧版 GTK 入口，移除旧版自动安装的副本及菜单入口",
+                        description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
+                                    "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
+    commands.add_parser("sync", help="按 GNOME 设置同步一次 GTK 主题")
+    commands.add_parser("watch", help="在前台监听 GNOME 外观变化")
+    processes = commands.add_parser("processes", help="检查运行中的应用是否加载主题插件")
     processes.add_argument("--pid", type=_pid, metavar="PID", help="只检查指定进程")
     return p
 
@@ -63,7 +72,7 @@ def _start_sync(app):
         try:
             start_watcher(app)
         except OSError as exc:
-            print(f"暂时无法启动自动同步，重新登录时将重试。{exc}", file=sys.stderr)
+            print(f"GTK 自动同步启动失败，重新登录时重试。{exc}", file=sys.stderr)
 
 
 def main():
@@ -74,7 +83,7 @@ def main():
             return Manager().run([sys.argv[0]])
         if args.command == "import":
             style = import_theme(args.file)
-            print(f"主题库已包含“{CATALOG.family_of(style)}”。预览可使用 --style {style}")
+            print(f"“{CATALOG.family_of(style)}”已在主题库中。预览时加上 --style {style}")
             return 0
         if args.command == "frameworks":
             report = framework_report(BUNDLE)
@@ -97,7 +106,7 @@ def main():
                 print(family)
                 for key, name in variants.items():
                     metrics = CATALOG.resolve(key)["metrics"]
-                    print(f"  {key:14} {name}，控件 {metrics['controlHeight']} px，圆角 {metrics['radius']} px")
+                    print(f"  {key:14} {name}，控件高度 {metrics['controlHeight']} px，圆角 {metrics['radius']} px")
             return 0
         app = DesktopIntegration(Desktop())
         current = app.desktop.current()
@@ -115,7 +124,7 @@ def main():
             print("已应用　" + (applied.name or "无"))
             if state and not applied.gtk_managed:
                 print("当前使用其他 GTK 主题，GTK 同步已暂停")
-            print("主题诊断（独立进程，按当前桌面设置检查）")
+            print("主题诊断（独立进程）")
             print(diagnose(current, app.desktop.high_contrast))
             print("GTK", current["gtk-theme"])
             print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
@@ -126,7 +135,7 @@ def main():
                 print("桌面集成 已配置，旧版 GTK 入口待迁移，请运行 themebridge migrate")
             else:
                 print("桌面集成", "已配置" if app.integrated else "未配置")
-            print("自动同步", "已配置" if app.autostart.is_file() else "未配置")
+            print("GTK 自动同步", "已配置" if app.autostart.is_file() else "未配置")
             validate(BUNDLE, applied.style)
             print("本地引擎", "、".join(ENGINES))
             print("主题包检查通过", BUNDLE)
@@ -146,7 +155,7 @@ def main():
             legacy = app.legacy
             relogin = legacy or (app.integrated and app.paths_changed)
             if app.migrate():
-                print("已迁移桌面集成，仅保留一个受管 GTK 入口，已保留当前桌面设置和最初的恢复记录。")
+                print("已迁移桌面集成，仅保留一个受管 GTK 入口。桌面设置和原恢复记录不变。")
                 if legacy:
                     print("已移除旧版自动安装的程序副本和菜单入口。")
                 if relogin:

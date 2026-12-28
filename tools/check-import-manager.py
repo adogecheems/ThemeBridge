@@ -256,6 +256,7 @@ def run():
     win.apply_button.emit("clicked")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel" and "保留 GNOME 的强调色" in dialog.get_body()
+    assert "关闭 GTK 自动同步" in dialog.get_body()
     dialog.set_close_response("ok")
     with patch("themebridge.gui.start_watcher") as start:
         dialog.close()

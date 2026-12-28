@@ -101,6 +101,18 @@ class SessionTest(unittest.TestCase):
     def test_staged_sync_restore_across_processes(self):
         self.check_session(*self.stage())
 
+    def test_help_explains_desktop_changes(self):
+        for command, hints in (
+            ("preview", ("不更改桌面", "上次应用", "Adwaita 标准")),
+            ("apply", ("重新登录", "--no-sync", "GTK 自动同步")),
+            ("restore", ("首次应用前", "手动更改", "已导入的主题")),
+            ("migrate", ("恢复记录", "移除", "菜单入口")),
+        ):
+            with self.subTest(command=command):
+                help_text = " ".join(self.command(CLI, command, "--help").split())
+                for hint in hints:
+                    self.assertIn(hint, help_text)
+
     def test_published_choice_survives_external_gtk_theme_and_accessibility_changes(self):
         self.setting("set", "gtk-theme", "ThemeBridge-pink")
         self.assertIn("已应用　无", self.command(CLI, "status"))
