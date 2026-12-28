@@ -13,7 +13,8 @@
   window.view:not(.popup):not(.osd):not(.tooltip):not(.message):not(.messagedialog):not(.alert) {
     background-color: var(--tb-browse);
   }
-  list:not(.osd), listview:not(.osd), gridview:not(.osd), columnview, treeview.view {
+  list:not(.osd), listview:not(.osd), gridview:not(.osd), columnview,
+  iconview:not(.osd), treeview.view {
     --view-bg-color: var(--tb-browse);
   }
   /* 把视图底色的作用域限制在容器上，行内编辑区沿用文档底色。 */
@@ -53,6 +54,8 @@
   list:not(.osd) > row:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):selected,
   listview:not(.osd) > row:not(:disabled):selected,
   gridview:not(.osd) > child:not(:disabled):selected,
+  iconview:not(.osd):not(:disabled):selected,
+  treeview.view:not(.osd):not(.progressbar):not(:disabled):selected,
   .navigation-sidebar > child:not(:disabled):selected,
   .navigation-sidebar > flowboxchild:not(:disabled):selected,
   toggle-group:not(.osd) > toggle:not(:disabled):checked,
