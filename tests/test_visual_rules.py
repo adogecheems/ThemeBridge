@@ -61,8 +61,9 @@ class SharedVisualTests(unittest.TestCase):
                 profile["mix"].update(selected=selected, selectedHover=hovered)
                 self.assertIn(f"--themebridge-gtk-press-weight: {press}%;", render_tokens(profile))
                 for dark in (False, True):
-                    self.assertIn(f"tb_state_active alpha(@accent_bg_color, {press / 100});",
-                                  gtk3_overrides(profile, dark))
+                    css = gtk3_overrides(profile, dark)
+                    self.assertIn(f"tb_selected_active alpha(@accent_bg_color, {press / 100});", css)
+                    self.assertIn(f"tb_state_active alpha(@accent_bg_color, {(12 + selected + 1) // 2 / 100});", css)
         self.assertEqual([visual.window_tint(n) for n in (0, 1, 2, 3, 4, 5, 15, 100)],
                          [0, 0, 1, 1, 2, 2, 6, 40])
         self.assertIn("windowShare = 40;", render_qt(self.catalog))

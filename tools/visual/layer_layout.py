@@ -91,7 +91,8 @@ def measure(image, width, scale, state, *, contrast=False, accent=None):
 def verify(colors, geometry, native, reference, style, state, accent, *, native_geometry=None):
     # 从未加载主题的同一布局取底色，防止六套引擎一起出错却互相通过。
     errors = []
-    weight = {"standard": 0, "soft": 4, "enhanced": 15}[style]
+    weight = {"standard": 0, "soft": 5, "enhanced": 18}[style]
+    # 此处是文档页。真实文件浏览背景与多选另由 --files 取样。
     for pane in ("主侧栏", "次侧栏", "正文"):
         expected = mix(native[pane], accent, weight if pane != "正文" else 0)
         if delta(colors[pane], expected) > 1:

@@ -56,7 +56,8 @@ class GtkProfileTests(unittest.TestCase):
                 css = render_tokens(profile)
                 window_mix = f"var(--accent-bg-color) {percent}%, var(--window-bg-color)"
                 self.assertEqual(css.count(window_mix), 2)
-                self.assertEqual(css.count("--card-bg-color: #333337;"), 1)
+                weight = 1 if style == "soft" else 5
+                self.assertIn(f"--card-bg-color: color-mix(in srgb, @accent_bg_color {weight}%, #333337);", css)
                 self.assertNotIn("--window-bg-color:", css)
                 for dark in (False, True):
                     self.assertIn(f"mix(@window_bg_color, @accent_bg_color, {percent / 100})",
@@ -97,7 +98,7 @@ class GtkProfileTests(unittest.TestCase):
                             self.assertIn(f"@define-color {role}_border_color {palette['border']};", sheet)
                             self.assertIn(f"@define-color {role}_backdrop_color {palette['window']};", sheet)
                     if drawing in ("relaxed", "tinted"):
-                        mix = profile["mix"]["surface"] / 100
+                        mix = min(100, (profile["mix"]["surface"] * 120 + 50) // 100) / 100
                         value = f"mix({palette['window']}, @accent_bg_color, {mix})"
                         self.assertIn(f"@define-color secondary_sidebar_bg_color {value};", gtk3)
                     else:

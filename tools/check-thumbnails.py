@@ -36,7 +36,8 @@ def check_card(surface, profile, palette, fill, dark):
         assert max(abs(a - b) for a, b in zip(actual, expected)) <= tolerance, (
             profile["style"], role, fill, actual, expected)
 
-    toolbar = mix(color("window"), accent, profile["mix"]["surface"])
+    bar = {"standard": 0, "soft": 4, "enhanced": 14}[profile["style"]]
+    toolbar = mix(color("window"), accent, bar)
     check_pixel(0, 0, "surface", toolbar)
     # 卡片旁的留白显示窗口底色，工具栏不可在它的基础上再叠一层。
     tint = {"standard": 0, "soft": 2, "enhanced": 6}[profile["style"]]
@@ -49,6 +50,8 @@ def check_card(surface, profile, palette, fill, dark):
     check_pixel(width - 30, center_y, "primary", accent)
     # The unlabelled end of the selected row, clear of its rounded edges.
     card = mix(color("window"), (255, 255, 255), 8) if dark else color("base")
+    tint = {"standard": 0, "soft": 1, "enhanced": 5 if dark else 4}[profile["style"]]
+    card = mix(card, accent, tint)
     selected = mix(card, accent, profile["mix"]["selected"])
     check_pixel(width * 4 // 5, height * 3 // 4, "selected", selected)
 
