@@ -43,7 +43,11 @@ GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状�
 
 ## 引擎和主题
 
-[引擎定义](../themebridge/engines.py)将五个预览目标分为两组。ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets 和 Qt 6 Quick 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
+[框架注册表](../themebridge/engines.py)记录六个框架的引擎、受支持操作、控件效果、回退说明和文件。五个框架声明了独立预览，libadwaita 使用管理器窗口。按操作选取框架后，由同一适配器处理的一组框架只需调度一次。未声明的操作不会进入其他适配器。
+
+`capabilities` 查询静态声明。`frameworks` 和管理器检查本地文件，文件为空也会报告缺失。仅缺少独立预览程序时仍可应用主题。构建检查和发行包暂存共用 `bundle_files()`，在运行时必需文件之外包含预览程序、主题索引、图片和 QML 源文件。
+
+ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets 和 Qt 6 Quick 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
 
 ## 软件安装与桌面集成
 

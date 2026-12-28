@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
-from themebridge.custom_gtk import OVERLAY_TEMPLATES, gtk3_overrides, render_gtk3, render_tokens
-from themebridge.engines import QT_PLUGINS
+from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
+from themebridge.engines import artifacts, plan
 from tools import tokens
 
 GTK = ROOT / tokens.GTK.parent
@@ -124,6 +124,12 @@ def build_qt(work, out):
             "-o", out / "samples" / f"qt{version}", *shlex.split(flags))
 
 
+def bundle_files():
+    yield from inputs(ROOT)
+    yield IMPORT_MARKER
+    yield from artifacts(load_catalog(ROOT).themes, gtk=GTK, qt=QT)
+
+
 def verify(out):
     files = inputs(ROOT)
     if inputs(out) != files:
@@ -132,13 +138,6 @@ def verify(out):
         if (out / filename).read_bytes() != (ROOT / filename).read_bytes():
             raise SystemExit(f"{filename} 已修改，请重新运行 python3 tools/build.py。")
     catalog = load_catalog(out)
-    required = [IMPORT_MARKER, *QT_PLUGINS.values(), "samples/qt5", "samples/qt6"]
-    required.extend("qt/" + str(p.relative_to(QT / "quick"))
-                    for p in (QT / "quick/qml").rglob("*") if p.is_file())
-    for name in required:
-        path = out / name
-        if not path.is_file() or not path.stat().st_size:
-            raise SystemExit(f"缺失或为空的文件 {path}")
     for style in catalog.styles:
         profile = catalog.profiles[style]
         css = render_tokens(profile)
@@ -158,9 +157,10 @@ def verify(out):
                     if name.startswith("gtk-3.0/") and not content.endswith(
                             gtk3_overrides(profile, dark or name.endswith("gtk-dark.css"))):
                         raise SystemExit(f"GTK 3 风格参数不符 {theme / name}")
-                for name in ("gtk.css", "gtk-dark.css", "libadwaita.css", "accent-widgets.css", *OVERLAY_TEMPLATES):
-                    if not (theme / "gtk-4.0" / name).stat().st_size:
-                        raise SystemExit(f"GTK 4 样式表为空 {theme / 'gtk-4.0' / name}")
+    for name in bundle_files():
+        path = out / name
+        if not path.is_file() or not path.stat().st_size:
+            raise SystemExit(f"缺失或为空的文件 {path}")
     print(f"已检查 {len(catalog.themes)} 个 GTK 主题、Qt 5/6 Widgets 和 Qt 6 Quick。")
 
 
@@ -175,8 +175,9 @@ def build(work):
     (out / "builtins").mkdir()
     for filename in inputs(ROOT):
         shutil.copyfile(ROOT / filename, out / filename, follow_symlinks=False)
-    build_gtk(work, out, load_catalog(out))
-    build_qt(work, out)
+    builders = {"gtk": lambda: build_gtk(work, out, load_catalog(out)), "qt": lambda: build_qt(work, out)}
+    for provider in plan("deploy"):
+        builders[provider]()
     (out / IMPORT_MARKER).write_text("ThemeBridge\n")
     verify(out)
     (out / MARKER).write_text("ThemeBridge\n")

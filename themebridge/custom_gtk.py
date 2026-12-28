@@ -8,6 +8,7 @@ from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
 from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
                      PRIMARY_LIMIT, SIDEBARS, native_colors, pressed_weight, window_tint)
+from .engines import OVERLAY_TEMPLATES
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
 _SEARCH_INSET = {"enhanced": 9, "soft": 13}
@@ -49,9 +50,6 @@ def _window_tint(profile, changed):
 
 _WINDOW = ("window.background:not(.popup):not(.osd):not(.tooltip):not(.view)"
            ":not(.message):not(.messagedialog):not(.alert)")
-
-
-OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
 
 
 def overlay_sheets(profile):
