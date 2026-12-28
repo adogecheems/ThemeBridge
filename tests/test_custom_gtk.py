@@ -2,6 +2,7 @@
 """Check portable GTK resources against the bundled engine and real CSS parsers."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -218,6 +219,9 @@ class ImportedGtkTests(unittest.TestCase):
             gtk3 = (self.theme / "gtk-3.0" / sheet).read_text()
             self.assertIn(f"@define-color accent_bg_color {palette['accent']};", gtk3)
             self.assertIn(f"@define-color tb_border {palette['border']};", gtk3)
+            shared = BUNDLE / "gtk-shared"
+            pattern = rf'@import url\("{re.escape(shared.as_uri())}/([0-9a-f]{{64}}\.css)"\);'
+            gtk3 = re.sub(pattern, lambda match: (shared / match[1]).read_text(), gtk3)
             self.assertIn("background-color: @tb_suggested;", gtk3)
             self.assertIn("image(@tb_tree_selected)", gtk3)
             self.assertIn(f"--accent-bg-color: {palette['accent']};", tokens)
