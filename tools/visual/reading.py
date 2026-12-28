@@ -120,13 +120,14 @@ def compare(root, group, key, state, scale, info, data):
 
 
 def run(args, connection, data):
-    os.environ.update(QT_QPA_PLATFORM="xcb", XDG_CURRENT_DESKTOP="GNOME", QT_FONT_DPI="96")
+    os.environ.update(QT_QPA_PLATFORM="xcb", XDG_CURRENT_DESKTOP="GNOME")
     desktop = core.Desktop()
     desktop.ui.set_string("font-name", check.FONT)
     desktop.ui.set_boolean("enable-animations", False)
     states = STATES[:1] if args.normal_only else STATES
     for accent, mode, scale, style in dict.fromkeys(product(args.accent, args.scheme, args.scale, args.case)):
-        os.environ.update(GDK_SCALE=str(scale), QT_SCALE_FACTOR=str(scale))
+        # 只提供桌面 DPI。直接指定 QT_SCALE_FACTOR 会掩盖 Qt 5 只放大字体的问题。
+        os.environ.update(GDK_SCALE=str(scale), QT_FONT_DPI=str(96 * scale))
         desktop.ui.set_string("color-scheme", "prefer-" + mode)
         group = Path(accent) / mode / f"{scale}x" / style
         dest = args.output / group
