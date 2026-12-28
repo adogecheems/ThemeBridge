@@ -63,7 +63,7 @@ class LayerTests(unittest.TestCase):
 
     def test_identical_but_wrong_reference(self):
         native, boxes, _ = self.layout()
-        colors = dict(native, 主侧栏=0xebe6ea, 次侧栏=0xebe6ea)
+        colors = dict(native, 主侧栏=0xeae4e9, 次侧栏=0xeae4e9)
         issues = verify(colors, boxes, native, (colors, boxes), "soft", "normal", 0xd56199)
         self.assertIn("主次侧栏层次不符", issues)
         self.assertTrue(any("按原生底色" in message for message in issues))

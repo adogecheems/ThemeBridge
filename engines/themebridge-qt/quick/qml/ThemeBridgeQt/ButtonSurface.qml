@@ -30,8 +30,9 @@ Rectangle {
         if (control instanceof T.TabButton)
             return ThemeBridge.tabs.fill(selected, control.enabled && control.hovered, control.enabled && control.down)
         if (control instanceof T.MenuBarItem && selected && ThemeBridge.nativeControls && !ThemeBridge.highContrast)
-            return control.down ? ThemeBridge.pressed : ThemeBridge.hover
-        if (selected || (ThemeBridge.tinted && control.checkable && (control.hovered || control.down))) {
+            return ThemeBridge.tinted ? ThemeBridge.rows.fill(false, true, control.down)
+                 : control.down ? ThemeBridge.pressed : ThemeBridge.hover
+        if (selected || (ThemeBridge.layered && control.checkable && (control.hovered || control.down))) {
             const states = flat ? ThemeBridge.navigation : ThemeBridge.toggles
             return states.fill(selected, control.enabled && control.hovered, control.enabled && control.down)
         }

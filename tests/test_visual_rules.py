@@ -37,6 +37,23 @@ class SharedVisualTests(unittest.TestCase):
         self.assertEqual(visual.NATIVE_PALETTE, reference)
         self.assertEqual(visual.native_colors({"window": "#FAFAFB"}, False), {})
 
+    def test_surface_weights_and_feedback_order(self):
+        expected = {"browse": (2, 2, 6, 6), "card": (1, 1, 4, 5), "sidebar": (5, 5, 18, 18),
+                    "bar": (4, 4, 14, 14), "tab": (8, 7, 28, 27)}
+        for role, values in expected.items():
+            self.assertEqual(tuple(visual.surface_weight(n, role, dark)
+                                   for n in (4, 15) for dark in (False, True)), values)
+            for dark in (False, True):
+                self.assertEqual(visual.surface_weight(0, role, dark), 0)
+                self.assertLessEqual(visual.surface_weight(100, role, dark), 100)
+        for key in ("soft", "enhanced"):
+            mix = self.catalog.profiles[key]["mix"]
+            hover, selected, over = (mix[k] for k in ("hover", "selected", "selectedHover"))
+            self.assertLess(hover, visual.press_weight(hover, selected))
+            self.assertLess(visual.press_weight(hover, selected), selected)
+            self.assertLess(selected, over)
+            self.assertLess(over, visual.pressed_weight(selected, over))
+
     def test_tinted_press_is_clamped_and_window_uses_integer_weights(self):
         profile = self.catalog.profiles["enhanced"]
         for selected, hovered, press in ((30, 38, 46), (20, 100, 100), (80, 35, 0)):
@@ -44,8 +61,9 @@ class SharedVisualTests(unittest.TestCase):
                 profile["mix"].update(selected=selected, selectedHover=hovered)
                 self.assertIn(f"--themebridge-gtk-press-weight: {press}%;", render_tokens(profile))
                 for dark in (False, True):
-                    self.assertIn(f"tb_state_active alpha(@accent_bg_color, {press / 100});",
-                                  gtk3_overrides(profile, dark))
+                    css = gtk3_overrides(profile, dark)
+                    self.assertIn(f"tb_selected_active alpha(@accent_bg_color, {press / 100});", css)
+                    self.assertIn(f"tb_state_active alpha(@accent_bg_color, {(12 + selected + 1) // 2 / 100});", css)
         self.assertEqual([visual.window_tint(n) for n in (0, 1, 2, 3, 4, 5, 15, 100)],
                          [0, 0, 1, 1, 2, 2, 6, 40])
         self.assertIn("windowShare = 40;", render_qt(self.catalog))

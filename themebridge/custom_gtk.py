@@ -7,7 +7,8 @@ import shutil
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
 from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
-                     PRIMARY_LIMIT, SIDEBARS, native_colors, pressed_weight, window_tint)
+                     PRIMARY_LIMIT, SIDEBARS, native_colors, press_weight, pressed_weight,
+                     surface_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
 from .gtk_resources import NATIVE, check_shared, relocate
 
@@ -59,12 +60,12 @@ def overlay_sheets(profile):
     if drawing not in NATIVE_DRAWINGS:
         return ("surfaces.css", "profile.css")
     sheets = []
-    if profile["mix"]["surface"] or drawing == "tinted":
+    if profile["mix"]["surface"] or drawing in ("relaxed", "tinted"):
         sheets.append("surfaces.css")
     size = profile["metrics"]
     if drawing == "relaxed" or any(size[key] != NATIVE_METRICS[key] for key in ("radius", "controlHeight")):
         sheets.append("relaxed.css")
-    if drawing == "tinted":
+    if drawing in ("relaxed", "tinted"):
         sheets.append("tinted.css")
     return tuple(sheets)
 
@@ -86,7 +87,7 @@ list.boxed-list > row:last-child:not(.expander) {
   border-bottom-right-radius: var(--themebridge-gtk-token-card-radius);
 }""")
     row = "list:not(.osd) > row:not(.expander):not(:disabled)"
-    if drawing_style(profile) != "tinted":
+    if drawing_style(profile) not in ("relaxed", "tinted"):
         for field, state in (("hover", ".activatable:hover:not(:selected):not(:active)"),
                              ("selected", ":selected:not(:hover):not(:active)"),
                              ("selectedHover", ":selected:hover:not(:active)")):
@@ -119,12 +120,24 @@ def _native_palette(profile, scheme):
     css = _named(names)
     if names:
         css += ":root {\n" + _variables(names) + "}\n"
+    if drawing_style(profile) in ("relaxed", "tinted"):
+        surface = profile["mix"]["surface"]
+        css += ":root {\n"
+        for role in ("bar", "sidebar", "tab", "browse"):
+            weight = surface_weight(surface, role, dark)
+            if role == "browse" and "view" in changed:
+                weight = 0
+            css += f"  --tb-{role}-weight: {weight}%;\n"
+        # 原生深色卡片为半透明白，先固定其未着色的合成结果，避免透出窗口的第二层染色。
+        if surface and "base" not in changed:
+            base = DARK_CARD if dark else "@card_bg_color"
+            weight = surface_weight(surface, "card", dark)
+            css += f"  --card-bg-color: color-mix(in srgb, @accent_bg_color {weight}%, {base});\n"
+        css += "}\n"
     if tint:
         # 只画窗口自身，栏位仍从原始 --window-bg-color 混色，不重复叠加。
         css += f"{_WINDOW}, .background.tb-window-preview {{\n"
         css += f"  background-color: color-mix(in srgb, var(--accent-bg-color) {tint}%, var(--window-bg-color));\n"
-        if dark and "base" not in changed:
-            css += f"  --card-bg-color: {DARK_CARD};\n"
         css += "}\n"
     if "button" in changed:
         css += """box:not(.linked) > button.text-button:not(.flat):not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:checked):not(:hover):not(:active):not(:disabled),
@@ -166,8 +179,12 @@ def render_tokens(profile: dict) -> str:
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
         tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
     drawing = drawing_style(profile)
-    if drawing == "tinted":
+    if drawing in ("relaxed", "tinted"):
         mix = profile["mix"]
+        hover = "currentColor" if drawing == "relaxed" else "@accent_bg_color"
+        tokens.append(f"  --tb-hover-ink: {hover};")
+        press = press_weight(mix["hover"], mix["selected"])
+        tokens.append(f"  --tb-press-weight: {press}%;")
         pressed = pressed_weight(mix["selected"], mix["selectedHover"])
         tokens.append(f"  --themebridge-gtk-press-weight: {pressed}%;")
     if "relaxed.css" in overlay_sheets(profile):
@@ -247,36 +264,106 @@ list.boxed-list > row:last-child:not(.expander), list.content > row:last-child:n
 
 
 def _gtk3_geometry(size, native):
-    exclude = ":not(.flat)" if native else ""
-    radius = size["radius"]
     css = f"""
 headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decoration) {{ min-height: {size['barHeight']}px; }}
-box:not(.linked) > button.text-button{exclude}:not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.text-button{exclude}:not(.circular):not(.pill):not(.osd),
-box:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.image-button:not(.flat):not(.circular):not(.pill):not(.osd) {{
+"""
+    css += _gtk3_controls(size, native)
+    if native and any(size[k] != NATIVE_METRICS[k] for k in ("controlHeight", "radius")):
+        # 工具项可能用额外的 box 或 grid 包住图标按钮和下拉箭头。
+        # GTK 3 的 :not() 不能排除祖先，在这些容器内按标准尺寸重画同一组控件。
+        css += _gtk3_controls(NATIVE_METRICS, native, compact=True)
+    return css
+
+
+def _gtk3_controls(size, native, *, compact=False):
+    parents = ("box", "grid")
+    if compact:
+        bars = ("toolbar", "headerbar", "actionbar", ".primary-toolbar", ".toolbar")
+        nested = [f"{bar} {parent}" for bar in bars for parent in parents]
+        parents = nested + [f"{parent}{bar}" for bar in bars if bar.startswith(".") for parent in parents]
+
+    def selectors(*controls):
+        return ",\n".join(f"{parent}:not(.linked) > {control}"
+                           for control in controls for parent in parents)
+
+    radius = size["radius"]
+    exclude = ":not(.flat)" if native else ""
+    shape = ":not(.circular):not(.pill):not(.osd)"
+    text = "button.text-button" + exclude + shape
+    image = "button.image-button:not(.flat)" + shape
+    icon = "button.image-button:not(.text-button):not(.flat)" + shape
+    css = f"""{selectors(text, image)} {{
   min-height: {size['controlHeight'] - 10}px;
-  border-radius: {size['radius']}px;
+  border-radius: {radius}px;
   -gtk-outline-radius: {radius if native else radius - 2}px;
 }}
-box:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.image-button:not(.text-button):not(.flat):not(.circular):not(.pill):not(.osd) {{
+{selectors(icon)} {{
   min-width: {size['controlHeight'] - 10}px;
 }}
-box:not(.linked) > entry:not(.flat):not(.osd),
-grid:not(.linked) > entry:not(.flat):not(.osd) {{
+{selectors("entry:not(.flat):not(.osd)")} {{
   min-height: {size['controlHeight'] - 2}px;
-  border-radius: {size['radius']}px;
+  border-radius: {radius}px;
 }}
 """
     if native:
         # 普通按钮向内描边，主按钮的焦点框在外侧，含 1px 间隙和 2px 描边。
-        css += f"""box:not(.linked) > button.suggested-action:focus:not(.flat):not(.circular):not(.pill):not(.osd),
-grid:not(.linked) > button.suggested-action:focus:not(.flat):not(.circular):not(.pill):not(.osd) {{
+        css += f"""{selectors("button.suggested-action:focus:not(.flat)" + shape)} {{
   -gtk-outline-radius: {radius + 3}px;
 }}
 """
     return css
+
+
+def _gtk3_surfaces(colors, mix, changed, dark):
+    # 不能改写 view_bg_color，文档、图像和其他自绘视图也使用它。
+    def weight(role):
+        return surface_weight(mix["surface"], role, dark) / 100
+
+    if mix["surface"] and "base" not in changed:
+        base = DARK_CARD if dark else "#ffffff"
+        colors["card_bg_color"] = f"mix({base}, @accent_bg_color, {weight('card')})"
+    if "view" not in changed:
+        colors["tb_browse"] = f"mix(@view_bg_color, @accent_bg_color, {weight('browse')})"
+    else:
+        colors["tb_browse"] = "@view_bg_color"
+    colors.update(tb_tab_bar="@tb_toolbar",
+                  tb_tab_checked=f"alpha(@accent_bg_color, {weight('tab')})",
+                  tb_tab_checked_hover="@tb_selected_hover", tb_tab_checked_active="@tb_selected_active")
+
+
+def _gtk3_states(colors, mix, drawing, dark):
+    variant = drawing in ("relaxed", "tinted")
+    view = "@tb_browse" if variant else "@view_bg_color"
+    for name, role in (("selected", "selected"), ("selected_hover", "selectedHover")):
+        ratio = mix[role] / 100
+        colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
+        colors["tb_tree_" + name] = f"mix({view}, @accent_bg_color, {ratio})"
+    colors["tb_tree_hover"] = f"mix({view}, @window_fg_color, {0.04 if dark else 0.032})"
+    if variant or mix["hover"] != NATIVE_STATES["hover"]:
+        ink = "@window_fg_color" if drawing == "relaxed" else "@accent_bg_color"
+        hover = mix["hover"] / 100
+        colors.update(tb_state_hover=f"alpha({ink}, {hover})",
+                      tb_tree_hover=f"mix({view}, {ink}, {hover})",
+                      tb_row_hover="@tb_state_hover", tb_boxed_hover="@tb_state_hover",
+                      tb_toggle_hover="@tb_state_hover")
+    if variant:
+        press = press_weight(mix["hover"], mix["selected"]) / 100
+        pressed = pressed_weight(mix["selected"], mix["selectedHover"]) / 100
+        colors.update(tb_state_active=f"alpha(@accent_bg_color, {press})",
+                      tb_selected_active=f"alpha(@accent_bg_color, {pressed})",
+                      tb_row_active="@tb_state_active", tb_tab_active="@tb_state_active",
+                      tb_checked="@tb_selected", tb_checked_hover="@tb_selected_hover",
+                      tb_checked_active="@tb_selected_active", tb_toggle_pressed="@tb_state_active",
+                      tb_toggle="@tb_selected", tb_toggle_checked_hover="@tb_selected_hover",
+                      tb_toggle_active="@tb_selected_active")
+
+
+def _gtk3_tree_selection(fill):
+    # GTK 3 没有对比色函数。应用可强制 treeview 黑字，主题层只能调整选中行底色。
+    # 8 位 RGB 的最小非零 HSL 亮度为 1/510，故 shade 将非黑前景变为白色。
+    # GTK 3 的 mix 允许外推。此式等于 fill + (white - 前景掩码) / 2，
+    # 仅在纯黑前景下提亮，灰色、语义色和正常白字均保留原选区。
+    return f"mix(shade(currentColor, 510), mix({fill}, white, {1 / 3}), 1.5)"
 
 
 def _gtk3_native(profile, dark):
@@ -284,44 +371,31 @@ def _gtk3_native(profile, dark):
     palette = profile["palette"]["dark" if dark else "light"]
     changed = native_colors(palette, dark)
     tint = _window_tint(profile, changed)
+    custom_tree = any(key in changed for key in ("view", "text", "accent"))
     changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
     colors = _colors(changed)
-    if tint and dark and "base" not in changed:
-        colors["card_bg_color"] = DARK_CARD
     size, mix = profile["metrics"], profile["mix"]
     drawing = drawing_style(profile)
-    surface = mix["surface"] / 100
+    variant = drawing in ("relaxed", "tinted")
+    bar = pane = mix["surface"] / 100
+    if variant:
+        bar = surface_weight(mix["surface"], "bar", dark) / 100
+        pane = surface_weight(mix["surface"], "sidebar", dark) / 100
+        _gtk3_surfaces(colors, mix, changed, dark)
     sidebar, secondary = (changed.get("window", color) for color in SIDEBARS[dark])
-    colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {surface})",
-                  secondary_sidebar_bg_color=f"mix({secondary}, @accent_bg_color, {surface})",
-                  sidebar_bg_color=f"mix({sidebar}, @accent_bg_color, {surface})",
-                  tb_toolbar=f"mix(@window_bg_color, @accent_bg_color, {surface})",
+    colors.update(headerbar_bg_color=f"mix({palette['base']}, @accent_bg_color, {bar})",
+                  secondary_sidebar_bg_color=f"mix({secondary}, @accent_bg_color, {pane})",
+                  sidebar_bg_color=f"mix({sidebar}, @accent_bg_color, {pane})",
+                  tb_toolbar=f"mix(@window_bg_color, @accent_bg_color, {bar})",
                   tb_selected_ink=f"mix(@window_fg_color, @accent_color, {mix['selectedText'] / 100})")
     if "border" in changed:
         colors.update(tb_border=changed["border"], tb_borders=changed["border"], tb_linked_border=changed["border"])
     if "button" in changed:
         colors["tb_normal"] = changed["button"]
-    for name, role in (("selected", "selected"), ("selected_hover", "selectedHover")):
-        ratio = mix[role] / 100
-        colors["tb_" + name] = f"alpha(@accent_bg_color, {ratio})"
-        colors["tb_tree_" + name] = f"mix(@view_bg_color, @accent_bg_color, {ratio})"
-    colors["tb_tree_hover"] = f"mix(@view_bg_color, @window_fg_color, {0.04 if dark else 0.032})"
-    if drawing == "tinted" or mix["hover"] != NATIVE_STATES["hover"]:
-        colors.update(tb_state_hover=f"alpha(@accent_bg_color, {mix['hover'] / 100})",
-                      tb_tree_hover=f"mix(@view_bg_color, @accent_bg_color, {mix['hover'] / 100})",
-                      tb_row_hover="@tb_state_hover", tb_boxed_hover="@tb_state_hover",
-                      tb_toggle_hover="@tb_state_hover")
-    if drawing == "tinted":
-        pressed = pressed_weight(mix["selected"], mix["selectedHover"]) / 100
-        colors.update(tb_state_active=f"alpha(@accent_bg_color, {pressed})",
-                      tb_row_active="@tb_state_active", tb_tab_active="@tb_state_active",
-                      tb_checked="@tb_selected", tb_checked_hover="@tb_selected_hover",
-                      tb_checked_active="@tb_state_active", tb_selected_active="@tb_state_active",
-                      tb_toggle_pressed="@tb_state_active",
-                      tb_toggle="@tb_selected", tb_toggle_checked_hover="@tb_selected_hover",
-                      tb_toggle_active="@tb_state_active", tb_tab_bar="@tb_toolbar",
-                      tb_tab_checked="@tb_selected", tb_tab_checked_hover="@tb_selected_hover")
-
+    _gtk3_states(colors, mix, drawing, dark)
+    if variant and dark and not custom_tree and not mix["selectedText"]:
+        for key in ("tb_tree_selected", "tb_tree_selected_hover"):
+            colors[key] = _gtk3_tree_selection(colors[key])
     css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
     if tint:
         css += f"{_WINDOW} {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
@@ -329,7 +403,7 @@ def _gtk3_native(profile, dark):
         css += _gtk3_cards(size) + "\n"
     if "muted" in changed:
         css += f"label.dim-label {{ color: {changed['muted']}; opacity: 1; }}\n"
-    if drawing != "tinted":
+    if not variant:
         # 显式修改列表状态时，导航行和普通行使用同一参数。
         for field, state, color in (("selected", ":not(:hover)", "tb_selected"),
                                      ("selectedHover", ":hover", "tb_selected_hover")):

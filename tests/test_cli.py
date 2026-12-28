@@ -195,7 +195,9 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(styles[0], "Adwaita")
         self.assertEqual([line.split("，")[0].split() for line in styles[1:4]],
                          [["standard", "标准"], ["soft", "柔和"], ["enhanced", "染色"]])
-        self.assertNotIn("重新登录", self.command(cli, "apply", "--style", "soft"))
+        result = self.command(cli, "apply", "--style", "soft")
+        self.assertNotIn("重新登录", result)
+        self.assertIn("完全退出相关应用", result)
         self.wait_for("ThemeBridge-soft-pink-dark", bundle)
         watcher = self.watch(self.check_paths(cli, bundle, "ThemeBridge-soft-pink-dark"))
         self.setting("set", "accent-color", "green")

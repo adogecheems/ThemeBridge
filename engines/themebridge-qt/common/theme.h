@@ -33,13 +33,14 @@ struct ThemeBridgeColors
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QJsonObject selection;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
-    bool dark = false, highContrast = false, nativeControls = false, tinted = false;
+    bool dark = false, highContrast = false, nativeControls = false, tinted = false, layered = false;
     int duration = ThemeBridgeVisual::buttonDuration;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
     QColor windowBase, search, card, header, tabBar, controlText, controlSelectedText;
-    ThemeBridgeStates rows, navigation, tabs, toggles;
+    ThemeBridgeStates rows, navigation, tabs, toggles, cells;
+    QColor browse, browseAlternate, choiceBorder, choiceHover, choicePressed;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
     QColor secondarySidebar, sidebarBorder, secondarySidebarBorder;
     QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;
@@ -82,6 +83,13 @@ public:
     THEMEBRIDGE_ROLE(bool, highContrast)
     THEMEBRIDGE_ROLE(bool, nativeControls)
     THEMEBRIDGE_ROLE(bool, tinted)
+    THEMEBRIDGE_ROLE(bool, layered)
+    THEMEBRIDGE_ROLE(QColor, browse)
+    THEMEBRIDGE_ROLE(QColor, browseAlternate)
+    THEMEBRIDGE_ROLE(QColor, choiceBorder)
+    THEMEBRIDGE_ROLE(QColor, choiceHover)
+    THEMEBRIDGE_ROLE(QColor, choicePressed)
+    THEMEBRIDGE_ROLE(ThemeBridgeStates, cells)
     THEMEBRIDGE_ROLE(int, compactHeight)
     THEMEBRIDGE_ROLE(int, compactRadius)
     THEMEBRIDGE_ROLE(ThemeBridgeStates, rows)

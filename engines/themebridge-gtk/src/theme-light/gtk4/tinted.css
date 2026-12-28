@@ -1,5 +1,33 @@
-/* 只改变交互底色，保留原生文字、焦点、标签下划线和控件轮廓。 */
+/* 柔和与染色共用浏览区和交互规则，保留原生文字、标签下划线和控件轮廓。 */
 @media (prefers-contrast: no-preference) {
+  /* 应用可以在列表内覆盖 --accent-bg-color，右侧视图也可能由外层窗口绘制。
+   * 用主题命名色计算一次，保留透明列表、滚动区、文本和文档各自的绘制方式。 */
+  :root {
+    --tb-browse: color-mix(in srgb, @accent_bg_color var(--tb-browse-weight), @view_bg_color);
+    --tb-hover: color-mix(in srgb, var(--tb-hover-ink) var(--themebridge-gtk-token-hover), transparent);
+    --tb-press: color-mix(in srgb, @accent_bg_color var(--tb-press-weight), transparent);
+    --tb-selected: color-mix(in srgb, @accent_bg_color var(--themebridge-gtk-token-selected), transparent);
+    --tb-selected-hover: color-mix(in srgb, @accent_bg_color var(--themebridge-gtk-token-selected-hover), transparent);
+    --tb-selected-press: color-mix(in srgb, @accent_bg_color var(--themebridge-gtk-press-weight), transparent);
+  }
+  window.view:not(.popup):not(.osd):not(.tooltip):not(.message):not(.messagedialog):not(.alert) {
+    background-color: var(--tb-browse);
+  }
+  list:not(.osd), listview:not(.osd), gridview:not(.osd), columnview,
+  iconview:not(.osd), treeview.view {
+    --view-bg-color: var(--tb-browse);
+  }
+  /* 把视图底色的作用域限制在容器上，行内编辑区沿用文档底色。 */
+  list > row, listview > row, gridview > child {
+    --view-bg-color: @view_bg_color;
+  }
+
+  /* 行和网格项的局部强调色也会改变键盘焦点。沿用原生粗细及透明度。 */
+  listview:not(.osd) > row:focus:focus-visible,
+  gridview:not(.osd) > child:focus:focus-visible {
+    outline-color: color-mix(in srgb, @accent_color 50%, transparent);
+  }
+
   /* AdwTabBar 只替换独立标签栏的底色，原生的内嵌和 inline 规则继续生效。 */
   tabbar:not(.inline) > revealer > .box:not(:disabled):not(:backdrop) {
     --headerbar-bg-color: var(--themebridge-gtk-strip);
@@ -12,6 +40,7 @@
    * 菜单和下拉框内部同样使用 button.toggle，保留它们自身的反馈。 */
   list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):hover,
   listview:not(.osd) > row.activatable:not(:disabled):hover,
+  gridview:not(.osd) > child.activatable:not(:disabled):hover,
   .navigation-sidebar > child.activatable:not(:disabled):hover,
   .navigation-sidebar > flowboxchild:not(:disabled):hover,
   notebook > header > tabs > tab:not(:disabled):hover,
@@ -19,23 +48,29 @@
   toggle-group:not(.osd) > toggle:not(:disabled):hover,
   :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):hover {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-hover), transparent);
+    background-color: var(--tb-hover);
   }
 
   list:not(.osd) > row:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):selected,
   listview:not(.osd) > row:not(:disabled):selected,
+  gridview:not(.osd) > child:not(:disabled):selected,
+  iconview:not(.osd):not(:disabled):selected,
+  treeview.view:not(.osd):not(.progressbar):not(:disabled):selected,
   .navigation-sidebar > child:not(:disabled):selected,
   .navigation-sidebar > flowboxchild:not(:disabled):selected,
-  notebook > header > tabs > tab:not(:disabled):checked,
-  tabbar tabbox:not(.single-tab) tab:not(:disabled):selected,
   toggle-group:not(.osd) > toggle:not(:disabled):checked,
   :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-selected), transparent);
+    background-color: var(--tb-selected);
+  }
+  notebook > header > tabs > tab:not(:disabled):checked,
+  tabbar tabbox:not(.single-tab) tab:not(:disabled):selected {
+    background-color: color-mix(in srgb, @accent_bg_color var(--tb-tab-weight), transparent);
   }
 
   list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):selected:hover:not(:active),
   listview:not(.osd) > row.activatable:not(:disabled):selected:hover:not(:active),
+  gridview:not(.osd) > child.activatable:not(:disabled):selected:hover:not(:active),
   .navigation-sidebar > child.activatable:not(:disabled):selected:hover:not(:active),
   .navigation-sidebar > flowboxchild:not(:disabled):selected:hover:not(:active),
   notebook > header > tabs > tab:not(:disabled):checked:hover:not(:active),
@@ -43,11 +78,12 @@
   toggle-group:not(.osd) > toggle:not(:disabled):checked:hover:not(:active):not(.keyboard-activating),
   :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked:hover:not(:active):not(.keyboard-activating) {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-selected-hover), transparent);
+    background-color: var(--tb-selected-hover);
   }
 
   list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):active,
   listview:not(.osd) > row.activatable:not(:disabled):active,
+  gridview:not(.osd) > child.activatable:not(:disabled):active,
   .navigation-sidebar > child.activatable:not(:disabled):active,
   .navigation-sidebar > flowboxchild:not(:disabled):active,
   notebook > header > tabs > tab:not(:disabled):active,
@@ -58,6 +94,22 @@
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):active,
   :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
     button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled).keyboard-activating {
-    background-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-press-weight), transparent);
+    background-color: var(--tb-press);
+  }
+
+  list:not(.osd) > row.activatable:not(.expander):not(.entry):not(.spin):not(.button):not(:disabled):selected:active,
+  listview:not(.osd) > row.activatable:not(:disabled):selected:active,
+  gridview:not(.osd) > child.activatable:not(:disabled):selected:active,
+  .navigation-sidebar > child.activatable:not(:disabled):selected:active,
+  .navigation-sidebar > flowboxchild:not(:disabled):selected:active,
+  notebook > header > tabs > tab:not(:disabled):checked:active,
+  tabbar tabbox:not(.single-tab) tab:not(:disabled):selected:active,
+  toggle-group:not(.osd) > toggle:not(:disabled):checked:active,
+  toggle-group:not(.osd) > toggle:not(:disabled):checked.keyboard-activating,
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked:active,
+  :not(windowcontrols):not(menubutton):not(dropdown):not(combobox):not(.osd) >
+    button.toggle:not(.suggested-action):not(.destructive-action):not(.opaque):not(.osd):not(:disabled):checked.keyboard-activating {
+    background-color: var(--tb-selected-press);
   }
 }

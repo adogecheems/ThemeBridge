@@ -12,7 +12,9 @@ Basic.TreeViewDelegate {
     indicator.height: root.height
     leftMargin: 6
     rightMargin: 6
-    palette.highlight: ThemeBridge.selected
+    palette.base: ThemeBridge.browse
+    palette.alternateBase: ThemeBridge.browseAlternate
+    palette.highlight: ThemeBridge.cells.fill(true, false, false)
     palette.highlightedText: ThemeBridge.controlSelectedText
     palette.windowText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
     background: CellSurface {

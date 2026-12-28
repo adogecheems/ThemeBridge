@@ -73,6 +73,7 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
 void ThemeBridgeBase::polish(QApplication *app)
 {
     QProxyStyle::polish(app);
+    syncPlatformPalette = app->startingUp();
     if (!appliedFont && (appliedFont = desktop.desktopFont())) {
         originalFont = app->font();
         app->setFont(*appliedFont);
@@ -179,6 +180,11 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
         const auto view = static_cast<QListView *>(w);
         listShadow(w, c.nativeControls && !c.highContrast && !view->viewport()->autoFillBackground(), c.cardRadius);
         palette.setColor(QPalette::Base, c.card);
+    } else if (role == Surface::Browse) {
+        palette.setColor(QPalette::Base, c.browse);
+        palette.setColor(QPalette::AlternateBase, c.browseAlternate);
+        palette.setColor(QPalette::Highlight, c.cells.selected);
+        palette.setColor(QPalette::HighlightedText, c.selectedText);
     } else if (role == Surface::Selection) {
         palette.setColor(QPalette::Highlight, c.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
@@ -260,10 +266,12 @@ void updateFieldIcon(QToolButton *button, const ThemeBridgeColors &c)
 }
 } // namespace
 
-void ThemeBridgeBase::polishSurface(QWidget *w)
+void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
 {
     if (w->property("_themeBridgePalette").isValid()) return;
     const auto role = ThemeBridgeExtension::surfaceFor(w);
+    // 列表在构造时可能还未放进侧栏，显示时再为普通浏览区指定底色。
+    if (role == Surface::Browse && !showing) return;
     if (role != Surface::None) {
         // 表单常在插入分栏前就查询尺寸，导致外层容器先于列表完成 polish。
         if (role == Surface::Navigation && ThemeBridgeExtension::surfaceFor(w->parentWidget()) == Surface::SidebarPane)
@@ -294,6 +302,13 @@ void ThemeBridgeBase::polishSurface(QWidget *w)
 
 void ThemeBridgeBase::polish(QWidget *w)
 {
+    // Qt 的平台主题在应用 polish 完成后才装载按钮、表头和列表的独立色板。
+    // 等第一个控件初始化时同步一次，不替换应用已经切换的样式或色板。
+    if (syncPlatformPalette && !QApplication::startingUp()) {
+        syncPlatformPalette = false;
+        if (QApplication::style() == this && QApplication::palette() == standardPalette())
+            QApplication::setPalette(standardPalette());
+    }
     QProxyStyle::polish(w);
     polishSurface(w);
     // Item views set State_MouseOver only when their viewport receives hover events.
@@ -301,7 +316,7 @@ void ThemeBridgeBase::polish(QWidget *w)
         view->viewport()->setAttribute(Qt::WA_Hover);
         view->viewport()->setProperty("_themeBridgeHover", true);
     }
-    if (auto view = qobject_cast<QListView *>(w))
+    if (auto view = qobject_cast<QAbstractItemView *>(w))
         view->viewport()->installEventFilter(this);
     if (qobject_cast<QTabBar *>(w))
         w->installEventFilter(this);
@@ -323,7 +338,7 @@ void ThemeBridgeBase::polish(QWidget *w)
     }
     // A view may be polished while the form is still being constructed,
     // before its model and sibling panes have been attached.
-    if (qobject_cast<QListView *>(w) || qobject_cast<QTreeView *>(w) || qobject_cast<QScrollArea *>(w))
+    if (qobject_cast<QAbstractItemView *>(w) || qobject_cast<QScrollArea *>(w))
         w->installEventFilter(this);
     if (auto stack = ThemeBridgeExtension::pageStack(w)) {
         // Repaint both buttons on keyboard page changes, without changing
@@ -375,7 +390,7 @@ void ThemeBridgeBase::unpolish(QWidget *w)
     if (externalFocus(w))
         focusFrame->setWidget(nullptr);
     restoreSurface(w);
-    if (auto view = qobject_cast<QListView *>(w))
+    if (auto view = qobject_cast<QAbstractItemView *>(w))
         view->viewport()->removeEventFilter(this);
     if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeHover").toBool()) {
         view->viewport()->setAttribute(Qt::WA_Hover, false);
@@ -435,7 +450,7 @@ bool ThemeBridgeBase::pressed(const QStyleOption *o, const QWidget *w) const
 {
     if (!(o->state & State_Enabled)) return false;
     if (o->state & State_Sunken) return true;
-    if (const auto view = qobject_cast<const QListView *>(w))
+    if (const auto view = qobject_cast<const QAbstractItemView *>(w))
         w = view->viewport();
     return w && pressedWidget == w && o->rect.contains(pressedPoint);
 }
@@ -465,13 +480,13 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
                && focusFrame && focusFrame->widget() == obj) {
         focusFrame->setWidget(nullptr);
     }
-    // QListView 和部分 QTabBar 不会传 State_Sunken。保留命中位置，
+    // 列表和部分 QTabBar 不会传 State_Sunken。保留命中位置，
     // 让按下与松开在选中项不变时也能触发重绘。
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
         auto mouse = static_cast<QMouseEvent *>(event);
         auto widget = qobject_cast<QWidget *>(obj);
         if (widget && mouse->button() == Qt::LeftButton && colors().nativeControls
-            && (qobject_cast<QTabBar *>(widget) || qobject_cast<QListView *>(widget->parentWidget()))) {
+            && (qobject_cast<QTabBar *>(widget) || qobject_cast<QAbstractItemView *>(widget->parentWidget()))) {
             pressedWidget = widget;
             pressedPoint = mouse->pos();
             widget->update();
@@ -487,7 +502,7 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
             if (event->type() == QEvent::ParentChange)
                 restoreSurface(area);
             else if (!area->property("_themeBridgePalette").isValid()) {
-                polishSurface(area);
+                polishSurface(area, true);
                 if (ThemeBridgeExtension::navigation(area)) {
                     auto view = static_cast<QAbstractItemView *>(area);
                     view->doItemsLayout();

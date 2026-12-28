@@ -16,6 +16,14 @@ DARK_CARD = "#333337"
 BUTTON_HOVER = 6
 BUTTON_PRESS = 22
 WINDOW_SHARE = 40
+# 各区域相对 mix.surface 的比例，分别为浅色与深色。均从区域自身底色混入一次。
+SURFACE_SHARES = {
+    "browse": (38, 40),
+    "card": (25, 33),
+    "bar": (90, 90),
+    "sidebar": (120, 120),
+    "tab": (188, 180),
+}
 PRIMARY_LIMIT = .134
 BUTTON_DURATION = 200
 BUTTON_EASING = (.25, .46, .45, .94)
@@ -31,6 +39,16 @@ def window_tint(surface):
     return (surface * WINDOW_SHARE + 50) // 100
 
 
+def surface_weight(surface, role, dark):
+    """按整数百分比四舍五入，个人主题的高混色值也不能超过纯强调色。"""
+    return min(100, (surface * SURFACE_SHARES[role][dark] + 50) // 100)
+
+
+def press_weight(hover, selected):
+    """未选中项按下时处于悬停和选中之间。"""
+    return (hover + selected + 1) // 2
+
+
 def pressed_weight(selected, selected_hover):
-    """按下时再走一次选中到选中悬停的色差，保持在可用范围。"""
+    """已选中项按下时再走一次选中到选中悬停的色差，保持在可用范围。"""
     return min(100, max(0, selected_hover + (selected_hover - selected)))

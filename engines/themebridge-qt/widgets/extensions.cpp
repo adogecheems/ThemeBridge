@@ -8,7 +8,6 @@
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
-#include <QItemDelegate>
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
@@ -91,8 +90,12 @@ bool leadingPane(const QWidget *w)
         // 三列分栏以及外层侧栏本身再分栏的情况。
         return sidebarPane(split->widget(i - 1)) && (i < split->count() - 1 || leadingPane(split));
     }
-    if (auto dock = qobject_cast<QDockWidget *>(parent))
-        return dock->widget() == w;
+    if (auto dock = qobject_cast<QDockWidget *>(parent)) {
+        const auto main = qobject_cast<QMainWindow *>(dock->parentWidget());
+        if (!main || dock->widget() != w) return false;
+        const auto area = main->dockWidgetArea(dock);
+        return area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea;
+    }
     auto row = parent ? qobject_cast<QHBoxLayout *>(parent->layout()) : nullptr;
     if (!row || !row->count() || row->itemAt(0)->widget() != w) return false;
     for (int i = 1; i < row->count(); ++i) {
@@ -243,15 +246,13 @@ Surface surfaceFor(const QWidget *w)
             return Surface::None;
         if (cardList(view))
             return Surface::Card;
-        if (view->selectionMode() != QAbstractItemView::SingleSelection) return Surface::None;
-        // Legacy delegates paint selection directly with palette brushes.
-        // Never replace them or override per-index data and editor behavior.
-        if (table(view) && card(view) && qobject_cast<QItemDelegate *>(view->itemDelegate()))
-            return Surface::Selection;
         if (grouped(view)) return Surface::GroupedNavigation;
         auto parent = view->parentWidget();
         if (navigationList(view) && (leadingPane(view) || (paneList(parent) == view && leadingPane(parent))))
             return Surface::Navigation;
+        if ((table(view) || qobject_cast<const QListView *>(view)) && !styled(view->viewport())
+            && view->window()->windowType() != Qt::Popup && !qobject_cast<QComboBox *>(parent))
+            return Surface::Browse;
     } else if (paneList(w) && leadingPane(w)) {
         return Surface::SidebarPane;
     } else if (panel(qobject_cast<const QScrollArea *>(w))) {

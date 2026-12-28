@@ -3,7 +3,10 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 module=tools.visual.check
-if [[ "${1:-}" == --buttons ]]; then
+if [[ "${1:-}" == --files ]]; then
+    module=tools.visual.files
+    shift
+elif [[ "${1:-}" == --buttons ]]; then
     module=tools.visual.buttons
     shift
 elif [[ "${1:-}" == --reading ]]; then
@@ -20,10 +23,29 @@ display=-a
 if xvfb-run --help 2>&1 | grep -q -- '--auto-display'; then
     display=-d
 fi
+screen=1920x2048
+session=()
+if [[ "$module" == tools.visual.files ]]; then
+    # 只允许测试进程彼此通信，禁止激活宿主的守护进程与已有文件管理器。
+    screen=2400x1800
+    cat > "$home/session.conf" <<'EOF'
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+    session=(dbus-run-session --config-file="$home/session.conf" --)
+fi
 env -i PATH="$PATH" LANG=C.UTF-8 CXX="${CXX:-c++}" HOME="$home" TMPDIR="$home" \
     XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
     XDG_RUNTIME_DIR="$home" XDG_STATE_HOME="$home/state" GSETTINGS_BACKEND=keyfile \
     DBUS_SESSION_BUS_ADDRESS=disabled: GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
     GDK_DISABLE=gl,vulkan QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=generic \
-    QT_QUICK_BACKEND=software xvfb-run "$display" -f "$home/Xauthority" -s '-screen 0 1920x2048x24 -noreset' \
-    python3 -m "$module" "$@"
+    QT_QUICK_BACKEND=software xvfb-run "$display" -f "$home/Xauthority" -s "-screen 0 ${screen}x24 -noreset" \
+    "${session[@]}" python3 -m "$module" "$@"

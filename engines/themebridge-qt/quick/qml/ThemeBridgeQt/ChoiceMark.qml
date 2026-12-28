@@ -19,9 +19,9 @@ Rectangle {
     radius: radio ? width / 2 : 6
     opacity: control.enabled ? 1 : 0.48
     color: filled ? (control.down || ThemeBridge.highContrast ? ThemeBridge.primary : ThemeBridge.accent)
-                  : control.down ? ThemeBridge.pressed : control.hovered ? ThemeBridge.hover : "transparent"
-    border.width: filled ? 0 : 2
-    border.color: control.hovered ? ThemeBridge.focus : ThemeBridge.border
+                  : control.down ? ThemeBridge.choicePressed : "transparent"
+    border.width: filled || (control.down && !ThemeBridge.highContrast) ? 0 : 2
+    border.color: control.hovered ? ThemeBridge.choiceHover : ThemeBridge.choiceBorder
 
     Rectangle {
         anchors.fill: parent

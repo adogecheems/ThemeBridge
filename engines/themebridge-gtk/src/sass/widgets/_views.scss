@@ -45,6 +45,13 @@ textview border { background-color: gtkmix($window_bg_color, $view_bg_color, 50%
 
 iconview { @extend .view; }
 
+// 只为浏览控件选择底色，给后续的侧栏和卡片规则保留覆盖机会。
+// 不改写 .view 自身，编辑、绘图和媒体视图也使用这个类。
+@define-color tb_browse @view_bg_color;
+list.view, treeview.view, iconview, iconview.view, flowbox.view {
+  background-color: gtkcolor(tb_browse);
+}
+
 .rubberband,
 rubberband {
   border: 1px solid $accent_color;

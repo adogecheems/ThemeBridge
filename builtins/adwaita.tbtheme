@@ -25,14 +25,14 @@
     "soft": {
       "drawingStyle": "relaxed",
       "name": "柔和",
-      "description": "控件更宽松，边角更圆润，窗口底色、工具栏和侧栏略带强调色。",
-      "metrics": {"radius": 12, "cardRadius": 12, "controlHeight": 40},
-      "mix": {"surface": 4, "hover": 7, "selected": 25, "selectedHover": 32, "selectedText": 0}
+      "description": "浏览区和卡片轻染，独立控件更宽松圆润，工具栏保持紧凑。",
+      "metrics": {"radius": 12, "cardRadius": 14, "controlHeight": 40},
+      "mix": {"surface": 4, "hover": 7, "selected": 17, "selectedHover": 24, "selectedText": 0}
     },
     "enhanced": {
       "drawingStyle": "tinted",
       "name": "染色",
-      "description": "保留标准布局，窗口底色呼应强调色，突出工具栏、侧栏、标签页和选中项。",
+      "description": "沿用标准布局，浏览区、栏位和选中项分层使用强调色，编辑正文保持原色。",
       "mix": {"surface": 15, "hover": 12, "selected": 30, "selectedHover": 38, "selectedText": 0}
     }
   }

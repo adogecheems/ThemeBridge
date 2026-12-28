@@ -8,7 +8,7 @@ class QStackedWidget;
 // Roles are inferred from Qt's public controls and layout relationships.
 // Dynamic properties allow a custom control to opt in or out before polish.
 namespace ThemeBridgeExtension {
-enum class Surface { None, Navigation, GroupedNavigation, SidebarPane, Panel, Track, Status, Selection, Card };
+enum class Surface { None, Navigation, GroupedNavigation, SidebarPane, Panel, Track, Status, Selection, Card, Browse };
 Surface surfaceFor(const QWidget *widget);
 bool navigation(const QWidget *widget);
 bool secondarySidebar(const QWidget *widget);
