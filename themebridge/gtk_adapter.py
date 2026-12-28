@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from .capabilities import drawing_style
-from .engines import REGISTRY, plan, present
+from .engines import GTK3_MODULE, REGISTRY, plan, present
 from .gtk_imports import update_standalone_imports
 from .gtk_resources import SHARED
 from .rules import ACCENTS, validate_profile
@@ -98,10 +98,19 @@ def preview_command(target, samples):
     return [sys.executable, samples / "reading.py", version]
 
 
-def preview_environment(target, theme, dark, contrast):
+def press_module(bundle):
+    path = bundle / GTK3_MODULE
+    if path.is_symlink() or not present(path):
+        raise RuntimeError(f"GTK 3 按住反馈模块不可用，请重新构建或安装。{path}")
+    return path
+
+
+def preview_environment(bundle, target, theme, dark, contrast):
     if contrast:
         system = "HighContrastInverse" if dark else "HighContrast"
         theme = system if target.preview == "gtk3" else "Default"
+    elif target.preview == "gtk3":
+        return {"GTK_THEME": theme, "GTK3_MODULES": str(press_module(bundle))}
     return {"GTK_THEME": theme}
 
 
@@ -215,7 +224,11 @@ def check_entry(data, name, state=None):
             if path.is_symlink() or not path.is_file() or path.read_text() != content:
                 raise RuntimeError(f"GTK 入口已有本地修改，已保留 {path}")
         data = bundle
-    paths = {path for item in targets("refresh") for path in item.paths(data, name)}
+    # GTK 3 模块从程序目录加载，用户主题目录只含样式入口。
+    paths = {path for item in targets("refresh") for path in item.paths(data, name)
+             if path.is_relative_to(data / "themes")}
+    if state and state.get("gtk3_module"):
+        press_module(Path(state["bundle"]))
     if not paths or not all(present(path) for path in paths):
         raise RuntimeError("主题文件不完整，已停止切换")
 

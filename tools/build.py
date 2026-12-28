@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
-from themebridge.engines import OVERLAY_TEMPLATES, artifacts, plan
+from themebridge.engines import GTK3_MODULE, OVERLAY_TEMPLATES, artifacts, plan
 from themebridge.gtk_resources import NATIVE, REFERENCE, SHARED, link_shared, resources, shared_import
 from tools import tokens
 
@@ -74,6 +74,11 @@ def build_gtk(work, out, catalog):
 
     shared = out / SHARED
     shared.mkdir()
+    (out / GTK3_MODULE).parent.mkdir()
+    compiler = shlex.split(os.environ.get("CC") or "cc")
+    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk+-3.0"], text=True)
+    run(*compiler, "-std=c11", "-shared", "-fPIC", source / "src/pressed.c",
+        "-o", out / GTK3_MODULE, *shlex.split(flags))
     base = stage / "usr/share/themes" / GTK.name
     shutil.copytree(base / "gtk-3.0/assets", shared / "assets")
     # 相同的 SVG 同时供两个 GTK 版本使用。

@@ -10,6 +10,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+from themebridge.engines import GTK3_MODULE
+
 
 class PreviewTests(unittest.TestCase):
     def setUp(self):
@@ -17,10 +19,12 @@ class PreviewTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "HOME": str(self.tmp), "GSETTINGS_BACKEND": "memory",
             **{f"XDG_{key}_HOME": str(self.tmp / key.lower()) for key in ("DATA", "CONFIG", "CACHE", "STATE")},
-            "QT_STYLE_OVERRIDE": "Fusion", "GTK_THEME": "original",
+            "QT_STYLE_OVERRIDE": "Fusion", "GTK_THEME": "original", "GTK3_MODULES": "user-original",
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import preview
+        (self.tmp / GTK3_MODULE).parent.mkdir()
+        (self.tmp / GTK3_MODULE).write_bytes(b"fixture")
         self.preview = preview
 
     def test_cli_preview_respects_existing_choice_and_explicit_override(self):
@@ -63,7 +67,7 @@ config = pathlib.Path(os.environ["XDG_CONFIG_HOME"])
 data = pathlib.Path(os.environ["XDG_DATA_HOME"])
 state = data / "themebridge/.themebridge-integration.json"
 keys = ["GSETTINGS_BACKEND", "GTK_THEME", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
-        "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT"]
+        "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT", "GTK3_MODULES"]
 pathlib.Path(sys.argv[1]).write_text(json.dumps([
     str(config), (config / "glib-2.0/settings/keyfile").read_text(),
     {key: os.environ.get(key) for key in keys},
@@ -88,6 +92,8 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                     self.assertIn("accent-color='green'", keyfile)
                     name = self.preview.theme_name("green", True, style)
                     self.assertEqual(env["GSETTINGS_BACKEND"], "keyfile")
+                    module = str(self.tmp / GTK3_MODULE) if framework == "gtk3" else None
+                    self.assertEqual(env["GTK3_MODULES"], module)
                     if framework.startswith("gtk"):
                         self.assertIn(f"gtk-theme='{name}'", keyfile)
                         self.assertEqual(env["GTK_THEME"], name)
@@ -102,6 +108,7 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                         self.assertEqual(env["QT_QUICK_CONTROLS_STYLE"], "ThemeBridgeQt")
                         self.assertEqual(env["QML_IMPORT_PATH"], str(self.tmp / "qt/qml"))
         self.assertEqual(os.environ["GTK_THEME"], "original")
+        self.assertEqual(os.environ["GTK3_MODULES"], "user-original")
         self.assertEqual(os.environ["QT_STYLE_OVERRIDE"], "Fusion")
         self.assertEqual(os.environ["GSETTINGS_BACKEND"], "memory")
 

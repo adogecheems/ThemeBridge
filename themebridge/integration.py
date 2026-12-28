@@ -9,7 +9,7 @@ import stat
 import tempfile
 from contextlib import contextmanager, ExitStack
 
-from . import gtk_adapter, qt_adapter, theme_cache
+from . import gtk_adapter, gtk_login, qt_adapter, theme_cache
 from .core import (ROOT, BUNDLE, BUILTINS, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
                    applied_style, theme_folder, theme_name, validate, xdg)
 from .packages import load_themes
@@ -206,6 +206,7 @@ def check_restore_data(state, config):
             or not isinstance(last, dict) or "gtk-theme" not in last or not last.keys() <= set(KEYS)
             or not all(isinstance(v, str) for v in last.values())
             or not all(isinstance(v, str) or v is None for v in before.values())
+            or ("gtk3_module" in state and state["gtk3_module"] is not True)
             or not isinstance(state.get("auto"), bool) or not isinstance(state.get("css_existed"), bool)
             or not isinstance(state.get("files"), dict) or not isinstance(state.get("style"), str)
             or not isinstance(state.get("block"), str)
@@ -257,6 +258,7 @@ class DesktopIntegration:
         self.marker = self.runtime / MARKER
         self.css = gtk_adapter.css_path(self.config)
         self.environment = self.config / "environment.d/99-themebridge.conf"
+        self.gtk3_environment = self.config / "environment.d/99-themebridge-gtk3.conf"
         self.autostart = self.config / "autostart/themebridge-sync.desktop"
 
     @property
@@ -275,6 +277,12 @@ class DesktopIntegration:
     def paths_changed(self):
         old = self.state()
         return not old or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))
+
+    @property
+    def login_changed(self):
+        old = self.state()
+        return (not old or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))
+                or not old.get("gtk3_module"))
 
     @contextmanager
     def lock(self, purpose="modify"):
@@ -309,13 +317,17 @@ class DesktopIntegration:
         executable = Path(source["root"]) / "bin/themebridge" if source else self.executable
         if any(ch in str(path) for path in (bundle, executable) for ch in '\n\r:"`$%\\'):
             raise RuntimeError("程序路径包含同步启动项或 Qt 搜索路径不支持的字符")
-        return {
+        files = {
             self.environment: qt_adapter.login_environment(bundle),
             self.autostart: (
                 "[Desktop Entry]\nType=Application\nName=ThemeBridge Sync\nOnlyShowIn=GNOME;\n"
                 f'Exec="{executable}" watch\n'
             ) if auto else None,
         }
+
+        if source is None or source.get("gtk3_module"):
+            files[self.gtk3_environment] = gtk_login.login_environment(bundle)
+        return files
 
     def css_block(self, style=CATALOG.default):
         return gtk_adapter.overlay_block(gtk_adapter.overlay_path(BUNDLE, self.runtime, CATALOG, style))
@@ -330,8 +342,8 @@ class DesktopIntegration:
     def plan(self, old, new):
         changes = [self._css_change(old, new)]
         previous = self.files(old["auto"], old) if old else {}
-        desired = self.files(new["auto"]) if new else {}
-        for path in (self.environment, self.autostart):
+        desired = self.files(new["auto"], new) if new else {}
+        for path in dict.fromkeys((*previous, *desired)):
             current = read(path)
             if current != previous.get(path):
                 raise RuntimeError(f"存在其他配置或本地改动，已保留 {path}")
@@ -453,6 +465,8 @@ class DesktopIntegration:
                     last=last, auto=auto,
                     css_existed=old["css_existed"] if old else False, block=gtk.block,
                     style=style, selection=CATALOG.selection(style), themes=list(gtk.themes))
+        gtk_adapter.press_module(BUNDLE)
+        data["gtk3_module"] = True
         gtk_adapter.plan_entry(data)
         changes, links = self.plan(old, data)
         changes.extend(extra_changes)

@@ -21,6 +21,7 @@ class BundleTests(unittest.TestCase):
         for name in ("tokens.json", build.IMPORT_MARKER, "qt", "samples"):
             (self.root / name).symlink_to(build.TARGET / name)
         shutil.copytree(build.TARGET / "gtk-shared", self.root / "gtk-shared")
+        shutil.copytree(build.TARGET / "gtk3", self.root / "gtk3")
         self.themes = self.root / "themes"
         self.themes.mkdir()
         self.catalog = build.load_catalog(self.root)
@@ -42,6 +43,15 @@ class BundleTests(unittest.TestCase):
                         validate(self.root)
                 finally:
                     link.symlink_to(build.TARGET / "themes" / name)
+
+    def test_missing_press_module_rejected_before_application(self):
+        from themebridge import core
+        (self.root / build.GTK3_MODULE).unlink()
+        self.assertEqual(core.framework_report(self.root)["gtk3"]["missing"], [build.GTK3_MODULE])
+        with self.assertRaisesRegex(RuntimeError, build.GTK3_MODULE):
+            core.validate(self.root)
+        with self.assertRaisesRegex(SystemExit, build.GTK3_MODULE):
+            build.verify(self.root)
 
     def test_shared_files_checked_before_deployment_and_reuse(self):
         from themebridge import core

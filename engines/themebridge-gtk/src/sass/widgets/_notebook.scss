@@ -1,6 +1,12 @@
 @use '../modules' as *;
 @forward 'buttons';
 
+// 只有真正按住时才有这个类。使用内部节点区分已选标签和其他标签。
+@define-color tb_tab_checked_active alpha(@accent_bg_color, .39);
+notebook.themebridge-pressed:not(:disabled) > header > tabs > tab:checked:hover:not(:disabled) {
+  background-color: gtkcolor(tb_tab_checked_active);
+}
+
 notebook {
   &.frame {
     border-radius: $card_radius;

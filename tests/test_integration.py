@@ -28,6 +28,7 @@ class IntegrationTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import APP_ID, core, integration
         from themebridge.custom_gtk import OVERLAY_TEMPLATES
+        from themebridge.engines import GTK3_MODULE
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
@@ -50,6 +51,7 @@ class IntegrationTests(unittest.TestCase):
         shutil.copytree(core.ROOT / "builtins", self.bundle / "builtins")
         for name in ("qmldir", "Theme/qmldir", "Button.qml"):
             self.put(self.bundle / "qt/qml/ThemeBridgeQt" / name)
+        self.put(self.bundle / GTK3_MODULE)
         self.put(self.bundle / "bin/themebridge")
         (self.bundle / "bin/themebridge").chmod(0o755)
         self.put(self.bundle / "assets" / (APP_ID + ".svg"))
@@ -424,7 +426,7 @@ else:
             if operation == "restore":
                 self.app.apply(style="soft")
             before = self.snapshot()
-            files = [self.app.css, self.app.environment, self.app.autostart]
+            files = [self.app.css, self.app.environment, self.app.gtk3_environment, self.app.autostart]
             if operation == "apply":
                 files.append(self.app.marker)
             for target in files:
@@ -676,6 +678,46 @@ else:
         self.assertFalse(self.app.restore())
         self.assertEqual(self.snapshot(), before)
 
+    def test_gtk3_module_upgrade_preserves_unowned_and_changed_files(self):
+        from themebridge.engines import GTK3_MODULE
+
+        path = self.app.gtk3_environment
+        existing = path.with_name("80-existing.conf")
+        self.put(existing, 'GTK3_MODULES="/my module.so:other"\n')
+        before = self.snapshot()
+        self.app.apply("pink")
+        self.assertFalse(self.app.login_changed)
+        self.assertIn(str(self.bundle / GTK3_MODULE), path.read_text())
+
+        # 旧版恢复记录不含模块信息，不能接管同名文件。
+        old = self.app.state()
+        del old["gtk3_module"]
+        self.put(self.app.marker, json.dumps(old))
+        self.assertTrue(self.app.login_changed)
+        self.assertFalse(self.app.paths_changed)
+        self.put(path, "personal")
+        with self.assertRaisesRegex(RuntimeError, "本地改动"):
+            self.app.apply("green")
+        self.assertTrue(self.app.restore())
+        self.assertEqual(path.read_text(), "personal")
+        path.unlink()
+        self.assertEqual(self.snapshot(), before)
+
+        self.app.apply("pink")
+        self.put(self.app.marker, json.dumps(old))
+        path.unlink()
+        self.app.apply("green")
+        self.assertFalse(self.app.login_changed)
+        managed = path.read_text()
+        self.put(path, "modified")
+        for action in (self.app.apply, self.app.restore):
+            with self.assertRaisesRegex(RuntimeError, "本地改动"):
+                action()
+            self.assertEqual(path.read_text(), "modified")
+        self.put(path, managed)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
+
     def test_program_menu_and_unrelated_launchers_are_never_managed(self):
         self.put(self.launcher, "个人启动项")
         other = self.launcher.with_suffix(".Devel.desktop")
@@ -709,6 +751,7 @@ else:
             self.assert_single_entry()
             self.assertIn(other.as_uri(), self.app.css.read_text())
             self.assertIn(str(other), self.app.autostart.read_text())
+            self.assertIn(str(other), self.app.gtk3_environment.read_text())
             environment = self.app.environment.read_text()
             self.assertNotIn(str(self.bundle), environment)
             for folder in ("qt/qt6", "qt/qt5", "qt/qml"):

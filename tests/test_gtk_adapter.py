@@ -2,17 +2,21 @@
 """在无桌面的临时目录验证 GTK 资源规划与注册表分派。"""
 from dataclasses import replace
 from pathlib import Path
+import shlex
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from themebridge import gtk_adapter as gtk
 from themebridge.catalog import load_catalog
-from themebridge.engines import REGISTRY
+from themebridge.engines import GTK3_MODULE, REGISTRY
+from themebridge.gtk_login import login_environment
 from themebridge.packages import read_theme, register
 
 
 ROOT = Path(__file__).resolve().parents[1]
+GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 
 
 class GtkAdapterTests(unittest.TestCase):
@@ -27,6 +31,31 @@ class GtkAdapterTests(unittest.TestCase):
     def deployment(self, style):
         name = self.catalog.theme_name("teal", True, style)
         return gtk.deployment(self.bundle, self.runtime, self.catalog, self.builtins, style, name)
+
+    @unittest.skipUnless(GENERATOR.is_file(), "未安装 systemd 环境生成器")
+    def test_login_only_adds_gtk3_and_preserves_existing_modules(self):
+        folder = self.data / "environment.d"
+        folder.mkdir()
+        bundle = self.data / "应用 目录"
+        (folder / "99-themebridge-gtk3.conf").write_text(login_environment(bundle))
+        for modules in ("", "canberra-gtk-module:/home/user/my module.so"):
+            with self.subTest(modules=modules):
+                (folder / "80-existing.conf").write_text(
+                    'GTK_MODULES="original"\n' + (f'GTK3_MODULES="{modules}"\n' if modules else ""))
+                output = subprocess.check_output([GENERATOR], text=True, timeout=10,
+                                                 env=dict(HOME=str(self.data), XDG_CONFIG_HOME=str(self.data)))
+                env = dict(line.split("=", 1) for line in shlex.split(output) if line.startswith("GTK"))
+                self.assertEqual(env["GTK_MODULES"], "original")
+                self.assertEqual(env["GTK3_MODULES"], str(bundle / GTK3_MODULE) + (":" + modules if modules else ""))
+
+    def test_press_module_only_used_by_normal_gtk3_preview(self):
+        target = REGISTRY["gtk3"]
+        with self.assertRaisesRegex(RuntimeError, "按住反馈"):
+            gtk.preview_environment(self.bundle, target, "ThemeBridge-pink", False, False)
+        self.assertEqual(gtk.preview_environment(self.bundle, target, "ThemeBridge-pink", True, True),
+                         {"GTK_THEME": "HighContrastInverse"})
+        self.assertEqual(gtk.preview_environment(self.bundle, REGISTRY["gtk4"], "ThemeBridge-pink", False, False),
+                         {"GTK_THEME": "ThemeBridge-pink"})
 
     def test_private_resources_and_public_names_are_separate(self):
         standard = self.deployment("standard")
