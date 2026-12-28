@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在无桌面的临时目录验证 GTK 资源规划与注册表分派。"""
+from dataclasses import replace
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from themebridge import gtk_adapter as gtk
+from themebridge.catalog import load_catalog
+from themebridge.engines import REGISTRY
+from themebridge.packages import read_theme, register
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class GtkAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.data = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.runtime = self.data / "themebridge"
+        self.bundle = self.data / "bundle"
+        self.builtins = load_catalog(ROOT)
+        self.catalog = load_catalog(ROOT)
+        self.style = register(self.catalog, read_theme(ROOT / "examples/harbor.tbtheme"))
+
+    def deployment(self, style):
+        return gtk.deployment(self.bundle, self.runtime, self.catalog, self.builtins, style)
+
+    def test_private_resources_and_public_names_are_separate(self):
+        standard = self.deployment("standard")
+        self.assertFalse(standard.colors)
+        self.assertIn("ThemeBridge-standard-blue/gtk-4.0/accent-widgets.css", standard.block)
+        personal = self.deployment(self.style)
+        self.assertEqual(len(set(personal.colors)), 18)
+        self.assertIn(self.runtime.as_uri(), personal.block)
+        self.assertNotIn(self.bundle.as_uri(), personal.block)
+        self.assertTrue(all(gtk.valid_name(name) for name in personal.themes))
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_handoff_and_restore_plan_always_checks_unchanged_links(self):
+        builtin = self.catalog.theme_name("teal", True, "enhanced")
+        personal = self.catalog.theme_name("teal", False, self.style)
+        old = dict(bundle=str(self.data / "previous"), themes=[personal, builtin])
+        new = dict(bundle=str(self.bundle), themes=[personal, builtin])
+        changes = list(gtk.links(self.data, self.runtime, old, new))
+        self.assertIn((self.data / "themes" / personal, self.runtime / "themes" / personal,
+                       self.runtime / "themes" / personal), changes)
+        self.assertIn((self.data / "themes" / builtin, self.data / "previous/themes" / builtin,
+                       self.bundle / "themes" / builtin), changes)
+        self.assertTrue(all(target is None for _, _, target in gtk.links(self.data, self.runtime, new, None)))
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_registry_keeps_diagnostics_independent_of_preview(self):
+        gtk4 = replace(REGISTRY["gtk4"], preview="", actions=("diagnose",))
+        with patch.dict(REGISTRY, {"gtk4": gtk4}):
+            self.assertIs(gtk.diagnostics()["4"], gtk4)
+            command = gtk.diagnostic_command(gtk4, "ThemeBridge-blue", self.data, self.bundle)
+            self.assertEqual(command[-1], self.data / "themes/ThemeBridge-blue/gtk-4.0/gtk.css")
+            with self.assertRaisesRegex(RuntimeError, "不支持预览"):
+                gtk.preview_command(gtk4, self.data)
+        with self.assertRaisesRegex(RuntimeError, "GTK"):
+            gtk.preview_command(REGISTRY["qt6"], self.data)
+        with self.assertRaisesRegex(RuntimeError, "不支持预览"):
+            gtk.preview_command(REGISTRY["libadwaita"], self.data)
+
+    def test_missing_gtk_provider_never_uses_other_engines(self):
+        with patch.dict(REGISTRY, {"qt5": REGISTRY["qt5"]}, clear=True):
+            self.assertFalse(gtk.diagnostics())
+            with self.assertRaisesRegex(RuntimeError, "GTK"):
+                self.deployment("standard")
+            with self.assertRaisesRegex(RuntimeError, "GTK"):
+                gtk.generate(self.bundle, self.data, self.catalog, self.builtins, "blue", False, self.style)
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_stylesheet_keeps_external_rules_and_original_empty_file(self):
+        css = gtk.css_path(self.data / "config")
+        block = self.deployment("soft").block
+        standalone = f'@import "{self.data}/themes/adw-gtk3/gtk-4.0/accent-widgets.css";'
+        extra = '\n@import "personal.css";\n'
+        for original in (None, "", standalone + extra):
+            state = dict(block=block, css_existed=original is not None)
+            applied = gtk.stylesheet(original, css, self.data, None, state)
+            self.assertEqual(applied.count(block), 1)
+            if original:
+                self.assertIn("ThemeBridge paused", applied)
+                self.assertTrue(applied.endswith(extra))
+            self.assertEqual(gtk.stylesheet(applied, css, self.data, state, None), original)
+        self.assertFalse(css.exists())
+
+    def test_refresh_accepts_only_managed_choices_and_nonempty_stylesheets(self):
+        name = self.catalog.theme_name("teal", True, "soft")
+        state = dict(themes=[name], style="soft", last={"gtk-theme": name},
+                     selection=self.catalog.selection("soft"))
+        current = {"gtk-theme": name, "accent-color": "teal", "color-scheme": "prefer-dark"}
+        self.assertIsNone(gtk.refresh(state, current | {"gtk-theme": "Adwaita"}, self.catalog, "soft"))
+        pending = gtk.refresh(state, current, self.catalog, "soft")
+        for item in gtk.targets("refresh"):
+            entry = item.paths(self.data, name)[0]
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_text("/* loaded */")
+        self.assertEqual(pending.updated(state, self.data, self.runtime, self.catalog, Path.read_text), state)
+        (self.data / "themes" / name / "gtk-4.0/gtk.css").write_text("")
+        with self.assertRaisesRegex(RuntimeError, "主题文件不完整"):
+            pending.updated(state, self.data, self.runtime, self.catalog, Path.read_text)
