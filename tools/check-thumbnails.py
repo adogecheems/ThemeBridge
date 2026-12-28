@@ -49,7 +49,7 @@ def check_card(surface, profile, palette, fill, dark):
     center_y = 18 + profile["metrics"]["controlHeight"]
     check_pixel(width - 30, center_y, "primary", accent)
     # The unlabelled end of the selected row, clear of its rounded edges.
-    card = mix(color("window"), (255, 255, 255), 8) if dark else color("base")
+    card = (51, 51, 55) if dark else color("base")
     tint = {"standard": 0, "soft": 1, "enhanced": 5 if dark else 4}[profile["style"]]
     card = mix(card, accent, tint)
     selected = mix(card, accent, profile["mix"]["selected"])
@@ -109,12 +109,15 @@ def check(root):
     from themebridge.packages import read_theme, register
 
     from themebridge.custom_gtk import OVERLAY_TEMPLATES
+    from themebridge.gtk_resources import relocate
     # 只提供 libadwaita 叠加样式，排除普通 GTK 4 主题和 GTK 3 的影响。
     for name in CATALOG.themes:
         rel = Path("themes") / name / "gtk-4.0"
         (root / rel).mkdir(parents=True)
         for sheet in ("accent-widgets.css", "tokens.css", *OVERLAY_TEMPLATES):
-            (root / rel / sheet).symlink_to(BUNDLE / rel / sheet)
+            # 与个人主题缩略图一样，在移动样式前解析包内的共享引用。
+            css = relocate((BUNDLE / rel / sheet).read_text(), BUNDLE / rel.parent)
+            (root / rel / sheet).write_text(css)
 
     register(CATALOG, read_theme(ROOT / "examples/harbor.tbtheme"))
     adwaita = read_theme(ROOT / "builtins/adwaita.tbtheme")
