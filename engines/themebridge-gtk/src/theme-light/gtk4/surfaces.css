@@ -2,10 +2,10 @@
  * 主次侧栏各取自己的命名色，嵌套、isolated、失焦和边线仍用原生规则。 */
 @media (prefers-contrast: no-preference) {
   :root {
-    --sidebar-bg-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), @sidebar_bg_color);
-    --secondary-sidebar-bg-color: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), @secondary_sidebar_bg_color);
-    --themebridge-gtk-bar: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--headerbar-bg-color));
-    --themebridge-gtk-strip: color-mix(in srgb, var(--accent-bg-color) var(--themebridge-gtk-token-surface), var(--window-bg-color));
+    --sidebar-bg-color: color-mix(in srgb, var(--accent-bg-color) var(--tb-sidebar-weight, var(--themebridge-gtk-token-surface)), @sidebar_bg_color);
+    --secondary-sidebar-bg-color: color-mix(in srgb, var(--accent-bg-color) var(--tb-sidebar-weight, var(--themebridge-gtk-token-surface)), @secondary_sidebar_bg_color);
+    --themebridge-gtk-bar: color-mix(in srgb, var(--accent-bg-color) var(--tb-bar-weight, var(--themebridge-gtk-token-surface)), var(--headerbar-bg-color));
+    --themebridge-gtk-strip: color-mix(in srgb, var(--accent-bg-color) var(--tb-bar-weight, var(--themebridge-gtk-token-surface)), var(--window-bg-color));
   }
 
   headerbar.titlebar:not(.flat):not(:backdrop),
