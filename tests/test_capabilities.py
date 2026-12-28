@@ -21,15 +21,26 @@ class CapabilityTests(unittest.TestCase):
                               effects=("search.inset", "button.gradient", "button.hover", "switch.animation"))
         self.assertEqual(report["apiVersion"], 2)
         targets = report["frameworks"]
-        self.assertEqual(set(targets), {"gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"})
+        self.assertEqual(set(targets), {"gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami"})
         for key, target in targets.items():
             missing = target["unsupportedEffects"]
             self.assertEqual(missing["button.gradient"], "unsupported-effect")
             self.assertNotIn("button.hover", missing)
             self.assertIn("button.background", target["effects"])
-            self.assertEqual("search.inset" in missing, key in ("qt5", "qt6", "quick"))
+            self.assertEqual("search.inset" in missing, key in ("qt5", "qt6", "quick", "kirigami"))
             self.assertEqual("switch.animation" in missing, key in ("qt5", "qt6"))
             self.assertTrue(target["fallback"])
+
+    def test_kirigami_has_platform_effects_and_its_own_fallback(self):
+        effects = ("card.background", "card.radius", "card.spacing", "header.background")
+        targets = query({"style": "soft"}, effects=effects)["frameworks"]
+        self.assertEqual(set(targets["quick"]["unsupportedEffects"]), set(effects))
+        kirigami = targets["kirigami"]
+        self.assertFalse(kirigami["unsupportedEffects"])
+        self.assertEqual(set(kirigami["effects"]), set(targets["quick"]["effects"]) | set(effects))
+        self.assertIn("Kirigami", kirigami["fallback"])
+        self.assertEqual(kirigami["engine"], targets["quick"]["engine"])
+        self.assertIn("preview", kirigami["actions"])
 
     def test_unknown_request_preserves_identity_and_reports_fallback(self):
         profile = {"style": "user-sample-variant", "drawingStyle": "future"}

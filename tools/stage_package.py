@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from themebridge import APP_ID
-from themebridge.engines import KIRIGAMI_PLUGIN, PROVIDERS
+from themebridge.engines import KIRIGAMI_PLUGIN, PROVIDERS, REGISTRY
 from themebridge.gtk_resources import link_shared
 from tools import build
 
@@ -34,11 +34,12 @@ MODULES = {
     "kirigami": (),
 }
 SAMPLES = {"manager": ("thumbnail.py",), "gtk": ("gtk_diagnose.py", "reading.py"),
-           "qt": ("Diagnose.qml", "DiagnoseKirigami.qml", "Reading.qml")}
+           "qt": ("Diagnose.qml", "DiagnoseKirigami.qml", *REGISTRY["quick"].qml_samples),
+           "kirigami": (REGISTRY["kirigami"].qml_samples[0],)}
 
 
 def default_components():
-    return tuple(key for key in MODULES if key != "kirigami" or (build.TARGET / KIRIGAMI_PLUGIN).exists())
+    return tuple(key for key in MODULES if key != "kirigami" or not REGISTRY[key].uninstalled(build.TARGET))
 
 
 def populate(usr, components):

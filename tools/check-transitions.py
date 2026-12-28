@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 def check(home):
     from themebridge import core, theme_cache
+    from themebridge.engines import REGISTRY, available_frameworks
     from themebridge.gui import Gio, GLib, Gtk, Manager
 
     app = Manager()
@@ -93,7 +94,8 @@ def check(home):
         assert "已应用　" + title in status.splitlines(), status
         engines = ["GTK 3", "GTK 4", "Qt 5/6 Widgets"]
         if shutil.which("qml6"):
-            engines.append("Qt Quick 6")
+            engines.extend(REGISTRY[key].name for key in available_frameworks(core.BUNDLE)
+                           if REGISTRY[key].preview == "quick")
         for engine in engines:
             assert f"{engine}　已加载“{title}”" in status, status
         target = core.theme_name(accent, dark, style)

@@ -106,13 +106,7 @@ static void widgetLayers(QWidget &window)
 
 #if QT_VERSION_MAJOR >= 6
 static const char quickLayers[] = R"(
-    import QtQuick
-    import QtQuick.Controls
-    import ThemeBridgeQt.Theme
-    ApplicationWindow {
-        visible: true
         height: 320
-        readonly property QtObject inspectedTheme: ThemeBridge
         function selectSecond() {
             library.currentIndex = folders.currentIndex = tabs.currentIndex = 1
         }
@@ -180,6 +174,5 @@ static const char quickLayers[] = R"(
                 }
             }
         }
-    }
 )";
 #endif

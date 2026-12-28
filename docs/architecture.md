@@ -31,7 +31,7 @@ GTK 3 的[事件模块](../engines/themebridge-gtk/src/pressed.c)为开关和标
 
 Qt 在加载样式前决定高分屏缩放。部署 Qt 时，登录文件采用[共享缩放配置](../engines/themebridge-qt/hidpi.conf)，默认启用自动缩放并保留分数倍率。已有缩放开关与舍入策略优先。若先前配置已指定全局或分屏倍率，用 Qt 5 的开关避免叠加自动缩放。该环境对继承它的进程生效。记录中的 `qt_hidpi` 用于区分新旧登录文件，旧版可直接恢复，重新应用时才升级。
 
-[Kirigami 平台插件](../engines/themebridge-qt/kirigami/platform.cpp)属于 Qt 6 Quick 扩展，沿用 Qt 适配器的插件路径、主题快照和恢复记录。它不新增 `providers` 或登录设置。平台主题读取共享色板，平台尺寸提供卡片圆角和间距。独立的 [QML 探针](../themebridge/samples/DiagnoseKirigami.qml)同时核实两者，应用自绘部分仍由应用处理。
+[Kirigami 平台插件](../engines/themebridge-qt/kirigami/platform.cpp)与 Qt 6 Quick 分别注册为框架，沿用 Qt 适配器的插件路径、主题快照和恢复记录。它不新增 `providers` 或登录设置。平台主题读取共享色板，平台尺寸提供卡片圆角和间距。独立的 [QML 探针](../themebridge/samples/DiagnoseKirigami.qml)同时核实两者，应用自绘部分仍由应用处理。
 
 仅部署 Qt 时，`themes` 为空，没有受管 GTK 入口、用户样式或同步自启动项。移除 GTK 后重新应用，只在当前仍指向受管入口时恢复 GTK 选择。再次添加 GTK 时重新记录接管时的外部主题。仅部署 GTK 时不创建 Qt 登录文件。应用、同步和恢复均不写入 GNOME 强调色与明暗偏好。增减适配器后重新启动管理器再应用，登录环境变化后需重新登录。
 
@@ -61,15 +61,15 @@ Qt 在加载样式前决定高分屏缩放。部署 Qt 时，登录文件采用[
 
 未加载事件模块时，GTK 3 的开关和标签页在鼠标按住期间没有独立的按下样式状态。开关在释放时切换，点击另一标签会直接选中。主题保留这些控件原有的悬停和选中反馈。
 
-滑块和开关的圆钮直径为 20。常态用 80% 白色与 20% 视图底色混合，开关打开或指针悬停时用白色。投影向下偏移 2，按原生 libadwaita 的 4 像素模糊效果校准。GTK 3 与 GTK 4 的模糊半径定义不同，Qt Widgets 和 Quick 共用[径向渐变](../engines/themebridge-qt/common/knobshadow.h)，按缩放比例在 1× 与 2× 的实测透明度之间插值。Quick 在同一缩放比例下复用缓存的投影。禁用时去掉投影。
+滑块和开关的圆钮直径为 20。常态用 80% 白色与 20% 视图底色混合，开关打开或指针悬停时用白色。投影向下偏移 2，按原生 libadwaita 的 4 像素模糊效果校准。GTK 3 与 GTK 4 的模糊半径定义不同，Qt Widgets、Quick 和 Kirigami 共用[径向渐变](../engines/themebridge-qt/common/knobshadow.h)，按缩放比例在 1× 与 2× 的实测透明度之间插值。Quick 在同一缩放比例下复用缓存的投影。禁用时去掉投影。
 
 ## 引擎和主题
 
-[框架注册表](../themebridge/engines.py)记录六个框架的引擎、受支持操作、控件效果、回退说明和文件。五个框架声明了独立预览，libadwaita 使用管理器窗口。按操作选取框架后，由同一适配器处理的一组框架只需调度一次。未声明的操作不会进入其他适配器。
+[框架注册表](../themebridge/engines.py)记录七个框架的引擎、受支持操作、控件效果、回退说明和文件。六个框架声明了独立预览，libadwaita 使用管理器窗口。按操作选取框架后，由同一适配器处理的一组框架只需调度一次。未声明的操作不会进入其他适配器。
 
 `capabilities` 查询静态声明。`frameworks` 和管理器检查本地文件，文件为空也会报告缺失。仅缺少独立预览程序时仍可应用主题。构建检查和发行包暂存共用 `bundle_files()`，在运行时必需文件之外包含预览程序、主题索引、图片和 QML 源文件。
 
-ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets 和 Qt 6 Quick 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
+ThemeBridge GTK 为 GTK 3、GTK 4 和 libadwaita 提供样式。独立构建的模板名为 `themebridge-gtk` 和 `themebridge-gtk-dark`，管理器根据变体和配色生成 `ThemeBridge-*` 主题。ThemeBridge Qt 为 Qt 5/6 Widgets、Qt 6 Quick 和 Kirigami 提供 `ThemeBridgeQt` 样式，Quick 通过 `ThemeBridgeQt.Theme` 读取配色和尺寸。引擎名称与主题库中的 Adwaita 或导入主题名称相互独立。
 
 [GTK 适配器](../themebridge/gtk_adapter.py)负责主题命名、模板选择、预览程序和样式表诊断。GTK 3 和普通 GTK 4 在隔离进程中按主题名加载，再与注册的样式入口比对。libadwaita 使用管理器窗口，缩略图只生成所需的叠加样式。标准变体保留原生绘制。
 
@@ -77,7 +77,7 @@ GTK 适配器为当前配色规划一个公开名称。内置配色留在程序�
 
 部署核心在锁内按记录核对旧链接和目标路径。变体名不同时，先准备新资源和新链接，旧资源仍可读。同名链接换来源时原子替换链接，同名个人资源更新时用 Linux 的 `renameat2(RENAME_EXCHANGE)` 交换目录。沿公开链接核对 GTK 3 和 GTK 4 入口，写入设置，再次验证后撤下旧链接及其资源，最后发布新记录。中断时按相反顺序撤回改动。未登记的路径即使名称与内置配色相同也不接管。
 
-[Qt 适配器](../themebridge/qt_adapter.py)按注册表选择 Widgets 和 Quick 的插件目录、预览程序与检查目标。登录文件将 Qt 6 和 Qt 5 插件目录排在原有 `QT_PLUGIN_PATH` 之前，Quick 模块目录排在原有 `QML_IMPORT_PATH` 之前。部署核心按上次使用的程序路径核对文件归属，切换程序来源或恢复时保留用户自行修改的配置。独立预览和诊断只为子进程设置当前构建的插件路径。
+[Qt 适配器](../themebridge/qt_adapter.py)按注册表选择 Widgets、Quick 和 Kirigami 的插件目录、预览程序与检查目标。登录文件将 Qt 6 和 Qt 5 插件目录排在原有 `QT_PLUGIN_PATH` 之前，Quick 模块目录排在原有 `QML_IMPORT_PATH` 之前。部署核心按上次使用的程序路径核对文件归属，切换程序来源或恢复时保留用户自行修改的配置。独立预览和诊断只为子进程设置当前构建的插件路径。
 
 ## 软件安装与桌面集成
 
@@ -105,7 +105,7 @@ GTK 适配器为当前配色规划一个公开名称。内置配色留在程序�
 2. **构建**　[生成器](../tools/tokens.py) 输出 GTK 所需的 Sass 和 CSS 参数，同时把内置变体的明暗色板、显式按钮底色、尺寸、混色比例、绘制模板、主题和变体标识写入 C++ 风格表。[构建器](../tools/build.py) 生成每种配色的 GTK 3/4 原生主题目录、共享的 Qt 插件及预览程序。构建期无需 GNOME 会话。
 3. **选择**　[主题库](../themebridge/library.py) 从目录读取主题和变体。两组卡片分别按最多两列和三列排列，随窗口变窄换行。单张卡片和末行卡片保持相同列宽。窗口记住每个主题最后选择的变体。点击“预览控件”进入框架列表。确认应用后才会更改桌面。
 4. **应用**　管理器和命令行只提交变体标识。部署时在锁内读取最新系统配色，核对主题包和文件归属，再更新 GTK 链接、libadwaita 导入规则、Qt 搜索路径和 GTK 主题名。部署 GTK 时一并配置同步启动项。遇到冲突时保留原文件，写入失败时回滚已完成的步骤。
-5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 加载 `accent-widgets.css` 统一入口。标准只声明内部参数和加载标记，柔和、染色按需引入栏位、尺寸及状态样式。Qt Widgets 和 Quick 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，监听桌面集成记录中的 `selection`，直接读取 GNOME 的色彩、明暗与无障碍偏好。预览在隔离目录单独写入草稿快照。
+5. **运行**　GTK 3 和普通 GTK 4 加载对应的 CSS。libadwaita 加载 `accent-widgets.css` 统一入口。标准只声明内部参数和加载标记，柔和、染色按需引入栏位、尺寸及状态样式。Qt Widgets、Quick 和 Kirigami 共用 [ThemeBridge Qt 主题核心](../engines/themebridge-qt/common/theme.cpp)，监听桌面集成记录中的 `selection`，直接读取 GNOME 的色彩、明暗与无障碍偏好。预览在隔离目录单独写入草稿快照。
 6. **联动**　[同步服务](../themebridge/sync.py) 按需监听 GNOME 偏好，切换 GTK 的配色和明暗版本。同步沿用记录中的程序来源和最初的恢复点。切换前后重新读取偏好，如果选择已变化就撤销本次入口并按最新偏好重试一次，后续变化由监听器合并处理。个人配色在公开前按清单核对，手动修改会阻止切换。手动选择未受管理的 GTK 主题、高对比度开启或移除集成时，暂停同步。
 
 应用、迁移和同步共用 [GTK 4 导入处理](../themebridge/gtk_imports.py)。在用户主题目录中，`adw-gtk3`、`themebridge-gtk` 及其深色版本可能带有单独的 `gtk-4.0/accent-widgets.css`。为避免和当前变体同时生效，程序将 `gtk.css` 顶层直接指向这些文件的导入原地注释，保留导入原文和校验值。恢复时只重新启用原文、校验值和路径仍匹配的导入。其他导入、条件规则及后续个人改动保持原样。
@@ -120,6 +120,7 @@ GTK 适配器为当前配色规划一个公开名称。内置配色留在程序�
 
 - Qt 5/6 Widgets 预览程序使用本地插件离屏启动，传入 `--diagnose` 后读取样式属性并退出。加载结果一致时合并两项 Widgets 报告。
 - Qt Quick 6 使用 `qml6` 离屏运行[独立检查](../themebridge/samples/Diagnose.qml)。从 `QtQuick.Controls` 创建按钮，核对它是否采用 `ThemeBridgeQt` 实现和对应尺寸，再读取 `ThemeBridgeQt.Theme` 的 [QML 诊断属性](../engines/themebridge-qt/README.md#查询主题加载结果)。仅能导入配色插件时不会判定控件样式加载成功。
+- Qt 6 Kirigami 单独检查平台配色和尺寸。没有安装可选插件时，普通 Qt 应用继续使用原有样式。平台插件损坏或发生回退时，`status` 显示具体原因。
 - [GTK 检查进程](../themebridge/samples/gtk_diagnose.py)按名称加载主题，将 GTK 解析后的规则与部署目录下的样式表对照。缺失时再与系统 Adwaita 对照。解析失败或无法确认时报告原因。高对比度下跳过普通 GTK 样式检查。
 - 检查范围不包含正在运行的其他进程、应用自绘内容或 libadwaita 的用户 CSS 叠加效果。主题包文件检查与本次引擎加载结果分开显示。
 
@@ -131,11 +132,13 @@ GTK 适配器为当前配色规划一个公开名称。内置配色留在程序�
 
 每次更换强调色或明暗模式，管理器优先渲染当前变体，随后补齐其余变体。快速切换会取消旧请求，已生成的小图缓存在窗口专用的临时目录中，关闭窗口时清理。缺少增强样式或渲染失败时显示缺图图标，仍可选择主题。要比较其他框架的实际效果，可在“控件预览”中分别启动[独立示例](../themebridge/preview.py)。
 
-五个阅读清单以 libadwaita 布局为基准。左右和下方留 24 个逻辑像素，上方留 22，分区间距 14，操作按钮间距 10。窗口增高时，多出的空间留在列表和阅读进度之间。清单用圆角底色标识选中行，只在示例中隐藏行分隔线。
+[Kirigami 阅读清单](../themebridge/samples/ReadingKirigami.qml)与 [Quick 阅读清单](../themebridge/samples/Reading.qml)共用内容和交互。Kirigami 使用自己的标题控件、卡片底色和圆角，只有平台主题与尺寸插件均生效时才显示窗口。
 
-每行内容至少高 40 个逻辑像素，另计上下内边距，前两行各保留 1 像素的透明分隔。Adwaita Sans 11 下，标准和染色的三行合计 134，柔和合计 152。Qt 在示例中设置这项内容约束，通用列表继续按自身内容和主题决定行高。五个窗口都沿用桌面字体、动画与高对比度偏好。
+六个阅读清单以 libadwaita 布局为基准。左右和下方留 24 个逻辑像素，上方留 22，分区间距 14，操作按钮间距 10。窗口增高时，多出的空间留在列表和阅读进度之间。清单用圆角底色标识选中行，只在示例中隐藏行分隔线。
 
-[整窗检查](../tools/visual/README.md#阅读清单整窗检查)使用与管理器相同的启动函数，并以没有加载主题的 libadwaita 作为标准参考。标准与染色应有相同的最小内容高度，柔和按控件的实际增量布局。复核时用相同的变体与强调色打开五个窗口，拖到最小高度，再拉高，比较开关、列表、滑块和按钮位置。高度由各框架按内容计算，大字号或不同字体可使窗口自然增高。
+每行内容至少高 40 个逻辑像素，另计上下内边距，前两行各保留 1 像素的透明分隔。Adwaita Sans 11 下，标准和染色的三行合计 134，柔和合计 152。Qt 在示例中设置这项内容约束，通用列表继续按自身内容和主题决定行高。各窗口都沿用桌面字体、动画与高对比度偏好。
+
+[整窗检查](../tools/visual/README.md#阅读清单整窗检查)使用与管理器相同的启动函数，并以没有加载主题的 libadwaita 作为标准参考。标准与染色应有相同的最小内容高度，柔和按控件的实际增量布局。复核时用相同的变体与强调色打开各预览窗口，拖到最小高度，再拉高，比较开关、列表、滑块和按钮位置。高度由各框架按内容计算，大字号或不同字体可使窗口自然增高。
 
 ## 导入独立主题
 

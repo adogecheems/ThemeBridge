@@ -99,6 +99,12 @@ def measure(image, scale):
         raise ValueError(f"应有 5 行文字，实测 {len(ink)} 行")
     text = [[a / scale, (b + 1) / scale, 25 + l / scale, 25 + (r + 1) / scale] for a, b, l, r in ink]
 
+    # 标题字重足以采到笔画内部的纯色，避免字形边缘的抗锯齿影响取色。
+    first, last, left, right = ink[0]
+    colors["标题文字"] = (max if dark else min)(
+        pixels[y * width + 25 * scale + x] & 0xffffff
+        for y in range(first, last + 1) for x in range(left, right + 1))
+
     # 右侧文字和按钮标签单独量取，禁用态也要能辨认。
     def label(name, left, top, right, bottom, bg):
         points = []

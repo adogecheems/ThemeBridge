@@ -82,7 +82,7 @@ build/package/usr/bin/themebridge styles
 | `manager` | 图形管理器、缩略图程序、图标、唯一的应用菜单入口 | 核心、GTK 4 和 libadwaita 类型库、PyCairo。缩略图需要 GTK 适配器 |
 | `gtk` | GTK 适配器、模板生成器、主题与共享资源、预览及诊断程序、引擎许可 | 核心、GTK 3 和 GTK 4，预览和诊断需要对应类型库 |
 | `qt` | Qt 适配器、两个 Widgets 插件、Quick 样式、预览及诊断程序、引擎许可 | 核心、Qt 5 和 6 Widgets、Qt SVG、Qt 6 Quick Controls，Quick 预览及诊断需要 qml6 |
-| `kirigami` | 仅含 Kirigami 平台插件 | 同版本 Qt 适配器和 KF6 Kirigami Platform，诊断需要 qml6 和 Kirigami QML 模块 |
+| `kirigami` | Kirigami 平台插件与独立阅读清单 | 同版本 Qt 适配器和 KF6 Kirigami Platform，预览及诊断需要 qml6 和 Kirigami QML 模块 |
 
 ```sh
 for component in core manager gtk qt; do
@@ -148,7 +148,7 @@ python3 -m unittest discover -s tests -p 'test_*definition*.py' -v
 ./bin/themebridge capabilities --effect button.background --json
 ```
 
-能力查询的 `apiVersion` 应为 `2`，六个框架均列出 `button.background`。此查询读取源码中的能力清单。核对已编译插件时请完成构建，再运行下面的检查。
+能力查询的 `apiVersion` 应为 `2`，七个框架均列出 `button.background`。Kirigami 还提供 `card.background`、`card.radius`、`card.spacing` 和 `header.background`。此查询读取源码中的能力清单。核对已编译插件时请完成构建，再运行下面的检查。
 
 ```sh
 python3 -m unittest discover -s tests -p test_theme_validation.py -v
@@ -163,11 +163,11 @@ python3 tools/check-reopen.py
 
 接下来的两项验证旧文件的拒绝与保留、跨进程同步、部署恢复和 GTK 资源。Qt 检查在临时目录中运行离屏应用，核对湖畔普通按钮、海港、纸墨、Adwaita 三个变体及其导入副本，覆盖明暗、双缩放、高对比度和回退。
 
-最后两项需要图形显示，可用 `xvfb-run -a`。导入检查模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对三个报告各自的原因及修复后的结果。重新打开检查用另一个桌面集成实例切换变体和配色，核对管理器重新激活时的控件尺寸、样式导入、草稿和恢复。所有测试都使用隔离目录。
+最后两项需要图形显示，可用 `xvfb-run -a`。导入检查模拟文件选择器返回结果，检查导入成功、取消和冲突提示，再预览、应用并恢复主题。还会同时移走 Qt 导入配置和 GTK 3 样式表、破坏 GTK 4 样式表，核对各框架报告的原因及修复后的结果。重新打开检查用另一个桌面集成实例切换变体和配色，核对管理器重新激活时的控件尺寸、样式导入、草稿和恢复。所有测试都使用隔离目录。
 
 ### 跨框架控件视觉回归
 
-运行 `tools/check-visual.sh --output build/visual`，用独立 Xvfb 与 Qt 离屏窗口对照 GTK 3、GTK 4、原生 libadwaita、Qt 5/6 Widgets 和 Qt 6 Quick。打开 `build/visual/index.html` 按控件和交互状态查看差异。依赖、历史基线与回退场景见[视觉检查说明](visual/README.md)。
+运行 `tools/check-visual.sh --output build/visual`，用独立 Xvfb 与 Qt 离屏窗口对照 GTK 3、GTK 4、原生 libadwaita、Qt 5/6 Widgets、Qt 6 Quick 和 Kirigami。只有未安装可选扩展时默认跳过 Kirigami，显式指定 `--framework kirigami` 则必须加载成功。打开 `build/visual/index.html` 按控件和交互状态查看差异。依赖、历史基线与回退场景见[视觉检查说明](visual/README.md)。
 
 专门检查[普通按钮改色与还原](visual/button-cases.md)时，把 `--buttons` 放在首个参数位置，指定 `build/` 下尚不存在的目录。下面只改浅色字段，采集 1×，仍会复查深色模式。省略 `--scheme light --scale 1` 即覆盖两个改色字段和两种缩放。
 

@@ -7,13 +7,14 @@ import select
 import stat
 
 from .core import BUNDLE, CATALOG, FRAMEWORKS, components
-from .engines import QT_PLUGINS
+from .engines import QT_PLUGINS, REGISTRY
 from .integration import source_bundle
 
 _LIBRARIES = {
     b"libgtk-3": "gtk3", b"libgtk-4": "gtk4", b"libadwaita-1": "adw",
     b"libQt5Quick": "quick5", b"libQt6Quick": "quick6",
     b"libQt5Widgets": "qt5", b"libQt6Widgets": "qt6", b"libQt6QuickControls2": "quick",
+    b"libKirigamiPlatform": "kirigami",
 }
 _LIBRARY = re.compile(rb"(lib.+)\.so(?:\.[0-9]+)*")
 _PLUGINS = {os.fsencode(Path(path).name): key for key, path in QT_PLUGINS.items()}
@@ -65,6 +66,8 @@ def _local(app, current):
         active = BUNDLE
     for key, path in files.items():
         built, local = _artifact(path)
+        if built == "缺失" and REGISTRY[key].optional:
+            built = "未安装可选扩展"
         lines.append(f"  {FRAMEWORKS[key]}　{built}")
         if key in QT_PLUGINS:
             _, deployed = _artifact(active / QT_PLUGINS[key])

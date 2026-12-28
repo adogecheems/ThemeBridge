@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Qt 插件、登录环境、独立预览和加载检查。桌面文件由部署事务统一写入。"""
 import json
-from pathlib import Path
 import shutil
 
-from .engines import KIRIGAMI_PLUGIN, QT_QML, QT_STYLE, REGISTRY, ThemeCheck, plan, present
+from .engines import KIRIGAMI_PLUGIN, QT_QML, QT_STYLE, REGISTRY, SAMPLES, ThemeCheck, plan, present
 from .qt_login import _widgets_path, login_environment
 from .rules import field_path, valid_id
 
-SAMPLES = Path(__file__).resolve().parent / "samples"
 QT_REASONS = {
     "missing": "已应用记录缺少变体或绘制参数",
     "unreadable": "桌面集成记录无法读取或是符号链接",
@@ -36,16 +34,18 @@ def environment(bundle, target, env):
 
 def preview_command(bundle, target):
     target.require("preview")
+    if target.uninstalled(bundle):
+        raise RuntimeError(f"未安装 {target.name} 扩展，请安装后重试。")
     if target.preview == "quick":
         qml = shutil.which("qml6")
         if not qml:
             raise RuntimeError("未找到 qml6，请安装 Qt 6 声明式工具。")
-        command = [qml, SAMPLES / "Reading.qml"]
+        command = [qml, SAMPLES / target.qml_samples[0]]
     elif target.preview == "widgets":
         command = [bundle / target.sample]
     else:
         raise RuntimeError(f"没有可用的预览程序：{target.name}")
-    if not all(present(path) for path in (*target.paths(bundle, ""), Path(command[-1]))):
+    if "preview" not in target.probe(bundle, "")["actions"]:
         raise RuntimeError(f"{target.name} 的预览文件不完整，请重新构建主题。")
     return command
 
@@ -53,27 +53,22 @@ def preview_command(bundle, target):
 def diagnose(bundle, target, env, name, probe, style):
     # 用实际插件解析已应用记录。Quick 另查未限定样式的 Controls 按钮使用哪个实现。
     target.require("diagnose")
+    if target.uninstalled(bundle):
+        return ThemeCheck("未安装可选插件，沿用应用默认外观")
     for path in target.paths(bundle, ""):
         if not present(path):
+            if path == bundle / KIRIGAMI_PLUGIN:
+                return ThemeCheck("平台插件文件损坏，请重新安装 Kirigami 扩展", has_problem=True)
             return ThemeCheck(f"缺少插件文件 {path.relative_to(bundle)}", has_problem=True)
     env = environment(bundle, target, env)
     env["QT_QPA_PLATFORM"] = "offscreen"
+    if target.key == "kirigami":
+        return _diagnose_qml("DiagnoseKirigami.qml", env, name, probe, style,
+                             "配色或尺寸回退到 Kirigami 默认样式，请检查平台插件及运行库")
     if target.preview == "quick":
         return _diagnose_qml("Diagnose.qml", env, name, probe, style,
                              "Qt Quick Controls 未使用 ThemeBridgeQt 样式")
     return _result(probe([bundle / target.sample, "--diagnose"], env), name, style)
-
-
-def diagnose_kirigami(bundle, env, name, probe, style):
-    plugin = bundle / KIRIGAMI_PLUGIN
-    if not plugin.exists():
-        return ThemeCheck("未安装可选插件，沿用应用默认外观")
-    if not present(plugin):
-        return ThemeCheck("平台插件文件损坏，请重新安装 Kirigami 扩展", has_problem=True)
-    env = environment(bundle, REGISTRY["quick"], env)
-    env["QT_QPA_PLATFORM"] = "offscreen"
-    return _diagnose_qml("DiagnoseKirigami.qml", env, name, probe, style,
-                         "配色或尺寸回退到 Kirigami 默认样式，请检查平台插件及运行库")
 
 
 def _diagnose_qml(sample, env, name, probe, style, fallback):

@@ -71,6 +71,24 @@ class ProcessTests(unittest.TestCase):
                 self.assertIn(f"{name}　缺失", self.report(1))
                 self.assertIn(f"{name}　已加载", self.report(1))
 
+    def test_kirigami_loading_is_independent_of_quick(self):
+        quick = self.bundle / QT_PLUGINS["quick"]
+        platform = self.bundle / QT_PLUGINS["kirigami"]
+        quick.parent.mkdir(parents=True)
+        quick.write_bytes(b"quick")
+        maps = mapping("/usr/lib/libQt6QuickControls2.so.6") + mapping(quick, actual=True)
+        self.process(4, maps)
+        self.assertNotIn("Kirigami", self.report(4).split("PID 4　")[1])
+        maps += mapping("/usr/lib/libKirigamiPlatform.so.6.33.0")
+        self.process(4, maps)
+        self.assertIn("Qt 6 Kirigami　未安装可选扩展", self.report(4))
+        self.assertIn("Qt 6 Kirigami　未加载", self.report(4))
+        self.assertIn("Qt Quick 6　已加载", self.report(4))
+        platform.parent.mkdir(parents=True)
+        platform.write_bytes(b"platform")
+        self.process(4, maps + mapping(platform, actual=True))
+        self.assertIn("Qt 6 Kirigami　已加载", self.report(4))
+
     def test_configuration_is_not_evidence_of_loading(self):
         framework = mapping("/usr/lib/libQt6Widgets.so.6")
         deployed = self.active / QT_PLUGINS["qt6"]

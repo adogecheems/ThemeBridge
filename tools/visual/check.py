@@ -15,10 +15,10 @@ import cairo
 
 from themebridge import core, gtk_adapter
 from themebridge.custom_gtk import render_tokens
-from themebridge.engines import QT_STYLE, REGISTRY
+from themebridge.engines import QT_STYLE, REGISTRY, available_frameworks
 from themebridge.preview import SAMPLES, write_preview_selection
 from themebridge.integration import DesktopIntegration
-from .cases import DEFAULT, GROUPS, VARIANTS, drawing_theme, inject, scenarios
+from .cases import DEFAULT, GROUPS, QT_FRAMEWORKS, VARIANTS, check_kirigami, drawing_theme, inject, scenarios
 from .compare import frames, difference, read_image, search_inset
 from .consistency import deviations, held_like_hover
 from .report import write_report
@@ -29,8 +29,9 @@ BUILD = core.ROOT / "build"
 FONT = "Adwaita Sans 11"
 
 
-def compile_probes(home):
-    for version in ("5", "6"):
+def compile_probes(home, frameworks):
+    versions = {"5" if key == "qt5" else "6" for key in frameworks if key in QT_FRAMEWORKS}
+    for version in sorted(versions):
         modules = [f"Qt{version}Widgets", f"Qt{version}Test"]
         if version == "6":
             modules += ["Qt6Quick", "Qt6Qml", "Qt6QuickControls2"]
@@ -52,6 +53,10 @@ def prepare_output(home, root):
 
 
 def prepare(home, root, frameworks):
+    for key in frameworks:
+        target = REGISTRY[key]
+        if target.optional and target.probe(core.BUNDLE, "")["status"] != "ready":
+            raise RuntimeError(f"{target.name} 插件缺失或损坏，请检查构建产物")
     prepare_output(home, root)
     source = core.ROOT / "builtins/adwaita.tbtheme"
     copy = root / "copy.tbtheme"
@@ -61,8 +66,7 @@ def prepare(home, root, frameworks):
         shutil.copyfile(path, root / path.name)
     core.import_theme(copy)
     core.import_theme(root / "harbor.tbtheme")
-    if set(frameworks).intersection(("qt5", "qt6", "quick")):
-        compile_probes(home)
+    compile_probes(home, frameworks)
 
 
 def settings(home, accent, dark, theme, contrast):
@@ -126,9 +130,9 @@ def prepare_drawings(root):
         report = query(core.CATALOG.profiles[scene.style], effects=("search.inset", "button.gradient"))
         if not scene.drawing_info().items() <= report.items():
             raise ValueError(f"{scene.name} 应用前查询与预期不符，{report}")
-        for key in ("libadwaita", *core.FRAMEWORKS):
+        for key in REGISTRY:
             missing = {"button.gradient": "unsupported-effect"}
-            if key in ("qt5", "qt6", "quick"):
+            if key in QT_FRAMEWORKS:
                 missing["search.inset"] = "unsupported-effect"
             if report["frameworks"][key]["unsupportedEffects"] != missing:
                 raise ValueError(f"{scene.name}/{key} 效果回退与预期不符")
@@ -244,6 +248,8 @@ def measure(args, data, home, scene, group, framework, folder, accent, dark, sca
         info = run_probe(home, framework, args.output / dest, scene, accent, dark, scale, folder, applied,
                          args.normal_only)
         data["probes"][str(dest)] = info
+        if framework == "kirigami":
+            check_kirigami(info, with_card=not (scene.drawing or scene.layer_width))
         expected = scene.expected(framework, folder.name, dark,
                                   fields=args.require_fields or "validationField" in info)
         if framework == "libadwaita":
@@ -333,6 +339,7 @@ def baseline_commit(root):
 def new_report(args, previous):
     return dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                 dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])), font=FONT,
+                uninstalledFrameworks=[key for key, target in REGISTRY.items() if target.uninstalled(core.BUNDLE)],
                 tolerance=args.tolerance, nativeLimit=args.native_limit, probes={}, errors=[],
                 comparisons=[], deployments=[], normalOnly=args.normal_only, baselineCommit=previous)
 
@@ -393,8 +400,8 @@ def main():
     parser.add_argument("--accent", nargs="+", choices=core.ACCENTS, default=["teal"], help="强调色")
     parser.add_argument("--scheme", nargs="+", choices=["light", "dark"], default=["light", "dark"])
     parser.add_argument("--scale", nargs="+", type=int, choices=[1, 2], default=[1, 2])
-    targets = ("libadwaita", *core.FRAMEWORKS)
-    parser.add_argument("--framework", nargs="+", choices=targets, default=targets, help="始终采集 libadwaita 参考")
+    parser.add_argument("--framework", nargs="+", choices=REGISTRY, default=available_frameworks(core.BUNDLE),
+                        help="默认跳过未安装的可选框架，始终采集 libadwaita 参考")
     parser.add_argument("--normal-only", action="store_true", help="只采集常态，用于多种强调色的快速检查")
     parser.add_argument("--apply", action="store_true", help="另用隔离配置应用、采集并恢复正常主题")
     parser.add_argument("--baseline", type=Path, help="同环境上次通过的输出目录")

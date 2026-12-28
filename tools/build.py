@@ -197,7 +197,7 @@ def verify(out, *, providers=PROVIDERS, kirigami="auto"):
     if "qt" in providers:
         parts.append("Qt 5/6 Widgets 和 Qt 6 Quick")
     plugin = out / KIRIGAMI_PLUGIN
-    if kirigami == "on" or (kirigami == "auto" and plugin.exists()):
+    if kirigami == "on" or (kirigami == "auto" and os.path.lexists(plugin)):
         if not plugin.is_file() or not plugin.stat().st_size or plugin.is_symlink():
             raise SystemExit(f"缺少或损坏的 Kirigami 插件 {plugin}")
         parts.append("Kirigami")

@@ -164,17 +164,20 @@ Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit`
 - 标识合法但未知时，保留变体和主题参数，使用 `enhanced` 模板，报告 `unknown-drawing-style`。`status` 中的 Qt 诊断会分别说明已加载的主题和回退后的模板。
 - 标识格式非法时，导入失败并指出错误字段。
 
-在项目根目录运行以下命令。第一条使用上文导入的海港，第二条同时查询支持和不支持的效果，第三条模拟未知模板。
+在项目根目录运行以下命令。第一条使用上文导入的海港，第二条同时查询支持和不支持的效果，第三条模拟未知模板，第四条只检查 Kirigami 的卡片间距。
 
 ```sh
 ./bin/themebridge capabilities --style user-harbor-daybreak
 ./bin/themebridge capabilities --framework gtk4 --effect button.background --effect button.gradient
 ./bin/themebridge capabilities --drawing-style future --framework quick --json
+./bin/themebridge capabilities --framework kirigami --effect card.spacing --json
 ```
 
 能力查询省略 `--style` 时选中内置 Adwaita 标准，模板为 `native`。`--drawing-style` 可模拟另一种模板，`--effect` 可重复指定。当前 `apiVersion` 为 `2`。查询列出引擎提供的效果，主题文件只能填写本页开放的字段。例如 `button.hover` 表示支持悬停反馈，当前不能在 `controls` 中单独指定悬停色。高对比度和关闭动画等系统设置优先。
 
-JSON 中的 `apiVersion` 是引擎接口版本，`styleId` 是变体标识。`requestedDrawingStyle`、`drawingStyle` 和 `drawingFallbackReason` 分别记录请求、选定模板和回退原因。`frameworks` 按 `gtk3`、`gtk4`、`libadwaita`、`qt5`、`qt6` 和 `quick` 列出结果。每项的 `effects` 是支持的效果，`unsupportedEffects` 列出不能实现的请求并标注 `unsupported-effect`，`fallback` 说明保留哪种默认画法。旧模板 `soft` 会自动检查 `search.inset`。不支持单个效果时，其他效果继续生效。
+JSON 中的 `apiVersion` 是引擎接口版本，`styleId` 是变体标识。`requestedDrawingStyle`、`drawingStyle` 和 `drawingFallbackReason` 分别记录请求、选定模板和回退原因。`frameworks` 按 `gtk3`、`gtk4`、`libadwaita`、`qt5`、`qt6`、`quick` 和 `kirigami` 列出结果。每项的 `effects` 是支持的效果，`unsupportedEffects` 列出不能实现的请求并标注 `unsupported-effect`，`fallback` 说明保留哪种默认画法。旧模板 `soft` 会自动检查 `search.inset`。不支持单个效果时，其他效果继续生效。
+
+Kirigami 继承普通 Quick 控件的效果，另提供卡片底色 `card.background`、圆角 `card.radius`、间距 `card.spacing` 和标题栏底色 `header.background`。这些名称仅用于能力查询。卡片间距随控件高度变化，应用指定的颜色和贴边卡片的形状由应用或组件决定。未安装扩展时仍可查询设计能力，实际可用操作以 `frameworks` 为准。
 
 ## 保存、冲突与恢复
 

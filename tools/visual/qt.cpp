@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // 在离屏窗口向真实控件发送事件，截取控件或分栏整窗。
 #include <cstdio>
-#include <cstdlib>
+#include <stdexcept>
 #include <functional>
 #include <QApplication>
 #include <QCheckBox>
@@ -32,13 +32,12 @@ static const bool search = qEnvironmentVariableIsSet("TB_VISUAL_SEARCH");
 
 static void require(bool ok, const QString &message)
 {
-    if (!ok) {
-        std::fprintf(stderr, "%s\n", qPrintable(message));
-        std::exit(1);
-    }
+    // 先销毁 QML 引擎和窗口，带渲染线程时直接 exit 可能挂起。
+    if (!ok)
+        throw std::runtime_error(message.toStdString());
 }
 
-static void report(QObject *plugin, bool quick)
+static void report(QObject *plugin, bool quick, const QJsonObject &platform = {})
 {
     require(plugin, "Qt 主题插件未加载");
     const auto requested = plugin->property(quick ? "requestedTheme" : "themeBridgeRequestedTheme");
@@ -49,6 +48,8 @@ static void report(QObject *plugin, bool quick)
     QJsonObject result{{"requestedTheme", requested.toString()}, {"styleId", actual.toString()},
                        {"fallbackReason", reason.toString()}, {"highContrast", contrast},
                        {"geometry", geometry}};
+    if (!platform.isEmpty())
+        result.insert("kirigami", platform);
     // TB-40 之前无此属性，保留新版插件提供的空字符串。
     const auto field = plugin->property(quick ? "validationField" : "themeBridgeValidationField");
     if (field.isValid())
@@ -148,37 +149,36 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
         save(i, "disabled");
 }
 
-int main(int argc, char **argv)
+int main(int argc, char **argv) try
 {
     require(argc == 3 && qgetenv("QT_QPA_PLATFORM") == "offscreen"
             && qgetenv("GSETTINGS_BACKEND") == "keyfile", "请通过隔离的视觉检查工具运行");
     const QDir out(argv[2]);
 #if QT_VERSION_MAJOR >= 6
-    if (QByteArray(argv[1]) == "quick") {
+    const bool kirigami = QByteArray(argv[1]) == "kirigami";
+    if (kirigami || QByteArray(argv[1]) == "quick") {
         // offscreen 默认忽略悬停，需要显式启用鼠标反馈。
         qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
         QGuiApplication app(argc, argv);
         QQmlApplicationEngine engine;
-        engine.loadData(layers ? quickLayers : search ? R"(
+        QByteArray source = R"(
             import QtQuick
             import QtQuick.Controls
             import ThemeBridgeQt.Theme
-            ApplicationWindow {
+        )";
+        source += kirigami ? "KirigamiProbe" : "ApplicationWindow";
+        source += R"({
+                id: root
                 visible: true
+                readonly property QtObject inspectedTheme: ThemeBridge
+        )";
+        source += layers ? quickLayers : search ? R"(
                 width: 256
                 height: 72
-                readonly property QtObject inspectedTheme: ThemeBridge
                 SearchField { objectName: "search"; anchors.centerIn: parent; width: 200 }
-            }
         )" : R"(
-            import QtQuick
-            import QtQuick.Controls
-            import ThemeBridgeQt.Theme
-            ApplicationWindow {
-                visible: true
                 width: 256
                 height: 504
-                readonly property QtObject inspectedTheme: ThemeBridge
                 Button { objectName: "button"; x: 72; y: 36 - height / 2; width: 112; text: "重置" }
                 Button {
                     objectName: "suggested"; x: 72; y: 108 - height / 2; width: 112
@@ -195,6 +195,10 @@ int main(int argc, char **argv)
                 TextField { objectName: "entry"; x: 16; y: 324 - height / 2; width: 224 }
                 Frame {
                     id: card
+                    Component.onCompleted: {
+                        if ("platformCard" in root)
+                            background = root.platformCard
+                    }
                     x: 16; y: 396 - height / 2; width: 224
                     padding: ThemeBridge.nativeControls && !ThemeBridge.highContrast ? 0 : 1
                     ItemDelegate {
@@ -208,16 +212,23 @@ int main(int argc, char **argv)
                     objectName: "toggle"; x: 72; y: 468 - height / 2; width: 112
                     text: "收藏"; checkable: true; checked: true
                 }
-            }
-        )");
+        )";
+        // 启动器固定从项目根目录运行，按本次源码查找可选的 QML 组件。
+        engine.loadData(source + "}", QUrl::fromLocalFile(QDir::current().filePath("tools/visual/Probe.qml")));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         require(window && QQuickStyle::name() == "ThemeBridgeQt", "无法加载 ThemeBridgeQt Quick 样式");
+        QJsonObject platform;
+        if (kirigami) {
+            platform = QJsonObject::fromVariantMap(window->property("platform").value<QJSValue>().toVariant().toMap());
+            require(platform.value("loaded").toBool(), "Kirigami 平台主题、尺寸或 Quick 样式回退，"
+                    + QString::fromUtf8(QJsonDocument(platform).toJson(QJsonDocument::Compact)));
+        }
         if (layers) {
             window->resize(layers, 320);
             captureLayers(window, out, [&] { return window->grabWindow(); }, [window] {
                 require(QMetaObject::invokeMethod(window, "selectSecond"), "Quick 选项未切换");
             });
-            report(window->property("inspectedTheme").value<QObject *>(), true);
+            report(window->property("inspectedTheme").value<QObject *>(), true, platform);
             return 0;
         }
         QList<QObject *> controls;
@@ -227,7 +238,7 @@ int main(int argc, char **argv)
             controls << control;
         }
         capture(window, controls, out, [&] { return window->grabWindow(); });
-        report(window->property("inspectedTheme").value<QObject *>(), true);
+        report(window->property("inspectedTheme").value<QObject *>(), true, platform);
         return 0;
     }
 #endif
@@ -294,4 +305,7 @@ int main(int argc, char **argv)
     capture(window.windowHandle(), QList<QObject *>(controls.cbegin(), controls.cend()), out,
             [&] { return window.grab().toImage(); });
     report(app.style(), false);
+} catch (const std::runtime_error &error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
 }

@@ -313,9 +313,22 @@ class Window(Adw.ApplicationWindow):
                                wrap_mode=Pango.WrapMode.WORD_CHAR)
         heading.append(self.badge)
         page.append(heading)
-        group = Adw.PreferencesGroup()
         self.preview_rows = {}
-        for key, name in FRAMEWORKS.items():
+        groups = {}
+        for key, target in REGISTRY.items():
+            if key not in FRAMEWORKS and key != "libadwaita":
+                continue
+            if target.provider not in groups:
+                title = {"gtk": "GTK", "qt": "Qt"}.get(target.provider, target.engine)
+                groups[target.provider] = Adw.PreferencesGroup(title=title)
+                page.append(groups[target.provider])
+            group = groups[target.provider]
+            name = target.name
+            if key == "libadwaita":
+                row = Adw.ActionRow(title=name)
+                row.add_suffix(Gtk.Label(label="当前管理器", css_classes=["dim-label"]))
+                group.add(row)
+                continue
             row = Adw.ActionRow(title=name, activatable=True, tooltip_text="在新窗口中预览")
             row.update_property([Gtk.AccessibleProperty.LABEL], [f"在新窗口中预览 {name}"])
             icon = picture("window-new-symbolic")
@@ -324,7 +337,6 @@ class Window(Adw.ApplicationWindow):
             row.connect("activated", lambda _, k=key: self.launch(k))
             group.add(row)
             self.preview_rows[key] = row
-        page.append(group)
         return page
 
     def _integration(self):
@@ -495,11 +507,19 @@ class Window(Adw.ApplicationWindow):
         missing = 0
         optional = 0
         for key, item in report.items():
+            target = REGISTRY[key]
+            absent = target.provider not in INSTALLED or (target.optional and item["status"] == "absent")
             actions = [] if outdated else item["actions"]
-            self.framework_rows[key].set_subtitle("、".join(ACTIONS[a] for a in actions) or "暂无可用操作")
+            hint = "、".join(ACTIONS[a] for a in actions) or "暂无可用操作"
+            if absent:
+                hint = "未安装可选扩展" if target.optional and target.provider in INSTALLED else "未安装适配器"
+            self.framework_rows[key].set_subtitle(hint)
             if key in self.preview_rows:
-                self.preview_rows[key].set_sensitive("preview" in actions)
-            if REGISTRY[key].provider not in INSTALLED:
+                row = self.preview_rows[key]
+                row.set_sensitive("preview" in actions)
+                reason = "需更新引擎" if outdated else "缺少预览文件"
+                row.set_subtitle("" if "preview" in actions else (hint if absent else reason))
+            if absent:
                 optional += 1
                 self.files[key].set_label("未安装")
                 self.files[key].set_css_classes(["dim-label"])
@@ -552,7 +572,7 @@ class Window(Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
 
         if self.get_mapped():
-            # 等当前帧绘制完再启动四个探针，避免和新主题的首次绘制争用资源。
+            # 等当前帧绘制完再启动探针，避免和新主题的首次绘制争用资源。
             def tick(*_args):
                 GLib.idle_add(start)
                 return GLib.SOURCE_REMOVE

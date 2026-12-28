@@ -30,14 +30,14 @@ python3 tools/build.py --check
 
 两种版本共用桌面设置。只有发行包会创建应用菜单入口。下文以开发版为例，发行包用户请把 `./bin/themebridge` 换成 `themebridge`。
 
-管理器需要 Python、PyGObject、PyCairo、GTK 4 及其类型库、libadwaita 和支持九种强调色的 GNOME 设置架构。预览还需 GTK 3 类型库和相应的 Qt 运行库。Qt Quick 预览和诊断需要 `qml6`。已验证 Arch Linux x86-64、Python 3.14、GTK 3.24/4.24、libadwaita 1.10 和 Qt 5.15/6.12。
+管理器需要 Python、PyGObject、PyCairo、GTK 4 及其类型库、libadwaita 和支持九种强调色的 GNOME 设置架构。预览还需 GTK 3 类型库和相应的 Qt 运行库。Qt Quick 和 Kirigami 预览与诊断需要 `qml6`。Kirigami 还需安装[可选扩展](tools/BUILD.md#分包与精简组合)及 KF6 Kirigami QML 模块。已验证 Arch Linux x86-64、Python 3.14、GTK 3.24/4.24、libadwaita 1.10 和 Qt 5.15/6.12。
 
 ## 先预览
 
 **导入和预览不会改变桌面外观。**
 
 1. 在**主题库**选择主题和变体。勾号表示当前预览，描边表示键盘焦点。点击撤销可放弃选择。
-2. 点击**预览控件**，在[控件预览](docs/engines.png)中选择框架。可并排打开 GTK 3、GTK 4、Qt 5/6 Widgets 和 Qt 6 Quick Controls 的阅读清单窗口。切换变体或系统配色后，请重新打开预览窗口。libadwaita 的效果可直接在管理器中查看。
+2. 点击**预览控件**，在[控件预览](docs/engines.png)中按 GTK 或 Qt 选择框架。可并排打开 GTK 3、GTK 4、Qt 5/6 Widgets、Qt 6 Quick Controls 和 Kirigami 的阅读清单。管理器本身使用 libadwaita。切换变体或系统配色后，请重新打开预览窗口。
 
 [深色主题库](docs/library-dark.png)　[导入个人主题](#导入主题)
 
@@ -46,9 +46,11 @@ python3 tools/build.py --check
 ```sh
 ./bin/themebridge styles
 ./bin/themebridge preview qt6 --style soft --accent teal --scheme prefer-dark
+# 已安装 Kirigami 扩展时可打开同一变体作对照
+./bin/themebridge preview kirigami --style soft --accent teal --scheme prefer-dark
 ```
 
-`preview` 支持 `gtk3`、`gtk4`、`qt5`、`qt6` 和 `quick`。`preview` 和 `apply` 默认沿用上次成功应用的变体。没有可用记录时使用“Adwaita 标准”。`--accent` 和 `--scheme` 只在预览窗口内生效。
+`preview` 支持 `gtk3`、`gtk4`、`qt5`、`qt6`、`quick` 和 `kirigami`。未安装 Kirigami 扩展时，可用 `quick` 预览普通 Qt Quick 控件。`preview` 和 `apply` 默认沿用上次成功应用的变体。没有可用记录时使用“Adwaita 标准”。`--accent` 和 `--scheme` 只在预览窗口内生效。
 
 ## 导入主题
 
@@ -152,12 +154,13 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 ## 应用前检查引擎能力
 
-在“桌面集成”中展开“本地引擎文件”，可按当前预览检查六个框架。缺少文件或需要更新引擎时，列表会自动展开。`frameworks` 默认检查标准、蓝色、浅色，加 `--json` 可查看缺失路径。文件就绪只说明本地文件可用。
+在“桌面集成”中展开“本地引擎文件”，可按当前预览检查七个框架。未安装可选扩展时，对应预览入口不可用。已安装的组件缺少文件或需要更新时，列表会自动展开。`frameworks` 默认检查标准、蓝色、浅色，加 `--json` 可查看缺失路径。文件就绪只说明本地文件可用。
 
-`capabilities` 无需构建主题包或读取桌面设置。下例分别查询普通按钮底色和未知绘制模板的回退方式。
+`capabilities` 无需构建主题包或读取桌面设置。下例查询普通按钮底色、Kirigami 卡片效果和未知绘制模板的回退方式。
 
 ```sh
 ./bin/themebridge capabilities --effect button.background --json
+./bin/themebridge capabilities --framework kirigami --effect card.radius --effect card.spacing
 ./bin/themebridge capabilities --drawing-style future --json
 ```
 
@@ -208,4 +211,4 @@ tools/check-visual.sh --reading --output build/reading
 tools/check-visual.sh --files --output build/files
 ```
 
-打开 `build/reading/index.html`，可[对照原生 libadwaita 和五个预览窗口](tools/visual/README.md#阅读清单整窗检查)。重复运行时请指定新目录。普通按钮改色及恢复见[按钮用例](tools/visual/button-cases.md)和[单字段影响检查](tools/visual/impact.md)。
+打开 `build/reading/index.html`，可[对照原生 libadwaita 和六个预览窗口](tools/visual/README.md#阅读清单整窗检查)。重复运行时请指定新目录。普通按钮改色及恢复见[按钮用例](tools/visual/button-cases.md)和[单字段影响检查](tools/visual/impact.md)。

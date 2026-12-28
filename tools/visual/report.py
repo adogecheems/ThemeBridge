@@ -48,7 +48,7 @@ const data = JSON.parse($("#results").textContent);
 const rows = data.comparisons.sort((a,b) => b.failed - a.failed);
 const names = {
     adw:"原生 libadwaita", gtk3:"GTK 3", gtk4:"GTK 4", qt5:"Qt 5 Widgets", qt6:"Qt 6 Widgets", quick:"Qt 6 Quick",
-    layers:"三栏分区", changed:"切换导航和标签", reverse:"侧栏内嵌分栏", isolated:"独立分栏",
+    kirigami:"Qt 6 Kirigami", layers:"三栏分区", changed:"切换导航和标签", reverse:"侧栏内嵌分栏", isolated:"独立分栏",
     rtl:"从右到左", contrast:"同框架高对比度标准",
     reading:"阅读清单", narrow:"窄窗", first:"首行", last:"末行", reset:"重置",
     button:"普通按钮", suggested:"主按钮", slider:"滑块", switch:"开关", search:"搜索框",
@@ -70,6 +70,8 @@ const failures = rows.filter(row => row.failed).length;
 const limited = rows.filter(row => row.limitation).length;
 $("#summary").textContent = "提交 " + data.commit.slice(0,12) + (data.dirty ? "，含未提交改动" : "") +
     (data.normalOnly ? "，仅常态" : "") + "，默认通道容差 " + data.tolerance + "，共 " + rows.length + " 组，失败 " + failures + " 组，错误 " + data.errors.length + " 条，框架限制 " + limited + " 组";
+if (data.uninstalledFrameworks?.length)
+    $("#summary").textContent += "，未安装 " + data.uninstalledFrameworks.map(key => names[key]).join("、");
 $("#errors").hidden = !data.errors.length;
 for (const error of data.errors) add($("#errors"), "p", error);
 
@@ -91,6 +93,9 @@ function show(row) {
     const rate = (100 * row.changed / row.pixels).toFixed(2);
     add(item, "p", (row.failed ? "失败，" : "") + "差异 " + row.changed + " / " + row.pixels +
         " 像素（" + rate + "%），最大通道差 " + row.maxDelta + "，通道容差 " + row.tolerance);
+    const platform = data.probes?.[row.case + "/" + row.framework]?.kirigami;
+    if (platform) add(item, "p", "平台主题　窗口 " + platform.window + "，标题栏 " + platform.header +
+        "，卡片 " + platform.card + "，圆角 " + platform.radius + "，单侧内边距 " + platform.padding);
     if (row.limitation) add(item, "p", row.limitation);
     for (const problem of row.problems || []) add(item, "p", problem);
     const images = add(item, "section");

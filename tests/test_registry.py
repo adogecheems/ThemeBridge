@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from themebridge.engines import Framework, REGISTRY, artifacts, plan, registry
+from themebridge.engines import Framework, KIRIGAMI_PLUGIN, REGISTRY, artifacts, available_frameworks, plan, registry
 
 
 class RegistryTests(unittest.TestCase):
@@ -60,6 +60,63 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(result["missing"], [target.sample])
         self.assertEqual(set(plan("deploy")), {"gtk", "qt"})
 
+    def test_optional_platform_uses_quick_files_without_gating_quick(self):
+        target = REGISTRY["kirigami"]
+        plugin = self.bundle / KIRIGAMI_PLUGIN
+        plugin.parent.mkdir(parents=True)
+        quick = REGISTRY["quick"]
+        for path in quick.paths(self.bundle, ""):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test")
+
+        self.assertNotIn(KIRIGAMI_PLUGIN, artifacts(()))
+        self.assertNotIn("kirigami", available_frameworks(self.bundle))
+        self.assertEqual(target.probe(self.bundle, "")["status"], "absent")
+        for broken in (lambda: plugin.symlink_to("missing"), plugin.touch):
+            broken()
+            self.assertEqual(available_frameworks(self.bundle), tuple(REGISTRY))
+            self.assertEqual(target.probe(self.bundle, "")["status"], "missing")
+            self.assertEqual(target.probe(self.bundle, "")["actions"], [])
+            self.assertEqual(quick.probe(self.bundle, "")["status"], "ready")
+            plugin.unlink()
+
+        plugin.write_text("test")
+        self.assertEqual(target.probe(self.bundle, "")["status"], "ready")
+        (self.bundle / quick.files[0]).unlink()
+        self.assertEqual(target.probe(self.bundle, "")["missing"], [quick.files[0]])
+        self.assertEqual(target.probe(self.bundle, "")["actions"], [])
+
+    def test_missing_card_components_disable_both_previews(self):
+        from themebridge.engines import QT_QML
+        for path in REGISTRY["kirigami"].paths(self.bundle, ""):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test")
+        for name in ("Frame.qml", "Card.qml"):
+            missing = f"{QT_QML}/{name}"
+            (self.bundle / missing).unlink()
+            for key in ("quick", "kirigami"):
+                with self.subTest(file=name, framework=key):
+                    report = REGISTRY[key].probe(self.bundle, "")
+                    self.assertEqual(report["status"], "missing")
+                    self.assertEqual(report["missing"], [missing])
+                    self.assertNotIn("preview", report["actions"])
+            (self.bundle / missing).write_text("test")
+
+    def test_kirigami_checks_both_qml_files_only_for_preview(self):
+        target = REGISTRY["kirigami"]
+        for path in target.paths(self.bundle, ""):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test")
+        with patch("themebridge.engines.SAMPLES", self.bundle):
+            for missing, existing in (("Reading.qml", "ReadingKirigami.qml"), ("ReadingKirigami.qml", "Reading.qml")):
+                (self.bundle / existing).write_text("test")
+                info = target.probe(self.bundle, "")
+                self.assertEqual(info["missing"], [f"themebridge/samples/{missing}"])
+                self.assertEqual(info["status"], "missing")
+                self.assertNotIn("preview", info["actions"])
+                self.assertIn("deploy", info["actions"])
+                (self.bundle / existing).unlink()
+
     def test_cli_lists_registered_frameworks_without_desktop(self):
         from themebridge import cli
         out = io.StringIO()
@@ -69,7 +126,7 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(cli.main(), 0)
         report = json.loads(out.getvalue())
         self.assertEqual(report.keys(), REGISTRY.keys())
-        self.assertEqual(len(report), 6)
+        self.assertEqual(len(report), 7)
         self.assertTrue(all(item["status"] == "absent" and not item["actions"] for item in report.values()))
 
     def test_runtime_files_covered_by_package(self):

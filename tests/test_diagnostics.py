@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from themebridge import diagnostics
 from themebridge.catalog import load_catalog
+from themebridge.engines import REGISTRY
 from themebridge.packages import read_theme, register
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,6 +160,10 @@ class DiagnosticTests(unittest.TestCase):
             return subprocess.check_output(args, env=env, cwd=home, text=True, timeout=20)
 
         cli = ROOT / "bin/themebridge"
+        qml = []
+        if shutil.which("qml6"):
+            qml = [REGISTRY[key].name for key in ("quick", "kirigami")
+                   if not REGISTRY[key].uninstalled(diagnostics.BUNDLE)]
         run(cli, "import", SAMPLE)
         catalog = load_catalog(ROOT)
         style = register(catalog, read_theme(SAMPLE))
@@ -185,8 +190,8 @@ class DiagnosticTests(unittest.TestCase):
                 report = run(cli, "status")
                 self.assertIn("请求主题　“海港 晨潮”", report)
                 self.assertIn("Qt 5/6 Widgets　回退到“Adwaita 标准”", report)
-                if shutil.which("qml6"):
-                    self.assertIn("Qt Quick 6　回退到“Adwaita 标准”", report)
+                for target in qml:
+                    self.assertIn(f"{target}　回退到“Adwaita 标准”", report)
                 self.assertIn(explanation, report)
                 self.assertEqual(profile.read_text(), content)
                 self.assertEqual(settings.read_bytes(), original)
@@ -195,21 +200,21 @@ class DiagnosticTests(unittest.TestCase):
         run(*contrast, "true")
         report = run(cli, "status")
         self.assertIn("系统高对比度覆盖配色", report)
-        if shutil.which("qml6"):
-            self.assertIn("Qt Quick 6　系统高对比度覆盖配色", report)
+        for target in qml:
+            self.assertIn(f"{target}　系统高对比度覆盖配色", report)
         self.assertNotIn("不支持此版本", report)
         self.assertNotIn("请检查字段", report)
         run(*contrast, "false")
         profile.write_text(snapshot(valid | {"drawingStyle": "future"}))
         detail = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
-        if shutil.which("qml6"):
-            self.assertIn("Qt Quick 6　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
+        for target in qml:
+            self.assertIn(f"{target}　已加载“海港 晨潮”，未知绘制风格 future，模板回退到 enhanced", detail)
         profile.write_text(snapshot(valid))
         run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "Adwaita")
         report = run(cli, "status")
         self.assertIn("Qt 5/6 Widgets　已加载“海港 晨潮”", report)
-        if shutil.which("qml6"):
-            self.assertIn("Qt Quick 6　已加载“海港 晨潮”", report)
+        for target in qml:
+            self.assertIn(f"{target}　已加载“海港 晨潮”", report)
         self.assertNotIn("回退到", report)
         self.assertNotIn("请检查字段", report)

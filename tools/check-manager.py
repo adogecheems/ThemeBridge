@@ -89,7 +89,7 @@ def run():
     from gi.repository import Adw, Gio, Gtk, GLib, Gdk
     from themebridge.core import (Desktop, ACCENTS, BUNDLE, CATALOG, SCHEMES, STYLES, FRAMEWORKS,
                                   framework_report, theme_name)
-    from themebridge.engines import REGISTRY, ACTIONS
+    from themebridge.engines import REGISTRY, ACTIONS, available_frameworks
 
     assert Gio.SettingsBackend.get_default().__gtype__.name == "GMemorySettingsBackend"
     settings = Desktop()
@@ -305,6 +305,7 @@ def run():
     assert win.library.buttons["soft"][0].grab_focus()
     assert win.child_focus(Gtk.DirectionType.TAB_FORWARD)
     details = win.file_details
+    available = available_frameworks(BUNDLE)
     for index, name in ((1, "preview"), (2, "integration"), (0, "library-soft")):
         win.nav.select_row(win.nav.get_row_at_index(index))
         win.nav.emit("row-activated", win.nav.get_selected_row())
@@ -315,22 +316,51 @@ def run():
             assert win.badge.get_xalign() == 0
             assert all(text in win.badge.get_label() for text in ("Adwaita 柔和", "青色", "深色"))
             assert win.preview_rows.keys() == FRAMEWORKS.keys()
+            gtk = win.preview_rows["gtk3"].get_ancestor(Adw.PreferencesGroup)
+            qt = win.preview_rows["quick"].get_ancestor(Adw.PreferencesGroup)
+            assert (gtk.get_title(), qt.get_title()) == ("GTK", "Qt")
+            assert win.preview_rows["kirigami"].is_ancestor(qt)
             with patch.object(win, "launch") as launch:
                 for key, title in FRAMEWORKS.items():
                     row = win.preview_rows[key]
                     assert isinstance(row, Adw.ActionRow) and row.get_title() == title
+                    if key not in available:
+                        assert not row.get_sensitive() and "未安装" in row.get_subtitle()
+                        continue
                     assert row.grab_focus() and win.get_focus() == row
                     row.emit("activated")
                     launch.assert_called_with(key)
         if name == "integration":
             assert not win.restore_button.get_visible()
             assert isinstance(details, Adw.ExpanderRow) and not details.get_expanded()
-            assert win.file_summary.get_label() == f"{len(REGISTRY)} 项就绪"
+            assert win.file_summary.get_label() == f"{len(available)} 项就绪"
             assert win.files.keys() == REGISTRY.keys()
             assert all(label.is_ancestor(details) for label in win.files.values())
             report = framework_report(BUNDLE, win.accent, win.dark, win.style_id)
             for key, item in report.items():
+                if key not in available:
+                    assert win.files[key].get_label() == "未安装"
+                    continue
                 assert win.framework_rows[key].get_subtitle() == "、".join(ACTIONS[a] for a in item["actions"])
+            # 未安装可选扩展时保持折叠，损坏时只禁用相应预览并提示修复。
+            with patch("themebridge.gui.framework_report", return_value=report):
+                kirigami = report["kirigami"]
+                report["kirigami"] = dict(kirigami, status="absent", actions=[])
+                win.refresh()
+                assert not details.get_expanded() and not win.file_issues
+                assert win.files["kirigami"].get_label() == "未安装"
+                assert win.preview_rows["kirigami"].get_subtitle() == "未安装可选扩展"
+                assert not win.preview_rows["kirigami"].get_sensitive()
+                assert win.preview_rows["quick"].get_sensitive()
+                report["kirigami"]["status"] = "missing"
+                win.refresh()
+                assert details.get_expanded() and win.file_issues == {"kirigami": "缺少文件"}
+                assert not win.preview_rows["kirigami"].get_sensitive()
+                assert win.preview_rows["quick"].get_sensitive()
+                report["kirigami"] = kirigami
+                details.set_expanded(False)
+                win.refresh()
+                assert win.preview_rows["kirigami"].get_sensitive() == ("kirigami" in available)
             report["qt6"].update(status="missing", actions=[])
             win.go_to(1)
             with patch("themebridge.gui.framework_report", return_value=report):
@@ -344,7 +374,7 @@ def run():
                 assert not details.get_expanded()
             win.refresh()
             assert win.preview_rows["qt6"].get_sensitive()
-            assert all(label.get_label() == "已构建" for label in win.files.values())
+            assert all(win.files[key].get_label() == "已构建" for key in available)
             # 正常刷新时保留用户手动选择的展开状态。
             for expanded in (False, True, False):
                 details.set_expanded(expanded)
