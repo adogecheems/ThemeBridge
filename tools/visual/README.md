@@ -1,6 +1,8 @@
-# 六个框架的控件视觉回归
+# 七个框架的控件视觉回归
 
 先在项目根目录完成[构建](../BUILD.md)。检查工具在 Linux 上自行启动 Xvfb，另需 `xvfb-run`、`xauth`、libX11、libXtst、可读取本用户进程的 `/proc`、GTK 3/4 的 GdkX11 类型库、PyCairo、Qt 5/6 Test 及 Qt 6 Quick Controls 2 开发文件。GTK 4 需支持 `gtk-interface-contrast`。对照机器应安装相同的 Adwaita Sans 和中文字体。
+
+已构建 Kirigami 插件时，另需 KF6 Kirigami QML 模块。控件、阅读清单、焦点和改色检查默认覆盖可用的 Kirigami。未安装插件时默认检查原六个框架，控件与阅读清单报告会在 `uninstalledFrameworks` 中记录缺项。显式选择 `--framework kirigami` 时必须安装。空文件、损坏的链接、意外回退到 Kirigami 默认平台都会报错。
 
 ## 复现
 
@@ -38,18 +40,19 @@ tools/check-visual.sh --files --output build/files --accent pink teal --scale 1 
 
 ## 阅读清单整窗检查
 
-运行以下命令，逐个启动管理器的 GTK 3、GTK 4、Qt 5 和 Qt 6 Widgets、Qt 6 Quick 预览。需要 Qt 的 XCB 平台插件与 `qml6`。只读取本次启动的进程在独立 Xvfb 上的窗口内容，窗口管理器绘制的装饰不在对照范围内。命令不应用主题。
+运行以下命令，逐个启动管理器的 GTK 3、GTK 4、Qt 5/6 Widgets、Qt 6 Quick 和 Kirigami 预览。需要 Qt 的 XCB 平台插件与 `qml6`。只读取本次启动的进程在独立 Xvfb 上的窗口内容，窗口管理器绘制的装饰不在对照范围内。命令不应用主题。
 
 ```sh
 tools/check-visual.sh --reading --output build/reading
+tools/check-visual.sh --reading --framework quick kirigami --output build/reading-kirigami
 tools/check-visual.sh --reading --case standard --scale 1 --scheme light --normal-only --output build/reading-light
 ```
 
 默认使用 Adwaita Sans 11 和青色，依次对照标准、柔和、染色的明暗与 1×、2×。Qt 预览通过 `QT_FONT_DPI` 模拟 96 和 192 DPI，让程序自行缩放。2× 时初始窗口应为 960 × 768 物理像素，文字、控件和窗口同步放大。
 
-可用 `--accent` 选择其他系统强调色。`--normal-only` 只检查初始窗口。完整检查还把窗口从 480 × 384 调到 340 × 416，核对选中行的悬停、按下、切换到首行和末行、标为已读、隐藏序号，单独捕获重置后的画面并按 Tab 检查主按钮四边外的焦点线。每次采集等待画面稳定。
+用 `--framework` 选择预览窗口，始终保留 libadwaita 参考。Kirigami 单独核对进程是否同时映射本次构建的 Quick 和 Kirigami 平台插件。可用 `--accent` 选择其他系统强调色。`--normal-only` 只检查初始窗口。完整检查还把窗口从 480 × 384 调到 340 × 416，核对选中行的悬停、按下、切换到首行和末行、标为已读、隐藏序号，单独捕获重置后的画面并按 Tab 检查主按钮四边外的焦点线。每次采集等待画面稳定。
 
-运行 `tools/check-visual.sh --focus --output build/reading-focus` 单独复测键盘和鼠标切换。默认使用标准、粉色浅色、1×、11 与 14 点。可加 `--scheme dark --scale 2`、`--case soft`、`--font 14` 或 `--high-contrast`，也可用 `--framework qt5 qt6 quick` 指定框架。每次都会采集 libadwaita 参考窗口。
+运行 `tools/check-visual.sh --focus --output build/reading-focus` 单独复测键盘和鼠标切换。默认使用标准、粉色浅色、1×、11 与 14 点。可加 `--scheme dark --scale 2`、`--case soft`、`--font 14` 或 `--high-contrast`，也可用 `--framework quick kirigami` 指定框架。默认与整窗检查一样，未安装 Kirigami 时跳过它，每次都会采集 libadwaita 参考窗口。
 
 先点重置，按 Tab 到主按钮，再用鼠标点重置并移开。检查主按钮和重置按钮四边的焦点线，约 1.4 秒时重复点击，确认提示不会延长。以 Tab 为零点，约 2 秒时应仍可见，约 4 秒时应已消失，再按 Tab 应重新出现。最后按 Shift+Tab 选回重置，静置 4 秒再点击同一按钮，焦点线不应残留。各帧实际采样时间保存在 `results.json`。高对比度下 GTK 3 回退系统主题，检查模块未加载和键盘反馈，单列系统控制的消退时间。
 
@@ -65,6 +68,7 @@ tools/check-visual.sh --reading --case standard --scale 1 --scheme light --norma
 tools/check-visual.sh --output build/visual-colors --case standard soft enhanced --normal-only \
   --accent blue teal green yellow orange red pink purple slate
 tools/check-visual.sh --output build/visual-adw --case standard soft enhanced --framework libadwaita --apply
+tools/check-visual.sh --output build/visual-kirigami --framework kirigami --case standard soft enhanced contrast --apply
 tools/check-visual.sh --output build/visual-all --case copies contrast fallback profiles
 tools/check-visual.sh --output build/visual-layers --case layers layers-contrast --accent pink --apply
 tools/check-visual.sh --output build/visual-drawings --case drawings --require-fields
@@ -90,7 +94,7 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 `drawings` 使用同一份柔和尺寸和混色参数，统一调整按钮底色以便区分半透明搜索框。导入的 `drawings.tbtheme` 含四个变体，分别指定 `standard`、`enhanced`、`soft` 和未知的 `future`。每个框架各用自己的搜索框作参考。每组只采一张搜索框。这里比较的是原有的绘制模板标识，与内置变体新用的 `native`、`relaxed`、`tinted` 分开验证。
 
 - 标准增强须与标准有差异。GTK 及 libadwaita 的搜索框固定宽 224，实测图标距左侧从标准增强的 9 逻辑像素增至柔和的 13 逻辑像素。Qt 不支持 `search.inset`，柔和应与标准增强相同。“应有差异”对照在容差内没有差异时判为失败。
-- `future` 须与标准增强同图。Qt 5/6 Widgets 与 Quick 还需报告 `unknown-drawing-style`，保留变体标识，整份主题无回退。
+- `future` 须与标准增强同图。Qt 5/6 Widgets、Quick 与 Kirigami 还需报告 `unknown-drawing-style`，保留变体标识，整份主题无回退。
 - `results.json` 的 `drawings` 保存应用前的效果查询，包含各框架不支持的 `button.gradient` 和 Qt 不支持的 `search.inset`。实测诊断在 `probes` 中。
 
 ### 控件与隔离
@@ -98,6 +102,12 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 沿用[阅读清单](../../themebridge/samples/)的实际控件、主按钮标记和开关属性，用 256 像素宽的窄窗将各控件放在独立的 72 像素高的行中。按钮宽 112，高度随样式变化。滑块行内容宽 224，值为 50%，保留样例轨道两端的留白。开关使用自然尺寸。每组采集普通按钮、主按钮、滑块和开启的开关各自的常态、悬停、按下、Tab 焦点、禁用，再加开关关闭，共 21 张。各框架另采集输入框、选中行和选中切换按钮的常态、悬停、按下。GTK 系列额外检查标题栏、工具栏、导航侧栏、标签页、菜单栏、表头、滚动条、连体按钮、导航选中行与标签页的交互。GTK 4 和 libadwaita 还检查最小化、最大化、关闭按钮的原生反馈。GTK 3 每组 42 张，GTK 4 和 libadwaita 各 49 张，各 Qt 端 30 张。2× 直接绘制 512 × 144 像素，不重新缩放。实测相同的状态仍保留独立截图。
 
 启动器清空继承的显示和主题环境，使用临时 HOME、XDG 目录和键文件 GSettings，字体固定为 Adwaita Sans 11，关闭动画。沿用预览的 `prepare_theme` 和插件路径。GTK 用 XTest 向专用 Xvfb 发送输入，在绘制完成后捕获探针自己的窗口内容。Qt 用 Test 输入和 offscreen 平台，传入 `XDG_CURRENT_DESKTOP=GNOME` 读取隔离的桌面字体并固定 `QT_FONT_DPI=96`，Quick 使用软件渲染。各探针的 `geometry` 按宽高记录控件逻辑尺寸。Qt Widgets 滑块左右各留 8 像素，由样式在控件内另留 4 像素。原生参考不导入主题叠加规则。GTK 3 的明暗字段取自主题名，缺失时以 CSS 诊断和截图为准。隔离应用先核对 GTK 3 和 Qt 登录文件，再传入 GTK 3 模块、Qt 插件路径和测试字体，未覆盖真实登录、Wayland 合成、动画过程。完整阅读清单布局由[整窗检查](#阅读清单整窗检查)单独验证。
+
+### Kirigami 取样
+
+`kirigami` 和 `quick` 分别启动 Qt 6 进程，使用相同的交互顺序与画布。Kirigami 进程另加载 [KirigamiProbe.qml](KirigamiProbe.qml)，由平台主题提供窗口底色，用 `Kirigami.AbstractCard` 承载选中行。检查卡片是否铺满 224 像素宽的选区，并在同变体下对照纯色和尺寸。卡片自带的细边和阴影需结合原图复核。分栏和搜索框不显示卡片，仍检查同一窗口中的平台主题和尺寸。
+
+普通 Quick 样式加载后还要核对 Kirigami 平台插件的配色、尺寸、当前变体及回退原因。报告的 `probes` 中每个 Kirigami 场景单独记录窗口、标题栏和卡片颜色，以及卡片圆角和按表单规则计算的单侧内边距。标准和染色的圆角与内边距都是 12，柔和分别为 14 和 15。高对比度应沿用标准尺寸。另用 [表单检查](../../engines/themebridge-qt/kirigami/check.py) 的 `--formcard` 选项检查 Kirigami Addons 实际表单行，并保留 KDE Connect 实窗对照。
 
 ### 后续联测
 
