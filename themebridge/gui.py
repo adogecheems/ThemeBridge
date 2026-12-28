@@ -505,6 +505,8 @@ class Window(Adw.ApplicationWindow):
                 status += "，当前使用其他 GTK 主题，GTK 同步已暂停"
             elif not high_contrast:
                 status += "，" + ("自动同步已开启" if self.store.autostart.is_file() else "自动同步已关闭")
+            if applied.multiple_entries:
+                status += "，旧版 GTK 入口待迁移，请运行 themebridge migrate"
         else:
             status = "未应用"
         if high_contrast:
@@ -681,6 +683,8 @@ class Window(Adw.ApplicationWindow):
             return
         sync = "开启 GTK 自动同步" if self.auto.get_active() else "关闭 GTK 自动同步"
         desc = f"{self.badge.get_label()}\n{sync}"
+        if self.applied.multiple_entries:
+            desc += "\n应用后只保留所选配色的 GTK 入口，保留最初的恢复记录。"
         if self.fixed:
             desc += "\n保留 GNOME 的强调色"
         if relogin:

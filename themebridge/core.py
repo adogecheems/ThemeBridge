@@ -112,6 +112,7 @@ class AppliedTheme:
     style: str | None = None
     name: str = ""
     gtk_managed: bool = False
+    multiple_entries: bool = False
 
     @property
     def preview_style(self):
@@ -123,7 +124,7 @@ def applied_theme(state, current, *, catalog=CATALOG):
     if not state:
         return AppliedTheme()
     name = catalog.styles[style]["name"] if style else "主题库中缺少已应用的变体"
-    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"])
+    return AppliedTheme(style, name, current["gtk-theme"] in state["themes"], len(state["themes"]) > 1)
 
 
 def components(bundle, accent, dark, style=CATALOG.default):

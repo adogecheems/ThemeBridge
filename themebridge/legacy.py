@@ -12,7 +12,8 @@ def migration_plan(app):
     runtime = app.runtime
     if runtime.is_symlink() or app.integrated or app.executable.resolve().is_relative_to(runtime.resolve()):
         raise RuntimeError("旧版安装目录冲突，请从独立的新版程序迁移。")
-    old = json.loads(read(runtime / LEGACY_MARKER))
+    record = read(runtime / LEGACY_MARKER)
+    old = json.loads(record) if record is not None else None
     if not isinstance(old, dict) or old.get("version") != 2:
         raise RuntimeError("无法迁移此安装记录版本，请先用原管理器恢复桌面集成。")
     check_restore_data(old, app.config)
@@ -34,5 +35,5 @@ def migration_plan(app):
         raise RuntimeError(f"旧版菜单入口有改动，已停止迁移并保留 {launcher}")
     themes = {parts[1] for path in files if len(parts := Path(path).parts) >= 3
               and parts[0] == "themes" and parts[1].startswith("ThemeBridge-")}
-    old.update(root=str(runtime), bundle=str(runtime), themes=sorted(themes))
+    old.update(root=str(runtime), bundle=str(runtime), themes=sorted(themes), legacy_record=record)
     return old, (launcher, expected, None)
