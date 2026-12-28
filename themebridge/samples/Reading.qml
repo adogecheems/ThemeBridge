@@ -8,10 +8,20 @@ import ThemeBridgeQt.Theme
 ApplicationWindow {
     id: window
     title: "Qt Quick 主题预览"
+    readonly property alias listCard: card
+    property alias heading: headingLoader.sourceComponent
+
+    function preparePreview(): bool {
+        return true
+    }
+
     // 先让样式插件载入 GNOME 字体，再以最终尺寸显示窗口。
     Component.onCompleted: {
         font = Application.font
-        show()
+        if (preparePreview())
+            show()
+        else
+            Qt.exit(1)
     }
     width: 480
     height: 384
@@ -39,14 +49,17 @@ ApplicationWindow {
         RowLayout {
             Layout.fillHeight: false
             spacing: 8
-            Label {
-                text: "阅读清单"
-                font.pixelSize: Math.round(window.em * 1.2)
-                font.letterSpacing: window.em * 1.2 - Math.round(window.em * 1.2)
-                font.bold: true
+            Loader {
+                id: headingLoader
+                sourceComponent: Label {
+                    text: "阅读清单"
+                    font.pixelSize: Math.round(window.em * 1.2)
+                    font.letterSpacing: window.em * 1.2 - Math.round(window.em * 1.2)
+                    font.bold: true
+                    verticalAlignment: Text.AlignVCenter
+                }
                 Layout.preferredHeight: implicitHeight <= ThemeBridge.switchHeight + 1
                                       ? ThemeBridge.switchHeight : implicitHeight
-                verticalAlignment: Text.AlignVCenter
                 Layout.fillWidth: true
             }
             Label { font.letterSpacing: window.spacingCorrection; text: "显示序号" }
