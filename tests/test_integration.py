@@ -574,6 +574,8 @@ else:
         self.assertEqual(self.snapshot(), before)
 
     def test_path_change_and_restore_without_original_program(self):
+        existing = self.app.environment.with_name("80-user.conf")
+        self.put(existing, 'QT_PLUGIN_PATH="/custom/qt"\nQML_IMPORT_PATH="/custom/qml"\n')
         before = self.snapshot()
         self.assertTrue(self.app.paths_changed)
         self.app.apply("teal")
@@ -584,7 +586,11 @@ else:
             self.app.apply("pink")
             self.assertIn(other.as_uri(), self.app.css.read_text())
             self.assertIn(str(other), self.app.autostart.read_text())
-            self.assertIn(str(other), self.app.environment.read_text())
+            environment = self.app.environment.read_text()
+            self.assertNotIn(str(self.bundle), environment)
+            for folder in ("qt/qt6", "qt/qt5", "qt/qml"):
+                self.assertIn(str(other / folder), environment)
+            self.assertIn("/custom/qml", existing.read_text())
             self.assertFalse(self.app.paths_changed)
         # 原路径已消失，仍能从其他来源恢复设置。
         self.assertTrue(self.app.restore())
@@ -810,6 +816,7 @@ else:
     def test_sync_switches_managed_variant_without_color_change(self):
         from themebridge import diagnostics
 
+        self.enterContext(patch.object(diagnostics, "BUNDLE", self.bundle))
         self.put(self.app.css, "/* personal */\r\n")
         original = self.snapshot()
         self.app.apply("pink", "prefer-dark", style="soft")

@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -297,6 +298,8 @@ def run():
         assert "海港 晨潮" in report.get_body() and "柔和" not in report.get_body()
         body = report.get_extra_child().get_text()
         assert "Qt 5/6 Widgets　回退到“Adwaita 标准”，已应用记录缺少变体或绘制参数" in body, body
+        if shutil.which("qml6"):
+            assert "Qt Quick 6　回退到“Adwaita 标准”，已应用记录缺少变体或绘制参数" in body, body
         assert "GTK 3　回退到系统 Adwaita" in body and "GTK 4　样式表不完整" in body, body
         assert profile.read_text() == missing and not gtk3.exists() and gtk4.read_text() == "{"
         shot("details-narrow")
@@ -328,7 +331,10 @@ def run():
     retry(report)
     assert not warning.get_revealed() and win.style_id == "soft" and win.dirty
     assert win.active.get_subtitle().startswith("已应用")
-    for engine in ("Qt 5/6 Widgets", "GTK 3", "GTK 4"):
+    engines = ["Qt 5/6 Widgets", "GTK 3", "GTK 4"]
+    if shutil.which("qml6"):
+        engines.append("Qt Quick 6")
+    for engine in engines:
         assert f"{engine}　已加载“海港 晨潮”" in win._theme_report.details, win._theme_report.details
     shot("repaired-narrow")
     # 旧检查结束前切换到高对比度，不能让过期结果重新显示。
