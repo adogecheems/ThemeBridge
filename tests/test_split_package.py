@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -150,6 +151,44 @@ class SplitPackageTests(unittest.TestCase):
             self.assertFalse(f.exists(), f)
         self.assertFalse(list((self.data / "themes").iterdir()))
 
+    def test_confirm_in_another_process_and_restore_late_login_files_with_core_only(self):
+        self.install("gtk")
+        self.install("qt")
+        self.login.parent.mkdir(parents=True)
+        user = self.login.parent / "99-z-user.conf"
+        user.write_text("GTK_THEME=Adwaita\nQT_STYLE_OVERRIDE=Fusion\nQT_QUICK_CONTROLS_STYLE=Basic\n")
+        saved = user.read_bytes()
+        script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from themebridge.core import Desktop
+from themebridge.integration import DesktopIntegration
+store = DesktopIntegration(Desktop())
+if len(sys.argv) == 2:
+    review = store.preflight(style="soft")
+    assert review.needs_confirmation
+    print(review.token)
+else:
+    store.apply(style="soft", confirmation=sys.argv[2])
+"""
+        request = [sys.executable, "-c", script, self.prefix / "usr/lib/themebridge"]
+        token = self.command(*request).strip()
+        self.assertFalse(self.record.exists())
+        self.command(*request, token)
+        state = json.loads(self.record.read_text())
+        self.assertEqual((state["qt_login"], state["gtk_login"]),
+                         ("zz-themebridge.conf", "zz-themebridge-gtk3.conf"))
+        self.assertTrue(state["gtk_clear_theme"])
+        self.assertNotIn(token, self.record.read_text())
+        self.remove("gtk")
+        self.remove("qt")
+        self.command(self.cli, "restore")
+        self.assertEqual(list(user.parent.iterdir()), [user])
+        self.assertEqual(user.read_bytes(), saved)
+        self.assertFalse(self.record.exists())
+        self.assertFalse(self.css.exists())
+        self.assertFalse(list((self.data / "themes").iterdir()))
+
     def test_default_apply_after_removing_gtk_from_multi_entry_install(self):
         self.setting("set", "Original")
         self.install("qt")
@@ -164,7 +203,7 @@ class SplitPackageTests(unittest.TestCase):
         shutil.rmtree(self.record.parent / "gtk")
         for name in names:
             (public / name).symlink_to(Path(record["bundle"]) / "themes" / name)
-        for key in ("providers", "gtk_entry", "gtk3_module"):
+        for key in ("providers", "gtk_entry", "gtk3_module", "gtk_login", "gtk_clear_theme"):
             record.pop(key, None)
         (self.config / "environment.d/99-themebridge-gtk3.conf").unlink(missing_ok=True)
         self.record.write_text(json.dumps(record | {"themes": names, "files": {}}))

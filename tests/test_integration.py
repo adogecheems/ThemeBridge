@@ -733,9 +733,12 @@ else:
             self.assertIn("QT_ENABLE_HIGHDPI_SCALING", managed)
             old = self.app.state()
             del old["qt_hidpi"]
+            del old["qt_login"]
             original = self.app.files(old)[path]
             self.assertNotIn("HIGHDPI", original)
-            self.assertTrue(managed.startswith(original))
+            self.assertEqual(original, self.integration.qt_login.login_environment(self.bundle, hidpi=False))
+            self.assertIn("QML2_IMPORT_PATH", managed)
+            self.assertNotIn("QML2_IMPORT_PATH", original)
             self.put(self.app.marker, json.dumps(old))
             self.put(path, original)
             self.assertTrue(self.app.login_changed)
@@ -772,11 +775,12 @@ else:
         # 旧版恢复记录不含模块信息，不能接管同名文件。
         old = self.app.state()
         del old["gtk3_module"]
+        del old["gtk_login"]
         self.put(self.app.marker, json.dumps(old))
         self.assertTrue(self.app.login_changed)
         self.assertFalse(self.app.paths_changed)
         self.put(path, "personal")
-        with self.assertRaisesRegex(RuntimeError, "本地改动"):
+        with self.assertRaisesRegex(RuntimeError, "GTK 登录文件.*已被占用"):
             self.app.apply(style="soft")
         self.assertTrue(self.app.restore())
         self.assertEqual(path.read_text(), "personal")
@@ -1810,6 +1814,182 @@ else:
             with self.assertRaisesRegex(RuntimeError, "本地修改"):
                 action()
             self.assertEqual(self.snapshot(), before)
+
+
+    def takeover_conflict(self):
+        path = self.app.environment.with_name("99-z-user.conf")
+        self.put(path, 'GTK_THEME=Adwaita\nGTK3_MODULES="other:/my modules/lib.so"\n'
+                       'QT_STYLE_OVERRIDE=Fusion\nQT_QUICK_CONTROLS_STYLE=Basic\n'
+                       'QML2_IMPORT_PATH="/third party/qml"\nQT_SCALE_FACTOR=1.5\n')
+        return path
+
+    def test_takeover_cancel_confirm_reapply_and_restore_current_user_settings(self):
+        conflict = self.takeover_conflict()
+        self.put(self.app.css, "/* 个人样式 */\r\n")
+        before = self.snapshot()
+        request = self.app.preflight(style="soft")
+        self.assertTrue(request.needs_confirmation)
+        self.assertTrue(request.login_changed)
+        self.assertEqual(request.operation, "apply")
+        self.assertNotIn("third party", repr(request))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.app.preflight(style="soft"), request)
+        with self.assertRaises(self.integration.ConfirmationRequired) as error:
+            self.app.apply(style="soft")
+        self.assertFalse(error.exception.changed)
+        self.assertEqual(error.exception.plan, request)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.app.apply(style="soft", confirmation=request.token), request.target)
+        self.assert_single_entry()
+        state = self.app.state()
+        self.assertEqual(state["gtk_login"], "zz-themebridge-gtk3.conf")
+        self.assertTrue(state["gtk_clear_theme"])
+        self.assertEqual(state["qt_login"], "zz-themebridge.conf")
+        self.assertFalse(self.app.environment.exists())
+        self.assertFalse(self.app.gtk3_environment.exists())
+        gtk = self.integration.gtk_adapter._generated(self.app.config)
+        qt = self.integration.qt_adapter._generated(conflict.parent)
+        self.assertEqual(gtk["GTK_THEME"], "")
+        self.assertTrue(gtk["GTK3_MODULES"].endswith(":other:/my modules/lib.so"))
+        self.assertEqual(qt["QT_STYLE_OVERRIDE"], "ThemeBridgeQt")
+        self.assertTrue(qt["QML2_IMPORT_PATH"].endswith(":/third party/qml"))
+        self.assertEqual(qt["QT_SCALE_FACTOR"], "1.5")
+        after = self.snapshot()
+        again = self.app.preflight(style="soft")
+        self.assertFalse(again.needs_confirmation)
+        self.assertFalse(again.login_changed)
+        self.app.apply(style="soft")
+        self.assertEqual(self.snapshot(), after)
+        edited = conflict.read_text().replace("Fusion", "Other")
+        self.put(conflict, edited)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(conflict.read_text(), edited)
+        self.assertEqual(self.integration.qt_adapter._generated(conflict.parent)["QT_STYLE_OVERRIDE"], "Other")
+        self.assertEqual(self.integration.gtk_adapter._generated(self.app.config)["GTK_THEME"], "Adwaita")
+        self.put(conflict, before[1][conflict][0].decode())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_takeover_confirmation_bound_to_original_inputs_and_intent(self):
+        conflict = self.takeover_conflict()
+        original = self.app.preflight(style="soft")
+
+        def reject(style="soft"):
+            unchanged = self.snapshot()
+            with self.assertRaises(self.integration.ConfirmationRequired) as error:
+                self.app.apply(style=style, confirmation=original.token)
+            self.assertTrue(error.exception.changed)
+            self.assertNotEqual(error.exception.plan.token, original.token)
+            self.assertEqual(self.snapshot(), unchanged)
+
+        reject("standard")
+        with patch.dict(os.environ, QT_STYLE_OVERRIDE="hidden"):
+            reject()
+        with patch.dict(os.environ, XDG_SESSION_ID="new-session"):
+            reject()
+        initial = conflict.read_text()
+        self.put(conflict, initial.replace("Fusion", "Other"))
+        reject()
+        self.put(conflict, initial)
+        self.put(self.app.css, "/* 保留新改动 */")
+        reject()
+        self.app.css.unlink()
+        self.desktop.write({"accent-color": "orange"})
+        reject()
+        conflict.unlink()
+        reject()
+        clean = self.app.preflight(style="soft")
+        self.assertFalse(clean.needs_confirmation)
+        self.app.apply(style="soft", confirmation=clean.token)
+        self.assertTrue(self.app.restore())
+
+    def test_takeover_migration_and_apply_need_independent_consent(self):
+        self.assertIsNone(self.app.preflight(migrate=True))
+        self.app.apply(style="soft")
+        self.create_multi_entry()
+        self.takeover_conflict()
+        self.desktop.write({"gtk-theme": "External"})
+        before = self.snapshot()
+        migrate = self.app.preflight(migrate=True)
+        apply = self.app.preflight(style="soft")
+        self.assertTrue(migrate.needs_confirmation)
+        self.assertEqual(migrate.operation, "migrate")
+        self.assertFalse(any(x.source == "desktop" for x in migrate.issues))
+        self.assertTrue(any(x.source == "desktop" for x in apply.issues))
+        for token in (None, apply.token):
+            with self.assertRaises(self.integration.ConfirmationRequired):
+                self.app.migrate(confirmation=token)
+            self.assertEqual(self.snapshot(), before)
+        self.assertTrue(self.app.migrate(confirmation=migrate.token))
+        self.assertEqual(self.desktop.current()["gtk-theme"], "External")
+        self.assertFalse(self.app.sync(automatic=True))
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.current()["gtk-theme"], "External")
+
+    def test_takeover_login_replacement_failure_and_restore_retry(self):
+        self.app.apply(style="soft")
+        conflict = self.takeover_conflict()
+        request = self.app.preflight(style="enhanced")
+        before = self.snapshot()
+        write = self.integration.write
+
+        def interrupt(path, text):
+            write(path, text)
+            if path == failed_path and text is None:
+                raise OSError("模拟部分撤下失败")
+
+        failed_path = self.app.environment
+        with patch.object(self.integration, "write", interrupt), self.assertRaisesRegex(OSError, "部分撤下"):
+            self.app.apply(style="enhanced", confirmation=request.token)
+        self.assertEqual(self.snapshot(), before)
+        self.app.apply(style="enhanced", confirmation=request.token)
+        after = self.snapshot()
+        failed_path = conflict.with_name(self.app.state()["gtk_login"])
+        with patch.object(self.integration, "write", interrupt), self.assertRaisesRegex(OSError, "部分撤下"):
+            self.app.restore()
+        self.assertEqual(self.snapshot(), after)
+        self.assertTrue(self.app.restore())
+        self.assertFalse(self.app.restore())
+        self.assertEqual(list(conflict.parent.iterdir()), [conflict])
+
+    def test_takeover_combined_expansion_detects_cross_framework_override(self):
+        # 各适配器单独预检时变量尚未同时存在。合并后 Qt 样式会触发第三方强制 GTK 主题。
+        self.put(self.app.environment.with_name("zzz.conf"), 'GTK_THEME="${QT_STYLE_OVERRIDE:+Adwaita}"\n')
+        original = self.snapshot()
+        with self.assertRaisesRegex(RuntimeError, "组合登录配置.*GTK_THEME"):
+            self.app.preflight()
+        self.assertEqual(self.snapshot(), original)
+
+    def test_takeover_external_selection_while_writing_is_not_overridden(self):
+        self.app.apply(style="soft")
+        saved, files = self.snapshot()
+        write = self.integration.write
+
+        def change(path, text):
+            write(path, text)
+            if path == self.app.css:
+                self.desktop.write({"gtk-theme": "External"})
+
+        with patch.object(self.integration, "write", change), self.assertRaisesRegex(RuntimeError, "GTK 主题已改变"):
+            self.app.apply(style="enhanced")
+        self.assertEqual(self.snapshot(), (saved | {"gtk-theme": "External"}, files))
+        self.assertFalse(self.app.sync(automatic=True))
+        with self.assertRaises(self.integration.ConfirmationRequired):
+            self.app.apply(style="enhanced")
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.desktop.current()["gtk-theme"], "External")
+
+    def test_takeover_watcher_requires_the_original_launcher_and_login(self):
+        self.app.apply(style="soft")
+        self.desktop.write({"accent-color": "teal"})
+        for path in (self.app.autostart, self.app.gtk3_environment):
+            original = path.read_text()
+            self.put(path, "外部修改")
+            snapshot = self.snapshot()
+            self.assertFalse(self.app.sync(automatic=True))
+            self.assertEqual(self.snapshot(), snapshot)
+            self.put(path, original)
+        self.assertTrue(self.app.sync(automatic=True))
+        self.assertTrue(self.app.restore())
 
 
 if __name__ == "__main__":
