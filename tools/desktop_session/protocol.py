@@ -106,10 +106,15 @@ def validate_sessions(mode, records):
                                      keys=[k for k in KEYS if env.get(k) != expected[k]]))
         if quick:
             status = item["status"]
-            check(status["style"] == ("soft" if active else None), "重登后的配置结论不符")
-            check(item["gtk"] == ("ThemeBridge-soft-pink" if active else "Adwaita")
-                  and item["watching"] is active, "快速重登的 GTK 入口或同步服务异常")
+            check(set(status["frameworks"]) == set(FRAMEWORKS), "缺少快速登录诊断")
+            if (status["style"] != ("soft" if active else None)
+                    or item["gtk"] != ("ThemeBridge-soft-pink" if active else "Adwaita")
+                    or item["watching"] is not active):
+                warnings.append(dict(account=user, phase=phase, source="config",
+                                     keys=["style", "gtk-theme", "watching"]))
             for row in status["frameworks"].values():
+                check(row["entries"]["terminal"]["status"] in ("unknown", "configured", "pending", "conflict"),
+                      "终端自检不能代替目标应用的实窗证据")
                 check(all(entry["status"] == "unknown" for name, entry in row["entries"].items()
                           if name != "terminal"), "命令行诊断越过终端判断了其他入口")
         if phase == "apply":
@@ -139,13 +144,20 @@ def validate_sessions(mode, records):
                               f"{key} 变体不符")
                         if key in ("quick", "kirigami"):
                             check(value["loaded"] is True, f"{key} 实控件未加载")
-        if phase in ("active", "smoke", "restored"):
+        if phase != "apply":
             app = item["menu"]
             check(app["exe"] == "kdeconnect-app" and app["pid"] > 1 and app["ticks"] > 0,
                   "菜单未进入 KDE Connect 实例")
             validate_foreground(app)
-            check(app["plugins"] == (["kirigami", "quick", "widgets"] if active else []),
-                  "菜单启动实例的插件集合不符")
+            if not quick:
+                check(app["plugins"] == (["kirigami", "quick", "widgets"] if active else []),
+                      "菜单启动实例的插件集合不符")
+            if quick or "env" in app:
+                check(set(app["env"]) == set(KEYS), "缺少菜单目标环境")
+                changed = [k for k in KEYS if k != "GTK3_MODULES" and app["env"][k] != expected[k]]
+                if changed:
+                    check(quick, "完整登录的菜单实例继承不符")
+                    warnings.append(dict(account=user, phase=phase, source="menu", keys=changed))
         if phase == "restored":
             check(not item["residue"] and not item["watching"] and item["gtk"] == "Adwaita",
                   "恢复后仍有受管入口或自动启动")

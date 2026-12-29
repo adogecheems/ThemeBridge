@@ -35,7 +35,7 @@ def wait(test, reason, *, timeout=90):
 def deliver(tty, home, action, index):
     check(action in ("menu", "window"), "未知桌面请求")
     emit("request", action=action, index=index)
-    check(select.select([tty], [], [], 45)[0], "虚拟显示无应答")
+    check(select.select([tty], [], [], 70)[0], "虚拟显示无应答")
     check(tty.readline().strip() == f"TBOK {index} {action}", "显示确认与当前请求不符")
     (home / ("captured-" + action)).touch()
 

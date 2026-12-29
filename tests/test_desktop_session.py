@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from tools.desktop_session.host import choose_login, command, verify
+from tools.desktop_session.host import assess_windows, choose_login, command, verify
 from tools.desktop_session.protocol import (
     FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, schedule, validate_sessions, write,
 )
@@ -25,12 +25,13 @@ def sample(mode):
                    userManager=expected_env(user, active))
         if phase == "apply":
             row.update(entry="ThemeBridge-soft-pink", confirmed=user == "existing")
-        if phase in ("active", "restored", "smoke"):
+        if phase != "apply":
             plugins = ["kirigami", "quick", "widgets"] if active else []
             observed = dict(pid=1000 + index, focused=True, hidden=False, overview=False,
-                            appId="org.kde.kdeconnect.app.desktop", sequence=7, frame=[100, 70, 930, 670], since=900, stamp=2000000)
+                            appId="org.kde.kdeconnect.app.desktop", sequence=7, frame=[100, 70, 930, 670],
+                            client=0, pointer=[816, 160], since=900, stamp=2000000)
             row["menu"] = dict(pid=1000 + index, ticks=100 + index, exe="kdeconnect-app", plugins=plugins,
-                               before=observed, after=dict(observed, stamp=3400000))
+                               before=observed, after=dict(observed, stamp=3400000), env=expected_env(user, active))
         if phase == "active":
             entries = ["ThemeBridge-soft-pink", "ThemeBridge-soft-teal",
                        "ThemeBridge-soft-teal-dark", "ThemeBridge-teal-dark"]
@@ -138,6 +139,102 @@ class DesktopSessionTests(unittest.TestCase):
         records[1]["status"]["frameworks"]["quick"]["entries"]["menu"]["status"] = "effective"
         with self.assertRaises(ValueError):
             validate_sessions("rapid", records)
+
+    def test_quick_menu_reports_measured_conflict_pending_and_recovery_separately(self):
+        def reports():
+            return {f"{i:02}-window.png": dict(matchesSoft=i <= 2, measured={"bar": i <= 2})
+                    for i in range(1, 5)}
+        rows = sample("rapid")
+        colors = reports()
+        warnings = validate_sessions("rapid", rows)
+        self.assertFalse(assess_windows(rows, colors, warnings))
+        self.assertEqual([color["verdict"] for color in colors.values()],
+                         ["effective", "effective", "restored", "restored"])
+        rows[1]["menu"]["env"] = expected_env("existing", False)
+        warnings = validate_sessions("rapid", rows)
+        self.assertFalse(assess_windows(rows, colors, warnings))
+        self.assertEqual(colors["01-window.png"]["verdict"], "pending")
+        rows[1]["menu"]["plugins"] = []
+        colors["03-window.png"]["measured"] = {"bar": "different"}
+        self.assertFalse(assess_windows(rows, colors, warnings))
+        self.assertEqual([color["verdict"] for color in colors.values()],
+                         ["conflict", "effective", "conflict", "restored"])
+        self.assertEqual([w["source"] for w in warnings], ["menu", "menu", "menu"])
+        colors["02-window.png"]["matchesSoft"] = False
+        self.assertTrue(assess_windows(rows, colors, []))
+        rows[1]["status"]["frameworks"]["gtk3"]["entries"]["terminal"]["status"] = "effective"
+        with self.assertRaises(ValueError):
+            validate_sessions("rapid", rows)
+
+    @patch("tools.desktop_session.display.time.sleep")
+    def test_move_from_blank_on_repeated_target_and_never_click_without_hover(self, _sleep):
+        from tools.desktop_session.display import Display
+        fake = Mock(dest=Path("/test"))
+        fake.shot.return_value = dict(name="point.png")
+        with patch("tools.desktop_session.display.pointed", side_effect=[False] * 5 + [True]):
+            Display.click_app(fake, 2, 816, 160)
+        self.assertEqual([item.args for item in fake.move.call_args_list],
+                         [(120, 410), (816, 160), (160, 440), (816, 160)])
+        self.assertEqual(fake.send.call_count, 2)
+        fake.reset_mock()
+        with patch("tools.desktop_session.display.pointed", return_value=False), self.assertRaises(ValueError):
+            Display.click_app(fake, 2, 816, 160)
+        fake.send.assert_not_called()
+
+    def test_match_highlight_on_each_target_after_search(self):
+        import cairo
+        from tools.desktop_session.display import kde_target, pointed
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "point.png"
+            centers = (464, 640, 816)
+            for target in centers:
+                frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+                cr = cairo.Context(frame)
+                cr.set_source_rgb(.9, .9, .9)
+                for center in centers:
+                    width = 92 if center == target else 113
+                    cr.rectangle(center - width // 2, 220, width, 10)
+                    cr.fill()
+                frame.write_to_png(str(path))
+                self.assertEqual(kde_target(path), (target, 160))
+                self.assertFalse(pointed(path, (target, 160)))
+                cr.set_source_rgb(.08, .08, .08)
+                cr.rectangle(target - 64, 122, 128, 78)
+                cr.fill()
+                frame.write_to_png(str(path))
+                self.assertTrue(pointed(path, (target, 160)))
+                with self.assertRaises(ValueError):
+                    pointed(path, (next(x for x in centers if x != target), 160))
+
+    def test_menu_colors_require_both_sidebar_regions_and_toolbar(self):
+        import cairo
+        from tools.desktop_session.display import device_colors
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "devices.png"
+            frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+            cr = cairo.Context(frame)
+            x, y, width, height = bounds = (144, 36, 992, 760)
+            for color, left, top, w, h in ((0xfaf7fa, x, y, width, height),
+                                          (0xeae4e9, x, y, 280, height),
+                                          (0xf9f4f7, x, y + 42, width, 40)):
+                cr.set_source_rgb(*(((color >> shift) & 255) / 255 for shift in (16, 8, 0)))
+                cr.rectangle(left, top, w, h)
+                cr.fill()
+            frame.write_to_png(str(path))
+            self.assertTrue(device_colors(path, bounds)["matchesSoft"])
+            for left, top in ((x, y + 140), (x, y + 550), (x + 700, y + 40), (x + 700, y + 580)):
+                cr.push_group()
+                cr.set_source_rgb(1, 1, 1)
+                cr.rectangle(left, top, 170, 100)
+                cr.fill()
+                pattern = cr.pop_group()
+                altered = cairo.ImageSurface.create_from_png(str(path))
+                edit = cairo.Context(altered)
+                edit.set_source(pattern)
+                edit.paint()
+                replaced = path.with_name("replaced.png")
+                altered.write_to_png(str(replaced))
+                self.assertFalse(device_colors(replaced, bounds)["matchesSoft"])
 
     def test_wallpaper_and_exited_console_are_not_device_windows(self):
         import cairo

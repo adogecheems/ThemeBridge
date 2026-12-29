@@ -145,17 +145,27 @@ class Display:
         check(path.is_file() and path.stat().st_size > 1024, "未取得可用的桌面原图")
         return dict(name=path.name, sha256=digest(path))
 
-    def click_app(self, index, x, y):
+    def move(self, x, y):
         axes = [dict(type="abs", data=dict(axis=axis, value=round(pos * 32767 / span)))
                 for axis, pos, span in (("x", x, 1279), ("y", y, 799))]
         self.send("input-send-event", events=axes)
-        deadline = time.monotonic() + 9
-        while True:
-            time.sleep(1)
-            point = self.shot(index, "point")
-            if pointed(self.dest / point["name"], (x, y)):
-                break
-            check(time.monotonic() < deadline, "测试指针没有移到主程序")
+
+    def click_app(self, index, x, y):
+        # 同一虚拟平板跨登录保留上次坐标。若搜索排序没变，直接重复绝对位置可能没有移动事件。
+        for attempt in range(3):
+            self.move(120 + 40 * attempt, 410 + 30 * attempt)
+            time.sleep(.6)
+            self.move(x, y)
+            for _ in range(5):
+                time.sleep(.8)
+                point = self.shot(index, "point")
+                if pointed(self.dest / point["name"], (x, y)):
+                    break
+            else:
+                continue
+            break
+        else:
+            raise ValueError("测试指针没有移到主程序")
         for pressed in (True, False):
             self.send("input-send-event", events=[dict(type="btn", data=dict(button="left", down=pressed))])
             time.sleep(.24)

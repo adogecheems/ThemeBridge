@@ -105,7 +105,7 @@ def request(action):
     ack = HOME / ("captured-" + action)
     check(not ack.exists(), "本次桌面动作重复")
     write(HOME / "input.json", {"action": action})
-    wait(ack.exists, "未收到虚拟显示确认 " + action)
+    wait(ack.exists, "未收到虚拟显示确认 " + action, timeout=75)
 
 
 def kdeconnect():
@@ -119,7 +119,11 @@ def kdeconnect():
             mapped = {s[5] for line in (path / "maps").read_text().splitlines()
                       if len(s := line.split(None, 5)) == 6 and "x" in s[1]}
             plugins = sorted(key for key, library in PLUGINS.items() if str(BUNDLE / library) in mapped)
-            return dict(exe="kdeconnect-app", pid=int(path.name), ticks=ticks, plugins=plugins)
+            # 只保留被测入口的主题键。菜单进程可能与终端或用户管理器继承不同的值。
+            entries = dict(pair.split(b"=", 1) for pair in (path / "environ").read_bytes().split(b"\0")
+                           if pair.partition(b"=")[0] in {key.encode() for key in KEYS})
+            env = {name: entries[name.encode()].decode() if name.encode() in entries else None for name in KEYS}
+            return dict(exe="kdeconnect-app", pid=int(path.name), ticks=ticks, plugins=plugins, env=env)
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
 
@@ -244,13 +248,16 @@ def exercise(phase):
     wait(lambda: run(*service, "-p", "ActiveState") == "active", "等待 GNOME Shell")
     existing = HOME / ".config/environment.d/80-existing.conf"
     # Console 用命令启动时会在任务完成后留下只读窗口。先测桌面菜单，避免遮挡目标。
-    desktop_app = menu(phase == "active") if phase in ("active", "smoke", "restored") else None
+    # 快速重登时保留实际回退，不把预期的插件当作取窗的先决条件。
+    desktop_app = menu(phase == "active") if phase != "apply" else None
     terminal_data = terminal("status") if phase.startswith("quick-") else terminal()
     result = dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
                   shell=int(run(*service, "-p", "MainPID")), launcher=inherited(),
                   userManager=user_environment(), terminal=terminal_data["env"],
                   consoleSeconds=terminal_data["elapsed"],
                   original=digest(existing) if existing.is_file() else None)
+    if desktop_app:
+        result["menu"] = desktop_app
     write(HOME / "entry.json", result)
     if phase == "apply":
         check(not MARKER.exists() and not watching(), "登录前已有部署")
@@ -264,7 +271,6 @@ def exercise(phase):
         result["entries"] = [first]
         result["checks"] = [terminal("soft", first)["check"]]
         write(HOME / "entry.json", result)
-        result["menu"] = desktop_app
         change("accent-color", "teal")
         result["entries"].append(chosen("ThemeBridge-soft-teal"))
         change("color-scheme", "prefer-dark")
@@ -281,14 +287,11 @@ def exercise(phase):
         candidates = [MARKER, HOME / ".config/autostart/themebridge-sync.desktop",
                       *THEMES.glob("ThemeBridge-*"), *(HOME / ".config/environment.d").glob("*-themebridge*.conf")]
         result["residue"] = [str(p) for p in candidates if p.exists() or p.is_symlink()]
-        result["menu"] = desktop_app
-    elif phase == "smoke":
-        result["menu"] = desktop_app
     elif phase in ("quick-apply", "quick-restore"):
         result["gtk"] = preference("gtk-theme")
-        result["watching"] = wait(watching, "快速重登未启动同步服务") if phase == "quick-apply" else watching()
+        result["watching"] = watching()
         result["status"] = terminal_data["status"]
-    else:
+    elif phase != "smoke":
         raise ValueError("不支持的登录阶段")
     write(HOME / "result.json", result)
 

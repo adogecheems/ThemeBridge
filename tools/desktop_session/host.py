@@ -85,7 +85,7 @@ def pack(fixture, dest, mode):
             sp.run(["cpio", "--quiet", "--null", "--owner=0:0", "-o", "-H", "newc"],
                        cwd=tree, input=entries, stdout=stream, check=True)
     write(dest / "plan.json", dict(mode=mode, order=schedule(mode), commit=rev, bundle=tree_digest(BUNDLE),
-                                    foreground=2,
+                                    foreground=3,
                                     harness=tree_digest(HERE), kernel=os.uname().release, image=digest(image)))
     return image
 
@@ -174,10 +174,12 @@ def verify(dest):
     for event in events:
         if event["kind"] == "failure":
             raise ValueError(f"客体报告失败，{event['reason'][-320:]}，见 serial.log")
+    version = plan.get("foreground", 1)
+    check(version in (2, 3) or version == 1 and mode == "smoke", "缺少菜单前台身份版本")
     cursor, records, shots = 1, [], set()
     for i, (user, phase) in enumerate(schedule(mode)):
         expect = ["start"]
-        menu = phase in ("smoke", "active", "restored")
+        menu = phase != "apply"
         if menu:
             expect += ["request", "request"]
         expect += ["session", "logout"]
@@ -193,7 +195,7 @@ def verify(dest):
         if menu:
             check([row["action"] for row in group[1:3]] == ["menu", "window"], "菜单动作不完整")
             shots.update(f"{i:02}-{name}.png" for name in ("menu", "window"))
-            if plan.get("foreground") == 2:
+            if version >= 2:
                 shots.add(f"{i:02}-point.png")
     check(events[cursor:] == [{"kind": "done", "count": len(records)}], "各账号未完成注销")
     images = json.loads((dest / "images.json").read_text())
@@ -203,7 +205,7 @@ def verify(dest):
         check(digest(dest / name) == signature, "原图已变化 " + name)
         if name.endswith("-menu.png"):
             target = kde_target(dest / name)
-            if plan.get("foreground") == 2:
+            if version >= 2:
                 check(pointed(dest / name.replace("-menu", "-point"), target), "缺少正确菜单位置的悬停")
                 view = records[int(name[:2])]["menu"]["before"]
                 check(view["client"] == 0, "没有取得 Wayland 原生窗口")
@@ -216,10 +218,46 @@ def verify(dest):
         if "menu" in record:
             name = f"{i:02}-window.png"
             colors[name] = device_colors(dest / name, record["menu"]["before"]["frame"])
-            colors[name]["expectedSoft"] = record["phase"] == "active"
+            if version >= 3:
+                check("env" in record["menu"], "本次采集缺少菜单实例环境")
+    failed = assess_windows(records, colors, pending)
+    state = "failed" if failed else "pending" if pending else "captured"
     result = dict(mode=mode, commit=plan["commit"], records=records, images=images, colors=colors,
-                  status="pending" if pending else "captured", conflicts=pending)
+                  status=state, conflicts=pending)
     write(dest / "results.json", result)
-    check(all(row["matchesSoft"] == row["expectedSoft"] for row in colors.values()),
-          "设备页实测分区与预期不符，配置与取色分别见 results.json")
+    check(not failed, "设备页实测分区与预期不符，配置与取色分别见 results.json")
     return result
+
+
+def assess_windows(records, colors, warnings):
+    """按入口给出结论。快速重登的失败保留，不能由完整登录覆盖。"""
+    failed = False
+    for index, record in enumerate(records):
+        if "menu" not in record:
+            continue
+        phase = record["phase"]
+        quick = phase.startswith("quick-")
+        active = phase in ("active", "quick-apply")
+        actual = colors[f"{index:02}-window.png"]
+        actual["expectedSoft"] = active
+        issues = []
+        if record["menu"]["plugins"] != (["kirigami", "quick", "widgets"] if active else []):
+            issues.append("plugins")
+        if actual["matchesSoft"] != active:
+            issues.append("colors")
+        if phase == "quick-restore":
+            # 同一账号随后完整登录，实际验证恢复到原有配色，避免把其他回退当成恢复。
+            reference = colors[f"{index + 1:02}-window.png"]
+            if actual["measured"] != reference["measured"]:
+                issues.append("restoredColors")
+        if issues:
+            actual["verdict"] = "conflict"
+            warnings.append(dict(account=record["account"], phase=phase, source="menu", keys=issues))
+            failed |= not quick
+        elif any(w["phase"] == phase and w["source"] in ("menu", "config") for w in warnings):
+            actual["verdict"] = "pending"
+        elif phase == "smoke":
+            actual["verdict"] = "baseline"
+        else:
+            actual["verdict"] = "effective" if active else "restored"
+    return failed
