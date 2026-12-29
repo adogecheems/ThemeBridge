@@ -86,6 +86,11 @@ def button(frame):
     return dict(height=bottom - top, margins=[890 - end, 685 - bottom], padding=[left - start, end - right])
 
 
+def settings_selection(at):
+    """同时核对两项，排除尚未更新的旧帧和两行同时着色的过渡帧。"""
+    return tuple(at(47, y) != at(47, 354) for y in (46, 134))
+
+
 def transfer_tabs(at):
     """两个页签和空白处取样。鼠标已移入新页签时，原选区也必须退回。"""
     return tuple(at(x, 789) != at(730, 789) for x in (212, 619))
@@ -126,8 +131,16 @@ def qbittorrent(shot):
                               focus=focus_outline(tab, keyboard, bounds),
                               pointer=focus_outline(tab, pointer, bounds),
                               settled=focus_outline(tab, settled, bounds)),
-                moved=second.at(47, 46) != keyboard.at(47, 46),
+                moved=(settings_selection(second.at) == (False, True)
+                       and settings_selection(keyboard.at) == (True, False)),
                 **transfer_actions(content, details, category))
+
+
+def paper_colors(drawing):
+    # 居中纸张的左边随初次缩放变化，2× 时 x=378 会落在红色页框上。
+    # 在横线以上的页眉留白固定取三点。任一处被主题染色都必须单独报错。
+    return dict(paperLeft=drawing.at(555, 155), paper=drawing.at(675, 152),
+                paperRight=drawing.at(818, 155))
 
 
 def chooser(shot, app):
@@ -158,7 +171,7 @@ def chooser(shot, app):
         drawing, narrow = shot("workspace", (1240, 840)), shot("narrow", (830, 655))
         colors.update(menu=drawing.at(700, 13), tools=drawing.at(927, 50), bottom=drawing.at(635, 801),
                       thumbnails=drawing.at(59, 554), narrowMenu=narrow.at(699, 13),
-                      paper=drawing.at(378, 339))
+                      **paper_colors(drawing))
     return data
 
 
@@ -250,7 +263,7 @@ def check(reference, apps, style, accent, dark, contrast):
     bg = 0x222226 if dark else 0xfafafb
     roles = dict(view, window=mix(bg, accent, window), bar=mix(bg, accent, bar),
                  card=mix(0x333337 if dark else 0xffffff, accent, card),
-                 code=native["browse"], paper=0xffffff, canvas=0xffffff)
+                 code=native["browse"], paper=0xffffff, paperLeft=0xffffff, paperRight=0xffffff, canvas=0xffffff)
     roles.update(filter=mix(0x2e2e32 if dark else 0xffffff, accent, bar))
     for role, names in (("bar", ("menu", "tabs", "status", "narrowStatus", "tools", "bottom", "narrowMenu",
                                  "narrowBar", "settingsBar", "deviceBar")),
