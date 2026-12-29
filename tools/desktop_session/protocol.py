@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""记录客体实际登录顺序，拒绝把同一桌面上的重复探针记为重新登录。"""
+import hashlib
+import json
+from pathlib import Path
+
+
+MODES = ("smoke", "full", "rapid")
+KEYS = ("QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "GTK3_MODULES")
+FRAMEWORKS = ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami")
+PREFIX = "TBSESSION "
+GUEST = "themebridge.test=disposable"
+
+
+def schedule(mode):
+    if mode == "smoke":
+        return [("fresh", "smoke")]
+    if mode == "full":
+        phases = ("apply", "active", "restored")
+        return [(account, phase) for account in ("fresh", "existing") for phase in phases]
+    if mode == "rapid":
+        return [("existing", phase) for phase in ("apply", "quick-apply", "active", "quick-restore", "restored")]
+    raise ValueError("未知登录计划")
+
+
+def check(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write(path, item):
+    tmp = path.with_name("." + path.name + ".tmp")
+    tmp.write_text(json.dumps(item, ensure_ascii=False, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def guard(cmdline, home, uid):
+    check(GUEST in cmdline.split() and (uid, str(home)) in (
+        (0, "/root"), (1001, "/home/fresh"), (1002, "/home/existing")),
+        "仅在约定的隔离客体账号下运行")
+
+
+def expected_env(user, active):
+    home = "/home/existing"
+    old = [f"{home}/my qt/plugins:{home}/other", f"{home}/my qt/qml",
+           "Fusion", "Basic", None] if user == "existing" else [None] * 5
+    if not active:
+        return dict(zip(KEYS, old))
+    bundle = "/opt/tb/build/bundle"
+    paths = (f"{bundle}/qt/qt6:{bundle}/qt/qt5", f"{bundle}/qt/qml")
+    paths = [p + (":" + extra if extra else "") for p, extra in zip(paths, old)]
+    return dict(zip(KEYS, [*paths, "ThemeBridgeQt", "ThemeBridgeQt", f"{bundle}/gtk3/libthemebridge-gtk3.so"]))
+
+
+def validate_sessions(mode, records):
+    order = schedule(mode)
+    check([(item["account"], item["phase"]) for item in records] == order, "登录顺序或数量不符")
+    check(len({item["session"]["Id"] for item in records}) == len(order), "重复使用了旧会话")
+    check(len({item["shell"] for item in records}) == len(order), "GNOME Shell 未重新启动")
+    previous, original, warnings, owners = None, {}, [], set()
+    for item in records:
+        user, phase, session = item["account"], item["phase"], item["session"]
+        check(all(session[key] == value for key, value in (
+            ("Type", "wayland"), ("Service", "gdm-autologin"), ("State", "active"), ("Class", "user"))),
+            "缺少实际 GDM Wayland 会话")
+        check(session["User"] == {"fresh": "1001", "existing": "1002"}[user]
+              and session["Id"].isdigit(), "用户或会话标识不符")
+        check(item["desktop"] == "GNOME" and item["shell"] > 1 and item["manager"], "缺少桌面或用户管理器身份")
+        quick = phase.startswith("quick-")
+        if previous:
+            check((previous["manager"] == item["manager"]) == quick, "用户管理器复用与计划不符")
+        if not quick:
+            check(item["manager"] not in owners, "完整登录重复使用了旧用户管理器")
+        owners.add(item["manager"])
+        previous = item
+        original.setdefault(user, item["original"])
+        check(item["original"] == original[user], "第三方登录配置已改变")
+        check((user == "existing") == bool(item["original"]), "原始配置与账号不符")
+        active = phase in ("active", "quick-apply")
+        expected = expected_env(user, active)
+        for channel in ("launcher", "userManager", "terminal"):
+            env = item[channel]
+            if env != expected:
+                check(quick, f"{phase} 的 {channel} 登录变量不符")
+                warnings.append(dict(account=user, phase=phase, source=channel,
+                                     keys=[k for k in KEYS if env.get(k) != expected[k]]))
+        if quick:
+            status = item["status"]
+            check(status["style"] == ("soft" if active else None), "重登后的配置结论不符")
+            check(item["gtk"] == ("ThemeBridge-soft-pink" if active else "Adwaita")
+                  and item["watching"] is active, "快速重登的 GTK 入口或同步服务异常")
+            for row in status["frameworks"].values():
+                check(all(entry["status"] == "unknown" for name, entry in row["entries"].items()
+                          if name != "terminal"), "命令行诊断越过终端判断了其他入口")
+        if phase == "apply":
+            check(item["confirmed"] == (user == "existing"), "预检未正确区分原有样式覆盖")
+            check(item["entry"] == "ThemeBridge-soft-pink", "首次应用后入口不符")
+        if phase == "active":
+            check(item["watching"] is True, "重新登录后同步服务未运行")
+            check(item["entries"] == ["ThemeBridge-soft-pink", "ThemeBridge-soft-teal",
+                                      "ThemeBridge-soft-teal-dark", "ThemeBridge-teal-dark"],
+                  "改色、暗色或切换后 GTK 入口不符")
+            check([x["style"] for x in item["checks"]] == ["soft", "enhanced"], "缺少切换前后实测")
+            for measurement, entry in zip(item["checks"], (item["entries"][0], item["entries"][-1])):
+                check(measurement["entry"] == entry, "实测样式与实际选中入口不符")
+                actual = measurement["frameworks"]
+                check(set(actual) == set(FRAMEWORKS), "缺少框架")
+                for key in FRAMEWORKS:
+                    value = actual[key]
+                    if key.startswith("gtk") or key == "libadwaita":
+                        check(value["marker"] and value["mapped"], f"{key} 未取得窗口样式标志")
+                        if key != "libadwaita":
+                            check(value["theme"] == measurement["entry"], f"{key} 主题名不符")
+                        if key == "gtk3":
+                            check(value["module"], "GTK 3 未加载事件模块")
+                    else:
+                        check(value["styleId"] == measurement["style"]
+                              and not value["fallbackReason"] and not value["drawingFallbackReason"],
+                              f"{key} 变体不符")
+                        if key in ("quick", "kirigami"):
+                            check(value["loaded"] is True, f"{key} 实控件未加载")
+        if phase in ("active", "smoke", "restored"):
+            app = item["menu"]
+            check(app["exe"] == "kdeconnect-app" and app["pid"] > 1 and app["ticks"] > 0,
+                  "菜单未进入 KDE Connect 实例")
+            check(app["plugins"] == (["kirigami", "quick", "widgets"] if active else []),
+                  "菜单启动实例的插件集合不符")
+        if phase == "restored":
+            check(not item["residue"] and not item["watching"] and item["gtk"] == "Adwaita",
+                  "恢复后仍有受管入口或自动启动")
+            check(item["manual"] == ["teal", "prefer-dark"], "恢复覆盖了用户后续选择")
+    return warnings

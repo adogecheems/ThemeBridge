@@ -1,0 +1,266 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""只在无盘、断网的临时 GNOME 客体中运行，普通入口不注入任何主题变量。"""
+import ast
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess as sp
+import sys
+import time
+
+from protocol import KEYS, check, digest, guard, write
+
+HOME = Path.home()
+ROOT = Path("/opt/tb")
+BUNDLE = ROOT / "build/bundle"
+CLI = ROOT / "bin/themebridge"
+MARKER = HOME / ".local/share/themebridge/.themebridge-integration.json"
+THEMES = HOME / ".local/share/themes"
+GTK3_MODULE = BUNDLE / "gtk3/libthemebridge-gtk3.so"
+PLUGINS = dict(widgets="qt/qt6/styles/libthemebridgeqt6.so",
+               quick="qt/qml/ThemeBridgeQt/Theme/libthemebridgeqttheme.so",
+               kirigami="qt/qt6/kf6/kirigami/platform/ThemeBridgeQt.so")
+
+
+def run(*cmd):
+    return sp.check_output(cmd, timeout=40, text=True).strip()
+
+
+def wait(test, reason, timeout=45):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        found = test()
+        if found:
+            return found
+        time.sleep(.15)
+    raise TimeoutError(reason)
+
+
+def preference(key):
+    return ast.literal_eval(run("gsettings", "get", "org.gnome.desktop.interface", key))
+
+
+def change(key, value):
+    run("gsettings", "set", "org.gnome.desktop.interface", key, value)
+
+
+def chosen(name):
+    def ready():
+        if (preference("gtk-theme") == name and list(THEMES.glob("ThemeBridge-*")) == [THEMES / name]
+                and (THEMES / name).is_symlink() and (THEMES / name / "gtk-4.0/gtk.css").is_file()
+                and json.loads(MARKER.read_text())["themes"] == [name]):
+            return name
+    return wait(ready, "等待 GTK 唯一入口 " + name)
+
+
+def watching():
+    return bool(run("systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager",
+                    "--state=running", "*themebridge*"))
+
+
+def user_environment():
+    entries = dict(line.split("=", 1) for line in run("systemctl", "--user", "show-environment").splitlines()
+                   if "=" in line)
+    result = {}
+    for key in KEYS:
+        value = entries.get(key)
+        if value and value.startswith("$'") and value.endswith("'"):
+            value = ast.literal_eval(value[1:])
+        result[key] = value
+    return result
+
+
+def inherited():
+    return {key: os.getenv(key) for key in KEYS}
+
+
+def terminal(*flags):
+    # Console 启动交互式 Bash，再由该 shell 导出本次实际继承的五项设置。
+    target = HOME / "terminal.json"
+    target.unlink(missing_ok=True)
+    # 最后一个标签关闭后 Console 进程仍可驻留。等实际终端子进程回报，不能等服务退出。
+    cmd = shlex.join(["python3", "/opt/session/guest.py", "terminal", *flags])
+    proc = sp.Popen(["kgx", "--", "bash", "-ic", cmd + ' 2>"$HOME/terminal-error"'])
+    try:
+        def complete():
+            failure = HOME / "terminal-failure"
+            if failure.exists():
+                raise RuntimeError((HOME / "terminal-error").read_text()[-2000:])
+            return target.is_file()
+        wait(complete, "GNOME Console 未启动终端进程", timeout=130 if flags else 65)
+    except TimeoutError as error:
+        details = HOME / "terminal-error"
+        raise RuntimeError(f"Console 返回 {proc.poll()}，{details.read_text() if details.is_file() else error}") from error
+    return json.loads(target.read_text())
+
+
+def request(action):
+    ack = HOME / ("captured-" + action)
+    check(not ack.exists(), "本次桌面动作重复")
+    write(HOME / "input.json", {"action": action})
+    wait(ack.exists, "未收到虚拟显示确认 " + action)
+
+
+def kdeconnect():
+    for path in Path("/proc").iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            if path.stat().st_uid != os.getuid() or (path / "exe").readlink().name != "kdeconnect-app":
+                continue
+            ticks = int((path / "stat").read_text().rpartition(") ")[2].split()[19])
+            mapped = {s[5] for line in (path / "maps").read_text().splitlines()
+                      if len(s := line.split(None, 5)) == 6 and "x" in s[1]}
+            plugins = sorted(key for key, library in PLUGINS.items() if str(BUNDLE / library) in mapped)
+            return dict(exe="kdeconnect-app", pid=int(path.name), ticks=ticks, plugins=plugins)
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+
+
+def menu(active):
+    check(kdeconnect() is None, "菜单操作前已有 KDE Connect 进程")
+    request("menu")
+    opened = wait(kdeconnect, "菜单选择后未出现 KDE Connect")
+    time.sleep(2)
+    actual = kdeconnect()
+    check(actual and (actual["pid"], actual["ticks"]) == (opened["pid"], opened["ticks"]),
+          "KDE Connect 窗口未进入稳定实例")
+    if active:
+        actual = wait(lambda: current if (current := kdeconnect()) and len(current["plugins"]) == 3 else None,
+                      "等待实际实例加载三个插件")
+    request("window")
+    check(kdeconnect() == actual and (actual["pid"], actual["ticks"]) == (opened["pid"], opened["ticks"]),
+          "截图前后发生实例或插件变化")
+    return actual
+
+
+def gtk_window(kind):
+    import gi
+    version = "3" if kind == "gtk3" else "4"
+    gi.require_version("Gtk", version + ".0")
+    from gi.repository import GLib, Gtk
+    if kind == "libadwaita":
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw
+        Adw.init()
+        win = Adw.Window()
+        win.set_content(Gtk.Button(label="主题桥"))
+    else:
+        win = Gtk.Window()
+        if version == "3":
+            win.add(Gtk.Switch())
+            win.show_all()
+        else:
+            win.set_child(Gtk.Button(label="主题桥"))
+    win.present()
+    loop = GLib.MainLoop()
+    GLib.timeout_add(450, lambda: loop.quit())
+    loop.run()
+    context = win.get_style_context()
+    marker, color = context.lookup_color("tb_tab_checked_active" if version == "3" else "tb_profile_loaded")
+    if version == "4" and marker:
+        marker = [round(getattr(color, c) * 255) for c in ("red", "green", "blue")] == [1, 2, 3]
+    result = dict(marker=marker, mapped=win.get_mapped(), pid=os.getpid(),
+                  module=str(GTK3_MODULE) in Path("/proc/self/maps").read_text(),
+                  theme=win.get_settings().props.gtk_theme_name)
+    win.destroy()
+    return result
+
+
+def observe(style, name):
+    gtk = {key: json.loads(run(sys.executable, __file__, key)) for key in ("gtk3", "gtk4", "libadwaita")}
+    qt = {}
+    for key, args in (("qt5", [BUNDLE / "samples/qt5", "--diagnose"]),
+                      ("qt6", [BUNDLE / "samples/qt6", "--diagnose"]),
+                      ("quick", ["qml6", ROOT / "themebridge/samples/Diagnose.qml"]),
+                      ("kirigami", ["qml6", ROOT / "themebridge/samples/DiagnoseKirigami.qml"])):
+        proc = sp.run(args, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=40, text=True,
+                      env=dict(os.environ, QT_FORCE_STDERR_LOGGING="1"))
+        lines = [row[row.index("{"):] for row in proc.stdout.splitlines() if '"styleId"' in row]
+        check(proc.returncode == 0 and len(lines) == 1, f"{key} 没有取得实际样式 {proc.stdout[-450:]}")
+        qt[key] = json.loads(lines[0])
+    return dict(style=style, entry=name, frameworks=gtk | qt)
+
+
+def apply_style(style):
+    plan = json.loads(run(CLI, "apply", "--style", style, "--preflight", "--json"))
+    selected = json.loads(run(CLI, "apply", "--style", style, "--confirm", plan["token"], "--json"))
+    check(selected["status"] == "configured" and selected["style"] == style, "确认后配置不符")
+    return plan["needs_confirmation"]
+
+
+def exercise(phase):
+    check(os.getenv("XDG_SESSION_TYPE") == "wayland" and os.getenv("XDG_CURRENT_DESKTOP") == "GNOME"
+          and Path(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]).is_socket(), "需要 GNOME Wayland")
+    service = ["systemctl", "--user", "show", "org.gnome.Shell@user.service", "--value"]
+    wait(lambda: run(*service, "-p", "ActiveState") == "active", "等待 GNOME Shell")
+    existing = HOME / ".config/environment.d/80-existing.conf"
+    terminal_data = terminal("status") if phase.startswith("quick-") else terminal()
+    result = dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
+                  shell=int(run(*service, "-p", "MainPID")), launcher=inherited(),
+                  userManager=user_environment(), terminal=terminal_data["env"],
+                  original=digest(existing) if existing.is_file() else None)
+    write(HOME / "entry.json", result)
+    if phase == "apply":
+        check(not MARKER.exists() and not watching(), "登录前已有部署")
+        change("accent-color", "pink")
+        change("color-scheme", "default")
+        result["confirmed"] = apply_style("soft")
+        result["entry"] = chosen("ThemeBridge-soft-pink")
+    elif phase == "active":
+        result["watching"] = wait(watching, "自动同步服务未启动")
+        first = chosen("ThemeBridge-soft-pink")
+        result["entries"] = [first]
+        result["checks"] = [terminal("soft", first)["check"]]
+        write(HOME / "entry.json", result)
+        result["menu"] = menu(True)
+        change("accent-color", "teal")
+        result["entries"].append(chosen("ThemeBridge-soft-teal"))
+        change("color-scheme", "prefer-dark")
+        result["entries"].append(chosen("ThemeBridge-soft-teal-dark"))
+        apply_style("enhanced")
+        second = chosen("ThemeBridge-teal-dark")
+        result["entries"].append(second)
+        result["checks"].append(terminal("enhanced", second)["check"])
+        run(CLI, "restore")
+    elif phase == "restored":
+        result["watching"] = watching()
+        result["gtk"] = preference("gtk-theme")
+        result["manual"] = [preference(k) for k in ("accent-color", "color-scheme")]
+        candidates = [MARKER, HOME / ".config/autostart/themebridge-sync.desktop",
+                      *THEMES.glob("ThemeBridge-*"), *(HOME / ".config/environment.d").glob("*-themebridge*.conf")]
+        result["residue"] = [str(p) for p in candidates if p.exists() or p.is_symlink()]
+        result["menu"] = menu(False)
+    elif phase == "smoke":
+        result["menu"] = menu(False)
+    elif phase in ("quick-apply", "quick-restore"):
+        result["gtk"] = preference("gtk-theme")
+        result["watching"] = wait(watching, "快速重登未启动同步服务") if phase == "quick-apply" else watching()
+        result["status"] = terminal_data["status"]
+    else:
+        raise ValueError("不支持的登录阶段")
+    write(HOME / "result.json", result)
+
+
+if __name__ == "__main__":
+    guard(Path("/proc/cmdline").read_text(), HOME, os.getuid())
+    check(os.getuid() in (1001, 1002) and Path(__file__).resolve() == Path("/opt/session/guest.py"),
+          "只允许客体测试用户")
+    mode, *flags = sys.argv[1:]
+    if mode == "terminal":
+        try:
+            check(sys.stdin.isatty(), "缺少实际终端")
+            data = dict(env=inherited())
+            if flags == ["status"]:
+                data["status"] = json.loads(run(CLI, "status", "--terminal", "--after-login", "--json"))
+            elif flags:
+                data["check"] = observe(*flags)
+            write(HOME / "terminal.json", data)
+        except Exception:
+            (HOME / "terminal-failure").touch()
+            raise
+    elif mode in ("gtk3", "gtk4", "libadwaita"):
+        print(json.dumps(gtk_window(mode)))
+    else:
+        exercise(mode)

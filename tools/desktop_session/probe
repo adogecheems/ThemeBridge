@@ -1,0 +1,18 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 由测试客体内两个临时账号各自启动。正常注销前不切换正在运行的会话。
+set -euo pipefail
+grep -qw 'themebridge.test=disposable' /proc/cmdline && [[ $0 == /opt/probe ]] || exit 1
+case "$UID:$HOME" in 1001:/home/fresh|1002:/home/existing) ;; *) exit 1;; esac
+cd "$HOME"
+exec >session.log 2>&1
+trap 'touch failure' ERR
+for ((i=0;i<150;i++)); do
+    if [[ -f /run/tb-session.json ]]; then break; fi
+    sleep .2
+done
+phase=$(python3 -c 'import json;print(json.load(open("/run/tb-session.json"))["phase"])')
+python3 -u /opt/session/guest.py "$phase"
+touch signed-in
+while ! test -f quit;do sleep .2;done
+gdbus call --session --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.Logout 1

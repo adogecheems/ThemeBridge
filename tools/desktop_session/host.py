@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""打包可信的一次性客体，记录虚拟显示、登录结果和脱机复核所需的原始信息。"""
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import subprocess as sp
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+from .display import Display, kde_target, window_sample
+from .protocol import GUEST, PREFIX, check, digest, schedule, validate_sessions, write
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+BUNDLE = ROOT / "build/bundle"
+
+
+def tree_digest(folder):
+    files = hashlib.sha256()
+    for entry in sorted(folder.rglob("*")):
+        if entry.is_file() and "__pycache__" not in entry.parts:
+            files.update(entry.relative_to(folder).as_posix().encode() + b"\0")
+            files.update(digest(entry).encode())
+    return files.hexdigest()
+
+
+def executable(fixture, kernel):
+    program = fixture / "qemu/usr/bin/qemu-system-x86_64"
+    check(program.is_file() and os.access(program, os.X_OK), "镜像中缺少 QEMU 可执行文件")
+    check(kernel.is_file() and os.access("/dev/kvm", os.R_OK | os.W_OK), "需要当前内核及用户可用的 KVM")
+    return program
+
+
+def choose_login(config, mode):
+    first = schedule(mode)[0][0]
+    lines = config.read_text().splitlines()
+    check(lines.count("AutomaticLogin=fresh") == 1 and "AutomaticLoginEnable=True" in lines
+          and sum(row.startswith("AutomaticLogin=") for row in lines) == 1, "测试镜像未使用默认登录账号")
+    lines[lines.index("AutomaticLogin=fresh")] = "AutomaticLogin=" + first
+    config.write_text("\n".join(lines) + "\n")
+
+
+def pack(fixture, dest, mode):
+    sp.run([sys.executable, "tools/build.py", "--check", "--kirigami", "on"], cwd=ROOT, check=True)
+    rev = sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    paths = ["bin", "builtins", "engines", "themebridge", "tokens.json"]
+    sp.run(["git", "diff", "--exit-code", "HEAD", "--", *paths], cwd=ROOT, check=True)
+    source = fixture / "initram"
+    check((source / "init").is_file() and (source / "rootfs/opt/setup").is_file(), "未找到受信任的测试客体")
+    image = dest / "guest.cpio"
+    with TemporaryDirectory(dir=dest, prefix=".pack-") as folder:
+        tree = Path(folder) / "initram"
+        shutil.copytree(source, tree, symlinks=True)
+        opt = tree / "rootfs/opt"
+        check(opt.resolve() == opt and opt.is_dir(), "无效的客体文件夹")
+        login = tree / "rootfs/etc/gdm/custom.conf"
+        check(login.resolve() == login, "登录配置不可指向测试副本之外")
+        choose_login(login, mode)
+        for wrapper in ("probe", "supervisor"):
+            (opt / wrapper).unlink(missing_ok=True)
+            shutil.copyfile(HERE / wrapper, opt / wrapper)
+        task = opt / "session"
+        task.mkdir()
+        for name in ("guest.py", "protocol.py", "supervisor.py"):
+            shutil.copyfile(HERE / name, task / name)
+        (task / "mode").write_text(mode + "\n")
+        project = opt / "tb"
+        check(not project.exists() and not project.is_symlink(), "模板应移除旧的 opt/tb，不能叠加源码或产物")
+        project.mkdir()
+        archive = sp.check_output(["git", "archive", rev, *paths], cwd=ROOT)
+        sp.run(["tar", "xf", "-"], input=archive, cwd=project, check=True)
+        shutil.copytree(BUNDLE, project / "build/bundle", symlinks=True)
+        check(tree_digest(project / "build/bundle") == tree_digest(BUNDLE), "打包后的主题资源发生变化")
+        entries = sp.check_output(["find", ".", "-print0"], cwd=tree)
+        with image.open("xb") as stream:
+            sp.run(["cpio", "--quiet", "--null", "--owner=0:0", "-o", "-H", "newc"],
+                       cwd=tree, input=entries, stdout=stream, check=True)
+    write(dest / "plan.json", dict(mode=mode, order=schedule(mode), commit=rev, bundle=tree_digest(BUNDLE),
+                                    harness=tree_digest(HERE), kernel=os.uname().release, image=digest(image)))
+    return image
+
+
+def command(program, fixture, image, address, kernel):
+    return [program, "-L", fixture / "qemu/usr/share/qemu", "-machine", "q35,accel=kvm", "-cpu", "host",
+            "-smp", "2", "-m", "1664", "-nodefaults", "-no-user-config", "-nic", "none",
+            "-device", "virtio-vga", "-device", "virtio-tablet-pci", "-device", "virtio-rng-pci", "-display", "none",
+            "-monitor", "none", "-serial", "stdio", "-qmp", f"unix:{address},server=on,wait=off",
+            "-no-reboot", "-kernel", kernel, "-initrd", image,
+            "-append", ("console=ttyS0 loglevel=4 systemd.show_status=error systemd.firstboot=no "
+                        "systemd.mask=serial-getty@ttyS0.service panic=-1 " + GUEST),
+            "-virtfs", "local,path=/usr,mount_tag=usr,security_model=none,readonly=on"]
+
+
+def serial(process, dest, display, limit):
+    buffer = b""
+    images = {}
+    deadline = time.monotonic() + limit
+    with (dest / "serial.log").open("xb") as log:
+        while True:
+            check(time.monotonic() < deadline, "超时，未取得完整的注销和登录证据")
+            if not select.select([process.stdout], [], [], 2)[0]:
+                continue
+            chunk = os.read(process.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            log.write(chunk)
+            log.flush()
+            buffer += chunk
+            while b"\n" in buffer:
+                row, buffer = buffer.split(b"\n", 1)
+                if not row.startswith(PREFIX.encode()):
+                    continue
+                event = json.loads(row[len(PREFIX):])
+                kind = event["kind"]
+                print(kind, event.get("index", ""), event.get("phase", ""), event.get("action", ""), flush=True)
+                if kind == "request":
+                    index, action = event["index"], event["action"]
+                    picture = display.act(index, action)
+                    check(picture["name"] not in images, "同一会话重复取样")
+                    images[picture["name"]] = picture["sha256"]
+                    write(dest / "images.json", images)
+                    process.stdin.write(f"TBOK {index} {action}\n".encode())
+                    process.stdin.flush()
+    check(process.wait(timeout=15) == 0, "虚拟机异常退出")
+
+
+def execute(fixture, dest, mode):
+    kernel = Path("/usr/lib/modules") / os.uname().release / "vmlinuz"
+    program = executable(fixture, kernel)
+    image = pack(fixture, dest, mode)
+    env = dict(PATH=os.environ["PATH"], LANG="C.UTF-8", HOME=str(dest),
+               LD_LIBRARY_PATH=str(fixture / "qemu/usr/lib"), QEMU_MODULE_DIR=str(fixture / "qemu/usr/lib/qemu"))
+    with TemporaryDirectory(prefix="tb-session-", dir="/tmp") as directory:
+        address = Path(directory) / "qmp"
+        with sp.Popen(command(program, fixture, image, address, kernel), cwd=dest, env=env, stdin=sp.PIPE,
+                      stdout=sp.PIPE, stderr=sp.STDOUT) as process:
+            try:
+                with closing(Display(address, dest)) as display:
+                    serial(process, dest, display, 260 * len(schedule(mode)) + 120)
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=8)
+                    except sp.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
+def verify(dest):
+    plan = json.loads((dest / "plan.json").read_text())
+    mode = plan["mode"]
+    check([list(pair) for pair in schedule(mode)] == plan["order"], "登录计划与模式不符")
+    check(digest(dest / "guest.cpio") == plan["image"], "启动镜像与计划不符")
+    rows = (dest / "serial.log").read_text(errors="replace").splitlines()
+    # 串口可能直接在 systemd 的启动终端转义序列后收到首条记录。
+    events = []
+    for row in rows:
+        left, tag, payload = row.partition(PREFIX)
+        if tag and (not left or not events and left.endswith("\x1b" + chr(92))):
+            events.append(json.loads(payload))
+    check(bool(events) and events[0]["kind"] == "boot" and events[0]["mode"] == mode
+          and events[0]["kernel"] == plan["kernel"], "缺少本次系统启动记录")
+    for event in events:
+        if event["kind"] == "failure":
+            raise ValueError(f"客体报告失败，{event['reason'][-320:]}，见 serial.log")
+    cursor, records, shots = 1, [], set()
+    for i, (user, phase) in enumerate(schedule(mode)):
+        expect = ["start"]
+        menu = phase in ("smoke", "active", "restored")
+        if menu:
+            expect += ["request", "request"]
+        expect += ["session", "logout"]
+        group = events[cursor:cursor + len(expect)]
+        cursor += len(expect)
+        check([row["kind"] for row in group] == expect and all(row["index"] == i for row in group),
+              f"第 {i + 1} 次登录记录不完整")
+        check((group[0]["account"], group[0]["phase"]) == (user, phase), "账号顺序有误")
+        data, logout = group[-2]["data"], group[-1]
+        records.append(data)
+        check(logout["session"] == data["session"]["Id"]
+              and logout["retained"] == (mode == "rapid" and phase in ("apply", "active")), "注销记录不符")
+        if menu:
+            check([row["action"] for row in group[1:3]] == ["menu", "window"], "菜单动作不完整")
+            shots.update(f"{i:02}-{name}.png" for name in ("menu", "window"))
+    check(events[cursor:] == [{"kind": "done", "count": len(records)}], "各账号未完成注销")
+    images = json.loads((dest / "images.json").read_text())
+    check(set(images) == shots, "菜单或应用原图清单不完整")
+    for name, signature in images.items():
+        check(digest(dest / name) == signature, "原图已变化 " + name)
+        if name.endswith("-menu.png"):
+            kde_target(dest / name)
+        elif name.endswith("-window.png"):
+            check(window_sample(dest / name), "没有可核实的分栏窗口 " + name)
+    pending = validate_sessions(mode, records)
+    result = dict(mode=mode, commit=plan["commit"], records=records, images=images,
+                  status="pending" if pending else "captured", conflicts=pending)
+    write(dest / "results.json", result)
+    return result
