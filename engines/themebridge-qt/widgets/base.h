@@ -15,12 +15,14 @@ class ThemeBridgeBase : public QProxyStyle
     QHash<QWidget *, QMetaObject::Connection> pageUpdates;
     ButtonFocus buttonFocus;
     QPointer<QWidget> mouseFocus;
+    QPointer<QWidget> keyboardView;
     QPointer<QWidget> pressedWidget;
     QPoint pressedPoint;
     void polishSurface(QWidget *widget, bool showing = false);
     void restoreSurface(QWidget *widget);
 protected:
     QPointer<QFocusFrame> focusFrame;
+    bool itemFocusVisible(const QWidget *view) const;
     bool buttonFocusVisible(const QStyleOption *option, const QWidget *widget) const;
     bool externalFocus(const QWidget *w) const { return focusFrame && focusFrame->widget() == w; }
     bool eventFilter(QObject *obj, QEvent *event) override;

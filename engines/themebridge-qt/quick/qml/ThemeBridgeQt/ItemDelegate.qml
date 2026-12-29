@@ -4,22 +4,25 @@ import ThemeBridgeQt.Theme
 
 Basic.ItemDelegate {
     id: root
-    leftInset: surface.navigation ? 6 : ThemeBridge.nativeControls ? 0 : 4
+    leftInset: surface.navigation ? ThemeBridge.navigationInset : ThemeBridge.nativeControls ? 0 : ThemeBridge.smallSpacing
     rightInset: leftInset
-    topInset: surface.navigation || !ThemeBridge.nativeControls ? 1 : 0
+    topInset: surface.navigation ? ThemeBridge.navigationGap / 2 : !ThemeBridge.nativeControls ? 1 : 0
     bottomInset: topInset
-    horizontalPadding: surface.navigation && !icon.name && !icon.source.toString() ? 22 : 14
+    readonly property bool hasGraphic: !!icon.name || !!icon.source.toString()
+    horizontalPadding: surface.navigation ? ThemeBridge.navigationPadding
+                       + (hasGraphic ? ThemeBridge.navigationInset : ThemeBridge.navigationSpacing) : ThemeBridge.actionPadding
     verticalPadding: ThemeBridge.nativeControls && !surface.navigation ? 2 : 7
-    spacing: 8
-    icon.width: 16
-    icon.height: 16
+    spacing: surface.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
+    icon.width: ThemeBridge.iconSize
+    icon.height: ThemeBridge.iconSize
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
     palette.highlightedText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
     background: OptionRow {
         id: surface
         control: root
         selected: root.checked || root.highlighted
-        implicitHeight: navigation ? ThemeBridge.compactHeight + 2
+        implicitHeight: navigation ? ThemeBridge.navigationHeight
+                        : ThemeBridge.nativeControls && root.hasGraphic ? actionHeight
                         : ThemeBridge.controlHeight + (ThemeBridge.nativeControls ? -8 : 2)
     }
 }

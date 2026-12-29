@@ -5,6 +5,10 @@
 #include <Kirigami/Platform/PlatformTheme>
 #include <Kirigami/Platform/Units>
 #include <QGuiApplication>
+#include <QPointer>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QScopedValueRollback>
 
 using namespace Kirigami::Platform;
@@ -30,6 +34,24 @@ public:
         });
         if (auto item = qobject_cast<QQuickItem *>(parent))
             connect(item, &QQuickItem::enabledChanged, this, &ThemeBridgePlatformTheme::sync);
+        // OverlayDrawer 让抽屉、本身的背景和内容容器分别选择 Window 或 View。
+        // 只让侧抽屉沿用导航底色，上下抽屉仍是普通面板。
+        for (auto *owner : {parent, parent->parent()}) {
+            if (owner && owner->inherits("QQuickDrawer")) {
+                drawer = owner;
+                connect(owner, SIGNAL(edgeChanged()), this, SLOT(sync()));
+                break;
+            }
+        }
+        if (const auto *context = QQmlEngine::contextForObject(parent)) {
+            const auto path = context->baseUrl().path();
+            // FormCardPage 在 Window 和一个辅助 View 间混色。二者都用窗底，
+            // 避免浏览页被第二次叠加卡片色。
+            formPage = path.endsWith("/org/kde/kirigamiaddons/formcard/FormCardPage.qml");
+        }
+        const auto *type = parent->metaObject();
+        if (type->indexOfProperty("shadow") >= 0 && type->indexOfProperty("corners") >= 0)
+            QMetaObject::invokeMethod(this, &ThemeBridgePlatformTheme::attach, Qt::QueuedConnection);
         sync();
 #if KIRIGAMIPLATFORM_VERSION >= QT_VERSION_CHECK(6, 19, 0)
         setConstructing(false);
@@ -53,7 +75,43 @@ protected:
 private:
     ThemeBridgeTheme *const source;
     bool updating = false;
+    bool formPage = false;
+    QPointer<QObject> drawer;
 
+    // Addons 表单直接继承 Templates.ItemDelegate，不经过 Quick 的 ItemDelegate 样式。
+    // 只接管模块提供的默认背景，应用自己构造的背景保留原样。
+    void attach()
+    {
+        auto *background = qobject_cast<QQuickItem *>(parent());
+        auto *context = background ? qmlContext(background) : nullptr;
+        if (!context || !context->engine() || QCoreApplication::closingDown())
+            return;
+        const auto path = context->baseUrl().path();
+        if (!path.contains("/org/kde/kirigamiaddons/formcard/"))
+            return;
+        const auto *type = background->metaObject();
+        QString component;
+        if (path.endsWith("Delegate.qml") && type->indexOfProperty("_colorOpacity") >= 0
+            && type->indexOfProperty("_topRadius") >= 0 && type->indexOfProperty("_bottomRadius") >= 0)
+            component = "FormRow";
+        else if (path.endsWith("/FormCard.qml") && type->indexOfProperty("_shadowSize") >= 0
+                 && type->indexOfProperty("rounded") >= 0)
+            component = "FormSurface";
+        else
+            return;
+
+        QQmlComponent style(context->engine(), QUrl("qrc:/themebridge/kirigami/" + component + ".qml"));
+        auto *surface = style.createWithInitialProperties({
+            {"original", QVariant::fromValue(background)},
+            {"theme", QVariant::fromValue(source)}
+        });
+        if (surface)
+            surface->setParent(background);
+        else
+            qWarning().noquote() << style.errorString();
+    }
+
+private Q_SLOTS:
     void sync()
     {
         if (QCoreApplication::closingDown())
@@ -67,7 +125,17 @@ private:
         auto background = c.window;
         auto foreground = palette.windowText().color();
         switch (colorSet()) {
+        case Window:
         case View:
+            if (drawer) {
+                const int edge = drawer->property("edge").toInt();
+                if (edge == Qt::LeftEdge || edge == Qt::RightEdge) {
+                    background = c.sidebar;
+                    break;
+                }
+            }
+            if (colorSet() == Window || formPage)
+                break;
             // Kirigami 的表单卡片使用 View，Qt Quick 的编辑控件仍用自己的底色。
             background = c.card;
             break;
@@ -128,18 +196,18 @@ class ThemeBridgeUnits final : public Units
 public:
     ThemeBridgeUnits(QObject *parent, ThemeBridgeTheme *theme) : Units(parent)
     {
-        // 一侧表单内边距是 smallSpacing + largeSpacing。部分 KF6 版本无法修改
-        // 已初始化的 largeSpacing，因此从小间距补齐行高差，保持三个间距有序。
-        auto sync = [this, theme, small = smallSpacing(), medium = mediumSpacing(), veryShort = veryShortDuration(),
-                     shortTime = shortDuration(), longTime = longDuration(), veryLong = veryLongDuration()] {
+        // 卡片留白由模板控制。柔和按内容行的高度增量平分到两侧。
+        setLargeSpacing(ThemeBridgeVisual::largeSpacing);
+        auto sync = [this, theme] {
             const auto &c = theme->colors();
             setcornerRadius(c.cardRadius);
-            setSmallSpacing(qBound(1, small + (c.controlHeight - c.compactHeight) / 2, largeSpacing()));
-            setMediumSpacing(qMax(medium, smallSpacing()));
-            setVeryShortDuration(c.duration ? veryShort : 0);
-            setShortDuration(c.duration ? shortTime : 0);
-            setLongDuration(c.duration ? longTime : 0);
-            setVeryLongDuration(c.duration ? veryLong : 0);
+            const int padding = ThemeBridgeVisual::smallSpacing + (c.controlHeight - c.compactHeight) / 2;
+            setSmallSpacing(qBound(1, padding, ThemeBridgeVisual::largeSpacing));
+            setMediumSpacing(qMax(ThemeBridgeVisual::mediumSpacing, smallSpacing()));
+            setVeryShortDuration(c.duration / 2);
+            setShortDuration(c.duration);
+            setLongDuration(c.duration * 2);
+            setVeryLongDuration(c.duration * 3);
         };
         connect(theme, &ThemeBridgeTheme::changed, this, sync);
         sync();

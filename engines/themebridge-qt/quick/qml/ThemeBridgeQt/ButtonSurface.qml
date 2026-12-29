@@ -71,7 +71,7 @@ Rectangle {
         return flat ? "transparent" : ThemeBridge.button
     }
     opacity: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
-    border.width: showFocus && !(primary && ThemeBridge.nativeControls) ? 2 : ThemeBridge.highContrast ? 1 : 0
+    border.width: showFocus && !(primary && ThemeBridge.nativeControls) ? ThemeBridge.focusWidth : ThemeBridge.highContrast ? 1 : 0
     // 内圈覆盖按钮当前底色，不能让半透明描边直接透出窗口底色。
     border.color: !showFocus ? ThemeBridge.text
                   : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText
@@ -83,7 +83,7 @@ Rectangle {
         anchors.margins: ThemeBridge.nativeControls ? -3 : 3
         radius: Math.max(0, parent.radius - anchors.margins)
         color: "transparent"
-        border.width: 2
+        border.width: ThemeBridge.focusWidth
         border.color: ThemeBridge.nativeControls ? ThemeBridge.focus : ThemeBridge.accentText
     }
     Behavior on color { ColorAnimation { duration: ThemeBridge.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: ThemeBridge.buttonEasing } }

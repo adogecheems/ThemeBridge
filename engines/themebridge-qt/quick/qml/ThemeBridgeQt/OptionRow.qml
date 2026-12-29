@@ -7,10 +7,14 @@ Rectangle {
     required property T.ItemDelegate control
     property bool selected: control.highlighted
 
+    readonly property Layers _themeBridgeLayers: Layers {}
     readonly property bool navigation: ThemeBridge.nativeControls
                                        && (control.palette.window === ThemeBridge.sidebar
-                                           || control.palette.window === ThemeBridge.secondarySidebar)
-    implicitHeight: navigation ? ThemeBridge.compactHeight + 2 : ThemeBridge.controlHeight + 8
+                                           || control.palette.window === ThemeBridge.secondarySidebar
+                                           || _themeBridgeLayers.sidebarBackground(control))
+    readonly property int actionHeight: ThemeBridge.actionHeight + Math.max(0, ThemeBridge.controlHeight - ThemeBridge.compactHeight)
+    implicitHeight: navigation ? ThemeBridge.navigationHeight
+                    : ThemeBridge.nativeControls ? actionHeight : ThemeBridge.controlHeight + 8
     implicitWidth: 100
     readonly property bool boxed: ThemeBridge.nativeControls && !navigation && !control.leftInset && !control.rightInset
     radius: navigation ? ThemeBridge.compactRadius : boxed ? ThemeBridge.cardRadius - (ThemeBridge.highContrast ? 1 : 0) : ThemeBridge.radius
@@ -20,6 +24,6 @@ Rectangle {
     bottomRightRadius: bottomLeftRadius
     color: (navigation ? ThemeBridge.navigation : ThemeBridge.rows)
            .fill(selected, control.enabled && control.hovered, control.enabled && control.down)
-    border.width: control.visualFocus ? 2 : 0
+    border.width: control.visualFocus ? ThemeBridge.focusWidth : 0
     border.color: selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : Qt.tint(color, ThemeBridge.focus)
 }
