@@ -18,7 +18,7 @@ Rectangle {
     implicitHeight: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
     radius: compact ? ThemeBridge.compactRadius : ThemeBridge.radius
     color: !ThemeBridge.nativeControls && !focused && hovered && enabled ? ThemeBridge.buttonHover : fill
-    border.width: focused ? 2 : highContrast ? 1 : 0
+    border.width: focused ? ThemeBridge.focusWidth : highContrast ? 1 : 0
     border.color: focused ? ThemeBridge.fieldFocus : ThemeBridge.text
     opacity: enabled ? 1 : 0.55
 }

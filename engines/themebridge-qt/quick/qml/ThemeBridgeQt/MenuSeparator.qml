@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic as Basic
 import ThemeBridgeQt.Theme
 
 Basic.MenuSeparator {
-    horizontalPadding: 8
-    verticalPadding: 4
+    horizontalPadding: ThemeBridge.largeSpacing
+    verticalPadding: ThemeBridge.smallSpacing
     palette.mid: ThemeBridge.highContrast ? ThemeBridge.text : ThemeBridge.border
 }

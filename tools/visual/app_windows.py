@@ -1,0 +1,400 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在隔离会话中用真实键鼠事件操作应用，不调用预览或替换其控件。"""
+from contextlib import contextmanager, nullcontext
+import ctypes as c
+from hashlib import sha1
+import json
+from itertools import groupby
+import os
+from pathlib import Path
+import shlex
+import struct
+import subprocess
+import sys
+import time
+import traceback
+import wave
+
+from themebridge import core, qt_login
+from themebridge.engines import GTK3_MODULE, REGISTRY
+from .applications import GENERATOR, HOME
+from .app_checks import transfer_category, transfer_tabs
+from .cases import Case
+from .check import deployment, settings, FONT
+from .files import key, sample_folder, take
+from .reading import verify_qt_plugins
+from .x11 import Window, connect
+
+
+def xsettings(connection, theme, scale):
+    # Xvfb 没有 GNOME 设置守护进程。像桌面一样发布已部署的主题名，避免 GTK_THEME 强制加载。
+    x, display, _ = connection
+    x.XDefaultRootWindow.restype = c.c_ulong
+    root = x.XDefaultRootWindow(display)
+    owner = x.XCreateSimpleWindow(display, root, -4, -4, 1, 1, 0, 0, 0)
+    selection = x.XInternAtom(display, b"_XSETTINGS_S0", False)
+    if x.XGetSelectionOwner(display, selection):
+        raise RuntimeError("显示中已有 XSettings 管理器")
+    x.XSetSelectionOwner(display, selection, owner, 0)
+    atom = x.XInternAtom(display, b"_XSETTINGS_SETTINGS", False)
+    values = {"Net/ThemeName": theme, "Gtk/FontName": FONT, "Gtk/EnableAnimations": 0,
+              "Gtk/CursorBlink": 0, "Gdk/WindowScalingFactor": scale, "Gdk/UnscaledDPI": 96 * 1024}
+
+    def padded(value):
+        return value + bytes(-len(value) % 4)
+
+    raw = struct.pack("<B3xII", 0, 1, len(values))
+    for name, value in values.items():
+        raw += struct.pack("<BxH", isinstance(value, str), len(name)) + padded(name.encode()) + struct.pack("<I", 1)
+        if isinstance(value, str):
+            raw += struct.pack("<I", len(value.encode())) + padded(value.encode())
+        else:
+            raw += struct.pack("<i", value)
+    x.XChangeProperty(display, owner, atom, atom, 8, 0, raw, len(raw))
+    x.XSync(display, False)
+    if x.XGetSelectionOwner(display, selection) != owner:
+        raise RuntimeError("无法发布本次 GTK 设置")
+
+
+def login():
+    output = subprocess.check_output([GENERATOR], text=True, timeout=10)
+    for line in output.splitlines():
+        if line.startswith(("QT_", "QML_", "GTK3_MODULES=")):
+            name, value = shlex.split(line)[0].split("=", 1)
+            os.environ[name] = value
+    if qt_login.session_check(core.BUNDLE, os.environ).has_problem:
+        raise RuntimeError("隔离登录环境未继承样式或插件路径")
+    if not os.environ.get("QT_STYLE_OVERRIDE") or not os.environ.get("QT_QUICK_CONTROLS_STYLE"):
+        raise RuntimeError("未指定登录样式")
+
+
+class Application(Window):
+    def windows(self):
+        children, count = c.POINTER(c.c_ulong)(), c.c_uint()
+        root, parent = c.c_ulong(), c.c_ulong()
+        self.x.XQueryTree(self.display, self.root, c.byref(root), c.byref(parent),
+                          c.byref(children), c.byref(count))
+        try:
+            for xid in children[:count.value]:
+                a = self.attributes(xid)
+                if (a.map_state == 2 and min(a.width, a.height) > 100 * self.scale
+                        and self.property(xid, b"_NET_WM_PID") == [self.process.pid]):
+                    yield xid
+        finally:
+            if children:
+                self.x.XFree(children)
+
+    def show(self, width, height, *, dialog=False):
+        if dialog:
+            self.xid = self.wait(lambda: next((w for w in self.windows() if w != self.xid), None))
+        self.size = (width, height)
+        self.x.XMoveResizeWindow(self.display, self.xid, 0, 0, width * self.scale, height * self.scale)
+        self.x.XRaiseWindow(self.display, self.xid)
+        self.x.XSetInputFocus(self.display, self.xid, 1, 0)
+        self.move(2, 2)
+        time.sleep(.25)
+
+    def shot(self, name, *, ready=None):
+        # 加载文件列表或恢复窗口状态后，应用可能延迟回写初始尺寸。
+        for _ in range(3):
+            attrs = self.attributes(self.xid)
+            if (attrs.width, attrs.height) == tuple(v * self.scale for v in self.size):
+                break
+            self.show(*self.size)
+        return self.capture(self.dest / f"{name}.png", self.size, ready=ready)
+
+    def hold(self, x, y, release):
+        self.move(x, y)
+        self.shot("hover")
+        self.button(True)
+        try:
+            self.shot("pressed")
+            self.move(*release)
+        finally:
+            self.button(False)
+        self.move(2, 2)
+
+
+@contextmanager
+def launch(connection, dest, scale, command, *plugins):
+    dest.mkdir()
+    with (dest / "application.log").open("w") as log:
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        win = Application(connection, process, scale)
+        win.dest = dest
+        time.sleep(.5)
+        mappings = Path(f"/proc/{process.pid}/maps").read_text()
+        required = []
+        for plugin in plugins:
+            if plugin == "widgets":
+                # 发行版可用 Qt 5 或 Qt 6 构建 VLC。按实际控件库要求对应样式。
+                plugin, = [f"qt{version}" for version in (5, 6) if f"/libQt{version}Widgets.so" in mappings]
+            if plugin == "libadwaita":
+                if "/libadwaita-1.so" not in mappings:
+                    raise RuntimeError("未加载 libadwaita")
+                required.append("libadwaita-1.so")
+            elif plugin == "gtk3":
+                path = str(core.BUNDLE / GTK3_MODULE)
+                if not any(row.endswith(" " + path) and "x" in row.split()[1] for row in mappings.splitlines()):
+                    raise RuntimeError("GTK 3 事件模块未加载")
+                required.append(GTK3_MODULE)
+            else:
+                target = REGISTRY[plugin]
+                verify_qt_plugins(target, mappings)
+                required.extend(path for path in target.files if path.endswith(".so"))
+        (dest / "plugins.json").write_text(json.dumps(required, indent=2))
+        yield win
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=7)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+
+
+def tasks(home):
+    # 九条互不相同的本地私有任务，无 Tracker，启动时停止，另由网络命名空间隔离。
+    result = []
+    for n, label in enumerate(("城市地图", "步道设计", "植被调查", "规划说明", "地形剖面", "气象记录",
+                               "建筑档案", "航拍底图", "年度报告"), 1):
+        name = f"{n:02} {label}.pdf".encode()
+        piece = sha1(bytes([n]) * 32768).digest()
+        file = home / f"{n}.torrent"
+        file.write_bytes(b"d4:infod6:lengthi32768e4:name%d:%s12:piece lengthi32768e6:pieces20:" %
+                         (len(name), name) + piece + b"7:privatei1eee")
+        result.append(file)
+    return result
+
+
+def qbittorrent(conn, dest, scale):
+    home = Path.home()
+    cmd = ["qbittorrent", "--no-splash", "--confirm-legal-notice", "--skip-dialog=true", "--add-stopped=true",
+           "--category=资料", f"--save-path={home / '演示'}", *tasks(home)]
+    with launch(conn, dest, scale, cmd, "qt6") as win:
+        win.show(1240, 840)
+        win.click(262, 111)
+        initial = win.shot("list")
+        win.click(278, 162)
+        key(win, "Shift_L", "Down")
+        win.move(470, 216)
+        win.shot("rows")
+        win.click(278, 162)
+        def select_tab(x):
+            if scale == 2:
+                win.show(1240, 512)
+            win.click(x, win.size[1] - 48)
+            if scale == 2:
+                win.show(1240, 840)
+        select_tab(632)
+        win.shot("content", ready=lambda at: transfer_tabs(at) == (False, True))
+        select_tab(240)
+        win.shot("details", ready=lambda at: transfer_tabs(at) == (True, False))
+        # 分类的“全部”是第二组首项，位置随行高变化。键盘导航允许末项滚入视口。
+        win.click(85, categories(initial, scale))
+        key(win, "End")
+        win.shot("category", ready=lambda at: transfer_category(at) == (False, True))
+        win.show(825, 590)
+        win.shot("narrow")
+        win.show(1240, 840)
+        key(win, "Alt_L", "o")
+        win.show(890, 685, dialog=True)
+        key(win, "Down")
+        win.shot("download")
+        key(win, "Up")
+        win.shot("keyboard")
+        win.click(52, 134)
+        win.click(52, 50)
+        win.shot("pointer")
+        # GTK 使用最近一次按键计时，短暂保留焦点线。单独检查切回鼠标后的稳定状态。
+        time.sleep(3.1)
+        win.shot("settled")
+        win.tab()
+        win.shot("tab")
+
+
+def categories(image, scale):
+    pixels = image.get_data().cast("I")
+    width = image.get_stride() // 4
+    # 状态、分类、标签三个分组初始均选中首行。
+    stripe = [pixels[(y * width + 138) * scale] for y in range(810)]
+    spans, y = {}, 0
+    for color, lines in groupby(stripe):
+        length = sum(1 for _ in lines)
+        if 23 <= length <= 50 and y > 100:
+            spans.setdefault(color, []).append(y + length // 2)
+        y += length
+    for points in spans.values():
+        if len(points) >= 2 and points[0] < 175 and points[1] > 500:
+            return points[1]
+    raise ValueError("未找到分类列表的当前选区")
+
+
+def xournal(conn, dest, scale):
+    with launch(conn, dest, scale, ["xournalpp", "--disable-audio"], "gtk3") as win:
+        parent = win.xid
+        win.show(1240, 840)
+        win.shot("workspace")
+        win.show(830, 655)
+        win.shot("narrow")
+        win.show(1240, 840)
+        choose_file(win)
+        key(win, "Escape")
+        win.xid = parent
+        key(win, "Control_L", "q")
+        # 正常退出时再发 SIGTERM 会触发紧急保存，甚至让两个退出流程相互等待。
+        code = win.process.wait(timeout=10)
+        if code:
+            raise RuntimeError(f"Xournal++ 正常退出失败，退出码 {code}")
+
+
+def loupe(conn, dest, scale):
+    with launch(conn, dest, scale, ["loupe"], "libadwaita") as win:
+        win.show(900, 660)
+        choose_file(win)
+
+
+def chooser_sidebar(at):
+    # 文件选择器先映射空窗口，再创建左侧目录。等待主目录图标和文字均出现。
+    def ink(left, right):
+        return sum(at(x, y) != at(110, y) for x in range(left, right, 2) for y in range(54, 71, 2))
+    return ink(15, 39) >= 4 and ink(42, 98) >= 4
+
+
+def chooser_loaded(at):
+    # GTK 的目录枚举异步完成。至少三行出现图标或文件名后才发送选择操作。
+    # 按本行空白处取背景，不依靠选区、图标配色或某个固定的行高。
+    def has_ink(y):
+        background = at(400, y)
+        return sum(at(x, y) != background for x in range(152, 245, 3)) >= 3
+
+    bands = groupby(has_ink(y) for y in range(85, 288))
+    return sum(1 for visible, rows in bands if visible and sum(1 for _ in rows) >= 4) >= 3
+
+
+def choose_file(win):
+    key(win, "Control_L", "o")
+    win.show(940, 620, dialog=True)
+    win.shot("opening", ready=chooser_sidebar)
+    win.click(52, 62)
+    win.show(940, 620)
+    win.shot("chooser", ready=chooser_loaded)
+    win.click(288, 98)
+    key(win, "Down")
+    win.move(352, 169)
+    win.shot("selected", ready=chooser_loaded)
+
+
+def curve(conn, dest, scale):
+    with launch(conn, dest, scale, ["qmleasing-qt5"], "qt5") as win:
+        # 编辑器同时有两个顶层窗口，按面积定位承载表单的主窗。
+        def area(xid):
+            attrs = win.attributes(xid)
+            return attrs.width * attrs.height
+        win.xid = max(win.windows(), key=area)
+        win.show(1500, 800)
+        win.shot("editor")
+        win.click(1210, 50)
+        key(win, "Control_L", "a")
+        win.shot("duration")
+        key(win, "Tab")
+        win.shot("tab")
+
+
+def kdeconnect(conn, dest, scale):
+    with launch(conn, dest, scale, ["kdeconnect-app"], "qt6", "kirigami") as win:
+        parent = win.xid
+        win.show(945, 685)
+        win.shot("devices")
+        win.hold(600, 284, (600, 594))
+        win.tab()
+        win.shot("tab")
+        win.show(945, 496)
+        win.move(264, 472)
+        time.sleep(.25)
+        win.click(264, 472)
+        win.show(900, 540, dialog=True)
+        win.shot("settings", ready=lambda at: at(130, 100) == at(805, 100) != at(450, 100))
+        win.show(495, 664)
+        win.shot("narrow")
+        win.x.XUnmapWindow(win.display, win.xid)
+        win.xid = parent
+        win.show(430, 664)
+        win.shot("device-narrow")
+
+
+def vlc(conn, dest, scale):
+    files = []
+    for n in range(1, 13):
+        path = Path.home() / f"{n:02} 环境声.wav"
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams((1, 1, 8000, 0, "NONE", ""))
+            wav.writeframes(bytes([128]) * (8000 * n))
+        files.append(path)
+    cmd = ["vlc", "-I", "qt", "--no-qt-privacy-ask", "--no-qt-system-tray", "--no-metadata-network-access",
+           "--no-qt-recentplay", "--no-video", "--no-audio", "--aout=dummy", "--playlist-enqueue",
+           "--no-playlist-autostart", *files]
+    with launch(conn, dest, scale, cmd, "widgets") as win:
+        win.show(1140, 740)
+        key(win, "Control_L", "l")
+        time.sleep(.45)
+        win.show(960, 630)
+        win.shot("list")
+        win.click(305, 155)
+        key(win, "Shift_L", "Down")
+        key(win, "Shift_L", "Down")
+        win.move(360, 270)
+        win.shot("rows")
+        win.show(600, 390)
+        win.shot("narrow")
+
+
+def nautilus(conn, dest, scale):
+    dest.mkdir()
+    folder = sample_folder(Path.home())
+    subprocess.run(["gsettings", "set", "org.gnome.nautilus.preferences", "default-folder-viewer", "list-view"],
+                   check=True)
+    return take(conn, folder, scale, dest)
+
+
+def main():
+    dest, style, accent, scheme, factor, high, *apps = sys.argv[1:]
+    home, dest = Path.home(), Path(dest)
+    if (home != HOME or not dest.is_relative_to(core.ROOT / "build")
+            or os.environ.get("GSETTINGS_BACKEND") != "keyfile" or not (home / "session.conf").is_file()
+            or Path(os.environ["XDG_CONFIG_HOME"]) != home / "config" or Path(os.environ["XDG_DATA_HOME"]) != home / "data"):
+        raise RuntimeError("请通过 tools/check-visual.sh --apps 启动隔离环境")
+    conn = connect()
+    scale, dark, contrast = int(factor), scheme == "dark", bool(int(high))
+    os.environ.update(DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"], GDK_SCALE=factor,
+                      QT_SCALE_FACTOR=factor)
+    native = style == "native"
+    settings(home, accent, dark, "Default", contrast)
+    context = nullcontext() if native else deployment(home, Case(style, style, contrast), accent, dark)
+    commands = {"qbittorrent": qbittorrent, "xournalpp": xournal, "loupe": loupe, "vlc": vlc,
+                "qmleasing-qt5": curve, "kdeconnect-app": kdeconnect}
+    data = {"errors": []}
+    with context as folder:
+        if not native:
+            login()
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-blink", "false"], check=True)
+        theme = ("HighContrastInverse" if dark else "HighContrast") if contrast else (
+            "Adwaita" if native else folder.name)
+        xsettings(conn, theme, scale)
+        for app in ["nautilus", *([] if native else apps)]:
+            try:
+                if app == "nautilus":
+                    data[app] = nautilus(conn, dest / app, scale)
+                else:
+                    commands[app](conn, dest / app, scale)
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                traceback.print_exc()
+                data["errors"].append(f"{app} {exc}")
+    (dest / "measurements.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
