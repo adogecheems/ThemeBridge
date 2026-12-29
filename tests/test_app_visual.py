@@ -149,3 +149,68 @@ class ApplicationTests(unittest.TestCase):
         self.assertFalse(transfer_actions(content, hovering, category)["details"])
         self.assertFalse(transfer_actions(content, details, details)["category"])
         self.assertFalse(transfer_actions(content, details, Frame(212, 760))["category"])
+
+
+class TransferHoverTests(unittest.TestCase):
+    def collect_rows(self, scale, fourth, rows, *, displaced=False, diagnostic_error=False):
+        with tempfile.TemporaryDirectory() as folder:
+            win = Mock(scale=scale, xid=71, dest=Path(folder))
+            image = Mock()
+            image.get_stride.return_value = 1240 * scale * 4
+            data = bytearray(260 * scale * image.get_stride())
+            ys = (170, 199, 225, 251)
+            for y, color in zip(ys, (8, 1, 8, 1)):
+                data[(y * image.get_stride() + 623 * 4) * scale] = color
+            image.get_data.return_value = data
+            self.events = []
+
+            def pointer(_win):
+                x, y = win.move.call_args.args
+                return [win.xid, x * scale + int(displaced), y * scale]
+
+            def shot(name, *, ready=None):
+                self.events.append(name)
+                if ready is None:
+                    if diagnostic_error:
+                        raise RuntimeError("诊断帧丢失")
+                    return
+                for colors in fourth if name == "fourth" else rows:
+                    def at(x, y):
+                        self.assertEqual(x, 623)
+                        return bytes([colors[ys.index(y)], 0, 0])
+                    if ready(at):
+                        return
+                raise RuntimeError(name + " 超时")
+
+            win.shot.side_effect = shot
+            with patch.object(app_windows, "transfer_pointer", pointer):
+                try:
+                    app_windows.transfer_rows(win, image)
+                finally:
+                    self.trace = json.loads((win.dest / "hover.json").read_text())
+
+    def test_wait_for_actual_fourth_and_third_hover_without_theme_color(self):
+        for scale, hover in ((1, 8), (2, 173)):
+            with self.subTest(scale=scale, hover=hover):
+                self.collect_rows(scale, [(8, 1, 8, 1), (14, 14, 8, 1), (14, 14, 8, hover)],
+                                  [(14, 14, 8, hover), (14, 14, hover, 1)])
+                self.assertEqual(self.events, ["fourth", "rows"])
+                self.assertEqual(self.trace["fourth"]["frames"], 3)
+                self.assertEqual(self.trace["rows"]["frames"], 2)
+                self.assertEqual(self.trace["rows"]["actual"], [71, 470 * scale, 216 * scale])
+                self.assertTrue(self.trace["rows"]["complete"])
+
+    def test_missing_hover_wrong_row_or_lost_selection_is_not_ready(self):
+        for colors in [(14, 14, 8, 1), (14, 14, 5, 5), (14, 1, 5, 1), (14, 14, 14, 1)]:
+            with self.subTest(colors=colors), self.assertRaisesRegex(RuntimeError, "rows 超时"):
+                self.collect_rows(1, [(14, 14, 8, 5)], [colors])
+            self.assertEqual(self.events, ["fourth", "rows", "rows-failed"])
+            self.assertFalse(self.trace["rows"]["complete"])
+
+    def test_fourth_requires_change_and_pointer_even_if_colors_match(self):
+        for displaced, color in ((True, 5), (False, 1), (False, 14)):
+            with self.subTest(color=color), self.assertRaisesRegex(RuntimeError, "fourth 超时"):
+                self.collect_rows(2, [(14, 14, 8, color)], [], displaced=displaced, diagnostic_error=True)
+            self.assertEqual(self.events, ["fourth", "fourth-failed"])
+            self.assertIn("诊断帧丢失", self.trace["fourth"]["diagnosticError"])
+            self.assertNotIn("rows", self.trace)
