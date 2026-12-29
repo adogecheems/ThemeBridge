@@ -354,13 +354,35 @@ def choose_file(win):
     win.shot("selected", ready=chooser_loaded)
 
 
+def editor_window(win):
+    # Qt 5 切换启动窗口时会短暂没有已映射顶层。排除先出现的小工具窗和仍在重排的窗口。
+    previous = None
+    trace = []
+
+    def main_editor():
+        nonlocal previous
+        candidates = []
+        for xid in win.windows():
+            attrs = win.attributes(xid)
+            if attrs.map_state == 2:
+                candidates.append((xid, attrs.width, attrs.height))
+        current = max(candidates, default=None, key=lambda row: row[1]*row[2])
+        if not trace or trace[-1] != candidates:
+            trace.append(candidates)
+        stable = previous == current
+        previous = current
+        if stable and current and current[1] >= 500 * win.scale and current[2] >= 250 * win.scale:
+            return current[0]
+
+    try:
+        return win.wait(main_editor)
+    finally:
+        (win.dest / "windows.json").write_text(json.dumps(trace, indent=2))
+
+
 def curve(conn, dest, scale):
     with launch(conn, dest, scale, ["qmleasing-qt5"], "qt5") as win:
-        # 编辑器同时有两个顶层窗口，按面积定位承载表单的主窗。
-        def area(xid):
-            attrs = win.attributes(xid)
-            return attrs.width * attrs.height
-        win.xid = max(win.windows(), key=area)
+        win.xid = editor_window(win)
         win.show(1500, 800)
         win.shot("editor")
         win.click(1210, 50)
