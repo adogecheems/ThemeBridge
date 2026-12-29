@@ -178,3 +178,59 @@ class AdditionalImages(unittest.TestCase):
             with self.assertRaises(ValueError):
                 capture_main(Mock(), self.location, row, (560, 440))
         self.assertTrue(self.image.exists())
+
+
+class AdditionalConfiguration(unittest.TestCase):
+    def setUp(self):
+        from tools.takeover.contract import HOME
+        self.prior = {"QT_PLUGIN_PATH": f"{HOME}/other tools:{HOME}/plugins", "QML_IMPORT_PATH": f"{HOME}/modules",
+                      "QT_STYLE_OVERRIDE": "Fusion", "QT_QUICK_CONTROLS_STYLE": "Basic"}
+        self.original = "config/environment.d/80-existing.conf"
+        files = {self.original: "1" * 64, "config/gtk-4.0/gtk.css": "2" * 64}
+        before = dict(gtk="'Adwaita'", entries=[], files=files, generated=self.prior)
+        self.report = dict(request=dict(profile="existing", root="/repo"), completed=True, restore="已恢复",
+                           before=before, after=deepcopy(before), steps=[])
+        for style, name in (("soft", "ThemeBridge-soft-pink"), ("enhanced", "ThemeBridge-pink")):
+            first = style == "soft"
+            issues = [dict(source="existing", action="confirm", framework="qt5", keys=["QT_STYLE_OVERRIDE"]),
+                      dict(source="existing", action="confirm", framework="quick",
+                           keys=["QT_QUICK_CONTROLS_STYLE"])] if first else []
+            review = dict(style=style, operation="apply", target=name, login_changed=first, issues=issues,
+                          needs_confirmation=first, activation="unavailable")
+            output = dict(review, status="configured", next_step="请完整注销",
+                          configured_frameworks=["gtk3", "gtk4", "qt5", "qt6", "quick", "libadwaita", "kirigami"])
+            env = dict(GTK3_MODULES="/repo/build/bundle/gtk3/libthemebridge-gtk3.so",
+                       QT_PLUGIN_PATH="/repo/build/bundle/qt/qt6:/repo/build/bundle/qt/qt5:" + self.prior["QT_PLUGIN_PATH"],
+                       QML_IMPORT_PATH="/repo/build/bundle/qt/qml:" + self.prior["QML_IMPORT_PATH"],
+                       QT_STYLE_OVERRIDE="ThemeBridgeQt", QT_QUICK_CONTROLS_STYLE="ThemeBridgeQt")
+            managed = {"config/autostart/themebridge-sync.desktop": "3" * 64,
+                       "data/themebridge/.themebridge-integration.json": "4" * 64}
+            config = dict(gtk=repr(name), entries=[name], generated=env, files=files | managed)
+            self.report["steps"].append(dict(style=style, config=config, review=review, output=output))
+
+    def test_original_paths_and_config_survive_every_phase(self):
+        from tools.takeover.additional.review import check_config
+        self.assertEqual(check_config(self.report)["restored"], self.prior)
+        for index in (0, 1):
+            for key in ("QT_PLUGIN_PATH", "QML_IMPORT_PATH", "file"):
+                sample = deepcopy(self.report)
+                config = sample["steps"][index]["config"]
+                if key == "file":
+                    config["files"][self.original] = "f" * 64
+                else:
+                    config["generated"][key] = config["generated"][key].removesuffix(":" + self.prior[key])
+                with self.subTest(index=index, key=key), self.assertRaises(ValueError):
+                    check_config(sample)
+
+    def test_early_records_do_not_satisfy_joint_acceptance(self):
+        from tools.takeover.additional.review import check_config
+        check_config(self.report, require_activation=True)
+        changed = deepcopy(self.report)
+        changed["steps"][0]["output"]["activation"] = "refresh"
+        with self.assertRaises(ValueError):
+            check_config(changed)
+        for kind in ("review", "output"):
+            self.report["steps"][0][kind].pop("activation")
+        check_config(self.report)
+        with self.assertRaises(ValueError):
+            check_config(self.report, require_activation=True)
