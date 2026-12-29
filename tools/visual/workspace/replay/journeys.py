@@ -54,7 +54,7 @@ def scenario(name, layout, framework):
         add("search", "search", "type", text="sync", values=dict(filter="sync"), sample=["row.t01"])
         add("details", "row.t01", "activate", sample=["back", "details"], absent=["list"])
         add("history", "history", values=dict(detail="history"))
-        add("return", "back", sample=["row.t01", "list"], absent=["back"],
+        add("return", "back", sample=["row.t01", "list"], absent=["back"], observe="list-position",
             values=dict(narrow=True, selected=["t01"], filter="sync", scroll={"same": "search"}))
         resize("wide", sample=["sidebar", "details", "list"], absent=["drawerButton"],
                values=dict(narrow=False, selected=["t01"], filter="sync", detail="history"))
@@ -184,6 +184,15 @@ def visible_rows(state):
 def observed(condition, state, history, vector=None):
     """比较动作前后相同业务对象，不能仅凭坐标变化、已发事件或颜色相似判断成功。"""
     values = state["values"]
+    if condition == "list-position":
+        # 纵向滚动值相同也可能看不到名称列。核对同一条记录在列表内的横纵位置。
+        def position(snapshot):
+            objects = snapshot["objects"]
+            row, view = objects["row.t01"]["rect"], objects["list"]["rect"]
+            return row[0] - view[0], row[1] - view[1]
+
+        return all(math.isclose(a, b, abs_tol=1e-6)
+                   for a, b in zip(position(history["search"]), position(state)))
     if condition == "narrower":
         start = history["select"]["objects"]["sortName"]["rect"][2]
         end = state["objects"]["sortName"]["rect"][2]

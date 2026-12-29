@@ -42,6 +42,21 @@ class JourneyTests(TestCase):
         self.assertIn("splitter", [step.get("target") for step in classic])
         self.assertIn("overflow", [step.get("target") for step in classic])
 
+    def test_detail_return_preserves_both_scroll_axes(self):
+        steps = journeys.scenario("panels", "modern", "qt5")["steps"]
+        back = next(s for s in steps if s["id"] == "return")
+        self.assertEqual(back["observe"], "list-position")
+        before = dict(values={"scroll": 0}, objects={"row.t01": dict(rect=[19, 152, 382, 31]),
+                                                    "list": dict(rect=[12, 110, 516, 598])})
+        state = deepcopy(before)
+        history = {"search": before}
+        self.assertTrue(journeys.observed(back["observe"], state, history))
+        for axis in (0, 1):
+            state["objects"]["row.t01"]["rect"][axis] -= 1
+            self.assertFalse(journeys.observed(back["observe"], state, history))
+            state["objects"]["list"]["rect"][axis] -= 1
+            self.assertTrue(journeys.observed(back["observe"], state, history))
+
     def test_drag_requires_full_on_target_path(self):
         step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
         before = dict(seq=10, window=dict(scale=2, width=600, height=400),
