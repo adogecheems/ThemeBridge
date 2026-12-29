@@ -11,7 +11,8 @@ from gi.repository import GLib
 
 from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import INSTALLED, REGISTRY, ThemeCheck
-from .integration import MARKER, read, read_state, source_bundle
+from .integration import MARKER, deployed, read, read_state, source_bundle
+from .qt_login import session_check
 
 if "gtk" in INSTALLED:
     from . import gtk_adapter
@@ -101,10 +102,12 @@ def check_theme(current, high_contrast):
     request = _style(entry[0]) if entry else name
     lines = [f"请求主题　“{request}”"]
     data = xdg("XDG_DATA_HOME", ".local/share")
-    qt_request = None
+    qt_request = session = None
     try:
         source = source_bundle(data)
         state = read_state(data / "themebridge", xdg("XDG_CONFIG_HOME", ".config"))
+        if "qt" in INSTALLED and "qt" in deployed(state):
+            session = session_check(Path(state["bundle"]), os.environ)
         selection = state.get("selection") if state else None
         if isinstance(selection, dict):
             qt_request = selection.get("style")
@@ -153,6 +156,12 @@ def check_theme(current, high_contrast):
                 if overlay:
                     reports["GTK 4 和 libadwaita"] = overlay
     problems = []
+    if session:
+        line = f"Qt 当前环境　{session.details}"
+        lines.append(line)
+        if session.has_problem and not high_contrast:
+            problems.append(line)
+        lines.append("以下 Qt 探针单独指定插件，不代表应用实际加载结果。")
     for engine, report in reports.items():
         line = f"{engine}　{report.details}"
         lines.append(line)

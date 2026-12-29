@@ -585,8 +585,7 @@ class Window(Adw.ApplicationWindow):
         report = self._theme_report
         if not report or not report.problems:
             return
-        message = (f"部分应用可能未加载“{report.requested}”。\n"
-                   "请检查主题文件，必要时从备份还原。")
+        message = f"部分应用可能未加载“{report.requested}”。"
         dialog = Adw.AlertDialog(heading=self.theme_warning.get_title(), body=message, body_use_markup=False)
         dialog.set_extra_child(Gtk.Label(label=report.problems, xalign=0, wrap=True, selectable=True,
                                          wrap_mode=Pango.WrapMode.WORD_CHAR))

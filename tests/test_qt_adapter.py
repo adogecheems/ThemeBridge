@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from themebridge import diagnostics, qt_adapter
+from themebridge import diagnostics, qt_adapter, qt_login
 from themebridge.engines import KIRIGAMI_PLUGIN, REGISTRY
 
 GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
@@ -91,6 +91,35 @@ class QtAdapterTests(unittest.TestCase):
             login = qt_adapter.login_environment(self.bundle)
             self.assertEqual(login, qt_adapter.login_environment(self.bundle, hidpi=False))
             self.assertIn("QT_STYLE_OVERRIDE", login)
+
+    def test_launch_prepends_both_plugins_and_preserves_platform_and_scaling(self):
+        parent = dict(QT_STYLE_OVERRIDE="Fusion", QT_QUICK_CONTROLS_STYLE="Basic",
+                      QT_PLUGIN_PATH=f"/old:{self.bundle}/qt/qt6:/old", QML_IMPORT_PATH="/other",
+                      QT_QPA_PLATFORMTHEME="gtk3", QT_SCALE_FACTOR="1.5", QT_QPA_PLATFORM="wayland")
+        with self.assertRaisesRegex(RuntimeError, "文件不完整"):
+            qt_adapter.launch_environment(self.bundle, parent)
+        with patch.object(qt_adapter, "present", return_value=True):
+            child = qt_adapter.launch_environment(self.bundle, parent)
+        self.assertEqual(child["QT_PLUGIN_PATH"], f"{self.bundle}/qt/qt6:{self.bundle}/qt/qt5:/old")
+        self.assertEqual(child["QML_IMPORT_PATH"], f"{self.bundle}/qt/qml:/other")
+        self.assertEqual(parent["QT_STYLE_OVERRIDE"], "Fusion")
+        for key in ("QT_QPA_PLATFORMTHEME", "QT_SCALE_FACTOR", "QT_QPA_PLATFORM"):
+            self.assertEqual(child[key], parent[key])
+        self.assertEqual(child, qt_login.application_environment(self.bundle, child))
+        self.assertFalse(qt_login.session_check(self.bundle, child).has_problem)
+
+    def test_overridden_login_is_separate_from_a_successful_probe(self):
+        correct = qt_login.application_environment(self.bundle, {})
+        self.assertFalse(qt_login.session_check(self.bundle, {}).has_problem)
+        self.assertIn("重新登录", qt_login.session_check(self.bundle, {}).details)
+        for key in ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH", "QML_IMPORT_PATH"):
+            for value in ("", "Other", "/other:" + correct[key]):
+                with self.subTest(key=key, value=value):
+                    report = qt_login.session_check(self.bundle, correct | {key: value})
+                    self.assertTrue(report.has_problem)
+                    self.assertIn(key, report.details)
+                    self.assertIn("themebridge run", report.details)
+                    self.assertNotIn(value or "已加载", report.details)
 
     def test_missing_plugin_stops_preview_and_diagnosis_before_launch(self):
         probe = Mock()

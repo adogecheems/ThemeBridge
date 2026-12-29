@@ -4,7 +4,7 @@ import json
 import shutil
 
 from .engines import KIRIGAMI_PLUGIN, QT_QML, QT_STYLE, REGISTRY, SAMPLES, ThemeCheck, plan, present
-from .qt_login import _widgets_path, login_environment
+from .qt_login import _widgets_path, application_environment, login_environment
 from .rules import field_path, valid_id
 
 QT_REASONS = {
@@ -18,6 +18,13 @@ QT_REASONS = {
 
 def targets(action):
     return tuple(REGISTRY[key] for key in plan(action).get("qt", ()))
+
+
+def launch_environment(bundle, env):
+    for target in targets("deploy"):
+        if not target.optional and not all(present(path) for path in target.paths(bundle, "")):
+            raise RuntimeError(f"{target.name} 的插件文件不完整，请先修复安装。")
+    return application_environment(bundle, env)
 
 
 def environment(bundle, target, env):

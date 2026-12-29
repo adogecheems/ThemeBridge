@@ -9,6 +9,7 @@ import stat
 from .core import BUNDLE, CATALOG, FRAMEWORKS, components
 from .engines import QT_PLUGINS, REGISTRY
 from .integration import source_bundle
+from .qt_login import session_check
 
 _LIBRARIES = {
     b"libgtk-3": "gtk3", b"libgtk-4": "gtk4", b"libadwaita-1": "adw",
@@ -77,7 +78,10 @@ def _local(app, current):
     gtk = "已配置" if entry else "未配置"
     if not entry and current["gtk-theme"].startswith("ThemeBridge-"):
         gtk = "未知（当前目录无法识别所选主题）"
-    lines.extend([f"GNOME 主题选择　{gtk}", f"Qt Widgets 和 Quick 登录文件　{_qt_config(app)}"])
+    config = _qt_config(app)
+    lines.extend([f"GNOME 主题选择　{gtk}", f"Qt Widgets 和 Quick 登录文件　{config}"])
+    if config == "已配置":
+        lines.append("Qt 当前环境　" + session_check(active, os.environ).details)
     if app.desktop.high_contrast:
         lines.append("系统高对比度已开启，配色可能被覆盖")
     return lines, plugins
