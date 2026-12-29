@@ -5,7 +5,9 @@ import ThemeBridgeQt.Theme
 
 Basic.GroupBox {
     id: root
-    spacing: 8
+    padding: ThemeBridge.contentMargin
+    spacing: ThemeBridge.largeSpacing
+    topPadding: padding + (implicitLabelWidth > 0 ? implicitLabelHeight + spacing : 0)
     label: Basic.Label {
         width: root.width
         text: root.title

@@ -5,10 +5,11 @@ import ThemeBridgeQt.Theme
 
 Basic.TabButton {
     id: root
-    padding: 4
-    horizontalPadding: 12
-    icon.width: 16
-    icon.height: 16
+    padding: ThemeBridge.smallSpacing
+    horizontalPadding: ThemeBridge.contentMargin
+    spacing: ThemeBridge.buttonSpacing
+    icon.width: ThemeBridge.iconSize
+    icon.height: ThemeBridge.iconSize
     readonly property bool embedded: (Basic.TabBar.tabBar as TabBar)?.themeBridgeFlat ?? false
     font.weight: checked && !embedded ? Font.DemiBold : Font.Normal
     palette.windowText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
