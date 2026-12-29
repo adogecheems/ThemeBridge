@@ -39,7 +39,7 @@ def run_loop(app):
 
     def active():
         with app.lock():
-            return app.autostart.is_file() and app.integrated and not app.paths_changed
+            return app.integrated and app.can_watch(app.state())
 
     def update():
         nonlocal pending

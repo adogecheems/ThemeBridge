@@ -128,7 +128,17 @@ Gio.Settings.sync()
                "--style", "中文 路径", "$(literal)"]
         for phase in ("before", "applied", "restored"):
             if phase == "applied":
-                self.assertIn("Qt 当前环境", self.command(cli, "apply", "--style", "soft"))
+                request = [cli, "apply", "--style", "soft"]
+                rejected = subprocess.run(request, env=self.env, cwd=self.home, text=True,
+                                          capture_output=True, timeout=12)
+                self.assertEqual(rejected.returncode, 1)
+                self.assertIn("确认", rejected.stderr)
+                self.assertFalse(self.marker.exists())
+                self.assertFalse(self.environment.exists())
+                # 在仅有第三方路径的入口应用，再回到被旧样式覆盖的入口检查。
+                clean = self.env | dict(QT_STYLE_OVERRIDE="", QT_QUICK_CONTROLS_STYLE="")
+                output = subprocess.check_output(request, env=clean, cwd=self.home, text=True, timeout=12)
+                self.assertIn("Qt 当前环境", output)
                 original = self.marker.read_bytes(), self.environment.read_bytes()
                 for query in (("status",), ("processes", "--pid", str(os.getpid()))):
                     output = self.command(cli, *query)
