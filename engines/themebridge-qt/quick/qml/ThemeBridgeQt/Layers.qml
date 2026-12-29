@@ -16,7 +16,8 @@ QtObject {
     // Kirigami 的侧抽屉使用模板控件，颜色由背景传达，未写入 Quick 色板。
     function sidebarBackground(item: Item): bool {
         for (let parent = item.parent; parent; parent = parent.parent) {
-            if (parent instanceof T.Pane)
+            // ThemeBridge 的 Pane 已向子级传递侧栏色，读取它的背景会触发尺寸绑定循环。
+            if ("themeBridgeSecondary" in parent)
                 return false
             const fill = (parent as T.Control)?.background?.color
             if (fill && fill.a)

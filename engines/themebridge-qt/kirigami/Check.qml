@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
 import org.kde.kirigami.platform as K
 
@@ -21,6 +22,16 @@ ApplicationWindow {
         height: 180
         padding: 0
         ItemDelegate { id: navigation; text: "收藏"; icon.name: "folder-symbolic" }
+    }
+    // Kirigami 抽屉仅通过背景提供侧栏色，内部列表保留普通窗口色板。
+    T.Pane {
+        width: 250
+        height: 180
+        background: Rectangle { color: ThemeBridge.sidebar }
+        contentItem: ScrollView {
+            id: drawerList
+            ListView {}
+        }
     }
     ItemDelegate { id: action; text: "文件夹"; icon.name: "folder-symbolic" }
     CheckDelegate { id: choice; text: "显示通知" }
@@ -74,6 +85,7 @@ ApplicationWindow {
         const actionHeight = expected === "soft" ? 60 : 54
         check(navigation.height === 38 && navigation.background.height === 36
               && navigation.leftPadding === 20 && navigation.spacing === 8, "导航项")
+        check(drawerList.background.color.a === 0, "抽屉列表延续侧栏底色")
         check(action.height === actionHeight && choice.height === actionHeight
               && action.leftPadding === 14 && action.spacing === 12, "图文行")
         check(button.horizontalPadding === 17 && button.spacing === 6, "按钮边距")
