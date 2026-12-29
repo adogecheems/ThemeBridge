@@ -68,6 +68,40 @@ struct Snapshot {
     QString dialog;
     bool active;
     QJsonObject pageLinks{};
+    QJsonObject chooserParts{};
+    QQuickItem *places = nullptr;
+    QQuickItem *actions = nullptr;
+
+    // 只读 QtQuick.Dialogs 已创建的侧栏、目录代理和原生按钮组。
+    void observeChooser(QQuickItem *item, const QRectF &box, const QRectF &visible)
+    {
+        if (visible.isEmpty()) return;
+        auto part = [&] {
+            return QJsonObject{{"rect", rect(box)}, {"clip", rect(visible)},
+                               {"type", item->metaObject()->className()}};
+        };
+        if (item->inherits("QQuickSideBar")) {
+            places = item;
+            chooserParts["sidebar"] = part();
+        } else if (item->inherits("QQuickDialogButtonBox")) {
+            actions = item;
+            chooserParts["buttons"] = part();
+        } else if (item->inherits("QQuickAbstractButton")) {
+            if (places && places->isAncestorOf(item) && item->property("folderName").isValid()
+                    && item->property("index").isValid() && item->property("index").toInt() == 0) {
+                auto row = part();
+                labelBoxes(item, row);
+                chooserParts["firstRow"] = row;
+            }
+            if (actions && actions->isAncestorOf(item)) {
+                auto group = chooserParts["buttons"].toObject();
+                auto buttons = group["actions"].toArray();
+                buttons.append(rect(box));
+                group["actions"] = buttons;
+                chooserParts["buttons"] = group;
+            }
+        }
+    }
 
     void collect(QQuickItem *item, QRectF clip)
     {
@@ -75,6 +109,7 @@ struct Snapshot {
             return;
         auto box = frame(item);
         auto visible = box.intersected(clip);
+        if (dialog == "chooser") observeChooser(item, box, visible);
         auto name = item->objectName();
         if (name.startsWith("pageLink:") && !visible.isEmpty())
             pageLinks[name.mid(9)] = rect(visible);
@@ -269,6 +304,11 @@ int main(int argc, char **argv)
         if (!snapshot.pageLinks.isEmpty()) {
             auto values = state["values"].toObject();
             values["pageLinks"] = snapshot.pageLinks;
+            state["values"] = values;
+        }
+        if (snapshot.objects.contains("chooser") && dialog == "chooser") {
+            auto values = state["values"].toObject();
+            values["chooserParts"] = snapshot.chooserParts;
             state["values"] = values;
         }
         if (previous == state) return;

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """读取 GTK 3 的实际分配、绘制状态、焦点、容器与控件盒模型。"""
 import os
+import time
 
+from tools.visual.workspace.chooser import gtk_parts
 from tools.visual.workspace.spec.validate import write_state
 from ui import GdkX11, Gtk, Pango, descend
 
@@ -188,6 +190,17 @@ def snapshot(app):
     active = window.is_active() or owner.is_active() or (
         isinstance(grab, Gtk.Menu) and grab.get_toplevel() == window)
     values = app.values()
+    if objects.get("chooser") == window and "chooser" in records:
+        parts = gtk_parts(window, Gtk, descend, lambda w: describe(w, window, frame, None))
+        # GTK 可能先映射 1×1 的占位行，再分配目录项。持续缺项仍需上报。
+        if parts.get("firstRow", {}).get("pending"):
+            if not hasattr(app, "chooser_deadline"):
+                app.chooser_deadline = time.monotonic() + 1
+            if time.monotonic() < app.chooser_deadline:
+                return
+        values["chooserParts"] = parts
+    elif hasattr(app, "chooser_deadline"):
+        del app.chooser_deadline
     if window == app.window and "sidebar" in records:
         values["pageLinks"] = {key: item.get("clip", item["rect"]) for key, row in app.links.items()
                                if (item := describe(row, window, frame, None))}
