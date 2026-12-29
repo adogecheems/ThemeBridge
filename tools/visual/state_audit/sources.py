@@ -132,8 +132,10 @@ def exercises(roots, stamp, runs):
             if folder.exists() and location not in summary["errors"]:
                 data = read_json(folder/"result.json")
                 register(runs, data["run"])
-                for row in by_batch[location]:
-                    review_tab(data["frames"], row)
+                # 旧采集器只区分是否可见，新采集器已在原始复核时核对 Tab 路径。
+                if not hasattr(report, "tab_review"):
+                    for row in by_batch[location]:
+                        review_tab(data["frames"], row)
         if path.exists():
             seen[identity] = spec, identity, path, rows, summary
         yield root, rows, dict(summary, planSha256=identity, options=options, retryOf=spec.get("retryOf"))
