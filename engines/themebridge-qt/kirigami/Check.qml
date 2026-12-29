@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
 import org.kde.kirigami.platform as K
 
@@ -15,6 +16,30 @@ ApplicationWindow {
     property int step: 0
 
     Frame { id: frame }
+    Pane {
+        id: sidebar
+        width: 250
+        height: 180
+        padding: 0
+        ItemDelegate { id: navigation; text: "收藏"; icon.name: "folder-symbolic" }
+    }
+    // Kirigami 抽屉仅通过背景提供侧栏色，内部列表保留普通窗口色板。
+    T.Pane {
+        width: 250
+        height: 180
+        background: Rectangle { color: ThemeBridge.sidebar }
+        contentItem: ScrollView {
+            id: drawerList
+            ListView {}
+        }
+    }
+    ItemDelegate { id: action; text: "文件夹"; icon.name: "folder-symbolic" }
+    CheckDelegate { id: choice; text: "显示通知" }
+    Button { id: button; text: "确定" }
+    ToolBar { id: toolbar; ToolButton { icon.name: "folder-symbolic" } }
+    GroupBox { id: group; title: "外观" }
+    Dialog { id: dialog }
+
     Item {
         id: header
         K.Theme.inherit: false
@@ -57,6 +82,15 @@ ApplicationWindow {
         check(inherited.K.Theme.backgroundColor === ThemeBridge.bar, "继承")
         check(disabled.K.Theme.textColor === ThemeBridge.disabled, "禁用文字")
         check(K.Units.cornerRadius === frame.background.radius, "圆角")
+        const actionHeight = expected === "soft" ? 60 : 54
+        check(navigation.height === 38 && navigation.background.height === 36
+              && navigation.leftPadding === 20 && navigation.spacing === 8, "导航项")
+        check(drawerList.background.color.a === 0, "抽屉列表延续侧栏底色")
+        check(action.height === actionHeight && choice.height === actionHeight
+              && action.leftPadding === 14 && action.spacing === 12, "图文行")
+        check(button.horizontalPadding === 17 && button.spacing === 6, "按钮边距")
+        check(toolbar.height === 46 && toolbar.leftPadding === 6, "工具栏")
+        check(group.padding === 12 && dialog.padding === 24, "容器边距")
         const padding = K.Units.smallSpacing + K.Units.largeSpacing
         check(padding === (expected === "soft" ? 15 : 12), "间距")
         check(K.Units.smallSpacing <= K.Units.mediumSpacing && K.Units.mediumSpacing <= K.Units.largeSpacing, "间距顺序")
@@ -69,6 +103,15 @@ ApplicationWindow {
             check(card.item.fill === frame.background.color, "卡片颜色")
             check(card.item.corner === frame.background.radius, "卡片圆角")
             check(card.item.paddingPerSide === padding, "表单行间距")
+            check(card.item.edge === (contrast ? 1 : 0), "表单边线")
+            check(card.item.action.height === actionHeight && card.item.checkbox.height === actionHeight,
+                  "表单行高")
+            check(card.item.action.horizontalPadding === 14 && card.item.checkbox.horizontalPadding === 14,
+                  "表单行左右间距")
+            const overridden = card.item.overridden
+            check(overridden.horizontalPadding === 23 && overridden.verticalPadding === 9
+                  && overridden.height === 47 && Qt.colorEqual(overridden.background.color, "#135724"),
+                  "应用自定表单布局")
         }
         if (step + 1 === styles.length) {
             custom.K.Theme.colorSet = K.Theme.Button

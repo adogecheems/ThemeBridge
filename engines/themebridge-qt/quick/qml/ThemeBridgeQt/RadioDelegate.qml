@@ -5,11 +5,15 @@ import ThemeBridgeQt.Theme
 
 Basic.RadioDelegate {
     id: root
-    horizontalPadding: 12
-    verticalPadding: 8
-    spacing: 8
-    icon.width: 16
-    icon.height: 16
+    leftInset: surface.navigation ? ThemeBridge.navigationInset : 0
+    rightInset: leftInset
+    topInset: surface.navigation ? ThemeBridge.navigationGap / 2 : 0
+    bottomInset: topInset
+    horizontalPadding: surface.navigation ? ThemeBridge.navigationPadding + ThemeBridge.navigationInset : ThemeBridge.actionPadding
+    verticalPadding: surface.navigation ? ThemeBridge.smallSpacing : ThemeBridge.largeSpacing
+    spacing: surface.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
+    icon.width: ThemeBridge.iconSize
+    icon.height: ThemeBridge.iconSize
     palette.text: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
 
     indicator: ChoiceMark {
@@ -17,5 +21,5 @@ Basic.RadioDelegate {
         radio: true
         trailing: true
     }
-    background: OptionRow { control: root }
+    background: OptionRow { id: surface; control: root }
 }

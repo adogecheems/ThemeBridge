@@ -45,7 +45,7 @@ Page {
             saved = value
         page = "transfers"
         Window.window.requestActivate()
-        Qt.callLater(() => options.forceActiveFocus())
+        options.forceActiveFocus()
     }
     onNarrowChanged: {
         if (!narrow) drawer.close()
@@ -260,8 +260,8 @@ Page {
         title: "首选项"
         modality: Qt.WindowModal
         flags: Qt.Dialog
-        width: root.width
-        height: root.height
+        width: workspaceData.window.small[0]
+        height: workspaceData.window.small[1]
         visible: root.settings && workspaceClassic
         onClosing: root.finishSettings(null)
         PreferencesLoader {

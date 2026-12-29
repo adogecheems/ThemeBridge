@@ -7,7 +7,7 @@ import ThemeBridgeQt.Theme
 // Keep Basic's display and edit roles while using the same field as forms.
 Basic.TableViewDelegate {
     id: root
-    horizontalPadding: 8
+    horizontalPadding: ThemeBridge.largeSpacing
     verticalPadding: 3
     palette.base: ThemeBridge.browse
     palette.alternateBase: ThemeBridge.browseAlternate

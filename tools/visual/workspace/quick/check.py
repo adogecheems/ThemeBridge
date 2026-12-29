@@ -149,10 +149,16 @@ def main():
                 if action == "resize":
                     window.resize(*validate.read_json(DATA)["window"][step["size"]])
                 elif action == "tab-to":
+                    # 负载高时，下一次快照可能晚于两次按键。先等真实焦点移动，避免越过导航项。
+                    def focus_changed():
+                        now = read()
+                        if now and now["active"] and now["focus"] not in (None, current["focus"]):
+                            return now
+
                     for _ in range(25):
                         window.tab()
-                        time.sleep(.08)
-                        if read()["focus"] == target:
+                        current = window.wait(focus_changed, timeout=6)
+                        if current["focus"] == target:
                             break
                 elif action in ("key", "type"):
                     if target and current["focus"] != target:

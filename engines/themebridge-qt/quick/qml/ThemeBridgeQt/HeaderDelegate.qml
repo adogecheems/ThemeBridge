@@ -7,7 +7,7 @@ import ThemeBridgeQt.Theme
 // models created by syncView. Leave the resize targets at their original size.
 T.HeaderViewDelegate {
     id: root
-    horizontalPadding: 8
+    horizontalPadding: ThemeBridge.largeSpacing
     verticalPadding: 3
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
