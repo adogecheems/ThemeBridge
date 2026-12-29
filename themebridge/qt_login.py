@@ -120,7 +120,7 @@ def entry_evidence(target, env, *, after_login=False):
 
 
 # 用户管理器可读写自身环境。仅规划后续服务激活的变化，不代替普通入口复查。
-_ACTIVATION_KEYS = ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH",
+ACTIVATION_KEYS = ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH",
                     "QML_IMPORT_PATH", "QML2_IMPORT_PATH")
 
 
@@ -135,7 +135,7 @@ class ActivationPlan:
             raise RuntimeError("用户管理器或会话已改变，请重新检查")
         unset, assignments = [], []
         for key, before, after in self.changes:
-            if key not in _ACTIVATION_KEYS:
+            if key not in ACTIVATION_KEYS:
                 raise ValueError("不能修改无关的激活环境")
             if restore:
                 if current.get(key) != after:
@@ -156,8 +156,8 @@ def activation_plan(bundle, scope, current):
     """只保留改变的 Qt 键。scope 由调用方绑定到本次会话和用户管理器实例。"""
     if not isinstance(scope, str) or not scope.strip():
         raise ValueError("缺少会话或用户管理器标识")
-    original = {key: current[key] for key in _ACTIVATION_KEYS if key in current}
+    original = {key: current[key] for key in ACTIVATION_KEYS if key in current}
     desired = application_environment(bundle, original)
-    changes = tuple((key, original.get(key), desired[key]) for key in _ACTIVATION_KEYS
+    changes = tuple((key, original.get(key), desired[key]) for key in ACTIVATION_KEYS
                     if desired.get(key) != original.get(key))
     return ActivationPlan(scope, changes)
