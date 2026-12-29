@@ -22,7 +22,10 @@ class Plan(unittest.TestCase):
     def test_seven_implementations_both_layouts_and_six_pages(self):
         full = plan.make()
         catalog = plan.check(full)
-        self.assertEqual(len(catalog), 2884)
+        manifest = plan.load_manifest()
+        count = sum(len(data["objects"]) for data in manifest["pages"].values())
+        self.assertEqual(len(catalog), len(manifest["frameworks"]) * sum(
+            count + len(objects) for objects in manifest["layouts"].values()))
         self.assertEqual(len({(b["framework"], b["layout"], b["page"]) for b in full["batches"]}), 84)
         self.assertTrue(all(0 < len(b["targets"]) <= 8 for b in full["batches"]))
 
@@ -171,6 +174,42 @@ class Audit(unittest.TestCase):
         write(self.folder/"result.json", result)
         return evidence.audit(self.folder, self.request, self.request["build"])
 
+    def test_retry_reaudits_original_files_and_preserves_the_old_summary(self):
+        from hashlib import sha256
+        from tools.visual.workspace.exercise.__main__ import retry_plan
+
+        write(self.root/"plan.json", self.spec)
+        (self.root/"plan.sha256").write_text(sha256((self.root/"plan.json").read_bytes()).hexdigest())
+        write(self.root/"build.json", self.stamp)
+        write(self.root/"summary.json", {"unchanged": True})
+        write(self.root/"coverage.json", [])
+        self.audit(self.result)
+        with self.assertRaisesRegex(ValueError, "没有符合条件"):
+            retry_plan(self.root)
+        (self.folder/self.result["frames"][0]["screenshot"]).unlink()
+        retry = retry_plan(self.root, errors_only=True, size=1)
+        plan.check(retry)
+        self.assertEqual(retry["retryOf"]["audited"], 0)
+        self.assertEqual(retry["batches"][0]["targets"][0]["states"], ["hover"])
+        self.assertEqual(plan.read_json(self.root/"summary.json"), {"unchanged": True})
+        self.assertEqual(plan.read_json(self.root/"coverage.json"), [])
+        (self.root/"plan.sha256").write_text("altered")
+        with self.assertRaisesRegex(ValueError, "计划已变更"):
+            retry_plan(self.root)
+
+    def test_double_click_requires_button_readback_and_order(self):
+        item = self.result["frames"][1]
+        event = item["input"]
+        event.update(action="double-click", completedNs=15,
+                     buttons=[dict(atNs=11+i, held=not i%2, pointerPx=[40, 40]) for i in range(4)])
+        item["requestNs"] = 16
+        self.audit(self.result)
+        for field, value in (("held", False), ("atNs", 7), ("pointerPx", [50, 50])):
+            wrong = deepcopy(self.result)
+            wrong["frames"][1]["input"]["buttons"][2][field] = value
+            with self.assertRaisesRegex(ValueError, "双击"):
+                self.audit(wrong)
+
     def test_missing_changed_and_unreadable_images(self):
         self.audit(self.result)
         first = self.result["frames"][0]
@@ -261,3 +300,83 @@ class Dynamic(unittest.TestCase):
         self.assertEqual(event["target"], state["focus"])
         self.assertEqual(state["focus"], visits[-1])
         self.assertEqual(state["seq"], 7)
+
+
+class Routes(unittest.TestCase):
+    def test_directory_change_needs_real_double_click_and_right_folder(self):
+        frames = [frame(), frame("double-click", target="file.photos"), frame("neutral", target="file.lake")]
+        for i, item in enumerate(frames):
+            s = item["state"]
+            s["page"] = "files"
+            s["values"] = dict(directory="photos" if i else "home")
+            s["objects"]["file.lake" if i else "file.photos"] = s["objects"].pop("action")
+        frames[1]["state"]["objects"]["file.lake"]["states"] = ["hover"]
+        self.assertEqual(evidence.proof(frames, "file.lake", "normal"), [0, 1, 2])
+        frames[1]["input"]["action"] = "click"
+        self.assertFalse(evidence.proof(frames, "file.lake", "normal"))
+        frames[1]["input"]["action"] = "double-click"
+        frames[2]["state"]["values"]["directory"] = "home"
+        self.assertFalse(evidence.proof(frames, "file.lake", "normal"))
+
+    def test_return_only_retries_same_focused_row_after_failed_double_click(self):
+        frames = [frame(), frame("double-click", target="file.photos", focus="file.photos"),
+                  frame("key", target="file.photos", key="Return")]
+        for i, item in enumerate(frames):
+            s = item["state"]
+            s["page"] = "files"
+            s["values"] = dict(folder="photos" if i == 2 else "home")
+            s["objects"]["file.lake" if i == 2 else "file.photos"] = s["objects"].pop("action")
+        self.assertEqual(evidence.proof(frames, "file.lake", "normal"), [0, 1, 2])
+        frames[1]["state"]["focus"] = "file.notes"
+        self.assertFalse(evidence.proof(frames, "file.lake", "normal"))
+        frames[1]["state"]["focus"] = "file.photos"
+        frames[1]["input"]["action"] = "click"
+        self.assertFalse(evidence.proof(frames, "file.lake", "normal"))
+
+    def test_denied_needs_permission_error_without_entering_locked_folder(self):
+        frames = [frame(), frame("double-click", target="file.private")]
+        for i, item in enumerate(frames):
+            s = item["state"]
+            s["page"] = "files"
+            s["values"] = dict(folder="home", error="denied" if i else "")
+            s["objects"]["denied" if i else "file.private"] = s["objects"].pop("action")
+        self.assertEqual(evidence.proof(frames, "denied", "normal"), [0, 1])
+        for key, value in (("action", "click"), ("target", "file.photos")):
+            bad = deepcopy(frames)
+            bad[1]["input"][key] = value
+            self.assertFalse(evidence.proof(bad, "denied", "normal"))
+        for key, value in (("folder", "private"), ("error", "")):
+            bad = deepcopy(frames)
+            bad[1]["state"]["values"][key] = value
+            self.assertFalse(evidence.proof(bad, "denied", "normal"))
+
+    def test_tip_needs_correct_source_and_return_to_owner(self):
+        for framework in ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami"):
+            source = {"gtk3": "menuButton", "gtk4": "infoTrigger", "libadwaita": "infoTrigger"}.get(framework, "action")
+            frames = [frame(), frame("hover", target=source, reveals="tooltip", xid=4),
+                      frame("leave-tooltip", owner=3, target="readonly")]
+            for i, item in enumerate(frames):
+                s = item["state"]
+                s["framework"] = framework
+                widget = s["objects"].pop("action")
+                s["objects"] = {"tooltip": widget} if i == 1 else {source: widget, "readonly": widget}
+            self.assertEqual(evidence.proof(frames, "tooltip", "normal"), [0, 1, 2])
+            self.assertFalse(evidence.proof(frames[:-1], "tooltip", "normal"))
+            same = deepcopy(frames)
+            same[1]["xid"] = same[0]["xid"]
+            self.assertEqual(bool(evidence.proof(same, "tooltip", "normal")), framework in ("quick", "kirigami"))
+            for i, key, value in ((1, "target", "disabled"), (2, "owner", 4), (2, "action", "click")):
+                bad = deepcopy(frames)
+                bad[i]["input"][key] = value
+                self.assertFalse(evidence.proof(bad, "tooltip", "normal"))
+            frames[2]["state"]["values"]["activations"] += 1
+            self.assertFalse(evidence.proof(frames, "tooltip", "normal"))
+
+    def test_unconfirmed_source_absent_target_and_real_attempt_differ(self):
+        frames = [frame()]
+        frames[0]["state"]["framework"] = "gtk4"
+        self.assertEqual(report.reason(frames, "tooltip", "normal"), "unconfirmed")
+        frames[0]["state"]["objects"]["infoTrigger"] = frames[0]["state"]["objects"]["action"]
+        self.assertEqual(report.reason(frames, "tooltip", "normal"), "invisible")
+        frames.append(frame("hover", target="infoTrigger", dispatched=True, reveals="tooltip"))
+        self.assertEqual(report.reason(frames, "tooltip", "normal"), "no-feedback")
