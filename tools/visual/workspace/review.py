@@ -5,6 +5,7 @@ from fnmatch import fnmatchcase
 
 from . import measure
 from .replay.session import ROOT
+from .replay.journeys import PAGES
 from .spec import validate
 
 
@@ -102,7 +103,7 @@ class Coverage:
         if case["native"]:
             return
         group = (case["framework"], case["layout"])
-        page = case["page"] or self.manifest["scenarios"][case["scenario"]]["start"]
+        page = case["page"] or PAGES.get(case["scenario"]) or self.manifest["scenarios"][case["scenario"]]["start"]
         self.planned.add((*group, page))
         self.expected.update([(*group, page), (*group, "layout")])
 

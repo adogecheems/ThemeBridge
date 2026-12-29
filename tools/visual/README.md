@@ -34,13 +34,15 @@ tools/check-visual.sh --workspace --framework gtk4 --layout modern --page device
 # 独立窗口，筛选多选、键鼠交接、取消和回焦、收窄与还原
 tools/check-visual.sh --workspace --framework kirigami --layout modern --scenario handoff \
     --scheme prefer-dark --style enhanced --scale 2 --output build/paired-run
-# 完整计划，续跑和复核
+# 另测连续业务操作，可加 --scenario menus 等单独筛选
+tools/check-visual.sh --workspace --matrix journeys --jobs 2 --output build/workspace-journeys
+# 常规计划，续跑和复核
 tools/check-visual.sh --workspace --matrix --jobs 2 --output build/workspace-run
 tools/check-visual.sh --workspace --resume build/workspace-run --jobs 1
 tools/check-visual.sh --workspace --audit build/workspace-run
 ```
 
-未指定矩阵或页面时默认回放 `handoff`，未筛选框架与布局时列出全部 14 组。其他场景可用 `--sizes` 在业务操作前增加收窄与复原。每步按[回放规则](workspace/replay/README.md)核对真实插件、页面、对象和输入。手动预览仅继承显示连接，使用临时设置和总线，没有自动输入，也不计为验收。
+未指定矩阵或页面时默认回放 `handoff`，未筛选框架与布局时列出全部 14 组。其余六条常规场景可用 `--sizes` 在业务操作前增加收窄与复原。每步按[回放规则](workspace/replay/README.md)核对真实插件、页面、对象和输入。手动预览仅继承显示连接，使用临时设置和总线，没有自动输入，也不计为验收。
 
 | 范围 | 计划内容 |
 |---|---|
@@ -49,6 +51,9 @@ tools/check-visual.sh --workspace --audit build/workspace-run
 | `--matrix native` | 官方 libadwaita 在两布局独立复测七场景，共 56 组 |
 | `--matrix accessibility` | 交接场景逐项开启高对比度、大字号、从右向左、动画，共 56 组。常规场景关闭动画 |
 | `--matrix` | 上述 840 组。可再按框架、布局、场景、变体、明暗、倍率和辅助功能筛选 |
+| `--matrix journeys` | 独立补测 126 组连续操作，七端双布局、柔和、浅色、1×。宽窄切换在操作中完成，不能另加 `--sizes` |
+
+连续操作按 `zh_CN.UTF-8` 运行。`columns` 核对表头拖动、可见记录的中文名升降序和空筛选。`panels` 在现代窄窗操作抽屉、详情和返回，在传统布局拖动分隔条、折叠和展开面板、打开溢出菜单。`device-actions` 分开核对展开、共享开关和发送。`form-draft`、`form-fields`、`form-protocol` 覆盖两向导航、校验、数值、路径、协议、应用与取消后的重开。`dialogs`、`menus`、`calendar` 核对连体按钮、颜色及字体选择器、子菜单、气泡、工具提示、只读选区与日期变化。独立复核用上一步窗口原点和控件裁剪区回算点击、拖动和移出位置，并比对实际按键与业务值。
 
 每次运行先写 `plan.json` 与 `build.json`。同一目录仅允许相同提交、清单、源码和产物续跑。原始记录保留在 `cases/`，每次重试有独立子目录，汇总按最新一次记录重新核对。离线检查可在没有显示时执行。缺端、错操作、证据不全或跨构建都会返回非零。视觉参照沿用[首轮规则](../../docs/visual-roadmap.md#首个可验收的界面)，只用于定位差异，不能从旧引擎的实测结果倒推合格值。
 

@@ -6,6 +6,7 @@ import cairo
 
 from ..spec import validate
 from .display import FRAME_NS
+from .journeys import PAGES, check_action, check_drag
 from .launch import verify_load
 from .session import ROOT
 
@@ -18,6 +19,16 @@ def verify_input(step, item, previous, timed):
             or event.get("target") != step.get("target")
             or not previous["seq"] <= event["beforeSeq"] <= state["seq"]):
         raise ValueError(f"{name} 输入记录不符")
+    if step["action"] == "drag":
+        check_drag(step, event, previous)
+    if step["action"] == "select-all" and (previous["focus"] != step["target"]
+                                           or event.get("keys") != ["Ctrl+a"]):
+        raise ValueError(f"{name} 缺少全选事件")
+    if step["action"] == "clear" and (previous["focus"] != step["target"]
+                                      or event.get("keys") != ["Ctrl+a", "BackSpace"]):
+        raise ValueError(f"{name} 清空前焦点或键序不符")
+    if step["action"] == "activate" and event.get("gesture") not in ("click", "double-click"):
+        raise ValueError(f"{name} 缺少行激活事件")
     if step["action"] == "tab-to":
         tabs = event.get("tabs")
         if not isinstance(tabs, list) or not tabs or tabs[-1] != step["target"]:
@@ -67,7 +78,7 @@ def audit(output, report=None):
     steps = [{"id": "ready", "expect": scenario["before"], "sample": []}, *scenario["steps"]]
     if len(steps) != len(report["steps"]):
         raise ValueError("缺少步骤或多出步骤")
-    history = {}
+    history, frames = {}, {}
     for index, (step, item) in enumerate(zip(steps, report["steps"])):
         name = step["id"]
         if not set(manifest["evidence"]) <= item.keys():
@@ -82,6 +93,8 @@ def audit(output, report=None):
             raise ValueError(f"{name} 状态或身份不符")
         if index:
             verify_input(step, item, history[steps[index-1]["id"]], "timingVersion" in report)
+            if options["scenario"] in PAGES:
+                check_action(step, item["input"], report["steps"][index-1], frames, data["window"])
         load = verify_load(options, report["environment"]["theme"], state, {ROOT / p for p in item["load"]["mapped"]})
         if load != item["load"]:
             raise ValueError(f"{name} 加载证据不符")
@@ -93,5 +106,6 @@ def audit(output, report=None):
         size = [round(window[k]*options["scale"]) for k in ("width", "height")]
         if window["scale"] != options["scale"] or item["sizePx"] != size or size != [image.get_width(), image.get_height()]:
             raise ValueError(f"{name} 图像尺寸不符")
+        frames[name] = item
         history[name] = state
     return report

@@ -118,6 +118,19 @@ public:
             if (!window) window = QApplication::activeWindow();
             if (!window) window = main;
             if (!window->isVisible()) return;
+            // 工具提示为独立顶层，读取被遮挡的父窗口会得到黑块。
+            // 活动状态沿用实际键盘所属窗口，几何和截图取提示窗口本身。
+            auto owner = window;
+            if (QToolTip::isVisible()) {
+                for (auto top : QApplication::topLevelWidgets()) {
+                    if (top->isVisible() && top->windowType() == Qt::ToolTip
+                            && top->windowHandle() && top->windowHandle()->isExposed()) {
+                        window = top;
+                        break;
+                    }
+                }
+            }
+            if (QToolTip::isVisible() && window == owner) return;
             Frame frame{window, {}, values, {}};
             for (auto it = widgets.cbegin(); it != widgets.cend(); ++it)
                 if (pages[it.key()].isEmpty() || pages[it.key()] == page)
@@ -132,12 +145,15 @@ public:
                 if (value.isValid())
                     load[QString::fromLatin1(name.left(1).toLower() + name.mid(1))] = QJsonValue::fromVariant(value);
             }
+            // Qt 5 映射提示期间可能重建平台窗口，QWidget 的旧编号此时已经失效。
+            auto handle = window->windowHandle();
+            if (!handle) return;
             Object info{{"title", window->windowTitle().isEmpty() ? main->windowTitle() : window->windowTitle()},
                         {"width", window->width()}, {"height", window->height()},
-                        {"scale", window->devicePixelRatioF()}, {"xid", int(window->winId())}};
+                        {"scale", window->devicePixelRatioF()}, {"xid", int(handle->winId())}};
             Object snapshot{{"version", 1}, {"status", "ready"}, {"framework", framework}, {"layout", layout},
                             {"pid", int(qApp->applicationPid())}, {"load", load}, {"page", page},
-                            {"active", window->isActiveWindow()}, {"window", info}, {"objects", frame.objects},
+                            {"active", owner->isActiveWindow()}, {"window", info}, {"objects", frame.objects},
                             {"focus", frame.focus.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(frame.focus)},
                             {"values", frame.values}};
             if (snapshot == last) return;
@@ -157,6 +173,7 @@ public:
         // 合并同一轮输入、布局和绘制通知，空闲时不轮询控件。
         switch (event->type()) {
         case QEvent::Paint: case QEvent::Move: case QEvent::Resize: case QEvent::LayoutRequest:
+        case QEvent::Expose: case QEvent::WinIdChange: case QEvent::PlatformSurface:
         case QEvent::Show: case QEvent::Hide: case QEvent::Enter: case QEvent::Leave:
         case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::MouseMove:
         case QEvent::KeyPress: case QEvent::KeyRelease: case QEvent::Wheel:
