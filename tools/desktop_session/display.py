@@ -9,7 +9,7 @@ from .protocol import check, digest
 
 
 def overview_shown(path):
-    """核实空搜索框和应用网格。登录后收藏图标可能还没加载。"""
+    """核实空搜索框、英文提示和收藏栏轮廓，登录初期图标可能还没加载。"""
     import cairo
     frame = cairo.ImageSurface.create_from_png(str(path))
     check((frame.get_width(), frame.get_height()) == (1280, 800), "客体显示尺寸已改变")
@@ -20,15 +20,19 @@ def overview_shown(path):
         value = pixels[y * stride + x]
         return [(value >> shift) & 255 for shift in (0, 8, 16)]
 
-    for y in (722, 738, 754):
-        for x in (784, 800, 816):
-            if min(channels(x, y)) < 220 or max(channels(x + 8, y)) > 115:
-                return False
-    # 当前客体的英文搜索框在顶部居中，空白区两端均应比外侧背景略亮。
-    for inside, outside in ((484, 432), (795, 855)):
-        left, right = channels(inside, 60), channels(outside, 60)
-        if not all(18 <= a - b <= 55 for a, b in zip(left, right)):
+    # 固定英文 1280×800 客体。分别核对搜索框与下方托盘四边相对周围的亮度。
+    for x1, y1, x2, y2 in ((484, 60, 432, 60), (795, 60, 855, 60),
+                           (640, 47, 640, 39), (640, 78, 640, 86),
+                           (442, 706, 420, 706), (838, 706, 860, 706),
+                           (640, 691, 640, 679), (640, 785, 640, 797)):
+        inside, outside = channels(x1, y1), channels(x2, y2)
+        if not all(15 <= a - b <= 55 for a, b in zip(inside, outside)):
             return False
+    # “Type to search”的左右端点和字间空白均须可见，排除空壳或已有查询。
+    xs = [x for x in range(485, 767) if any((pixels[y * stride + x] >> 8 & 255) > 130
+                                            for y in range(53, 73))]
+    if not (68 <= len(xs) <= 84 and 495 <= xs[0] <= 499 and 596 <= xs[-1] <= 600):
+        return False
     # 已经输入查询时，边缘会出现强调色。不要在上一次结果后追加文字。
     return all(abs(a - b) <= 5 for a, b in zip(channels(640, 45), channels(640, 48)))
 
@@ -217,11 +221,14 @@ class Display:
                         time.sleep(.24)
                 else:
                     self.key("meta_l")
+            ready = False
             for _ in range(6):
                 time.sleep(1)
                 view = self.shot(index, f"overview-{attempt}")
-                if overview_shown(self.dest / view["name"]):
+                shown = overview_shown(self.dest / view["name"])
+                if shown and ready:
                     break
+                ready = shown
             else:
                 continue
             for code in "kde connect":

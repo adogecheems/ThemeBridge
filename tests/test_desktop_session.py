@@ -281,7 +281,7 @@ class DesktopSessionTests(unittest.TestCase):
         from tools.desktop_session.display import Display
         fake = Mock(dest=Path("/test"))
         fake.shot.return_value = dict(name="menu.png")
-        with patch("tools.desktop_session.display.overview_shown", side_effect=[False] * 8 + [True]), \
+        with patch("tools.desktop_session.display.overview_shown", side_effect=[False] * 8 + [True, False, True, True]), \
                 patch("tools.desktop_session.display.kde_target", return_value=(640, 160)):
             self.assertEqual(Display.search(fake, 2)[1], (640, 160))
         fake.move.assert_called_with(26, 16)
@@ -294,12 +294,13 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertFalse(any(item.args[0] not in ("meta_l", "esc") for item in fake.key.call_args_list))
         fake.click_app.assert_not_called()
 
-    def test_overview_requires_both_grid_and_search_without_favorite_icons(self):
+    def test_overview_requires_empty_prompt_and_dock_even_when_icons_are_missing(self):
         import cairo
         from tools.desktop_session.display import overview_shown
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "overview.png"
-            for bar, dots, expect in ((False, 0, False), (True, 8, False), (False, 9, False), (True, 9, True)):
+            for bar, dock, prompt in ((False, True, True), (True, False, True), (True, True, False),
+                                      (True, True, True)):
                 frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
                 paint = cairo.Context(frame)
                 paint.set_source_rgb(.13, .13, .15)
@@ -308,12 +309,17 @@ class DesktopSessionTests(unittest.TestCase):
                     paint.set_source_rgb(.25, .25, .27)
                     paint.rectangle(455, 44, 370, 37)
                     paint.fill()
-                paint.set_source_rgb(.98, .98, .98)
-                for number in range(dots):
-                    paint.arc(784 + number % 3 * 16, 722 + number // 3 * 16, 4, 0, 6.284)
+                if dock:
+                    paint.set_source_rgb(.22, .22, .23)
+                    paint.rectangle(430, 688, 420, 100)
                     paint.fill()
+                if prompt:
+                    paint.set_source_rgb(.75, .75, .75)
+                    for start in range(497, 599, 4):
+                        paint.rectangle(start, 56, 3, 12)
+                        paint.fill()
                 frame.write_to_png(str(path))
-                self.assertEqual(overview_shown(path), expect)
+                self.assertEqual(overview_shown(path), bar and dock and prompt)
             paint.set_source_rgb(.45, .65, .70)
             paint.rectangle(480, 44, 320, 2)
             paint.fill()
