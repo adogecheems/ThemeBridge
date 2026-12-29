@@ -4,11 +4,12 @@ from collections import Counter, defaultdict
 from html import escape
 from urllib.parse import quote
 
-from ..workspace.exercise.report import LABELS
+from ..workspace.exercise.report import LABELS as ORIGINAL_LABELS
 from ..workspace.replay.session import FRONTENDS, write
 from ..workspace.report import FILTERS, SCRIPT, STATUS, page, show
 
 
+LABELS = dict(ORIGINAL_LABELS, unreached="Tab 未到目标", transit="Tab 仅经过目标")
 SOURCES = {"matrix": "常规", "journeys": "连续", "exercise": "补测"}
 
 
@@ -49,9 +50,15 @@ def detail(row):
                 continue
             if "image" in hit:
                 text = flag if hit["status"] == "observed" else flag + "（仅标记）"
-                labels.append(link(hit["image"], text))
+                if "openedImage" in hit:
+                    labels.append(link(hit["openedImage"], "打开") + " → " + link(hit["image"], text))
+                else:
+                    labels.append(link(hit["image"], text))
             elif hit["status"] != "not-run":
-                labels.append(flag + " " + LABELS[hit["status"]])
+                label = flag + " " + LABELS[hit["status"]]
+                if "review" in hit:
+                    label += "（原判为" + LABELS[hit["rawStatus"]] + "，" + escape(hit["review"]) + "）"
+                labels.append(label)
         cells.append("，".join(labels))
     missing = [flag + " " + LABELS[row["results"][flag]["status"]] for flag in row["missing"]]
     cells.append("缺测 " + "，".join(missing) if missing else "已观察")

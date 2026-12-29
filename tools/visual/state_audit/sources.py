@@ -10,6 +10,7 @@ from ..workspace.exercise import plan, report
 from ..workspace.exercise.__main__ import load_plan
 from ..workspace.replay.session import FRONTENDS, ROOT, WORKSPACE, fingerprint
 from ..workspace.spec.validate import read_json, require
+from .interactions import review_tab
 
 
 def digest(path):
@@ -122,11 +123,17 @@ def exercises(roots, stamp, runs):
                 require(folder.name in allowed and folder.is_dir(), str(folder), "计划以外的批次或失败标记")
                 plain_files(folder)
         rows, summary = report.collect(root, spec, stamp)
+        by_batch = {}
+        for row in rows:
+            by_batch.setdefault(row["batch"], []).append(row)
         for index in range(len(spec["batches"])):
             location = f"batches/{index:04d}"
             folder = root/location
             if folder.exists() and location not in summary["errors"]:
-                register(runs, read_json(folder/"result.json")["run"])
+                data = read_json(folder/"result.json")
+                register(runs, data["run"])
+                for row in by_batch[location]:
+                    review_tab(data["frames"], row)
         if path.exists():
             seen[identity] = spec, identity, path, rows, summary
         yield root, rows, dict(summary, planSha256=identity, options=options, retryOf=spec.get("retryOf"))

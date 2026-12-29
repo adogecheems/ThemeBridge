@@ -7,6 +7,7 @@ from ..workspace.matrix import case_key
 from ..workspace.exercise import evidence, plan
 from ..workspace.replay.session import FRONTENDS
 from ..workspace.spec.validate import load_manifest
+from . import interactions
 
 
 def replay_proof(frames, index, name, flag):
@@ -28,7 +29,17 @@ def replay_proof(frames, index, name, flag):
     action = event["action"]
     target = event.get("target")
     if flag == "focused" and state["focus"] == name and old["focus"] != name:
-        if (action == "tab-to" and target == name or action == "key" and event.get("keys") == "Tab"):
+        if item.get("scenario") == "form-draft" and item.get("step") in interactions.NAVIGATION:
+            return [index-1, index] if interactions.navigation(previous, item, name) else []
+        if (action == "tab-to" and target == name and event.get("tabs", [])[-1:] == [name]
+                and interactions.transition(previous, item)):
+            return [index-1, index]
+        if (action == "key" and event.get("keys") == "Tab" and item.get("step") == "tab"
+                and state["page"] == "preferences" and name == "notify" and old["focus"] == "nav.network"
+                and "focused" in evidence.flags(old, "nav.network")
+                and old["values"].get("section") == state["values"].get("section") == "network"
+                and (item["scenario"], target) in (("handoff", None), ("form-draft", "nav.network"))
+                and interactions.transition(previous, item)):
             return [index-1, index]
     if target != name:
         return []
@@ -75,6 +86,17 @@ class Coverage:
         hits = []
         for i, item in enumerate(data["steps"]):
             state = item["state"]
+            closed = interactions.popup(data["steps"], i)
+            if closed:
+                name, states = closed
+                key = (*group, state["page"], name)
+                if key not in self.results:
+                    key = (*group, "layout", name)
+                for flag in states:
+                    hit = dict(status="observed", frames=[i-2, i-1, i], step=item["step"],
+                               image=f'{path}/{item["screenshot"]}',
+                               openedImage=f'{path}/{data["steps"][i-1]["screenshot"]}')
+                    hits.append((key, flag, hit))
             for name in state["objects"]:
                 key = (*group, state["page"], name)
                 if key not in self.results:

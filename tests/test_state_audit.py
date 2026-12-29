@@ -29,7 +29,7 @@ def frame(index, flags, **event):
     state = dict(version=1, status="ready", seq=index+1, pid=9, framework="gtk4", layout="modern", page="controls",
                  active=True, window=dict(xid=1, title="测试", width=10, height=10, scale=1), values={}, focus=None,
                  load=load, objects=dict(action=obj))
-    return dict(state=state, xid=1, held=False, originPx=[0, 0], pointerPx=[5, 5], sizePx=[10, 10],
+    return dict(state=state, xid=1, scenario="page", held=False, originPx=[0, 0], pointerPx=[5, 5], sizePx=[10, 10],
                 load=dict(load, managed=True, mapped=[]), requestNs=10*index+2,
                 input=dict(startedNs=10*index, completedNs=10*index+1, dispatched=True, beforeSeq=index,
                            beforeXid=1, **event))
@@ -277,3 +277,194 @@ class Sequence(unittest.TestCase):
         self.assertFalse(replay_proof(case, 1, "action", "selected-hover"))
         frames[1]["input"]["pointPx"] = [9, 9]
         self.assertFalse(replay_proof(frames, 1, "action", "hover"))
+
+
+class JourneyInteractions(unittest.TestCase):
+    """只构造经场景复审后要交给控件清单的局部序列。"""
+
+    @staticmethod
+    def step(index, scenario, label, xid, focus, objects, **event):
+        item = frame(index, [], **event)
+        item.update(xid=xid, scenario=scenario, step=label, screenshot=f"{label}.png")
+        state = item["state"]
+        state.update(page="preferences", focus=focus, layout="classic",
+                     objects={name: dict(rect=[1, 1, 8, 8], states=flags) for name, flags in objects.items()})
+        state["window"]["xid"] = xid
+        return item
+
+    def navigation(self, key, source, target, step):
+        frames = []
+        for i, (selected, other) in enumerate(((source, target), (target, source))):
+            item = self.step(i, "form-draft", step if i else "before", 1, selected,
+                             {selected: ["selected", "focused"], other: ["normal"]},
+                             action="key", keys=key, target=source)
+            item["state"]["values"]["section"] = selected.split(".")[1]
+            frames.append(item)
+        return frames
+
+    def test_direction_key_needs_selection_focus_and_section_change(self):
+        for key, source, target, step in (("Down", "nav.general", "nav.network", "down"),
+                                          ("Left", "stacked.network", "stacked.general", "left")):
+            frames = self.navigation(key, source, target, step)
+            self.assertEqual(replay_proof(frames, 1, target, "focused"), [0, 1])
+            for change in ("key", "tab", "source", "section", "old-section", "new-selection", "old-selection",
+                           "old-focus", "new-focus", "wrong-window", "stale-window", "wrong-page", "not-sent"):
+                with self.subTest(step=step, change=change):
+                    case = deepcopy(frames)
+                    old, new = [item["state"] for item in case]
+                    event = case[1]["input"]
+                    if change in ("key", "tab"):
+                        event["keys"] = "Tab" if change == "tab" else "Up"
+                    elif change == "source":
+                        event["target"] = target
+                    elif change == "section":
+                        new["values"] = old["values"]
+                    elif change == "old-section":
+                        old["values"] = {}
+                    elif change == "new-selection":
+                        new["objects"][target]["states"] = ["focused"]
+                    elif change == "old-selection":
+                        old["objects"][source]["states"] = ["focused"]
+                    elif change == "old-focus":
+                        old["focus"] = None
+                    elif change == "new-focus":
+                        new["focus"] = None
+                    elif change == "wrong-window":
+                        event["beforeXid"] = 3
+                    elif change == "stale-window":
+                        new["window"]["xid"] = 3
+                    elif change == "wrong-page":
+                        old["page"] = new["page"] = "files"
+                    else:
+                        event["dispatched"] = False
+                    self.assertFalse(replay_proof(case, 1, target, "focused"))
+
+    def dialog(self):
+        before = self.step(0, "form-fields", "louder", 1, None, {"browse": ["normal"]})
+        opened = self.step(1, "form-fields", "browse", 2, "pathDialog", {"pathDialog": ["focused"]},
+                           action="click", target="browse", pointPx=[4, 4])
+        closed = self.step(2, "form-fields", "close", 1, "browse", {"browse": ["focused"]},
+                           action="key", target=None, keys="Escape")
+        closed["input"]["beforeXid"] = 2
+        return [before, opened, closed]
+
+    def test_closed_dialog_is_recorded_on_original_object_with_both_images(self):
+        frames = self.dialog()
+        coverage = Coverage(Path("out"))
+        case = plan.make(framework="gtk4", layout="classic", objects=["pathDialog"])
+        opts = plan.options(case, case["batches"][0])
+        opts.update(page=None, scenario="form-fields")
+        coverage.replay("journeys", Path("sample"), dict(options=opts, steps=frames), {})
+        result = coverage.results["gtk4", "classic", "preferences", "pathDialog"]
+        for name in ("dismiss", "refocus"):
+            proof = result[name]["journeys"]
+            self.assertEqual(proof["frames"], [0, 1, 2])
+            self.assertTrue(proof["image"].endswith("/close.png"))
+            self.assertTrue(proof["openedImage"].endswith("/browse.png"))
+        self.assertEqual(result["focused"]["journeys"]["status"], "unconfirmed")
+
+    def test_dialog_closed_without_refocus(self):
+        from tools.visual.state_audit.interactions import popup
+
+        for missing in ("focus", "object"):
+            frames = self.dialog()
+            state = frames[-1]["state"]
+            if missing == "focus":
+                state["focus"] = None
+            else:
+                state["objects"]["browse"]["states"] = ["normal"]
+            self.assertEqual(popup(frames, 2), ("pathDialog", ["dismiss"]))
+
+    def test_popup_requires_real_click_escape_and_visible_target(self):
+        from tools.visual.state_audit.interactions import popup
+
+        self.assertFalse(popup(self.dialog()[:2], 1))
+        for change in ("wrong-window", "wrong-source", "wrong-page", "wrong-origin", "old-dialog", "still-visible",
+                       "clipped", "press", "not-dispatched", "miss", "wrong-key", "inactive", "stale", "other-pid"):
+            with self.subTest(change=change):
+                frames = self.dialog()
+                before, opened, closed = frames
+                if change == "wrong-window":
+                    closed["xid"] = closed["state"]["window"]["xid"] = 3
+                elif change == "wrong-source":
+                    opened["input"]["target"] = "apply"
+                elif change == "wrong-page":
+                    opened["state"]["page"] = "files"
+                elif change == "wrong-origin":
+                    closed["input"]["beforeXid"] = 1
+                elif change in ("old-dialog", "still-visible"):
+                    frames[0 if change == "old-dialog" else 2]["state"]["objects"].update(opened["state"]["objects"])
+                elif change == "clipped":
+                    opened["state"]["objects"]["pathDialog"]["clip"] = [20, 20, 10, 10]
+                elif change == "press":
+                    opened["input"]["action"] = "press"
+                elif change == "not-dispatched":
+                    closed["input"]["dispatched"] = False
+                elif change == "miss":
+                    opened["input"]["pointPx"] = [0, 0]
+                elif change == "wrong-key":
+                    closed["input"]["keys"] = "Return"
+                elif change == "inactive":
+                    opened["state"]["active"] = False
+                elif change == "stale":
+                    closed["state"]["seq"] = opened["state"]["seq"]
+                else:
+                    closed["state"]["pid"] += 1
+                self.assertFalse(popup(frames, 2))
+
+    def test_settings_dialog_requires_classic_window_and_transfer_origin(self):
+        from tools.visual.state_audit.interactions import popup
+
+        frames = self.dialog()
+        for i, (item, label) in enumerate(zip(frames, ("cancel", "unchanged", "escape"))):
+            item.update(step=label, scenario="form-draft")
+            state = item["state"]
+            old, new = ("pathDialog", "settingsDialog") if i == 1 else ("browse", "preferences")
+            state["page"] = "preferences" if i == 1 else "transfers"
+            state["objects"][new] = state["objects"].pop(old)
+            if state["focus"]:
+                state["focus"] = new
+        frames[1]["input"]["target"] = "preferences"
+        self.assertEqual(popup(frames, 2), ("settingsDialog", ["dismiss", "refocus"]))
+        for item in frames:
+            item["state"]["layout"] = "modern"
+        self.assertFalse(popup(frames, 2))
+
+    def test_tab_requires_correct_source_destination_and_path(self):
+        before = self.step(0, "form-draft", "down", 1, "nav.network",
+                           {"nav.network": ["focused", "selected"], "notify": ["normal"]})
+        after = self.step(1, "form-draft", "tab", 1, "notify",
+                          {"nav.network": ["selected"], "notify": ["focused"]},
+                          action="key", target="nav.network", keys="Tab")
+        for item in (before, after):
+            item["state"]["values"]["section"] = "network"
+        self.assertEqual(replay_proof([before, after], 1, "notify", "focused"), [0, 1])
+        after["input"]["target"] = "path"
+        self.assertFalse(replay_proof([before, after], 1, "notify", "focused"))
+        after["input"].update(action="tab-to", target="notify", tabs=["notify", "path"])
+        self.assertFalse(replay_proof([before, after], 1, "notify", "focused"))
+
+    def test_traversal_can_only_refine_missing_evidence(self):
+        from tools.visual.state_audit.interactions import review_tab
+
+        for tabs, expected in ((["other"], "unreached"), (["action", "other"], "transit"),
+                               (["action"], "no-feedback")):
+            first = frame(0, ["normal"], action="ready")
+            step = frame(1, ["normal"], action="tab", target=tabs[-1], tabs=tabs)
+            step["state"]["focus"] = tabs[-1]
+            result = dict(status="no-feedback", frames=[])
+            review_tab([first, step], dict(object="action", results={"focused": result}))
+            self.assertEqual(result["rawStatus"], "no-feedback")
+            self.assertEqual(result["tabFrames"], [1])
+            self.assertEqual(result["status"], expected)
+            self.assertEqual(result["frames"], [])
+
+    def test_other_tab_cannot_indicate_focus_or_pointer_switch(self):
+        from tools.visual.workspace.exercise.evidence import proof
+
+        frames = [frame(0, ["normal"], action="ready"),
+                  frame(1, ["focused"], action="tab", target="other", tabs=["action", "other"]),
+                  frame(2, ["hover"], action="hover", target="action", pointPx=[5, 5])]
+        frames[1]["state"]["focus"] = "other"
+        self.assertFalse(proof(frames, "action", "focused"))
+        self.assertFalse(proof(frames, "action", "pointer"))
