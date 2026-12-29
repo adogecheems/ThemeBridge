@@ -28,6 +28,23 @@ def kde_target(path):
     return targets[0], 160
 
 
+def pointed(path, target):
+    """GNOME 搜索的默认项和指针悬停项均有高亮。另由客体确认点击时的指针坐标。"""
+    import cairo
+    check(kde_target(path) == target, "点击前搜索排序变化")
+    frame = cairo.ImageSurface.create_from_png(str(path))
+    pixels = frame.get_data().cast("I")
+    stride = frame.get_stride() // 4
+    x, y = target
+    for dy in (-12, 0, 12):
+        bg = pixels[(y + dy) * stride + 240] >> 8 & 255
+        for dx in (-48, 48):
+            value = pixels[(y + dy) * stride + x + dx] >> 8 & 255
+            if not 10 <= value - bg <= 60:
+                return False
+    return True
+
+
 def window_sample(path):
     """拒绝壁纸和刚开始绘制的单色空窗。实际进程与菜单另行核对。"""
     import cairo
@@ -49,7 +66,35 @@ def window_sample(path):
     base = surfaces[0][0] >> 8 & 255
     if sum(abs((rgb >> 8 & 255) - base) > 96 for rgb in area) < 40:
         return None
+    # Console 退出后的只读条和重叠标题栏也有多种颜色。中央设备区必须有真实内容。
+    middle = [pixels[y * stride + x] >> 8 & 255
+              for y in range(278, 558, 2) for x in range(500, 900, 2)]
+    common = Counter(middle).most_common(1)[0][0]
+    if sum(abs(value - common) > 32 for value in middle) < 35:
+        return None
     return area
+
+
+def device_colors(path, bounds):
+    """按设备页窗口边界分别核对侧栏上下、工具栏和主区域，保留原色。"""
+    import cairo
+    frame = cairo.ImageSurface.create_from_png(str(path))
+    pixels = frame.get_data().cast("I")
+    stride = frame.get_stride() // 4
+    x, y, width, height = bounds
+
+    def surface(fx, fy):
+        cx, cy = x + round(width * fx), y + round(height * fy)
+        area = Counter(pixels[row * stride + col] & 0xffffff
+                       for row in range(cy - 8, cy + 8) for col in range(cx - 14, cx + 14))
+        return area.most_common(1)[0][0]
+
+    expected = dict(sidebar=0xeae4e9, lowerSide=0xeae4e9, bar=0xf9f4f7, window=0xfaf7fa)
+    values = dict(sidebar=surface(.05, .22), lowerSide=surface(.05, .77),
+                  bar=surface(.78, .08), window=surface(.75, .81))
+    soft = all(abs(((value >> shift) & 255) - ((expected[key] >> shift) & 255)) <= 1
+               for key, value in values.items() for shift in (16, 8, 0))
+    return dict(measured={key: f"#{value:06x}" for key, value in values.items()}, matchesSoft=soft)
 
 
 def steady(before, after):
@@ -100,29 +145,46 @@ class Display:
         check(path.is_file() and path.stat().st_size > 1024, "未取得可用的桌面原图")
         return dict(name=path.name, sha256=digest(path))
 
-    def click_app(self, x, y):
+    def click_app(self, index, x, y):
         axes = [dict(type="abs", data=dict(axis=axis, value=round(pos * 32767 / span)))
                 for axis, pos, span in (("x", x, 1279), ("y", y, 799))]
         self.send("input-send-event", events=axes)
-        time.sleep(.35)
+        deadline = time.monotonic() + 9
+        while True:
+            time.sleep(1)
+            point = self.shot(index, "point")
+            if pointed(self.dest / point["name"], (x, y)):
+                break
+            check(time.monotonic() < deadline, "测试指针没有移到主程序")
         for pressed in (True, False):
             self.send("input-send-event", events=[dict(type="btn", data=dict(button="left", down=pressed))])
-            time.sleep(.1)
+            time.sleep(.24)
+        return point
 
     def act(self, index, action):
         check(type(index) is int and 0 <= index < 6, "显示请求序号无效")
         if action == "menu":
-            time.sleep(1.2)
+            time.sleep(3)
             self.key("esc")
             time.sleep(.5)
             self.key("meta_l")
             time.sleep(1)
             for code in "kde connect":
                 self.key("spc" if code == " " else code)
-            time.sleep(2)
-            menu = self.shot(index, "menu")
-            self.click_app(*kde_target(self.dest / menu["name"]))
-            return menu
+            deadline = time.monotonic() + 18
+            while True:
+                time.sleep(1.2)
+                menu = self.shot(index, "menu")
+                try:
+                    target = kde_target(self.dest / menu["name"])
+                    break
+                except ValueError:
+                    if time.monotonic() >= deadline:
+                        raise
+            point = self.click_app(index, *target)
+            time.sleep(1.6)
+            self.shot(index, "launch")
+            return menu, point
         if action == "window":
             deadline = time.monotonic() + 35
             previous = None
@@ -131,7 +193,7 @@ class Display:
                 picture = self.shot(index, "window")
                 sample = window_sample(self.dest / picture["name"])
                 if steady(previous, sample):
-                    return picture
+                    return (picture,)
                 previous = sample
             raise ValueError("未看到已经绘制内容的稳定分栏窗口")
         raise ValueError("未登记的桌面动作")

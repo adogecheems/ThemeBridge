@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from .display import Display, kde_target, window_sample
+from .display import Display, device_colors, kde_target, pointed, window_sample
 from .protocol import GUEST, PREFIX, check, digest, schedule, validate_sessions, write
 
 HERE = Path(__file__).resolve().parent
@@ -61,6 +61,10 @@ def pack(fixture, dest, mode):
         login = tree / "rootfs/etc/gdm/custom.conf"
         check(login.resolve() == login, "登录配置不可指向测试副本之外")
         choose_login(login, mode)
+        for user in {account for account, _ in schedule(mode)}:
+            extensions = tree / "rootfs/home" / user / ".local/share/gnome-shell/extensions"
+            check(extensions.resolve() == extensions, "观察器仅可写入客体副本")
+            shutil.copytree(HERE / "foreground", extensions / "foreground@themebridge.test")
         for wrapper in ("probe", "supervisor"):
             (opt / wrapper).unlink(missing_ok=True)
             shutil.copyfile(HERE / wrapper, opt / wrapper)
@@ -81,6 +85,7 @@ def pack(fixture, dest, mode):
             sp.run(["cpio", "--quiet", "--null", "--owner=0:0", "-o", "-H", "newc"],
                        cwd=tree, input=entries, stdout=stream, check=True)
     write(dest / "plan.json", dict(mode=mode, order=schedule(mode), commit=rev, bundle=tree_digest(BUNDLE),
+                                    foreground=2,
                                     harness=tree_digest(HERE), kernel=os.uname().release, image=digest(image)))
     return image
 
@@ -120,9 +125,9 @@ def serial(process, dest, display, limit):
                 print(kind, event.get("index", ""), event.get("phase", ""), event.get("action", ""), flush=True)
                 if kind == "request":
                     index, action = event["index"], event["action"]
-                    picture = display.act(index, action)
-                    check(picture["name"] not in images, "同一会话重复取样")
-                    images[picture["name"]] = picture["sha256"]
+                    for picture in display.act(index, action):
+                        check(picture["name"] not in images, "同一会话重复取样")
+                        images[picture["name"]] = picture["sha256"]
                     write(dest / "images.json", images)
                     process.stdin.write(f"TBOK {index} {action}\n".encode())
                     process.stdin.flush()
@@ -188,17 +193,33 @@ def verify(dest):
         if menu:
             check([row["action"] for row in group[1:3]] == ["menu", "window"], "菜单动作不完整")
             shots.update(f"{i:02}-{name}.png" for name in ("menu", "window"))
+            if plan.get("foreground") == 2:
+                shots.add(f"{i:02}-point.png")
     check(events[cursor:] == [{"kind": "done", "count": len(records)}], "各账号未完成注销")
     images = json.loads((dest / "images.json").read_text())
     check(set(images) == shots, "菜单或应用原图清单不完整")
+    colors = {}
     for name, signature in images.items():
         check(digest(dest / name) == signature, "原图已变化 " + name)
         if name.endswith("-menu.png"):
-            kde_target(dest / name)
+            target = kde_target(dest / name)
+            if plan.get("foreground") == 2:
+                check(pointed(dest / name.replace("-menu", "-point"), target), "缺少正确菜单位置的悬停")
+                view = records[int(name[:2])]["menu"]["before"]
+                check(view["client"] == 0, "没有取得 Wayland 原生窗口")
+                check(all(abs(x - y) <= 3 for x, y in zip(view["pointer"], target, strict=True)),
+                      "实际点击位置与搜索结果不符")
         elif name.endswith("-window.png"):
             check(window_sample(dest / name), "没有可核实的分栏窗口 " + name)
     pending = validate_sessions(mode, records)
-    result = dict(mode=mode, commit=plan["commit"], records=records, images=images,
+    for i, record in enumerate(records):
+        if "menu" in record:
+            name = f"{i:02}-window.png"
+            colors[name] = device_colors(dest / name, record["menu"]["before"]["frame"])
+            colors[name]["expectedSoft"] = record["phase"] == "active"
+    result = dict(mode=mode, commit=plan["commit"], records=records, images=images, colors=colors,
                   status="pending" if pending else "captured", conflicts=pending)
     write(dest / "results.json", result)
+    check(all(row["matchesSoft"] == row["expectedSoft"] for row in colors.values()),
+          "设备页实测分区与预期不符，配置与取色分别见 results.json")
     return result

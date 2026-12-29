@@ -27,7 +27,10 @@ def sample(mode):
             row.update(entry="ThemeBridge-soft-pink", confirmed=user == "existing")
         if phase in ("active", "restored", "smoke"):
             plugins = ["kirigami", "quick", "widgets"] if active else []
-            row["menu"] = dict(pid=1000 + index, ticks=100 + index, exe="kdeconnect-app", plugins=plugins)
+            observed = dict(pid=1000 + index, focused=True, hidden=False, overview=False,
+                            appId="org.kde.kdeconnect.app.desktop", sequence=7, frame=[100, 70, 930, 670], since=900, stamp=2000000)
+            row["menu"] = dict(pid=1000 + index, ticks=100 + index, exe="kdeconnect-app", plugins=plugins,
+                               before=observed, after=dict(observed, stamp=3400000))
         if phase == "active":
             entries = ["ThemeBridge-soft-pink", "ThemeBridge-soft-teal",
                        "ThemeBridge-soft-teal-dark", "ThemeBridge-teal-dark"]
@@ -95,6 +98,19 @@ class DesktopSessionTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 validate_sessions("full", rows)
 
+    def test_snapshot_requires_the_same_visible_foreground(self):
+        for update in (dict(pid=3), dict(focused=False), dict(hidden=True), dict(overview=True),
+                       dict(frame=[100, 70, 730, 480]), dict(frame=[0, 0, 1300, 801]),
+                       dict(since=1400), dict(sequence=8), dict(stamp=1800000)):
+            rows = sample("smoke")
+            rows[0]["menu"]["after"].update(update)
+            with self.subTest(change=update), self.assertRaises(ValueError):
+                validate_sessions("smoke", rows)
+        rows = sample("full")
+        del rows[1]["menu"]["before"]
+        with self.assertRaisesRegex(ValueError, "前台"):
+            validate_sessions("full", rows)
+
     def test_control_and_fallback_are_checked_separately(self):
         for key, field, value in (("gtk3", "module", False), ("gtk4", "mapped", False),
                                   ("libadwaita", "marker", False), ("qt5", "styleId", "soft"),
@@ -123,6 +139,30 @@ class DesktopSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_sessions("rapid", records)
 
+    def test_wallpaper_and_exited_console_are_not_device_windows(self):
+        import cairo
+        from tools.desktop_session.display import window_sample
+        with tempfile.TemporaryDirectory() as tmp:
+            frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+            painter = cairo.Context(frame)
+            path = Path(tmp) / "frame.png"
+
+            def block(x, y, width, height, rgb):
+                painter.set_source_rgb(*(v / 255 for v in rgb))
+                painter.rectangle(x, y, width, height)
+                painter.fill()
+
+            block(0, 0, 1280, 800, (5, 51, 127))
+            frame.write_to_png(str(path))
+            self.assertIsNone(window_sample(path))
+            for x, y in ((274, 136), (324, 186)):
+                block(x, y, 732, 556, (28, 28, 31))
+                block(x, y, 732, 48, (53, 48, 54))
+                block(x + 10, y + 22, 160, 10, (240, 240, 240))
+                block(x, y + 524, 732, 32, (72, 12, 34))
+            frame.write_to_png(str(path))
+            self.assertIsNone(window_sample(path))
+
     def test_wait_for_stable_window(self):
         from tools.desktop_session.display import steady
         self.assertFalse(steady(None, [1]))
@@ -130,8 +170,9 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertFalse(steady([1] * 100, [1] * 99 + [2]))
         self.assertTrue(steady([1] * 101, [1] * 100 + [2]))
 
+    @patch("tools.desktop_session.host.device_colors", return_value=dict(matchesSoft=False))
     @patch("tools.desktop_session.host.window_sample", return_value=[1])
-    def test_audit_checks_raw_images_and_logout(self, _sample):
+    def test_audit_checks_raw_images_and_logout(self, _sample, _colors):
         with tempfile.TemporaryDirectory() as tmp, patch("tools.desktop_session.host.kde_target"):
             path = Path(tmp)
             (path / "guest.cpio").write_bytes(b"guest")

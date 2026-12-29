@@ -71,7 +71,7 @@ def capture(tty, account, phase, index, keep):
         return (home / "signed-in").exists()
 
     try:
-        wait(ready, "桌面证据采集超时", timeout=540 if phase == "active" else 300)
+        wait(ready, "桌面证据采集超时", timeout=750 if phase == "active" else 500)
     except Exception:
         for filename in ("entry.json", "session.log"):
             if (home / filename).is_file():

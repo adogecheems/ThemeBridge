@@ -124,21 +124,62 @@ def kdeconnect():
             continue
 
 
+def foreground():
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / "tb-foreground.json"
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def recent():
+    sample = foreground()
+    if time.monotonic() * 1e6 - sample.get("stamp", 0) < 2e6:
+        return sample
+
+
 def menu(active):
+    observer = "foreground@themebridge.test"
+    run("gnome-extensions", "enable", observer)
+    try:
+        wait(recent, "桌面启动动画或前台观察器未就绪", timeout=130)
+    except TimeoutError:
+        print(run("gnome-extensions", "info", observer))
+        print(run("journalctl", "--user", "-b", "--no-pager", "-n", "20"))
+        raise
     check(kdeconnect() is None, "菜单操作前已有 KDE Connect 进程")
     request("menu")
-    opened = wait(kdeconnect, "菜单选择后未出现 KDE Connect")
+    try:
+        opened = wait(kdeconnect, "菜单选择后未出现 KDE Connect", timeout=80)
+    except TimeoutError:
+        print(run("journalctl", "--user", "-b", "--no-pager", "-n", "30"))
+        print("实际前台", foreground())
+        raise
     time.sleep(2)
     actual = kdeconnect()
     check(actual and (actual["pid"], actual["ticks"]) == (opened["pid"], opened["ticks"]),
           "KDE Connect 窗口未进入稳定实例")
     if active:
         actual = wait(lambda: current if (current := kdeconnect()) and len(current["plugins"]) == 3 else None,
-                      "等待实际实例加载三个插件")
+                      "等待实际实例加载三个插件", timeout=130)
+    def focused():
+        view = recent()
+        if (view and view.get("pid") == opened["pid"] and view["focused"] and not view["hidden"]
+                and not view["overview"] and view["frame"][2] >= 520 and view["frame"][3] >= 320
+                and view["stamp"] - view["since"] >= 1000000):
+            return view
+
+    try:
+        before = wait(focused, "菜单目标未取得桌面焦点", timeout=125)
+    except TimeoutError:
+        print(run("journalctl", "--user", "-b", "--no-pager", "-n", "30"))
+        print("实际前台", foreground(), kdeconnect())
+        raise
     request("window")
+    finished = time.monotonic() * 1e6
+    after = wait(lambda: view if (view := focused()) and view["stamp"] >= finished else None,
+                 "截图后未核实前台", timeout=10)
+    check(before["since"] == after["since"], "截图期间目标窗口或焦点已变化")
     check(kdeconnect() == actual and (actual["pid"], actual["ticks"]) == (opened["pid"], opened["ticks"]),
           "截图前后发生实例或插件变化")
-    return actual
+    return dict(actual, before=before, after=after)
 
 
 def gtk_window(kind):
@@ -202,6 +243,8 @@ def exercise(phase):
     service = ["systemctl", "--user", "show", "org.gnome.Shell@user.service", "--value"]
     wait(lambda: run(*service, "-p", "ActiveState") == "active", "等待 GNOME Shell")
     existing = HOME / ".config/environment.d/80-existing.conf"
+    # Console 用命令启动时会在任务完成后留下只读窗口。先测桌面菜单，避免遮挡目标。
+    desktop_app = menu(phase == "active") if phase in ("active", "smoke", "restored") else None
     terminal_data = terminal("status") if phase.startswith("quick-") else terminal()
     result = dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
                   shell=int(run(*service, "-p", "MainPID")), launcher=inherited(),
@@ -221,7 +264,7 @@ def exercise(phase):
         result["entries"] = [first]
         result["checks"] = [terminal("soft", first)["check"]]
         write(HOME / "entry.json", result)
-        result["menu"] = menu(True)
+        result["menu"] = desktop_app
         change("accent-color", "teal")
         result["entries"].append(chosen("ThemeBridge-soft-teal"))
         change("color-scheme", "prefer-dark")
@@ -238,9 +281,9 @@ def exercise(phase):
         candidates = [MARKER, HOME / ".config/autostart/themebridge-sync.desktop",
                       *THEMES.glob("ThemeBridge-*"), *(HOME / ".config/environment.d").glob("*-themebridge*.conf")]
         result["residue"] = [str(p) for p in candidates if p.exists() or p.is_symlink()]
-        result["menu"] = menu(False)
+        result["menu"] = desktop_app
     elif phase == "smoke":
-        result["menu"] = menu(False)
+        result["menu"] = desktop_app
     elif phase in ("quick-apply", "quick-restore"):
         result["gtk"] = preference("gtk-theme")
         result["watching"] = wait(watching, "快速重登未启动同步服务") if phase == "quick-apply" else watching()

@@ -57,6 +57,21 @@ def expected_env(user, active):
     return dict(zip(KEYS, [*paths, "ThemeBridgeQt", "ThemeBridgeQt", f"{bundle}/gtk3/libthemebridge-gtk3.so"]))
 
 
+def validate_foreground(app):
+    before, after = app.get("before"), app.get("after")
+    check(before and after, "缺少截图前后实际前台身份")
+    for view in (before, after):
+        check(view["pid"] == app["pid"] and view["focused"] is True and view["hidden"] is False
+              and view["overview"] is False and view["sequence"] > 0
+              and view["appId"] == "org.kde.kdeconnect.app.desktop", "目标应用未在桌面前台")
+        x, y, width, height = view["frame"]
+        check(x >= 0 and y >= 0 and width >= 520 and height >= 320 and x + width <= 1280
+              and y + height <= 800, "目标窗口边界无效或未完全显示")
+    check(0 < before["since"] <= before["stamp"] - 1000000 and after["stamp"] > before["stamp"]
+          and {k: v for k, v in before.items() if k != "stamp"}
+          == {k: v for k, v in after.items() if k != "stamp"}, "截图期间窗口或焦点发生变化")
+
+
 def validate_sessions(mode, records):
     order = schedule(mode)
     check([(item["account"], item["phase"]) for item in records] == order, "登录顺序或数量不符")
@@ -128,6 +143,7 @@ def validate_sessions(mode, records):
             app = item["menu"]
             check(app["exe"] == "kdeconnect-app" and app["pid"] > 1 and app["ticks"] > 0,
                   "菜单未进入 KDE Connect 实例")
+            validate_foreground(app)
             check(app["plugins"] == (["kirigami", "quick", "widgets"] if active else []),
                   "菜单启动实例的插件集合不符")
         if phase == "restored":
