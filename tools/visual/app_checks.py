@@ -147,7 +147,7 @@ def chooser(shot, app):
     else:
         inside = selected.row(530, 133)
     # 统计左侧实际留白。导航栏右边有一条 1px 分隔线。
-    data = dict(colors=colors, geometry=dict(sideInset=left, sideRight=edge - right, sideTop=top,
+    data = dict(colors=colors, geometry=dict(sideWidth=edge, sideInset=left, sideRight=edge - right, sideTop=top,
                 sideHeight=bottom - top, iconInset=icon - left, labelInset=label - left,
                 rowInside=list(inside), rightGap=940 - x, bottomGap=620 - y))
     if app == "xournalpp":
@@ -192,7 +192,8 @@ def vlc(shot):
 def curve(shot):
     editor, duration, tab = [shot(name, (1500, 800)) for name in ("editor", "duration", "tab")]
     top, bottom = duration.row(1310, 47)
-    return dict(colors=dict(window=editor.at(42, 24), canvas=editor.at(123, 98), code=editor.at(1284, 145)),
+    # 取代码区左侧留白，避开会随字号和变体换行的数字。
+    return dict(colors=dict(window=editor.at(42, 24), canvas=editor.at(123, 98), code=editor.at(1166, 137)),
                 fieldHeight=bottom - top + 4,
                 tab=any(duration.at(x, 48) != tab.at(x, 48) for x in range(1140, 1170)))
 
@@ -321,7 +322,7 @@ def check(reference, apps, style, accent, dark, contrast):
                 errors.append("缺少 libadwaita 文件选择器")
                 continue
             target = info["loupe"]["geometry"]
-            for key in ("sideInset", "sideRight", "sideTop", "sideHeight", "rightGap", "bottomGap", "rowInside"):
+            for key in ("sideWidth", "sideInset", "sideRight", "sideTop", "sideHeight", "rightGap", "bottomGap", "rowInside"):
                 require(geo[key] == target[key], f"文件选择器 {key} 实测 {geo[key]}，Loupe 为 {target[key]}")
             for key in ("iconInset", "labelInset"):
                 require(abs(geo[key] - target[key]) <= 1, f"{key} 实测 {geo[key]}，Loupe 为 {target[key]}")
