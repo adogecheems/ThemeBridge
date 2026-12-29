@@ -8,10 +8,13 @@
 @define-color tb_tree_selected #{gtkmix($accent_bg_color, $view_bg_color, accent.$selected * 1%)};
 @define-color tb_tree_selected_hover #{gtkmix($accent_bg_color, $view_bg_color, accent.$selected-hover * 1%)};
 
+@define-color tb_file_selected @tb_tree_selected;
+@define-color tb_file_selected_hover @tb_tree_selected_hover;
+
 // GTK 3 paints .cell backgrounds one column at a time. Keep the box
 // square so its shadows stay outside it. Only the fill has rounded ends.
 // Neighbouring shadows fill the internal corners within the cell padding.
-@mixin _tree-row-fill($fill, $padding) {
+@mixin _tree-row-fill($fill, $padding, $file-fill: $fill) {
   $corner: radial-gradient(circle closest-side, $fill 92%, gtkalpha($fill, 0) 100%);
   $diameter: 2 * $padding;
   $disc: $diameter $diameter;
@@ -24,6 +27,13 @@
   background-position: top left, top right, bottom left, bottom right, center, center;
   background-repeat: no-repeat;
   box-shadow: (-$padding) 0 $fill, $padding 0 $fill;
+
+  // 文件选择器与 GtkColumnView 同样按整行填充直角选区。
+  filechooser stack.view & {
+    background-color: $file-fill;
+    background-image: none;
+    box-shadow: none;
+  }
 }
 
 // The legacy separator property is a unitless integer. Each cell keeps
@@ -36,13 +46,15 @@
   // Pre-mix the fill so overlapping layers never darken a column boundary.
   &.cell:not(.trough):not(.progressbar):not(.check):not(.radio):not(.expander):not(.separator):not(:drop(active)) {
     &:selected {
-      @include _tree-row-fill(gtkcolor(tb_tree_selected), $padding);
+      @include _tree-row-fill(gtkcolor(tb_tree_selected), $padding, gtkcolor(tb_file_selected));
       &:backdrop { @include _tree-row-fill(gtkcolor(tb_tree_backdrop), $padding); }
     }
 
     &:not(:backdrop):not(:disabled):hover {
       &:not(:selected) { @include _tree-row-fill(gtkcolor(tb_tree_hover), $padding); }
-      &:selected { @include _tree-row-fill(gtkcolor(tb_tree_selected_hover), $padding); }
+      &:selected {
+        @include _tree-row-fill(gtkcolor(tb_tree_selected_hover), $padding, gtkcolor(tb_file_selected_hover));
+      }
     }
   }
 }

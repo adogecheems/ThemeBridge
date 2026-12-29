@@ -5,7 +5,8 @@ import ThemeBridgeQt.Theme
 
 Basic.Dialog {
     id: root
-    padding: 18
+    padding: ThemeBridge.windowMargin
+    spacing: ThemeBridge.layoutSpacing
     background: Popover { color: ThemeBridge.window }
     header: Label {
         text: root.title
@@ -13,7 +14,7 @@ Basic.Dialog {
         elide: Text.ElideRight
         font.bold: true
         horizontalAlignment: Text.AlignHCenter
-        padding: 16
+        padding: ThemeBridge.windowMargin
         bottomPadding: 0
     }
     footer: DialogButtonBox { visible: count > 0 }

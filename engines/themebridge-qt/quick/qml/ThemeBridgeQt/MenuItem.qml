@@ -8,8 +8,9 @@ Basic.MenuItem {
 
     padding: 6
     horizontalPadding: 10
-    icon.width: 16
-    icon.height: 16
+    spacing: ThemeBridge.buttonSpacing
+    icon.width: ThemeBridge.iconSize
+    icon.height: ThemeBridge.iconSize
     palette.windowText: !enabled ? ThemeBridge.disabled : highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
 
     background: Rectangle {

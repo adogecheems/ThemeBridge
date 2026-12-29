@@ -7,10 +7,11 @@ Basic.ToolBar {
     id: root
     readonly property Layers _themeBridgeLayers: Layers {}
     property bool themeBridgeFlat: _themeBridgeLayers.flatBar(root)
-    leftPadding: SafeArea.margins.left + 6
-    rightPadding: SafeArea.margins.right + 6
-    topPadding: SafeArea.margins.top + 6
-    bottomPadding: SafeArea.margins.bottom + 6
+    spacing: ThemeBridge.toolbarSpacing
+    leftPadding: SafeArea.margins.left + ThemeBridge.toolbarSpacing
+    rightPadding: SafeArea.margins.right + ThemeBridge.toolbarSpacing
+    topPadding: SafeArea.margins.top + ThemeBridge.toolbarSpacing
+    bottomPadding: SafeArea.margins.bottom + ThemeBridge.toolbarSpacing
     background: Rectangle {
         implicitHeight: ThemeBridge.barHeight
         color: root.themeBridgeFlat ? "transparent" : ThemeBridge.bar

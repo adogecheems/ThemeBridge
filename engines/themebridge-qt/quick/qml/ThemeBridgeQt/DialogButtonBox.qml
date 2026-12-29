@@ -6,8 +6,8 @@ import ThemeBridgeQt.Theme
 
 Basic.DialogButtonBox {
     id: box
-    padding: 12
-    spacing: 8
+    padding: ThemeBridge.contentMargin
+    spacing: ThemeBridge.layoutSpacing
     delegate: Button {
         id: button
         // Qt maintains highlighted for the application's explicit default.
