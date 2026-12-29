@@ -12,6 +12,7 @@ from gi.repository import Gio
 from tools.visual.files import key
 from tools.visual.x11 import connect
 
+from .images import item_center, measure
 from .plan import PHASES, PLUGINS, SIZES, command, folder, plan, sources
 from .routes import _fixtures, describe
 from ..contract import HOME, ROOT, build_id, digest, write
@@ -75,6 +76,27 @@ def main_window(win, app):
     return size
 
 
+def capture_main(win, dest, row, size):
+    # 两帧相同不保证正文已出现。例如 Xournal++ 可先画出缩略图，再按最终缩放渲染纸张。
+    # 只等待同一窗口的内容，不根据观察到的变体重试。留下每张未就绪的原图和原因。
+    path = dest / "main.png"
+    deadline = time.monotonic() + 8
+    attempt = 0
+    while True:
+        win.capture(path, size)
+        try:
+            measure(path, row["application"], row["entry"], [0, 0, *size])
+            return
+        except ValueError as reason:
+            if time.monotonic() >= deadline:
+                raise
+            attempt += 1
+            interim = dest / f"loading-{attempt:02d}.png"
+            path.rename(interim)
+            print(interim.name, reason, flush=True)
+            time.sleep(.25)
+
+
 def interact(win, dest, row):
     app = row["application"]
     size = main_window(win, app)
@@ -85,7 +107,7 @@ def interact(win, dest, row):
                 key(win, letter)
             key(win, "Return")
         action["tasks"] = saved_tasks(False)
-    win.capture(dest / "main.png", size)
+    capture_main(win, dest, row, size)
     action["before"] = properties(win)
     if app == "qmleasing-qt5":
         win.click(1210, 50)
@@ -99,7 +121,6 @@ def interact(win, dest, row):
         action["duration"] = run(sys.executable, "-c", CLIPBOARD)
     elif app == "checklist":
         # 不同系统控件的高度有差别，第一行文字与复选框垂直居中。
-        from .images import item_center
         point = (31, item_center(dest / "main.png"))
         win.click(*point)
         action["checked"] = saved_tasks(True)

@@ -67,8 +67,12 @@ def check_config(report, *, require_activation=False):
             "配置缺失、未完成或未恢复")
     initial = report["before"]["generated"]
     existing = request["profile"] == "existing"
-    require(not initial if not existing else initial.get("QT_STYLE_OVERRIDE") == "Fusion"
-            and initial.get("QT_QUICK_CONTROLS_STYLE") == "Basic", "原有登录环境不符")
+    prior = {"QT_PLUGIN_PATH": f"{HOME}/other tools:{HOME}/plugins", "QML_IMPORT_PATH": f"{HOME}/modules",
+             "QT_STYLE_OVERRIDE": "Fusion", "QT_QUICK_CONTROLS_STYLE": "Basic"} if existing else {}
+    original = "config/environment.d/80-existing.conf"
+    baseline = report["before"]["files"]
+    require(initial == prior and set(baseline) == {"config/gtk-4.0/gtk.css"} | ({original} if existing else set())
+            and all(re.fullmatch("[0-9a-f]{64}", h) for h in baseline.values()), "原有登录配置不符")
     environments = {"before": initial, "restored": initial}
     require([item["style"] for item in report["steps"]] == ["soft", "enhanced"], "缺少应用或切换步骤")
     for index, step in enumerate(report["steps"]):
@@ -85,11 +89,17 @@ def check_config(report, *, require_activation=False):
                 and set(output["configured_frameworks"]) == set(LIBS) | {"libadwaita", "kirigami"},
                 "实际配置范围、冲突或后续提示与预检结果不同")
         env = config["generated"]
+        files = config["files"]
+        require(files.get(original) == baseline.get(original)
+                and {"config/autostart/themebridge-sync.desktop", "data/themebridge/.themebridge-integration.json",
+                     "config/gtk-4.0/gtk.css"} <= files.keys(), "原登录文件已改变或受管记录缺失")
         bundle = Path(request["root"]) / "build/bundle"
+        for name, target in (("QT_PLUGIN_PATH", f"{bundle}/qt/qt6:{bundle}/qt/qt5"),
+                             ("QML_IMPORT_PATH", f"{bundle}/qt/qml")):
+            require(env[name] == (target + ":" + prior[name] if existing else target),
+                    "受管路径顺序或用户原有路径发生变化")
         require(config["gtk"] == repr(review["target"]) and config["entries"] == [review["target"]]
                 and not env.get("GTK_THEME") and env["GTK3_MODULES"] == str(bundle / PLUGINS["gtk3"])
-                and env["QT_PLUGIN_PATH"].split(":")[:2] == [str(bundle / "qt" / key) for key in ("qt6", "qt5")]
-                and env["QML_IMPORT_PATH"].split(":")[0] == str(bundle / "qt/qml")
                 and env["QT_STYLE_OVERRIDE"] == env["QT_QUICK_CONTROLS_STYLE"] == "ThemeBridgeQt",
                 "登录顺序或受管主题入口不符")
         environments[style] = env

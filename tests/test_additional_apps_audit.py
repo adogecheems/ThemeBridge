@@ -148,3 +148,33 @@ class AdditionalImages(unittest.TestCase):
         row["hashes"]["active"] = digest(self.active)
         with self.assertRaises(ValueError):
             frames(self.root, row)
+
+    def test_wait_for_content_preserves_first_failure_and_accepts_wrong_variant_as_observed(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import Mock, patch
+        from tools.takeover.additional.worker import capture_main
+
+        row = dict(application="checklist", entry="terminal", style="soft")
+        self.sample("enhanced", cover=True)
+        partial = self.image.read_bytes()
+        self.sample("enhanced")
+        captures = iter([partial, self.image.read_bytes()])
+        win = Mock()
+        win.capture.side_effect = lambda path, size: path.write_bytes(next(captures))
+        with patch("tools.takeover.additional.worker.time.sleep"), redirect_stdout(StringIO()):
+            capture_main(win, self.location, row, (560, 440))
+        self.assertEqual((self.location / "loading-01.png").read_bytes(), partial)
+        self.assertEqual(measure(self.image, "checklist", "terminal", self.bounds)["style"], "enhanced")
+        self.assertEqual(win.capture.call_count, 2)
+
+    def test_timeout_keeps_unreadable_frame(self):
+        from unittest.mock import Mock, patch
+        from tools.takeover.additional.worker import capture_main
+
+        self.sample(cover=True)
+        row = dict(application="checklist", entry="terminal", style=None)
+        with patch("tools.takeover.additional.worker.time.monotonic", side_effect=(10, 19)):
+            with self.assertRaises(ValueError):
+                capture_main(Mock(), self.location, row, (560, 440))
+        self.assertTrue(self.image.exists())
