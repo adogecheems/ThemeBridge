@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from tools.desktop_session.host import assess_windows, choose_login, command, verify
 from tools.desktop_session.protocol import (
-    FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, schedule, validate_sessions, write,
+    FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, schedule, sync_running, validate_sessions, write,
 )
 
 
@@ -116,6 +116,12 @@ class DesktopSessionTests(unittest.TestCase):
         rows[1]["dbus"] = rows[0]["dbus"]
         with self.assertRaisesRegex(ValueError, "重复使用旧实例"):
             validate_sessions("rapid", rows)
+
+    def test_activation_service_is_not_the_sync_service(self):
+        service = "dbus-:1.2-org.themebridge.TestActivation@0.service loaded active running"
+        self.assertFalse(sync_running(service))
+        self.assertFalse(sync_running(""))
+        self.assertTrue(sync_running(service + "\n" + r"app-themebridge\x2dsync@autostart.service loaded active running"))
 
     def test_guest_service_only_keeps_requested_environment(self):
         from tools.desktop_session.activation import environment, service_file
@@ -369,3 +375,46 @@ class DesktopSessionTests(unittest.TestCase):
             log()
             with self.assertRaisesRegex(ValueError, "不完整"):
                 verify(path)
+
+    @patch("tools.desktop_session.host.pointed", return_value=True)
+    @patch("tools.desktop_session.host.window_sample", return_value=[1])
+    @patch("tools.desktop_session.host.kde_target", return_value=(816, 160))
+    def test_quick_window_conflict_keeps_later_sessions_in_failed_report(self, *_mocks):
+        records = sample("rapid")
+        records[1]["menu"]["plugins"] = []
+        records[1]["dbus"]["env"] = expected_env("existing", False)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "guest.cpio"
+            image.write_bytes(b"guest")
+            write(root / "plan.json", dict(kernel="K", mode="rapid", order=schedule("rapid"),
+                                           image=digest(image), commit="abc", foreground=4))
+            events = [dict(kind="boot", mode="rapid", kernel="K")]
+            images = {}
+            for index, record in enumerate(records):
+                events.append(dict(kind="start", index=index, account=record["account"], phase=record["phase"]))
+                if "menu" in record:
+                    for action in ("menu", "window"):
+                        events.append(dict(kind="request", index=index, action=action))
+                    for label in ("menu", "point", "window"):
+                        name = f"{index:02}-{label}.png"
+                        (root / name).write_text(name)
+                        images[name] = digest(root / name)
+                events.append(dict(kind="session", index=index, data=record))
+                events.append(dict(kind="logout", index=index, session=record["session"]["Id"],
+                                   retained=record["phase"] in ("apply", "active")))
+            events.append(dict(kind="done", count=len(records)))
+            write(root / "images.json", images)
+            (root / "serial.log").write_text("".join(PREFIX + json.dumps(e) + "\n" for e in events))
+            colors = [dict(matchesSoft=active, measured={"bar": active}) for active in (False, True, False, False)]
+            with patch("tools.desktop_session.host.device_colors", side_effect=colors), \
+                    self.assertRaisesRegex(ValueError, "设备页"):
+                verify(root)
+            result = json.loads((root / "results.json").read_text())
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["records"], records)
+            self.assertEqual(result["images"], images)
+            self.assertEqual(result["colors"]["01-window.png"]["verdict"], "conflict")
+            self.assertEqual(result["colors"]["04-window.png"]["verdict"], "restored")
+            self.assertEqual([item["source"] for item in result["conflicts"]], ["dbus", "menu"])
+            self.assertEqual(result["conflicts"][-1]["keys"], ["plugins", "colors"])

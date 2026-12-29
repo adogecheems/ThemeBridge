@@ -10,7 +10,7 @@ import sys
 import time
 
 import activation
-from protocol import KEYS, check, digest, guard, write
+from protocol import KEYS, check, digest, guard, sync_running, write
 
 HOME = Path.home()
 ROOT = Path("/opt/tb")
@@ -56,8 +56,9 @@ def chosen(name):
 
 
 def watching():
-    return bool(run("systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager",
-                    "--state=running", "*themebridge*"))
+    units = run("systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager", "--full",
+                "--state=running", "*themebridge*")
+    return sync_running(units)
 
 
 def user_environment():

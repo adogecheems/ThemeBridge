@@ -45,6 +45,12 @@ def guard(cmdline, home, uid):
         "仅在约定的隔离客体账号下运行")
 
 
+def sync_running(units):
+    # D-Bus 临时激活的测试服务也含 themebridge，只有此自动启动单元才是同步服务。
+    return any(line.split(maxsplit=1)[0] == r"app-themebridge\x2dsync@autostart.service"
+               for line in units.splitlines() if line.strip())
+
+
 def expected_env(user, active):
     home = "/home/existing"
     old = [f"{home}/my qt/plugins:{home}/other", f"{home}/my qt/qml",
