@@ -11,7 +11,20 @@ from . import evidence, plan
 from .routes import trigger
 
 LABELS = {"observed": "已观察", "not-run": "未执行", "invisible": "对象不可见", "clipped": "目标被裁剪",
-          "disabled": "目标禁用", "unconfirmed": "入口或控件状态无法确认", "no-feedback": "操作后未得到指定反馈", "error": "采集错误"}
+          "disabled": "目标禁用", "unconfirmed": "入口或控件状态无法确认", "no-feedback": "操作后未得到指定反馈", "error": "采集错误",
+          "unreached": "Tab 未到目标", "transit": "Tab 仅经过目标"}
+
+
+def tab_review(frames, key):
+    """只有实际停在目标上才检查其焦点反馈，中间经过的控件没有独立状态帧。"""
+    tabs = [i for i, f in enumerate(frames) if f["input"]["action"] == "tab" and f["input"].get("dispatched")]
+    if not any(evidence.visible(frames[i]["state"], key) for i in tabs):
+        return dict(status="not-run")
+    stops = [i for i in tabs if frames[i]["input"]["target"] == key and frames[i]["state"]["focus"] == key]
+    if stops:
+        return dict(status="no-feedback", tabFrames=stops)
+    passed = [i for i in tabs if key in frames[i]["input"]["tabs"]]
+    return dict(status="transit" if passed else "unreached", tabFrames=passed or tabs)
 
 
 def reason(frames, key, flag):
@@ -41,9 +54,11 @@ def reason(frames, key, flag):
                for f in frames):
             return "no-feedback"
         return "unconfirmed"
+    if flag == "focused":
+        return tab_review(frames, key)["status"]
     actions = {"hover": "hover", "selected-hover": "hover", "pressed": "press", "selected-pressed": "press",
                "release-outside": "release", "pointer": "hover", "drag": "drag", "selection": "select-all",
-               "inactive": "deactivate", "focused": "tab", "dismiss": "escape", "refocus": "escape"}
+               "inactive": "deactivate", "dismiss": "escape", "refocus": "escape"}
     for previous, frame in zip(frames, frames[1:]):
         event = frame["input"]
         if flag == "pointer" and (previous["input"]["action"] != "tab" or previous["state"]["focus"] != key
@@ -52,8 +67,7 @@ def reason(frames, key, flag):
         if flag in ("selected-pressed", "selected-hover") and "selected" not in evidence.flags(previous["state"], key):
             continue
         if event["action"] == actions[flag] and (event.get("target") == key or
-                flag == "focused" and evidence.visible(frame["state"], key)
-                or flag == "inactive" and evidence.visible(previous["state"], key)):
+                flag == "inactive" and evidence.visible(previous["state"], key)):
             return "no-feedback"
     return "not-run"
 
@@ -113,10 +127,17 @@ def collect(root, spec, stamp):
                         row["issue"] = report["issues"][name]
                     if steps:
                         shown = steps[1] if name == "tooltip" and flag == "normal" else steps[-1]
+                        if flag == "drag":
+                            shown = next(i for i in steps if frames[i]["input"]["action"] == "drag"
+                                         and frames[i]["input"].get("target") == name)
                         row["evidence"][flag] = f'{location}/{frames[shown]["screenshot"]}'
                 if not steps:
                     row["missing"].append(flag)
-                row["results"][flag] = dict(status=status, frames=steps)
+                entry = row["results"][flag] = dict(status=status, frames=steps)
+                if flag == "focused" and status in ("no-feedback", "unreached", "transit"):
+                    detail = tab_review(frames, name)
+                    if "tabFrames" in detail:
+                        entry["tabFrames"] = detail["tabFrames"]
             rows.append(row)
     counts = Counter(r["status"] for row in rows for r in row["results"].values())
     expected = [dict(batch=r["batch"], object=r["object"], observed=list(r["evidence"]),

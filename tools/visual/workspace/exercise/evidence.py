@@ -147,6 +147,48 @@ def proof(frames, key, flag):
     return []
 
 
+def drag_proof(frames, index, key):
+    """按下、拖动、释放之间只允许指针和抓取状态不变的被动观察。"""
+    start, end = index-1, index+1
+    while start > 0 and frames[start]["input"]["action"] == "observe":
+        start -= 1
+    while end < len(frames) and frames[end]["input"]["action"] == "observe":
+        end += 1
+    if start < 1 or end >= len(frames):
+        return []
+    base, down, drag, up = (frames[j] for j in (start-1, start, index, end))
+    if base["held"] or up["held"]:
+        return []
+    for frame, action in ((down, "press"), (drag, "drag"), (up, "release")):
+        event = frame["input"]
+        if (event["action"] != action or event.get("target") != key or event.get("dispatched") is not True
+                or event["pointPx"] != frame["pointerPx"]):
+            return []
+    if (down["pointerPx"] == drag["pointerPx"] or drag["pointerPx"] != up["pointerPx"]
+            or not contains(base, key, down["pointerPx"])):
+        return []
+    for j in range(start-1, end+1):
+        frame = frames[j]
+        state = frame["state"]
+        if (frame["xid"] != base["xid"] or state["page"] != base["state"]["page"]
+                or not state["active"] or not visible(state, key) or "disabled" in flags(state, key)):
+            return []
+        if start <= j < end:
+            expected = down if j < index else drag
+            if not frame["held"] or frame["pointerPx"] != expected["pointerPx"]:
+                return []
+            if j not in (start, index) and frame["input"].get("dispatched") is not False:
+                return []
+    # 与移动前最后一帧比较。按下本身或等待期间发生的变化不能算作拖动。
+    old, new = frames[index-1]["state"], drag["state"]
+    field = {"volume": "draftVolume", "connections": "draftConnections"}.get(key, key)
+    if ("drag" in flags(new, key) - flags(old, key)
+            or old["objects"][key]["rect"] != new["objects"][key]["rect"]
+            or field in old["values"] and field in new["values"] and old["values"][field] != new["values"][field]):
+        return list(range(start-1, end+1))
+    return []
+
+
 def state_proof(frames, key, flag):
     """返回证据帧下标。静态状态可直接观察，连续动作不能从末帧倒推。"""
     for i, frame in enumerate(frames):
@@ -198,15 +240,10 @@ def state_proof(frames, key, flag):
         if action == "select-all" and flag == "selection" and old["focus"] == state["focus"] == key:
             if "selection" in now and "selection" not in previous:
                 return [i-1, i]
-        if action == "drag" and flag == "drag" and i >= 2:
-            press = before["input"]
-            field = {"volume": "draftVolume", "connections": "draftConnections"}.get(key, key)
-            if (press["action"] == "press" and press["target"] == key and before["held"] and frame["held"]
-                    and press["pointPx"] != event["pointPx"] and ("drag" in now or
-                         old["objects"][key]["rect"] != state["objects"][key]["rect"]
-                         or field in old["values"] and field in state["values"]
-                         and old["values"][field] != state["values"][field])):
-                return [i-2, i-1, i]
+        if action == "drag" and flag == "drag":
+            steps = drag_proof(frames, i, key)
+            if steps:
+                return steps
         if action == "release" and flag == "release-outside" and i >= 3:
             original, down = frames[i-3:i-1]
             if (before["input"]["action"] == "outside" and before["input"]["target"] == key

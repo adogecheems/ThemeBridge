@@ -405,3 +405,119 @@ class Routes(unittest.TestCase):
         self.assertEqual(report.reason(frames, "tooltip", "normal"), "invisible")
         frames.append(frame("hover", target="infoTrigger", dispatched=True, reveals="tooltip"))
         self.assertEqual(report.reason(frames, "tooltip", "normal"), "no-feedback")
+
+
+class StateRecovery(unittest.TestCase):
+    """限定被动帧、按键路径和搜索后的恢复条件。"""
+
+    def drag(self):
+        items = [frame(), frame("press", held=True), frame("observe", held=True),
+                 frame("drag", held=True, point=(48, 40)), frame("observe", held=True, point=(48, 40)),
+                 frame("release", point=(48, 40))]
+        for index, item in enumerate(items):
+            item["pointerPx"] = item["input"]["pointPx"]
+            item["input"].update(target="volume", dispatched=item["input"]["action"] != "observe")
+            item["state"]["objects"]["volume"] = item["state"]["objects"].pop("action")
+            item["state"]["values"]["draftVolume"] = [60, 49, 49, 56, 56, 56][index]
+        return items
+
+    def test_drag_accepts_passive_frames_and_requires_release(self):
+        frames = self.drag()
+        self.assertEqual(evidence.proof(frames, "volume", "drag"), list(range(6)))
+        self.assertFalse(evidence.proof(frames[:-1], "volume", "drag"))
+        self.assertEqual(evidence.proof([frames[i] for i in (0, 1, 3, 5)], "volume", "drag"), list(range(4)))
+
+    def test_drag_rejects_intervening_input_motion_and_wrong_release(self):
+        for change in ("window", "page", "target", "release", "unheld", "moved", "other-input", "dispatched",
+                       "no-change", "click-only", "invisible", "inactive"):
+            with self.subTest(change=change):
+                frames = self.drag()
+                if change == "window":
+                    frames[2]["xid"] += 1
+                elif change == "page":
+                    frames[2]["state"]["page"] = "files"
+                elif change == "target":
+                    frames[1]["input"]["target"] = "connections"
+                elif change == "release":
+                    frames[5]["input"]["target"] = "connections"
+                elif change == "unheld":
+                    frames[2]["held"] = False
+                elif change == "moved":
+                    frames[2]["pointerPx"] = [12, 25]
+                elif change == "other-input":
+                    frames[4]["input"]["action"] = "wait"
+                elif change == "dispatched":
+                    frames[2]["input"]["dispatched"] = True
+                elif change == "no-change":
+                    frames[2]["state"]["values"]["draftVolume"] = 56
+                elif change == "click-only":
+                    frames[3]["state"]["values"]["draftVolume"] = 49
+                elif change == "invisible":
+                    frames[2]["state"]["objects"].clear()
+                else:
+                    frames[2]["state"]["active"] = False
+                self.assertFalse(evidence.proof(frames, "volume", "drag"))
+
+    def test_tab_paths_are_not_focused_frames(self):
+        for tabs, expected in ((["other"], "unreached"), (["action", "other"], "transit"),
+                               (["action"], "no-feedback")):
+            frames = [frame(), frame("tab", focus=tabs[-1], target=tabs[-1], tabs=tabs, dispatched=True)]
+            self.assertFalse(evidence.proof(frames, "action", "focused"))
+            self.assertEqual(report.reason(frames, "action", "focused"), expected)
+            self.assertEqual(report.tab_review(frames, "action")["tabFrames"], [1])
+        self.assertEqual(report.reason([frame()], "action", "focused"), "not-run")
+
+    def test_keyboard_traverses_same_sidebar_more_than_four_times(self):
+        from unittest.mock import Mock
+        from tools.visual.workspace.exercise.capture import Recorder
+
+        recorder = Recorder.__new__(Recorder)
+        recorder.manifest = plan.load_manifest()
+        state = dict(layout="classic", page="files", active=True, window=dict(xid=9), focus="collapse", seq=1)
+        recorder.frames = [dict(state=state)]
+        recorder.current = Mock(return_value=state)
+        recorder.display = Mock()
+        visits = ["sidebar"] * 6 + ["choose"]
+        recorder.wait = Mock(side_effect=[dict(state, focus=k, seq=i) for i, k in enumerate(visits, 2)])
+        recorder.capture = Mock(side_effect=lambda event, current: current)
+        recorder.keyboard({"choose": {"focused"}})
+        event, result = recorder.capture.call_args.args
+        self.assertEqual(event["tabs"], visits)
+        self.assertEqual(result["focus"], "choose")
+
+    def test_restore_search_requires_cleared_query_and_returned_list(self):
+        from unittest.mock import Mock
+        from tools.visual.workspace.exercise.actions import Exercise
+
+        runner = Exercise.__new__(Exercise)
+        state = frame(focus="search")["state"]
+        state["values"]["filter"] = "s"
+        clear = dict(state, values=dict(filter=""))
+        restored = dict(clear, objects={"list": state["objects"]["action"]})
+        runner.current = Mock(return_value=state)
+        runner.act = Mock(side_effect=[state, restored])
+        runner.clear_filter()
+        first, second = runner.act.call_args_list
+        self.assertEqual(first.args, ("select-all", "search"))
+        self.assertEqual(second.kwargs["key"], "BackSpace")
+        self.assertFalse(second.kwargs["predicate"](clear))
+        self.assertTrue(second.kwargs["predicate"](restored))
+        runner.act = Mock(return_value=state)
+        with self.assertRaisesRegex(RuntimeError, "任务列表"):
+            runner.clear_filter()
+
+    def test_chooser_child_waits_for_actual_dialog(self):
+        from unittest.mock import Mock
+        from tools.visual.workspace.exercise.actions import Exercise
+
+        runner = Exercise.__new__(Exercise)
+        state = frame()["state"]
+        child = dict(state, objects={"chooserCancel": state["objects"]["action"]})
+        runner.current = Mock(return_value=state)
+        runner.act = Mock(return_value=child)
+        runner.reveal("chooserCancel")
+        predicate = runner.act.call_args.kwargs["predicate"]
+        self.assertFalse(predicate(state))
+        self.assertFalse(predicate(child))
+        child["objects"]["chooser"] = state["objects"]["action"]
+        self.assertTrue(predicate(child))
