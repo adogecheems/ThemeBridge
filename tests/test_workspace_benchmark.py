@@ -3,11 +3,15 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from tools.visual.workspace import matrix
+from tools.visual.workspace.benchmark import __main__ as cli, plan as planning
 from tools.visual.workspace.benchmark.plan import request, slots
 from tools.visual.workspace.benchmark.report import accepted, slot_path, summarize, verify
 from tools.visual.workspace.benchmark.stats import ACTIONS, derive, observation_summary, phase_metrics, variation
@@ -166,3 +170,91 @@ class ReportTests(unittest.TestCase):
                             ("runs", 0), ("count", 0)):
             with self.assertRaises(ValueError):
                 list(slots(dict(plan["config"], **{key: values})))
+
+
+class HostBuildTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())) / "另一构建目录"
+        source = self.root / "tools/visual/workspace"
+        for module in (matrix, planning):
+            self.enterContext(patch.multiple(module, ROOT=self.root, WORKSPACE=source))
+        self.enterContext(patch.dict(os.environ, CXX="c++"))
+        self.config = dict(sample_plan()["config"], frameworks=["qt5", "qt6", "quick", "kirigami"])
+        (self.root / "build/bundle").mkdir(parents=True)
+        for folder in ("quick", "widgets", "gtk3"):
+            directory = source / folder
+            directory.mkdir(parents=True)
+            (directory / "run").touch(mode=0o755)
+        (source.parent / "x11.py").touch()
+        self.hosts = self.root / "build/workspace"
+        for path in ("widgets/qt5", "widgets/qt6", "quick/host"):
+            host = self.hosts / path
+            host.parent.mkdir(exist_ok=True, parents=True)
+            host.write_bytes(b"manual")
+            host.chmod(0o755)
+
+        def compile_host(argv, *, cwd, check):
+            self.assertEqual(cwd, self.root)
+            self.assertTrue(check)
+            name = argv[1] if len(argv) > 1 else "host"
+            (self.hosts / argv[0].parent.name / name).write_bytes(name.encode())
+
+        self.compiler = self.enterContext(patch.object(matrix.subprocess, "run", side_effect=compile_host))
+
+    def test_manual_builds_need_matrix_records_and_shared_host_only_once(self):
+        with self.assertRaisesRegex(ValueError, "构建记录"):
+            planning.builds(self.config)
+        self.compiler.assert_not_called()
+        builds = planning.builds(self.config, prepare=True)
+        self.assertEqual(self.compiler.call_count, 3)
+        self.assertEqual(builds["quick"], builds["kirigami"])
+        self.assertNotEqual(builds["qt5"]["executable"], builds["qt6"]["executable"])
+        self.assertEqual(builds, planning.builds(self.config, prepare=True))
+        self.assertEqual(builds, planning.builds(self.config))
+        self.assertEqual(self.compiler.call_count, 3)
+
+    def test_source_binary_and_compiler_drift_require_new_collection(self):
+        planning.builds(self.config, prepare=True)
+        for path, count in ((planning.WORKSPACE / "widgets/main.cpp", 2),
+                            (self.hosts / "quick/host", 1),
+                            (self.hosts / "widgets/qt5", 1)):
+            self.compiler.reset_mock()
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "不符"):
+                planning.builds(self.config)
+            self.compiler.assert_not_called()
+            planning.builds(self.config, prepare=True)
+            self.assertEqual(self.compiler.call_count, count)
+        with patch.dict(os.environ, CXX="another-compiler"), self.assertRaisesRegex(ValueError, "编译器"):
+            planning.builds(self.config)
+
+    def test_resume_refuses_drift_before_attempt_and_preserves_old_plan(self):
+        path = self.root / "build/baseline"
+        path.mkdir()
+        args = SimpleNamespace(resume=False, report=False, smoke=False, framework=["quick"],
+                               layout=["modern"], actions=6, scale=1, style="soft", runs=1, batches=1)
+        with self.assertRaisesRegex(ValueError, "已存在"):
+            cli.run(path, args)
+        self.compiler.assert_not_called()
+        path.rmdir()
+        with patch.object(cli, "attempt") as attempt, patch("builtins.print"):
+            self.assertEqual(cli.run(path, args), 1)
+            attempt.assert_called_once()
+            attempt.reset_mock()
+            plan_path = path / "plan.json"
+            original = plan_path.read_bytes()
+            (planning.WORKSPACE / "quick/host.cpp").write_text("changed")
+            self.compiler.reset_mock()
+            args.resume = True
+            with self.assertRaisesRegex(ValueError, "不符"):
+                cli.run(path, args)
+            self.compiler.assert_not_called()
+            planning.builds({"frameworks": ["quick"]}, prepare=True)
+            with self.assertRaisesRegex(ValueError, "已变化"):
+                cli.run(path, args)
+            self.assertEqual(self.compiler.call_count, 1)
+            attempt.assert_not_called()
+            self.assertEqual(plan_path.read_bytes(), original)
+            args.report, args.resume = True, False
+            self.assertEqual(cli.run(path, args), 1)
+            self.assertEqual(self.compiler.call_count, 1)
