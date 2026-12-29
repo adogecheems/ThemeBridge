@@ -2,14 +2,14 @@
 """在管理器和命令行共用的接管说明。只展示冲突项，不复制用户的配置值。"""
 import os
 
-from . import gtk_login, qt_login
+from . import gtk_login, qt_login, session
 from .core import BUNDLE, CATALOG, applied_style
 from .diagnostics import TAKEOVER_LABELS, TakeoverTarget, assess_takeover
 from .engines import INSTALLED, REGISTRY, present
 from .integration import deployed, read
 
 _SOURCES = {"session": "当前环境", "existing": "已有登录设置", "login": "后加载的配置",
-            "desktop": "当前桌面", "component": "本地组件"}
+            "desktop": "当前桌面", "component": "本地组件", "manager": "用户服务管理器"}
 _ACTIONS = {
     "confirm": "新登录时优先采用所选样式",
     "prepend": "保留已有路径和模块，优先加载主题桥",
@@ -44,7 +44,10 @@ def configured_scope(plan):
     if absent:
         names = "、".join(REGISTRY[key].name for key in sorted(absent))
         notes.append(f"{names} {_ACTIONS['absent']}。")
-    notes.append(next_step(plan.login_changed))
+    if plan.login_changed and plan.activation == "unavailable":
+        notes.append(session.notice(plan.activation))
+    else:
+        notes.append(next_step(plan.login_changed))
     return frameworks, "".join(notes)
 
 
@@ -76,7 +79,10 @@ def plan_text(plan):
         affected = "、".join(dict.fromkeys(names))
         source = "、".join(dict.fromkeys(sources))
         lines.append(f"{affected}\n{source}{setting}，{'，'.join(reasons)}。")
-    lines.append(next_step(plan.login_changed))
+    if plan.login_changed and plan.activation != "unchanged":
+        lines.append(session.notice(plan.activation))
+    if not plan.login_changed or plan.activation != "unavailable":
+        lines.append(next_step(plan.login_changed))
     return "\n\n".join(lines)
 
 

@@ -242,7 +242,7 @@ def _generated(config):
         raise RuntimeError("无法核对 GTK 登录环境，已保留原配置") from None
 
 
-def preflight(bundle, config, env, *, previous=None, current=None):
+def preflight(bundle, config, env, *, previous=None, current=None, manager=None):
     """在部署锁内生成登录文件候选。样式、用户导入和公开入口另由共享事务核对。"""
     from .integration import read
 
@@ -288,7 +288,11 @@ def preflight(bundle, config, env, *, previous=None, current=None):
             (folder / path.name).write_text(content)
 
         original = _generated(folder.parent)
-        clear = bool(original.get("GTK_THEME") or env.get("GTK_THEME"))
+        forced = (manager or {}).get("GTK_THEME")
+        saved = (previous or {}).get("activation", {}).get("overrides", {}).get("GTK_THEME")
+        clear = bool(original.get("GTK_THEME") or env.get("GTK_THEME") or forced or saved)
+        if forced:
+            issues.extend(LoginIssue(key, "manager", ("GTK_THEME",), "confirm") for key in frameworks)
         if env.get("GTK_THEME"):
             issues.extend(LoginIssue(key, "session", ("GTK_THEME",), "confirm") for key in frameworks)
         if original.get("GTK_THEME") and not (previous and previous.get("gtk_clear_theme")):
