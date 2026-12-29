@@ -319,7 +319,7 @@ def _gtk3_surfaces(colors, mix, changed, dark):
                   tb_tab_checked_hover="@tb_selected_hover", tb_tab_checked_active="@tb_selected_active")
 
 
-def _gtk3_states(colors, mix, drawing, dark):
+def _gtk3_states(colors, mix, drawing, dark, text_alpha):
     variant = drawing in ("relaxed", "tinted")
     view = "@tb_browse" if variant else "@view_bg_color"
     for name, role in (("selected", "selected"), ("selected_hover", "selectedHover")):
@@ -330,8 +330,10 @@ def _gtk3_states(colors, mix, drawing, dark):
     if variant or mix["hover"] != NATIVE_STATES["hover"]:
         ink = "@window_fg_color" if drawing == "relaxed" else "@accent_bg_color"
         hover = mix["hover"] / 100
+        # 普通行直接叠色，树表则预混到底色里。预混时须先计入前景本身的透明度。
+        tree_hover = round(hover * text_alpha, 5) if drawing == "relaxed" else hover
         colors.update(tb_state_hover=f"alpha({ink}, {hover})",
-                      tb_tree_hover=f"mix({view}, {ink}, {hover})",
+                      tb_tree_hover=f"mix({view}, {ink}, {tree_hover})",
                       tb_row_hover="@tb_state_hover", tb_boxed_hover="@tb_state_hover",
                       tb_toggle_hover="@tb_state_hover")
     if variant:
@@ -360,6 +362,7 @@ def _gtk3_native(profile, dark):
     changed = native_colors(palette, dark)
     tint = _window_tint(profile, changed)
     custom_tree = any(key in changed for key in ("view", "text", "accent"))
+    text_alpha = 1 if dark or "text" in changed else 0.8
     changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
     colors = _colors(changed)
     size, mix = profile["metrics"], profile["mix"]
@@ -380,7 +383,7 @@ def _gtk3_native(profile, dark):
         colors.update(tb_border=changed["border"], tb_borders=changed["border"], tb_linked_border=changed["border"])
     if "button" in changed:
         colors["tb_normal"] = changed["button"]
-    _gtk3_states(colors, mix, drawing, dark)
+    _gtk3_states(colors, mix, drawing, dark, text_alpha)
     if not variant and not custom_tree and not mix["selectedText"]:
         # libadwaita 的文件选择器单独采用中性选区及焦点，其他树表沿用系统强调色。
         colors["tb_file_focus"] = "#cecece" if dark else "#636363"

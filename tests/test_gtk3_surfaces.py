@@ -59,6 +59,15 @@ class Gtk3SurfaceTests(unittest.TestCase):
                 self.assertIn("tb_checked @tb_selected;", css)
                 self.assertIn("tb_tab_checked_active @tb_selected_active;", css)
 
+    def test_tree_hover_composites_translucent_default_foreground_once(self):
+        soft = self.profiles["soft"]
+        self.assertIn("tb_tree_hover mix(@tb_browse, @window_fg_color, 0.056);", gtk3_overrides(soft, False))
+        self.assertIn("mix(@tb_browse, @window_fg_color, 0.07)", gtk3_overrides(soft, True))
+        soft["palette"]["light"]["text"] = "#030304"
+        self.assertIn("tb_tree_hover mix(@tb_browse, @window_fg_color, 0.07);", gtk3_overrides(soft, False))
+        self.assertIn("tb_tree_hover mix(@tb_browse, @accent_bg_color, 0.12);",
+                      gtk3_overrides(self.profiles["enhanced"], False))
+
     def test_dark_tree_fallback_respects_explicit_ink_and_palette(self):
         for style in ("standard", "soft", "enhanced"):
             profile = self.profiles[style]
@@ -153,15 +162,20 @@ for style in ('standard', 'soft', 'enhanced'):
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 settings = Gtk.Settings.get_default()
 settings.set_property("gtk-enable-animations", False)
+settings.set_property("gtk-font-name", "Sans 8")
 fallback = Gtk.CssProvider()
 fallback.load_from_data(b"filechooser treeview.view { -GtkTreeView-vertical-separator: 77; }")
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), fallback,
                                          Gtk.STYLE_PROVIDER_PRIORITY_THEME - 1)
 win = Gtk.FileChooserDialog(action=Gtk.FileChooserAction.OPEN)
 chooser = next(c for c in win.get_content_area().get_children() if isinstance(c, Gtk.FileChooserWidget))
+prefs = Gio.Settings.new("org.gtk.Settings.FileChooser")
+split = chooser.get_template_child(Gtk.FileChooserWidget, "browse_widgets_hpaned")
+original = prefs.get_int("sidebar-width")
+sidebar = split.get_child1()
 label = chooser.get_template_child(Gtk.FileChooserWidget, "list_name_renderer")
 tree = chooser.get_template_child(Gtk.FileChooserWidget, "browse_files_tree_view")
 preview, other = Gtk.TreeView(), Gtk.CellRendererText()
@@ -182,15 +196,29 @@ def switch(theme, expected):
         assert preview.style_get_property("vertical-separator") != 15
 
 switch("ThemeBridge-pink", (0, 0))
+natural = sidebar.get_preferred_width()[1]
+assert split.get_position() == natural, (split.get_position(), natural)
+assert prefs.get_int("sidebar-width") == original
 switch("HighContrast", (2, 2))
+assert split.get_position() == original, (split.get_position(), original, sidebar.get_preferred_width())
 switch("ThemeBridge-soft-pink", (0, 0))
+assert split.get_position() == natural
+win.hide()
+assert prefs.get_int("sidebar-width") == original
+win.show()
+switch("ThemeBridge-soft-pink", (0, 0))
+assert split.get_position() == natural
+split.set_position(222)
 label.set_padding(7, 3)
 switch("Adwaita", (7, 3))
 switch("ThemeBridge-standard-pink", (7, 3))
+assert split.get_position() == 222
+win.hide()
+assert prefs.get_int("sidebar-width") == 222
 win.destroy()
 """
         with tempfile.TemporaryDirectory() as home:
-            env = dict(HOME=home, PATH=path, GSETTINGS_BACKEND="memory", GDK_BACKEND="x11",
+            env = dict(HOME=home, PATH=path, LANG="zh_CN.UTF-8", GSETTINGS_BACKEND="memory", GDK_BACKEND="x11",
                        NO_AT_BRIDGE="1", GTK3_MODULES=str(module), XDG_CONFIG_HOME=home,
                        XDG_DATA_DIRS=f"{ROOT / 'build/bundle'}:/usr/share",
                        DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/disabled")

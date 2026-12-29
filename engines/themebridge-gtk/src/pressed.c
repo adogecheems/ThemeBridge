@@ -3,6 +3,7 @@
 // 补齐按住样式、焦点线和文件名间距，不截取事件或移动输入焦点。
 #include <gtk/gtk.h>
 
+#define FILE_WIDTH "themebridge-file-width"
 #define FILE_PADDING "themebridge-file-padding"
 #define PRESSED "themebridge-pressed"
 #define LAST_KEY "themebridge-last-key"
@@ -135,13 +136,83 @@ static void file_padding(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
     gtk_tree_view_column_queue_resize(GTK_TREE_VIEW_COLUMN(column));
 }
 
+// GTK 3 在映射时把设置架构的缺省位置写回分隔条。仅在缺省位置使用侧栏
+// 自然宽度。记住原位置，用户拖动分隔条后不再恢复旧值。
+typedef struct {
+    int original;
+    int applied;
+} SidebarWidth;
+
+static void reset_sidebar(GtkWidget *chooser)
+{
+    SidebarWidth *width = g_object_steal_data(G_OBJECT(chooser), FILE_WIDTH);
+    if (!width)
+        return;
+    GObject *split = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                  "browse_widgets_hpaned");
+    if (GTK_IS_PANED(split) && gtk_paned_get_position(GTK_PANED(split)) == width->applied)
+        gtk_paned_set_position(GTK_PANED(split), width->original);
+    g_free(width);
+}
+
+static void file_sidebar(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
+{
+    if (!gtk_widget_get_mapped(chooser))
+        return;
+    if (!uses_themebridge(chooser)) {
+        reset_sidebar(chooser);
+        return;
+    }
+    if (g_object_get_data(G_OBJECT(chooser), FILE_WIDTH))
+        return;
+    GObject *split = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                  "browse_widgets_hpaned");
+    if (!GTK_IS_PANED(split))
+        return;
+    GtkWidget *sidebar = gtk_paned_get_child1(GTK_PANED(split));
+    if (!GTK_IS_PLACES_SIDEBAR(sidebar))
+        return;
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+    if (!source)
+        return;
+    g_autoptr(GSettingsSchema) schema =
+        g_settings_schema_source_lookup(source, "org.gtk.Settings.FileChooser", TRUE);
+    if (!schema || !g_settings_schema_has_key(schema, "sidebar-width"))
+        return;
+    g_autoptr(GSettingsSchemaKey) key = g_settings_schema_get_key(schema, "sidebar-width");
+    g_autoptr(GVariant) value = g_settings_schema_key_get_default_value(key);
+    int position = gtk_paned_get_position(GTK_PANED(split));
+    if (!g_variant_is_of_type(value, G_VARIANT_TYPE_INT32) || position != g_variant_get_int32(value))
+        return;
+
+    int natural;
+    gtk_widget_get_preferred_width(sidebar, NULL, &natural);
+    if (natural <= 0 || natural >= position)
+        return;
+    SidebarWidth *width = g_new(SidebarWidth, 1);
+    *width = (SidebarWidth){position, natural};
+    g_object_set_data_full(G_OBJECT(chooser), FILE_WIDTH, width, g_free);
+    gtk_paned_set_position(GTK_PANED(split), natural);
+}
+
+// unmap 的默认处理先保存分隔条位置，普通信号回调已太迟。只在文件选择器的
+// 类处理器入口撤回仍由引擎设置的位置，随后交回 GTK 继续保存用户偏好。
+static void file_unmap(GtkWidget *chooser)
+{
+    reset_sidebar(chooser);
+    g_signal_chain_from_overridden_handler(chooser);
+}
+
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
     if (GTK_IS_FILE_CHOOSER_WIDGET(widget)) {
-        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, file_padding, NULL))
+        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, file_padding, NULL)) {
             g_signal_connect(widget, "style-updated", G_CALLBACK(file_padding), NULL);
+            g_signal_connect(widget, "style-updated", G_CALLBACK(file_sidebar), NULL);
+            g_signal_connect(widget, "map", G_CALLBACK(file_sidebar), NULL);
+        }
         file_padding(widget, NULL);
         return TRUE;
     }
@@ -168,6 +239,13 @@ static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint coun
 G_MODULE_EXPORT void gtk_module_init(gint *argc G_GNUC_UNUSED, gchar ***argv G_GNUC_UNUSED)
 {
     gpointer klass = g_type_class_ref(GTK_TYPE_WIDGET);
+    GQuark installed = g_quark_from_static_string("themebridge-gtk3-realize");
+    if (g_type_get_qdata(GTK_TYPE_WIDGET, installed)) {
+        g_type_class_unref(klass);
+        return;
+    }
+    g_type_set_qdata(GTK_TYPE_WIDGET, installed, GINT_TO_POINTER(1));
+    g_signal_override_class_handler("unmap", GTK_TYPE_FILE_CHOOSER_WIDGET, G_CALLBACK(file_unmap));
     g_signal_add_emission_hook(g_signal_lookup("realize", GTK_TYPE_WIDGET), 0, on_realize, NULL, NULL);
     g_type_class_unref(klass);
 }
