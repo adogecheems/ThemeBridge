@@ -102,6 +102,16 @@ def check(native, colors, style, accent, dark):
             for name, value in expected.items() if delta(colors[name], value) > 1]
 
 
+def sample_folder(home):
+    folder = home / "城市档案"
+    folder.mkdir()
+    for name in ("01 现场调研", "02 海岸步道", "03 夜景照明", "04 访谈笔记"):
+        (folder / name).mkdir()
+    for name in ("plan-walk.txt", "plan-lights.md", "plan-summary.csv"):
+        (folder / name).write_text("城市设计\n")
+    return folder
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -115,12 +125,7 @@ def main():
     os.environ.update(DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
                       LANG="zh_CN.UTF-8", XDG_SESSION_TYPE="x11", XDG_CURRENT_DESKTOP="GNOME", GIO_USE_VFS="local",
                       GIO_USE_NETWORK_MONITOR="base", ADW_DISABLE_PORTAL="1")
-    folder = home / "城市档案"
-    folder.mkdir()
-    for name in ("01 现场调研", "02 海岸步道", "03 夜景照明", "04 访谈笔记"):
-        (folder / name).mkdir()
-    for name in ("plan-walk.txt", "plan-lights.md", "plan-summary.csv"):
-        (folder / name).write_text("城市设计\n")
+    folder = sample_folder(home)
     results, errors = {}, []
     for accent, scheme, scale in product(args.accent, args.scheme, args.scale):
         os.environ["GDK_SCALE"] = str(scale)
