@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from .applications import APPS, ENTRIES, matrix
 from .contract import COLORS, HOME, OLD, PROFILES, ROOT, audit, build_id, plan, write
 from .report import render, summary
 
@@ -32,13 +33,15 @@ def legacy_modules(path):
     return ["--ro-bind", path, OLD]
 
 
-def execute(profile, styles, bundle, output, legacy):
+def execute(profile, styles, bundle, output, legacy, apps=None, entries=None):
     directory = output.resolve()
     build = (ROOT / "build").resolve()
     if not directory.is_relative_to(build) or directory == build:
         raise ValueError("证据应放在当前工作树 build 下的新目录")
     request = dict(version=1, profile=profile, styles=styles, build=build_id(bundle),
                    plan=list(plan(profile, styles)))
+    if apps:
+        request.update(version=2, apps=apps, entries=entries, plan=list(matrix(profile, styles, apps, entries)))
     extra = legacy_modules(legacy.resolve()) if profile in ("override", "combined") else []
     directory.mkdir(parents=True)
     write(directory / "request.json", request)
@@ -48,11 +51,15 @@ def execute(profile, styles, bundle, output, legacy):
             (home / folder).mkdir(mode=0o700)
         (home / "session.conf").write_text(BUS)
         (home / "Xauthority").touch(mode=0o600)
-        daemon = shutil.which("kdeconnectd")
-        if not daemon:
-            raise RuntimeError("需要 kdeconnectd")
-        (home / "services/org.kde.kdeconnect.service").write_text(
-            f"[D-BUS Service]\nName=org.kde.kdeconnect\nExec={daemon}\n")
+        if not apps or "kdeconnect-app" in apps:
+            daemon = shutil.which("kdeconnectd")
+            if not daemon:
+                raise RuntimeError("需要 kdeconnectd")
+            (home / "services/org.kde.kdeconnect.service").write_text(
+                f"[D-BUS Service]\nName=org.kde.kdeconnect\nExec={daemon}\n")
+        if apps and "nautilus" in apps:
+            service = Path("/usr/share/dbus-1/services/org.gnome.Nautilus.service")
+            shutil.copyfile(service, home / "services" / service.name)
         env = dict(HOME=str(HOME), TMPDIR="/tmp", PATH=os.environ["PATH"], LANG="zh_CN.UTF-8",
                    XDG_CURRENT_DESKTOP="GNOME", XDG_SESSION_TYPE="x11", XDG_RUNTIME_DIR="/tmp/runtime",
                    GSETTINGS_BACKEND="keyfile", PYTHONDONTWRITEBYTECODE="1", GIO_USE_VFS="local",
@@ -60,6 +67,9 @@ def execute(profile, styles, bundle, output, legacy):
                    GDK_DISABLE="gl,vulkan", DBUS_SYSTEM_BUS_ADDRESS="disabled:", QT_FONT_DPI="96",
                    QT_QPA_PLATFORM="xcb", QT_QUICK_BACKEND="software", QML_DISABLE_DISK_CACHE="1",
                    QT_QPA_PLATFORMTHEME="generic", QT_FORCE_STDERR_LOGGING="1")
+        if apps:
+            # 独立总线没有桌面门户。直接使用临时用户的 GSettings 读取强调色。
+            env.update(GIO_USE_NETWORK_MONITOR="base", ADW_DISABLE_PORTAL="1", GTK_USE_PORTAL="0")
         for name in ("config", "data", "state", "cache"):
             env[f"XDG_{name.upper()}_HOME"] = str(HOME / name)
         binaries = [Path(shutil.which(name)).resolve() for name in ("xvfb-run", "xauth", "Xvfb")]
@@ -76,7 +86,7 @@ def execute(profile, styles, bundle, output, legacy):
                    "--config-file", HOME / "session.conf", "--", sys.executable, "-m",
                    "tools.takeover.desktop", directory]
         with (directory / "session.log").open("wb") as log:
-            subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=480, check=True)
+            subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=max(480, len(request["plan"]) * 45), check=True)
     return audit(directory)
 
 
@@ -85,25 +95,31 @@ def main():
     parser.add_argument("--qtadwaita", type=Path, default=Path.home() / ".local/share/QtAdwaita")
     parser.add_argument("--profile", choices=PROFILES, default="clean")
     parser.add_argument("--styles", choices=COLORS, nargs="+", default=["soft", "enhanced"])
+    parser.add_argument("--apps", choices=APPS, nargs="+", help="启用多应用实窗检查，默认保留原 KDE Connect 对照")
+    parser.add_argument("--entries", choices=ENTRIES, nargs="+", help="与 --apps 一起指定适用入口")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--output", type=Path)
     group.add_argument("--audit", type=Path)
     args = parser.parse_args()
+    if args.entries and not args.apps or args.audit and args.apps:
+        parser.error("--entries 需要 --apps，离线复核沿用原计划")
     try:
         if args.audit:
             result = audit(args.audit)
         else:
             programs = ("bwrap", "xvfb-run", "xauth", "Xvfb", "dbus-run-session",
-                        "kdeconnect-app", "kdeconnectd", "gtk-launch", "qml6", "gsettings")
+                        "gtk-launch", "qml6", "gsettings", "bash", "gio", "gdbus")
+            apps = args.apps or ["kdeconnect-app"]
+            programs += tuple(apps) + (("kdeconnectd",) if "kdeconnect-app" in apps else ())
             if missing := [name for name in programs if not shutil.which(name)]:
                 raise RuntimeError("缺少程序 " + "、".join(missing))
-            result = execute(args.profile, args.styles, ROOT / "build/bundle", args.output, args.qtadwaita)
+            result = execute(args.profile, args.styles, ROOT / "build/bundle", args.output, args.qtadwaita, args.apps, args.entries)
             render(args.output, result)
     except subprocess.SubprocessError:
         parser.exit(1, f"隔离桌面运行失败或超时，见 {args.output / 'session.log'}\n")
     except (KeyError, TypeError, OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"入口对照未通过，{error}，见 {args.output or args.audit}\n")
-    print(f'已核对 {len(result["entries"])} 个实例，原配置和实窗均已恢复')
+    print(f'已核对 {len(result["entries"])} 次实窗检查，原配置和实窗均已恢复')
     for item in result["entries"]:
         print(summary(item))
     if any(item["status"] == "conflict" for item in result["entries"]):

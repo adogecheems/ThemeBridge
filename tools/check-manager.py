@@ -433,7 +433,28 @@ def run():
         flush()
         check_menu()
     win.update_status()
+    # 预检运行时仍能取消。迟到的回调不能弹出旧的确认窗口。
+    pending, release = Event(), Event()
+
+    def blocked_check(**kwargs):
+        assert current_thread() != main_thread()
+        pending.set()
+        assert release.wait(15)
+        raise RuntimeError("已取消的预检")
+
+    with patch.object(win.store, "preflight", blocked_check):
+        try:
+            win.apply_button.emit("clicked")
+            wait_for(pending.is_set)
+            assert win.busy and win.apply_button.get_label() == "取消"
+            win.apply_button.emit("clicked")
+            assert not win.busy
+        finally:
+            release.set()
+    flush()
+    assert win.get_visible_dialog() is None and not win.store.integrated
     win.apply_button.emit("clicked")
+    wait_for(lambda: not win.busy)
     flush("dialog")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel"
@@ -456,6 +477,31 @@ def run():
     if gtk_settings.find_property("gtk-interface-contrast"):
         gtk_settings.reset_property("gtk-interface-contrast")
     flush()
+
+    # 预检到确认之间第三方设置改变，新的范围需要重新同意。拒绝时保留原始设置。
+    third_party = win.store.environment.parent / "99-z-existing.conf"
+    third_party.parent.mkdir(parents=True, exist_ok=True)
+    original_settings = "GTK_THEME=Adwaita\nQT_STYLE_OVERRIDE=Fusion\n"
+    third_party.write_text(original_settings)
+    win.apply_button.emit("clicked")
+    wait_for(lambda: not win.busy)
+    dialog = win.get_visible_dialog()
+    assert dialog.get_default_response() == "cancel" and dialog.get_response_label("ok") == "确认接管"
+    assert "清空强制主题" in dialog.get_body() and "QT_STYLE_OVERRIDE" in dialog.get_body()
+    flush("takeover-review")
+    updated = original_settings + "QT_QUICK_CONTROLS_STYLE=Basic\n"
+    third_party.write_text(updated)
+    dialog.set_close_response("ok")
+    dialog.close()
+    wait_for(lambda: not win.busy and win.get_visible_dialog() not in (None, dialog))
+    renewed = win.get_visible_dialog()
+    assert "重新确认" in renewed.get_heading() and "QT_QUICK_CONTROLS_STYLE" in renewed.get_body()
+    flush("takeover-changed")
+    renewed.close()
+    flush()
+    assert third_party.read_text() == updated and not win.store.integrated
+    assert before_apply == settings.explicit() and not win.store.environment.exists()
+    third_party.unlink()
 
     # 部署锁内的校验失败时，保留原窗口样式和未应用的选择。
     with patch("themebridge.integration.validate", side_effect=RuntimeError("测试校验失败")) as validate, \
@@ -536,8 +582,10 @@ def run():
 
     with patch("themebridge.core.load_catalog", wraps=core.load_catalog) as scan:
         win.apply_button.emit("clicked")
+        wait_for(lambda: not win.busy)
         flush()
-        scan.assert_not_called()
+        scan.assert_called_once_with(BUNDLE)
+        scan.reset_mock()
         # 模拟登录同步无法立即启动。桌面设置仍已生效，恢复操作也应可用。
         with patch("themebridge.gui.start_watcher", side_effect=OSError("同步暂不可用")) as start:
             confirm(False)
@@ -568,20 +616,36 @@ def run():
     flush("integrated")
     assert "已应用　Adwaita 柔和" in win.active.get_subtitle()
     check_width(win.restore_button)
+    wait_for(lambda: not win._checking)
+    win.takeover.set_expanded(True)
+    assert win.takeover.get_visible() and "尚未核实应用窗口" in win.takeover.get_subtitle()
+    assert "重新登录" in win.takeover_rows["qt6"].get_subtitle()
+    assert "已配置" in win.takeover_rows["gtk4"].get_subtitle()
+    win.recheck.emit("clicked")
+    assert win._checking
+    wait_for(lambda: not win._checking)
+    flush("takeover-status")
+    win.takeover.set_expanded(False)
     win.apply_button.emit("clicked")
+    wait_for(lambda: not win.busy)
     flush("switch")
     dialog = win.get_visible_dialog()
     assert dialog.get_heading() == "切换主题？" and "重新登录" not in dialog.get_body()
     assert "完全退出" in dialog.get_body()
     dialog.close()
     flush()
-    with patch.object(type(win.store), "login_changed", new_callable=PropertyMock, return_value=True):
-        win.apply_button.emit("clicked")
-        flush()
-        dialog = win.get_visible_dialog()
-        assert "重新登录" in dialog.get_body()
-        dialog.close()
-        flush()
+    # 文件被改动时预检直接停止，不能确认接管。
+    environment = win.store.environment
+    saved = environment.read_bytes()
+    environment.write_bytes(saved + b"# manual\n")
+    win.apply_button.emit("clicked")
+    wait_for(lambda: not win.busy)
+    dialog = win.get_visible_dialog()
+    assert "本地改动" in dialog.get_body() and not dialog.has_response("ok")
+    flush("takeover-conflict")
+    dialog.close()
+    environment.write_bytes(saved)
+    flush()
     # 恢复不能覆盖手动修改。失败后同一窗口仍可继续编辑草稿、再次恢复。
     environment = win.store.environment
     saved = environment.read_bytes()
@@ -614,10 +678,35 @@ def run():
     win.go_to(0)
     flush()
     assert row_height() == standard_height
+    # 从原界面明确同意两种样式让位，重新核对，再恢复原登录文件。
+    third_party.write_text(updated)
+    win.library.select("soft")
+    win.apply_button.emit("clicked")
+    wait_for(lambda: not win.busy)
+    dialog = win.get_visible_dialog()
+    assert dialog.get_response_label("ok") == "确认接管"
+    assert dialog.get_body().count("清空强制主题") == 1
+    dialog.set_close_response("ok")
+    dialog.close()
+    wait_for(lambda: not win.busy and win.store.integrated and not win._checking)
+    record = win.store.state()
+    assert record["qt_login"] == "zz-themebridge.conf" and record["gtk_clear_theme"]
+    win.go_to(2)
+    wait_for(lambda: not win._checking)
+    assert "已配置" in win.takeover_rows["qt6"].get_subtitle()
+    win.restore_button.emit("clicked")
+    dialog = win.get_visible_dialog()
+    dialog.set_close_response("ok")
+    dialog.close()
+    wait_for(lambda: not win.busy and not win.store.integrated)
+    assert third_party.read_text() == updated and latest == settings.explicit()
+    assert list(third_party.parent.iterdir()) == [third_party]
+    win.go_to(0)
+    flush()
     assert win.import_button.grab_focus()
     win.close()
     assert not previews.root.exists()
-    print("管理器检查通过，已验证系统配色跟随、窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、单次校验、后台应用与恢复、防重复提交和关闭、主线程刷新及菜单入口保留。")
+    print("管理器检查通过，已验证系统配色跟随、窗口按钮原生反馈与用户配色、应用图标、缩略图、取消、回退、缓存、草稿、键盘导航、窄窗、高对比度、预检取消、确认范围复核、逐框架复查、后台应用与恢复、防重复提交和关闭、主线程刷新及菜单入口保留。")
 
 
 if __name__ == "__main__":

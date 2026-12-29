@@ -29,7 +29,12 @@ def isolated():
 def run(*command, env=None):
     result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=50)
     if result.returncode:
-        raise RuntimeError(f"{Path(command[0]).name} 退出码 {result.returncode}，{result.stderr.strip()}")
+        detail = result.stderr.strip()
+        if "--confirm" in command and result.stdout:
+            error = json.loads(result.stdout)
+            if error.get("status") == "confirmation_required":
+                detail = "确认计划已改变，停止应用" if error.get("changed") else "仍有未确认的冲突"
+        raise RuntimeError(f"{Path(command[0]).name} 退出码 {result.returncode}，{detail}")
     return result.stdout.strip()
 
 
@@ -91,14 +96,17 @@ def probe(env, dest):
 
 
 def verify_selection(stage, style):
-    from themebridge import core
+    from themebridge import core, qt_login
     marker = json.loads((HOME / "data/themebridge/.themebridge-integration.json").read_text())
     theme = core.theme_name("pink", False, style)
-    return (marker["selection"] == core.CATALOG.selection(style) and stage["entries"] == [theme]
+    path, text = qt_login.managed_login(HOME / "config", marker)
+    return (marker["bundle"] == str(core.BUNDLE) and not path.is_symlink() and path.read_text() == text
+            and marker["selection"] == core.CATALOG.selection(style) and stage["entries"] == [theme]
             and stage["gtk"] == repr(theme))
 
 
 def exercise(folder, report):
+    from .review import apply_reviewed
     from .window import capture
     request = report["request"]
     session = uuid4().hex
@@ -106,11 +114,25 @@ def exercise(folder, report):
     if build_id(ROOT / "build/bundle") != request["build"]:
         raise ValueError("构建已改变")
     prepare(request["profile"])
+    extended = request["version"] == 2
+    if extended:
+        from .applications import matrix
+        from .launch import capture_app, fixture
+        rows = list(matrix(request["profile"], request["styles"], request["apps"], request["entries"]))
+        if rows != request["plan"]:
+            raise ValueError("运行计划不符")
+        fixture(request["apps"], run)
+    else:
+        rows = plan(request["profile"], request["styles"])
     before = config()
     report.update(session=session, before=before, steps=[])
-    current = None
+    current = previous = None
     try:
-        for phase, entry, style in plan(request["profile"], request["styles"]):
+        for row in rows:
+            phase = row[0]
+            style = None if phase in ("before", "after") else phase
+            if extended:
+                report["checking"] = row
             if phase == "after" and current:
                 report["restore"] = run(cli, "restore", env=login())
                 current = None
@@ -120,20 +142,28 @@ def exercise(folder, report):
             if style and current != style:
                 step = {"style": style}
                 report["steps"].append(step)
-                step["output"] = run(cli, "apply", "--style", style, env=login())
+                apply_reviewed(run, login(), step, request["profile"], current is None)
                 current = style
                 step["config"] = config()
                 step["configured"] = verify_selection(step["config"], style)
+                if not step["configured"]:
+                    raise ValueError("所选变体、本次部署或 Qt 登录文件不符")
+                step["gtkTheme"] = step["config"]["entries"][0]
                 dest = folder / style
                 dest.mkdir()
                 step["probe"] = probe(login(), dest)
                 step["probeDigest"] = digest(dest / "probe.log")
-            active = report["steps"][-1] if style else {}
-            record = capture(folder, phase, entry, style, login(), request,
-                             active.get("configured"), active.get("probe"), session)
-            report["entries"].append(record)
+            if extended:
+                previous = capture_app(folder, row, report, login(), previous)
+                record = report["entries"][-1]
+                report.pop("checking")
+            else:
+                active = report["steps"][-1] if style else {}
+                record = capture(folder, phase, row[1], style, login(), request,
+                                 active.get("configured"), active.get("probe"), session)
+                report["entries"].append(record)
             write(folder / "result.json", report)
-            print(phase, entry, record["instance"], record["status"], flush=True)
+            print(*row, record["instance"], record["status"], flush=True)
         if build_id(ROOT / "build/bundle") != request["build"]:
             raise ValueError("采集过程中构建已改变")
         report["restored"] = True
@@ -150,6 +180,8 @@ def main(folder):
         write(folder / "result.json", report)
         audit(folder)
     except Exception as error:
+        if report.get("checking"):
+            report["incomplete"] = dict(row=report["checking"], status="unknown", reason=str(error))
         report.update(error=str(error) or type(error).__name__)
         traceback.print_exc()
         write(folder / "result.json", report)

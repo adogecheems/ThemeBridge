@@ -17,7 +17,8 @@ from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    read_themes, reload_themes, supports_imports)
 from .visual import suggested_color
 from .engines import ACTIONS, INSTALLED, REGISTRY, STATUS
-from .integration import DesktopIntegration
+from .feedback import ENTRIES, describe, inspect_frameworks, plan_text, summary
+from .integration import ConfirmationRequired, DesktopIntegration
 from .sync import start_watcher
 from .library import ThemeLibrary
 
@@ -166,6 +167,7 @@ class Window(Adw.ApplicationWindow):
         self.dirty = False
         self.loading = True
         self.busy = False
+        self._review = None
         self._sidebar()
         body = Adw.ToolbarView()
         self.split.set_content(body)
@@ -214,7 +216,9 @@ class Window(Adw.ApplicationWindow):
         self.connect("close-request", self.cleanup)
 
     def cleanup(self, *_):
-        if self.busy:
+        if self._review:
+            self._review = None
+        elif self.busy:
             self.toast.add_toast(Adw.Toast(title="正在更新桌面设置，请稍后关闭"))
             return True
         self._check_target = None
@@ -346,6 +350,20 @@ class Window(Adw.ApplicationWindow):
         self.active = Adw.ActionRow(title="ThemeBridge")
         status.add(self.gnome)
         status.add(self.active)
+        self.takeover = Adw.ExpanderRow(title="配置与启动入口", visible=False)
+        self.recheck = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="重新检查",
+                                  valign=Gtk.Align.CENTER, css_classes=["flat"])
+        self.recheck.connect("clicked", lambda *_: self.update_status(recheck=True))
+        self.takeover.add_suffix(self.recheck)
+        self.takeover_rows = {}
+        for key, target in REGISTRY.items():
+            row = Adw.ActionRow(title=target.name, use_markup=False)
+            self.takeover_rows[key] = row
+            self.takeover.add_row(row)
+        self.takeover.add_row(Adw.ActionRow(
+            title="日常入口尚无法确认",
+            subtitle="、".join(ENTRIES.values()) + "需分别复查。管理器的环境和独立探针无法证明这些入口已生效。"))
+        status.add(self.takeover)
         page.append(status)
         group = Adw.PreferencesGroup()
         self.file_details = Adw.ExpanderRow(title="本地引擎文件", tooltip_text="按当前预览检查文件")
@@ -442,12 +460,17 @@ class Window(Adw.ApplicationWindow):
         integrated = not legacy and self.store.integrated
         high_contrast = self.store.desktop.high_contrast
         applied = self.applied
-        target = current if applied.style and (applied.gtk_managed or not applied.gtk_enabled) and not high_contrast else None
+        target = (current, high_contrast, applied.style, applied.gtk_managed) if integrated else None
+        self.takeover.set_visible(integrated)
         if recheck or target != self._check_target:
             self._check_target = target
             self._theme_report = None
-            if target and not self._checking:
-                self._check_theme(target)
+            if target:
+                self.takeover.set_subtitle("正在检查…")
+                for row in self.takeover_rows.values():
+                    row.set_subtitle("")
+                if not self._checking:
+                    self._check_theme(target)
 
         problem = bool(self._theme_report and self._theme_report.problems)
         self.theme_warning.set_revealed(problem)
@@ -543,28 +566,37 @@ class Window(Adw.ApplicationWindow):
             self.file_details.set_expanded(True)
         self.file_issues = issues
 
-    def _check_theme(self, current):
+    def _check_theme(self, target):
         from .diagnostics import check_theme
         self._checking = True
 
-        def show(report):
+        def show(report, rows):
             self._checking = False
             # 同时只跑一组检查。重新应用相同主题也会产生新的设置快照。
-            if self._check_target is not current:
+            if self._check_target is not target:
                 if self._check_target:
                     self._check_theme(self._check_target)
             else:
                 self._theme_report = report
+                self.takeover.set_subtitle(summary(rows) if rows else "无法完成核对，请重新检查。")
+                for key, row in self.takeover_rows.items():
+                    row.set_subtitle(describe(rows[key]) if rows else "无法确认")
                 self.update_status()
             return GLib.SOURCE_REMOVE
 
         def run():
+            current, contrast, _, _ = target
             try:
-                report = check_theme(current, high_contrast=False)
-            except (OSError, ValueError, GLib.Error):
+                state = self.store.state()
+                rows = inspect_frameworks(self.store, state, current, contrast)
+            except (OSError, ValueError, RuntimeError, GLib.Error):
+                rows = None
+            try:
+                report = check_theme(current, high_contrast=False) if not contrast else None
+            except (OSError, ValueError, RuntimeError, GLib.Error):
                 # 检查本身失败不能说明主题加载异常。
                 report = None
-            GLib.idle_add(show, report)
+            GLib.idle_add(show, report, rows)
 
         def start():
             if self.get_application() is not None:
@@ -617,18 +649,24 @@ class Window(Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
         GLib.timeout_add(500, poll)
 
-    def confirm(self, heading, body, label, restore):
-        dialog = Adw.AlertDialog(heading=heading, body=body)
+    def confirm(self, heading, body, label, restore, plan=None):
+        dialog = Adw.AlertDialog(heading=heading, body=body, body_use_markup=False)
         dialog.add_response("cancel", "取消")
         dialog.add_response("ok", label)
         dialog.set_close_response("cancel")
         dialog.set_default_response("cancel")
         dialog.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE if restore
                                        else Adw.ResponseAppearance.SUGGESTED)
-        dialog.connect("response", lambda _d, r: self.commit(restore) if r == "ok" else None)
+        dialog.connect("response", lambda _d, r: self.commit(restore, plan) if r == "ok" else None)
         dialog.present(self)
 
     def confirm_apply(self):
+        if self._review:
+            # 只读任务可以丢弃。旧回调不能覆盖用户后来发起的预检。
+            self._review = None
+            self._set_busy(False)
+            self.external_change()
+            return
         if self.busy:
             return
         if self.store.legacy:
@@ -640,22 +678,47 @@ class Window(Adw.ApplicationWindow):
             dialog.add_response("close", "关闭")
             dialog.present(self)
             return
+        request = self._review = object()
+        style = self.style_id
+        self._set_busy(True)
+        self.apply_button.set_sensitive(True)
+        self.apply_button.set_label("取消")
+        self.apply_button.set_tooltip_text("取消本次应用前检查")
+
+        def done(plan, error):
+            if self._review is not request:
+                return
+            self._review = None
+            if error is not None:
+                self._commit_failed(error or "无法完成应用前检查，请重试。")
+            else:
+                self._show_plan(plan)
+
+        def run():
+            try:
+                plan = self.store.preflight(style=style)
+            except Exception as exc:
+                GLib.idle_add(done, None, str(exc))
+            else:
+                GLib.idle_add(done, plan, None)
+
         try:
-            relogin = self.store.login_changed
-        except (OSError, RuntimeError, ValueError) as exc:
-            self.error(str(exc))
-            return
-        desc = CATALOG.styles[self.style_id]["name"]
-        if "gtk" not in INSTALLED:
-            desc += "\n仅应用于 Qt"
-        elif "qt" not in INSTALLED:
-            desc += "\n仅应用于 GTK"
+            Thread(target=run, daemon=True).start()
+        except RuntimeError as exc:
+            done(None, str(exc))
+
+    def _show_plan(self, plan, changed=False):
+        self._set_busy(False)
+        self.external_change()
+        heading = "为当前用户应用主题？" if plan.login_changed else "切换主题？"
+        if plan.needs_confirmation:
+            heading = "接管已有主题设置？"
+        if changed:
+            heading = "设置已变化，请重新确认"
+        desc = plan_text(plan)
         if self.applied.multiple_entries and "gtk" in INSTALLED:
             desc += "\n仅保留所选配色的 GTK 入口，原恢复记录不变。"
-        if relogin:
-            self.confirm("为当前用户应用主题？", f"{desc}\n\n请重新登录，让新设置生效。", "应用", False)
-        else:
-            self.confirm("切换主题？", f"{desc}\n\n若应用仍显示旧外观，\n请完全退出后再打开。", "应用", False)
+        self.confirm(heading, desc, "确认接管" if plan.needs_confirmation else "应用", False, plan)
 
     def confirm_restore(self):
         if self.busy:
@@ -674,7 +737,7 @@ class Window(Adw.ApplicationWindow):
             self.apply_button.set_tooltip_text("正在恢复主题" if restore else "正在应用主题")
         self.apply_button.set_label("稍候" if busy else "应用")
         for widget in (self.apply_button, self.import_button, self.reset, self.restore_button,
-                       self.library.collection, self.library.variants):
+                       self.library.collection, self.library.variants, self.recheck, self.running_apps):
             widget.set_sensitive(not busy)
         if not busy:
             # 禁用按钮会清空焦点。用户已移动焦点时保持新位置。
@@ -682,21 +745,24 @@ class Window(Adw.ApplicationWindow):
                 self._previous_focus.grab_focus()
             self._previous_focus = None
 
-    def commit(self, restore):
+    def commit(self, restore, plan=None):
         if self.busy:
             return
         store = self.store
-        # 只提交变体。部署时在锁内读取系统配色，避免覆盖确认期间的更改。
-        style = self.style_id
+        # 确认绑定已展示的变体和系统设置。提交时再在部署锁内复核。
+        style = plan.style if plan else self.style_id
         self._set_busy(True, restore)
 
         def run():
             try:
-                relogin = restore or store.login_changed
+                relogin = restore or (plan.login_changed if plan else store.login_changed)
                 if restore:
                     store.restore()
                 else:
-                    store.apply(style=style)
+                    store.apply(style=style, confirmation=plan.token if plan else None)
+            except ConfirmationRequired as exc:
+                GLib.idle_add(self._show_plan, exc.plan, exc.changed)
+                return
             except Exception as exc:
                 GLib.idle_add(self._commit_failed, str(exc))
                 return
@@ -724,7 +790,7 @@ class Window(Adw.ApplicationWindow):
         self._set_busy(False)
         refreshed = self.get_application().reload_user_css()
         self.reload(recheck=True)
-        text = "已恢复" if restore else "已应用"
+        text = "已恢复" if restore else "已配置，待复查"
         if not refreshed:
             text += "，请重启主题桥"
         if relogin:
@@ -732,8 +798,8 @@ class Window(Adw.ApplicationWindow):
         result = Adw.Toast(title=text)
         # 窄窗口先给重新登录和重载失败的提示留足空间。
         if refreshed and not relogin:
-            result.set_button_label("检查常驻应用")
-            result.connect("button-clicked", self.show_running_apps)
+            result.set_button_label("重新检查")
+            result.connect("button-clicked", lambda *_: self.go_to(2))
         self.toast.add_toast(result)
         if watcher_failed:
             self.toast.add_toast(Adw.Toast(title="无法跟随系统配色，重新登录时重试"))
