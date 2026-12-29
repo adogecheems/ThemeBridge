@@ -152,6 +152,9 @@ def read_plan(root):
 
 
 def verify_case(path, case, stamp):
+    marker = path.with_name(path.name + "-error.json")
+    if marker.is_symlink() or marker.exists():
+        raise ValueError("本轮有失败标记，不能使用已写出的部分结果")
     report = audit(path)
     if report["options"] != case:
         raise ValueError("实际参数与计划不符")
@@ -164,10 +167,20 @@ def attempt_paths(root, key):
     folder = root / "cases" / key
     if folder.resolve() != folder.absolute():
         raise ValueError("不跟随外部场景目录链接")
-    paths = sorted((p for p in folder.glob("run-[0-9]*") if p.name[4:].isdigit()), key=lambda p: int(p.name[4:]))
-    if any(p.is_symlink() or not p.is_dir() for p in paths):
-        raise ValueError("原始采集目录无效")
-    return paths
+    # 若创建采集目录前就已失败，单独的错误记录仍占用该轮编号。
+    paths = set()
+    for entry in folder.glob("run-[0-9]*"):
+        name = entry.name.removesuffix("-error.json")
+        number = name[4:]
+        if not number.isdigit():
+            continue
+        if not number.isascii() or number.startswith("0"):
+            raise ValueError("原始采集编号无效")
+        marker = entry.name != name
+        if entry.is_symlink() or not (entry.is_file() if marker else entry.is_dir()):
+            raise ValueError("原始采集目录或失败标记无效")
+        paths.add(folder / name)
+    return sorted(paths, key=lambda path: int(path.name[4:]))
 
 
 def run_batch(root, plan, stamp, jobs):

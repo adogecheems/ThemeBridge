@@ -91,6 +91,24 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(row["failed"], [self.key])
         self.assertEqual(row["retried"], [self.key])
 
+    def test_exit_error_overrides_a_complete_frame_log_and_preserves_attempt_number(self):
+        folder = self.root / "cases" / self.key
+        prior = folder / "run-1"
+        prior.mkdir(parents=True)
+        matrix.write(folder / "run-1-error.json", {"error": "进程退出异常"})
+        matrix.write(folder / "run-2-error.json", {"error": "尚未创建目录"})
+        with patch.object(matrix, "audit", return_value={"build": {"bundle": "one"}, "options": self.case}):
+            with self.assertRaisesRegex(ValueError, "失败标记"):
+                matrix.verify_case(prior, self.case, self.stamp)
+            row = report.publish(self.root, self.plan, self.stamp)
+            self.assertEqual(row["failed"], [self.key])
+            self.assertTrue(row["cases"][self.key]["attempts"][-1].endswith("/run-2"))
+            with (patch.object(matrix, "run_case", return_value={"build": {"bundle": "one"}}) as run,
+                  patch.object(matrix, "identity", return_value=self.stamp)):
+                matrix.run_batch(self.root, self.plan, self.stamp, 1)
+                run.assert_called_once_with(self.case, folder / "run-3")
+        self.assertEqual(validate.read_json(folder / "run-2-error.json"), {"error": "尚未创建目录"})
+
     def test_failed_attempt_can_be_retried_without_overwrite(self):
         seen = []
 
