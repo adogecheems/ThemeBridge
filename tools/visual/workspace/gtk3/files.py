@@ -174,6 +174,9 @@ class Files(FileListing, Page):
         if key != "home" and self.files[key]["kind"] == "locked":
             self.denied.set_visible(True)
             return
+        # 从列表或面包屑进入其他目录时，不保留上次点击目录勾选框的行高亮。
+        if key != self.folder and not self.tree.has_focus():
+            self.tree.get_selection().unselect_all()
         self.folder = key
         self.refresh()
 

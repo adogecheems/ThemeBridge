@@ -132,6 +132,18 @@ def directory_refresh(home):
         page.toggle_tree(None, "0")
         if not row.valid() or tuple(page.model[root])[2:] != (True, False):
             raise RuntimeError("全选没有原位更新根节点")
+        page.tree.expand_row(root, False)
+        photos = Gtk.TreePath.new_from_string("0:0")
+        selection = page.tree.get_selection()
+        page.tree.grab_focus()
+        selection.select_path(photos)
+        page.open("photos")
+        if not selection.path_is_selected(photos) or not page.tree.has_focus():
+            raise RuntimeError("从目录树进入时失去键盘焦点或选区")
+        page.home.grab_focus()
+        page.open("home")
+        if selection.path_is_selected(photos) or not page.home.has_focus():
+            raise RuntimeError("面包屑返回后遗留上次目录行高亮或焦点错误")
         page.files["private"]["parent"] = "photos"
         page.update_checks()
         if page.model["0:0:0"][0] != "private":
