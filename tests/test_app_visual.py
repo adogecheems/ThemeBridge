@@ -15,6 +15,24 @@ from themebridge.engines import KIRIGAMI_PLUGIN
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_editor_waits_through_window_remap(self):
+        win = Mock(scale=2)
+        win.windows.side_effect = [[], [3], [3], [4], [], [3, 4], [3, 4]]
+        win.attributes.side_effect = lambda xid: Mock(map_state=2, width=300*xid, height=560)
+
+        def wait(callback):
+            for _ in range(6):
+                self.assertIsNone(callback())
+            return callback()
+
+        win.wait.side_effect = wait
+        with tempfile.TemporaryDirectory() as folder:
+            win.dest = Path(folder)
+            self.assertEqual(app_windows.editor_window(win), 4)
+            trace = json.loads((win.dest / "windows.json").read_text())
+            self.assertEqual(trace[0], [])
+            self.assertEqual(trace[-1], [[3, 900, 560], [4, 1200, 560]])
+
     def test_quit_finishes_before_forced_cleanup(self):
         for code in (0, 1):
             win = Mock()
