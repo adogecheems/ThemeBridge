@@ -63,6 +63,7 @@ void Workspace::setupDevices()
         expand->setArrowType(expand->isChecked() ? Qt::DownArrow : Qt::RightArrow);
         sharing->setVisible(state == "paired" && expand->isChecked());
         share->setChecked(device["share"].toBool());
+        send->setEnabled(share->isChecked() && state == "paired");
         const int count = device["sent"].toInt();
         sent->setText(QString("已发送 %1 个文件").arg(count));
         sent->setVisible(count > 0);

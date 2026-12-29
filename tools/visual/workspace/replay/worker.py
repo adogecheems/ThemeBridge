@@ -11,6 +11,7 @@ import traceback
 from uuid import uuid4
 
 from ..spec import validate
+from . import journeys
 from .display import FRAME_NS, Display, hit_point, prepare_display
 from .launch import configure, mapped_files, verify_load
 from .session import FRONTENDS, WORKSPACE, write
@@ -24,6 +25,8 @@ def scenario_for(manifest, options):
     if options.get("page"):
         page = options["page"]
         return {"start": page, "before": {"page": page}, "steps": []}
+    if options["scenario"] in journeys.PAGES:
+        return journeys.scenario(options["scenario"], options["layout"], options["framework"])
     scenario = manifest["scenarios"][options["scenario"]]
     if not options.get("sizes") or options["scenario"] == "handoff":
         return scenario
@@ -53,6 +56,8 @@ def reached(step, state, history, sizes):
         actual = [state["window"][k] for k in ("width", "height")]
         if actual != sizes[step["size"]]:
             return False
+    if "observe" in step and not journeys.observed(step["observe"], state, history):
+        return False
     for name in step["sample"]:
         hit_point(state["objects"][name], state["window"])
     return True
@@ -168,6 +173,13 @@ class Driver:
 
     def send(self, step, state):
         action, target = step["action"], step.get("target")
+        if action == "leave-tooltip":
+            # GTK 的工具提示有自己的 X 窗口。只在原窗口仍匹配时移往先前可见的只读框。
+            owner = self.history["close"]
+            if "tooltip" not in state["objects"] or not self.display.sync(owner["window"]):
+                raise ValueError("提示已消失或所属主窗口不可用")
+            point = self.display.move_to(owner["objects"][target], owner["window"])
+            return {"owner": self.display.xid, "pointPx": point}
         if target:
             obj = state["objects"].get(target)
             if obj is None or ("disabled" in obj["states"] and action != "release-at"):
@@ -175,6 +187,32 @@ class Driver:
             hit_point(obj, state["window"])
         if action == "click" and "atMs" in step:
             return self.timed_click(target, state)
+        if action == "drag":
+            return journeys.drag(self.display, state, target, step["vector"])
+        if action == "activate":
+            # 部分原生表格单击仅切换选中行，激活动作需要双击。
+            gesture = "double-click" if state["framework"] in ("gtk4", "libadwaita", "qt5", "qt6") else "click"
+            return {"gesture": gesture, "pointPx": self.display.pointer(dict(step, action=gesture), state)}
+        if action == "day":
+            # 在日历左半侧的中间周选择一格，避开标题和初始日期。
+            x, y, w, h = obj["rect"]
+            pos = self.display.move_to(dict(obj, hit=[x + w * .24, y + h * .60]), state["window"])
+            self.display.mouse(1, True)
+            time.sleep(.07)
+            self.display.mouse(1, False)
+            return {"pointPx": pos}
+        if action in ("clear", "select-all"):
+            if state["focus"] != target:
+                raise ValueError("清空操作前输入焦点已变化")
+            self.display.key_event("Control_L", True)
+            try:
+                self.display.key("a")
+            finally:
+                self.display.key_event("Control_L", False)
+            if action == "select-all":
+                return {"keys": ["Ctrl+a"]}
+            self.display.key("BackSpace")
+            return {"keys": ["Ctrl+a", "BackSpace"]}
         if action == "tab-to":
             return {"tabs": self.tab_to(target)}
         if action in ("type", "key"):
@@ -198,7 +236,7 @@ class Driver:
             deadline = target + FRAME_NS / 1e9
         # 高负载下会连续收到数个相同的中间偏移，需覆盖滚轮惯性并在读帧后复查。
         scrolling = step.get("action") == "scroll"
-        delay = .55 if scrolling else .10
+        delay = max(.55 if scrolling else .10, step.get("settleMs", 0) / 1000)
         stable, since = None, None
         unmatched = None
         while time.monotonic() < deadline:
@@ -332,6 +370,7 @@ class Driver:
             self.active = step
             state = self.read()
             event = self.begin(previous, step, state)
+            event["beforeXid"] = self.display.xid
             self.report["pendingInput"] = event
             details = self.send(step, state)
             completed = time.monotonic_ns()

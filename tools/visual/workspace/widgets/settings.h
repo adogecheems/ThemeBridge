@@ -226,7 +226,7 @@ void Workspace::setupSettings()
         if (record.page != "preferences") return;
         nav->inspect(frame, "nav.");
         stacked->inspect(frame, "stacked.");
-        if (protocol->view()->isVisible()) frame.add("protocolMenu", protocol->view());
+        if (protocol->view()->isVisible()) frame.add("protocolMenu", protocol->view()->viewport());
         frame.values["section"] = nav->currentItem()->data(Qt::UserRole).toString();
         frame.values["draftNotify"] = notify->isChecked();
         frame.values["draftMode"] = automatic->isChecked() ? "auto" : "manual";
