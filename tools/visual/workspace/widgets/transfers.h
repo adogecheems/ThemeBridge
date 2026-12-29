@@ -147,11 +147,20 @@ void Workspace::setupTransfers()
         updateFilter();
     });
 
-    updateTransferLayout = [=] {
+    updateTransferLayout = [=, position = QPoint()]() mutable {
         if (classic) return;
+        const bool showDetailsOnly = narrow && detailOpen;
+        const bool returning = !showDetailsOnly && list->isHidden();
+        // 分隔器在切换时可能临时压窄表格，导致 Qt 把名称列滚出视口。
+        if (showDetailsOnly && !list->isHidden())
+            position = {list->horizontalScrollBar()->value(), list->verticalScrollBar()->value()};
         details->setVisible(!narrow || detailOpen);
-        list->setVisible(!narrow || !detailOpen);
-        search->setVisible(!narrow || !detailOpen);
+        list->setVisible(!showDetailsOnly);
+        search->setVisible(!showDetailsOnly);
+        if (returning) {
+            list->horizontalScrollBar()->setValue(position.x());
+            list->verticalScrollBar()->setValue(position.y());
+        }
     };
     connect(list, &QTableWidget::itemActivated, this, [=] {
         if (narrow && !classic) { detailOpen = true; syncLayout(); }
