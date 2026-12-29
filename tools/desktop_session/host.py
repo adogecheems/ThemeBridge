@@ -47,6 +47,8 @@ def choose_login(config, mode):
 
 
 def pack(fixture, dest, mode):
+    from tools.takeover.contract import build_id
+
     sp.run([sys.executable, "tools/build.py", "--check", "--kirigami", "on"], cwd=ROOT, check=True)
     rev = sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     paths = ["bin", "builtins", "engines", "themebridge", "tokens.json"]
@@ -54,6 +56,8 @@ def pack(fixture, dest, mode):
     source = fixture / "initram"
     check((source / "init").is_file() and (source / "rootfs/opt/setup").is_file(), "未找到受信任的测试客体")
     image = dest / "guest.cpio"
+    inputs = dict(commit=rev, bundle=tree_digest(BUNDLE), build=build_id(BUNDLE),
+                  foreground=5, harness=tree_digest(HERE))
     with TemporaryDirectory(dir=dest, prefix=".pack-") as folder:
         tree = Path(folder) / "initram"
         shutil.copytree(source, tree, symlinks=True)
@@ -80,20 +84,22 @@ def pack(fixture, dest, mode):
         for name in ("guest.py", "protocol.py", "supervisor.py", "activation.py"):
             shutil.copyfile(HERE / name, task / name)
         (task / "mode").write_text(mode + "\n")
+        write(task / "source.json", inputs)
         project = opt / "tb"
         check(not project.exists() and not project.is_symlink(), "模板应移除旧的 opt/tb，不能叠加源码或产物")
         project.mkdir()
         archive = sp.check_output(["git", "archive", rev, *paths], cwd=ROOT)
         sp.run(["tar", "xf", "-"], input=archive, cwd=project, check=True)
         shutil.copytree(BUNDLE, project / "build/bundle", symlinks=True)
-        check(tree_digest(project / "build/bundle") == tree_digest(BUNDLE), "打包后的主题资源发生变化")
+        check(tree_digest(project / "build/bundle") == inputs["bundle"]
+              and build_id(project / "build/bundle") == inputs["build"], "打包后的主题资源发生变化")
+        check(tree_digest(HERE) == inputs["harness"], "打包期间采集程序已改变")
         entries = sp.check_output(["find", ".", "-print0"], cwd=tree)
         with image.open("xb") as stream:
             sp.run(["cpio", "--quiet", "--null", "--owner=0:0", "-o", "-H", "newc"],
                        cwd=tree, input=entries, stdout=stream, check=True)
-    write(dest / "plan.json", dict(mode=mode, order=schedule(mode), commit=rev, bundle=tree_digest(BUNDLE),
-                                    foreground=4,
-                                    harness=tree_digest(HERE), kernel=os.uname().release, image=digest(image)))
+    write(dest / "plan.json", dict(mode=mode, order=schedule(mode), **inputs,
+                                    kernel=os.uname().release, image=digest(image)))
     return image
 
 
@@ -164,6 +170,18 @@ def execute(fixture, dest, mode):
                         process.wait()
 
 
+def validate_source(plan, boot):
+    version = plan.get("foreground", 1)
+    check(version in (4, 5) or version in (1, 2, 3) and plan["mode"] == "smoke",
+          "缺少菜单、Shell 和总线实测版本")
+    if version == 5:
+        expected = {key: plan[key] for key in ("commit", "bundle", "build", "foreground", "harness")}
+        check(boot.get("source") == expected, "串口与计划的源码、构建或工具摘要不符")
+    else:
+        check("source" not in boot, "串口证据版本与计划不符")
+    return version
+
+
 def verify(dest):
     plan = json.loads((dest / "plan.json").read_text())
     mode = plan["mode"]
@@ -181,8 +199,7 @@ def verify(dest):
     for event in events:
         if event["kind"] == "failure":
             raise ValueError(f"客体报告失败，{event['reason'][-320:]}，见 serial.log")
-    version = plan.get("foreground", 1)
-    check(version == 4 or version in (1, 2, 3) and mode == "smoke", "缺少菜单、Shell 和总线实测版本")
+    version = validate_source(plan, events[0])
     cursor, records, shots = 1, [], set()
     for i, (user, phase) in enumerate(schedule(mode)):
         expect = ["start"]
@@ -231,6 +248,8 @@ def verify(dest):
     state = "failed" if failed else "pending" if pending else "captured"
     result = dict(mode=mode, commit=plan["commit"], records=records, images=images, colors=colors,
                   status=state, conflicts=pending)
+    if version >= 5:
+        result.update(events[0]["source"])
     write(dest / "results.json", result)
     check(not failed, "设备页实测分区与预期不符，配置与取色分别见 results.json")
     return result

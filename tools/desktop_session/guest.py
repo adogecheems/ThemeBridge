@@ -25,7 +25,12 @@ PLUGINS = dict(widgets="qt/qt6/styles/libthemebridgeqt6.so",
 
 
 def run(*cmd):
-    return sp.check_output(cmd, timeout=40, text=True).strip()
+    try:
+        return sp.check_output(cmd, timeout=40, text=True).strip()
+    except sp.CalledProcessError as error:
+        if cmd[0] == CLI and error.stdout:
+            print("命令行错误", error.stdout[-1500:])
+        raise
 
 
 def wait(test, reason, timeout=45):
@@ -244,7 +249,9 @@ def apply_style(style):
     plan = json.loads(run(CLI, "apply", "--style", style, "--preflight", "--json"))
     selected = json.loads(run(CLI, "apply", "--style", style, "--confirm", plan["token"], "--json"))
     check(selected["status"] == "configured" and selected["style"] == style, "确认后配置不符")
-    return plan["needs_confirmation"]
+    # 只保留 CLI 的激活结果和操作后即时读数。下一次登录仍单独核实各入口。
+    return plan["needs_confirmation"], dict(style=style, activation=selected.get("activation"),
+                                           userManager=user_environment())
 
 
 def exercise(phase):
@@ -271,7 +278,7 @@ def exercise(phase):
         check(not MARKER.exists() and not watching(), "登录前已有部署")
         change("accent-color", "pink")
         change("color-scheme", "default")
-        result["confirmed"] = apply_style("soft")
+        result["confirmed"], result["apply"] = apply_style("soft")
         result["entry"] = chosen("ThemeBridge-soft-pink")
     elif phase == "active":
         result["watching"] = wait(watching, "自动同步服务未启动")
@@ -283,11 +290,11 @@ def exercise(phase):
         result["entries"].append(chosen("ThemeBridge-soft-teal"))
         change("color-scheme", "prefer-dark")
         result["entries"].append(chosen("ThemeBridge-soft-teal-dark"))
-        apply_style("enhanced")
+        _, result["apply"] = apply_style("enhanced")
         second = chosen("ThemeBridge-teal-dark")
         result["entries"].append(second)
         result["checks"].append(terminal("enhanced", second)["check"])
-        run(CLI, "restore")
+        result["restore"] = dict(output=run(CLI, "restore"), userManager=user_environment())
     elif phase == "restored":
         result["watching"] = watching()
         result["gtk"] = preference("gtk-theme")

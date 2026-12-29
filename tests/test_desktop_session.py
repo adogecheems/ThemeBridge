@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from tools.desktop_session.host import assess_windows, choose_login, command, verify
+from tools.desktop_session.host import assess_windows, choose_login, command, validate_source, verify
 from tools.desktop_session.protocol import (
     FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, schedule, sync_running, validate_sessions, write,
 )
@@ -68,6 +68,18 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertNotIn("-drive", cmd)
         self.assertTrue(cmd[cmd.index("-virtfs") + 1].endswith("readonly=on"))
         self.assertIn(GUEST, cmd[cmd.index("-append") + 1].split())
+
+    def test_boot_and_capture_must_agree_on_source_and_build(self):
+        source = dict(commit="abc", build="build-id", bundle="bundle-id", harness="harness-id", foreground=5)
+        plan = dict(mode="rapid", **source)
+        self.assertEqual(validate_source(plan, {"source": source}), 5)
+        for key in source:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_source(plan, {"source": dict(source, **{key: "changed"})})
+        with self.assertRaises(ValueError):
+            validate_source(plan, {})
+        with self.assertRaises(ValueError):
+            validate_source(dict(plan, foreground=4), {"source": source})
 
     def test_account_of_first_boot_depends_on_plan(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -112,6 +112,7 @@ def supervise():
         mode = Path("/opt/session/mode").read_text().strip()
         order = schedule(mode)
         emit("boot", mode=mode, kernel=os.uname().release, shell=run("gnome-shell", "--version"),
+             source=json.loads(Path("/opt/session/source.json").read_text()),
              boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
         for index, (account, phase) in enumerate(order):
             keep = index + 1 < len(order) and order[index + 1][1].startswith("quick-")

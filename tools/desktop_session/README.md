@@ -29,7 +29,9 @@ python3 -m tools.desktop_session --audit build/login-full
 
 第 4 版记录在每次登录启动独立的 D-Bus 测试服务。服务文件只放入客体指定账号的数据目录，测试程序通过会话总线调用 `StartServiceByName`，要求首次激活，随后查询名称的实际拥有者。另向用户管理器查询 GNOME Shell 主进程。两者都读取当前测试账号进程的 `/proc` 记录，检查可执行文件、PID 及启动刻，前后确认同一实例。同步状态只查 GNOME 会话服务直接启动的对应 scope 或 systemd 根据 `themebridge-sync.desktop` 生成的运行单元，避免将测试服务误计为同步进程。
 
-在 `results.json` 的每条记录中，`shellProcess.env`、`dbus.env`、`launcher`、`userManager`、`terminal`、`menu.env` 分别来自 Shell 启动时、新激活服务、桌面自动启动程序、用户管理器、Console 终端和菜单下的实际 KDE Connect 进程。只保留 `QT_PLUGIN_PATH`、`QML_IMPORT_PATH`、`QT_STYLE_OVERRIDE`、`QT_QUICK_CONTROLS_STYLE`、`GTK3_MODULES`。菜单进程按 Qt 的四项环境核对，GTK 3 模块由终端实测。总线测试服务仅能确认激活时的继承，真实应用的总线入口仍按[实窗入口工具](../takeover/README.md)检查。缺失进程和证据时拒绝记为通过。旧版烟测资料可离线复核，正式或快速重新登录需第 4 版采集。
+在 `results.json` 的每条记录中，`shellProcess.env`、`dbus.env`、`launcher`、`userManager`、`terminal`、`menu.env` 分别来自 Shell 启动时、新激活服务、桌面自动启动程序、用户管理器、Console 终端和菜单下的实际 KDE Connect 进程。只保留 `QT_PLUGIN_PATH`、`QML_IMPORT_PATH`、`QT_STYLE_OVERRIDE`、`QT_QUICK_CONTROLS_STYLE`、`GTK3_MODULES`。菜单进程按 Qt 的四项环境核对，GTK 3 模块由终端实测。总线测试服务仅能确认激活时的继承，真实应用的总线入口仍按[实窗入口工具](../takeover/README.md)检查。缺失进程和证据时拒绝记为通过。旧版烟测资料可离线复核，正式或快速重新登录需第 4 版或更新的采集。
+
+第 5 版在镜像内记录 `commit`、`build`、`bundle`、`harness` 和采集版本，开机时经串口回传。复核时逐项比对 `plan.json`。其中 `build` 沿用普通入口工具的构建摘要，`bundle` 为本工具的主题目录摘要，`harness` 为本工具目录摘要。另在两次应用后保留 CLI 的 `activation`（旧程序无该字段时记为空）与即时用户管理器环境。撤销时记录命令行输出和即时环境。这些读数用于排障，入口判定仍取自下一次登录。
 
 ## 菜单窗口取证
 
