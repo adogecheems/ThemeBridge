@@ -22,6 +22,9 @@ def sample(mode):
                                 Type="wayland", State="active", Service="gdm-autologin", Class="user"),
                    manager=str(index + 1 - int(quick)), original="present" if user == "existing" else None,
                    launcher=expected_env(user, active), terminal=expected_env(user, active),
+                   shellProcess=dict(pid=210 + index, exe="gnome-shell", ticks=10 + index,
+                                     env=expected_env(user, active)),
+                   dbus=dict(pid=452 + index, exe="python3.14", ticks=35 + index, env=expected_env(user, active)),
                    userManager=expected_env(user, active))
         if phase == "apply":
             row.update(entry="ThemeBridge-soft-pink", confirmed=user == "existing")
@@ -92,6 +95,37 @@ class DesktopSessionTests(unittest.TestCase):
             with self.subTest(channel=source), self.assertRaises(ValueError):
                 validate_sessions("full", rows)
 
+    def test_dbus_activation_and_shell_are_independent_sources(self):
+        for source in ("dbus", "shellProcess"):
+            for mode in ("full", "rapid"):
+                rows = sample(mode)
+                rows[1][source]["env"] = expected_env(rows[1]["account"], False)
+                if mode == "rapid":
+                    self.assertEqual([w["source"] for w in validate_sessions(mode, rows)], [source])
+                else:
+                    with self.assertRaises(ValueError):
+                        validate_sessions(mode, rows)
+        for source, replacement in (("dbus", dict(pid=0)), ("dbus", dict(ticks=1)),
+                                    ("dbus", dict(exe="kgx")), ("shellProcess", dict(pid=999)),
+                                    ("shellProcess", dict(exe="kgx")), ("shellProcess", dict(env={}))):
+            rows = sample("rapid")
+            rows[1][source].update(replacement)
+            with self.subTest(source=source, change=replacement), self.assertRaises(ValueError):
+                validate_sessions("rapid", rows)
+        rows = sample("rapid")
+        rows[1]["dbus"] = rows[0]["dbus"]
+        with self.assertRaisesRegex(ValueError, "重复使用旧实例"):
+            validate_sessions("rapid", rows)
+
+    def test_guest_service_only_keeps_requested_environment(self):
+        from tools.desktop_session.activation import environment, service_file
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "environ").write_bytes(b"PATH=/tmp\0A=1=2\0B=\0C=other\0")
+            self.assertEqual(environment(root, ("A", "B", "D")), dict(A="1=2", B="", D=None))
+        self.assertIn("Exec=/usr/bin/python3 /opt/session/guest.py activation",
+                      service_file("/opt/session/guest.py").splitlines())
+
     def test_menu_requires_correct_executable_and_plugins(self):
         for update in (dict(pid=0), dict(exe="kdeconnect-indicator"), dict(plugins=["quick", "widgets"])):
             rows = sample("full")
@@ -156,7 +190,7 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertEqual(colors["01-window.png"]["verdict"], "pending")
         rows[1]["menu"]["plugins"] = []
         colors["03-window.png"]["measured"] = {"bar": "different"}
-        self.assertFalse(assess_windows(rows, colors, warnings))
+        self.assertTrue(assess_windows(rows, colors, warnings))
         self.assertEqual([color["verdict"] for color in colors.values()],
                          ["conflict", "effective", "conflict", "restored"])
         self.assertEqual([w["source"] for w in warnings], ["menu", "menu", "menu"])

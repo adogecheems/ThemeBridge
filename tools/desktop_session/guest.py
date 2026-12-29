@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 import time
 
+import activation
 from protocol import KEYS, check, digest, guard, write
 
 HOME = Path.home()
@@ -120,9 +121,7 @@ def kdeconnect():
                       if len(s := line.split(None, 5)) == 6 and "x" in s[1]}
             plugins = sorted(key for key, library in PLUGINS.items() if str(BUNDLE / library) in mapped)
             # 只保留被测入口的主题键。菜单进程可能与终端或用户管理器继承不同的值。
-            entries = dict(pair.split(b"=", 1) for pair in (path / "environ").read_bytes().split(b"\0")
-                           if pair.partition(b"=")[0] in {key.encode() for key in KEYS})
-            env = {name: entries[name.encode()].decode() if name.encode() in entries else None for name in KEYS}
+            env = activation.environment(path, KEYS)
             return dict(exe="kdeconnect-app", pid=int(path.name), ticks=ticks, plugins=plugins, env=env)
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
@@ -176,6 +175,10 @@ def menu(active):
         print(run("journalctl", "--user", "-b", "--no-pager", "-n", "30"))
         print("实际前台", foreground(), kdeconnect())
         raise
+    # 快速重登可能实际加载了旧插件，应等到窗口稳定后再记下映射。
+    actual = kdeconnect()
+    check(actual and (actual["pid"], actual["ticks"]) == (opened["pid"], opened["ticks"]),
+          "取窗前菜单实例已变化")
     request("window")
     finished = time.monotonic() * 1e6
     after = wait(lambda: view if (view := focused()) and view["stamp"] >= finished else None,
@@ -251,8 +254,10 @@ def exercise(phase):
     # 快速重登时保留实际回退，不把预期的插件当作取窗的先决条件。
     desktop_app = menu(phase == "active") if phase != "apply" else None
     terminal_data = terminal("status") if phase.startswith("quick-") else terminal()
+    shell = int(run(*service, "-p", "MainPID"))
     result = dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
-                  shell=int(run(*service, "-p", "MainPID")), launcher=inherited(),
+                  shell=shell, shellProcess=activation.inspect_process(shell, KEYS),
+                  dbus=activation.activated(KEYS), launcher=inherited(),
                   userManager=user_environment(), terminal=terminal_data["env"],
                   consoleSeconds=terminal_data["elapsed"],
                   original=digest(existing) if existing.is_file() else None)
@@ -301,7 +306,9 @@ if __name__ == "__main__":
     check(os.getuid() in (1001, 1002) and Path(__file__).resolve() == Path("/opt/session/guest.py"),
           "只允许客体测试用户")
     mode, *flags = sys.argv[1:]
-    if mode == "terminal":
+    if mode == "activation":
+        activation.serve()
+    elif mode == "terminal":
         try:
             check(sys.stdin.isatty(), "缺少实际终端")
             data = dict(env=inherited())

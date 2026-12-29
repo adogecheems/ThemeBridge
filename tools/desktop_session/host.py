@@ -12,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
+from .activation import NAME, service_file
 from .display import Display, device_colors, kde_target, pointed, window_sample
 from .protocol import GUEST, PREFIX, check, digest, schedule, validate_sessions, write
 
@@ -62,7 +63,13 @@ def pack(fixture, dest, mode):
         check(login.resolve() == login, "登录配置不可指向测试副本之外")
         choose_login(login, mode)
         for user in {account for account, _ in schedule(mode)}:
-            extensions = tree / "rootfs/home" / user / ".local/share/gnome-shell/extensions"
+            data = tree / "rootfs/home" / user / ".local/share"
+            services = data / "dbus-1/services"
+            check(services.resolve() == services, "总线服务仅可写入客体副本")
+            services.mkdir(parents=True, exist_ok=True)
+            with (services / f"{NAME}.service").open("x") as handle:
+                handle.write(service_file("/opt/session/guest.py"))
+            extensions = data / "gnome-shell/extensions"
             check(extensions.resolve() == extensions, "观察器仅可写入客体副本")
             shutil.copytree(HERE / "foreground", extensions / "foreground@themebridge.test")
         for wrapper in ("probe", "supervisor"):
@@ -70,7 +77,7 @@ def pack(fixture, dest, mode):
             shutil.copyfile(HERE / wrapper, opt / wrapper)
         task = opt / "session"
         task.mkdir()
-        for name in ("guest.py", "protocol.py", "supervisor.py"):
+        for name in ("guest.py", "protocol.py", "supervisor.py", "activation.py"):
             shutil.copyfile(HERE / name, task / name)
         (task / "mode").write_text(mode + "\n")
         project = opt / "tb"
@@ -85,7 +92,7 @@ def pack(fixture, dest, mode):
             sp.run(["cpio", "--quiet", "--null", "--owner=0:0", "-o", "-H", "newc"],
                        cwd=tree, input=entries, stdout=stream, check=True)
     write(dest / "plan.json", dict(mode=mode, order=schedule(mode), commit=rev, bundle=tree_digest(BUNDLE),
-                                    foreground=3,
+                                    foreground=4,
                                     harness=tree_digest(HERE), kernel=os.uname().release, image=digest(image)))
     return image
 
@@ -175,7 +182,7 @@ def verify(dest):
         if event["kind"] == "failure":
             raise ValueError(f"客体报告失败，{event['reason'][-320:]}，见 serial.log")
     version = plan.get("foreground", 1)
-    check(version in (2, 3) or version == 1 and mode == "smoke", "缺少菜单前台身份版本")
+    check(version == 4 or version in (1, 2, 3) and mode == "smoke", "缺少菜单、Shell 和总线实测版本")
     cursor, records, shots = 1, [], set()
     for i, (user, phase) in enumerate(schedule(mode)):
         expect = ["start"]
@@ -213,7 +220,7 @@ def verify(dest):
                       "实际点击位置与搜索结果不符")
         elif name.endswith("-window.png"):
             check(window_sample(dest / name), "没有可核实的分栏窗口 " + name)
-    pending = validate_sessions(mode, records)
+    pending = validate_sessions(mode, records, processes=version >= 4)
     for i, record in enumerate(records):
         if "menu" in record:
             name = f"{i:02}-window.png"
@@ -236,7 +243,6 @@ def assess_windows(records, colors, warnings):
         if "menu" not in record:
             continue
         phase = record["phase"]
-        quick = phase.startswith("quick-")
         active = phase in ("active", "quick-apply")
         actual = colors[f"{index:02}-window.png"]
         actual["expectedSoft"] = active
@@ -253,7 +259,7 @@ def assess_windows(records, colors, warnings):
         if issues:
             actual["verdict"] = "conflict"
             warnings.append(dict(account=record["account"], phase=phase, source="menu", keys=issues))
-            failed |= not quick
+            failed = True
         elif any(w["phase"] == phase and w["source"] in ("menu", "config") for w in warnings):
             actual["verdict"] = "pending"
         elif phase == "smoke":

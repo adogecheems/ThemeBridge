@@ -72,12 +72,25 @@ def validate_foreground(app):
           == {k: v for k, v in after.items() if k != "stamp"}, "截图期间窗口或焦点发生变化")
 
 
-def validate_sessions(mode, records):
+def process_environments(item, instances):
+    shell, dbus = item["shellProcess"], item["dbus"]
+    check(shell["exe"] == "gnome-shell" and shell["pid"] == item["shell"] and shell["ticks"] > 0,
+          "GNOME Shell 进程与服务不符")
+    check(dbus["exe"].split(".")[0] == "python3" and dbus["pid"] > 1 and dbus["pid"] != shell["pid"]
+          and dbus["ticks"] >= shell["ticks"], "总线激活未取得本次登录的新服务")
+    identity = dbus["pid"], dbus["ticks"]
+    check(identity not in instances, "总线激活重复使用旧实例")
+    instances.add(identity)
+    return {"shellProcess": shell["env"], "dbus": dbus["env"]}
+
+
+def validate_sessions(mode, records, *, processes=True):
     order = schedule(mode)
     check([(item["account"], item["phase"]) for item in records] == order, "登录顺序或数量不符")
     check(len({item["session"]["Id"] for item in records}) == len(order), "重复使用了旧会话")
     check(len({item["shell"] for item in records}) == len(order), "GNOME Shell 未重新启动")
     previous, original, warnings, owners = None, {}, [], set()
+    instances = set()
     for item in records:
         user, phase, session = item["account"], item["phase"], item["session"]
         check(all(session[key] == value for key, value in (
@@ -98,8 +111,11 @@ def validate_sessions(mode, records):
         check((user == "existing") == bool(item["original"]), "原始配置与账号不符")
         active = phase in ("active", "quick-apply")
         expected = expected_env(user, active)
-        for channel in ("launcher", "userManager", "terminal"):
-            env = item[channel]
+        channels = {key: item[key] for key in ("launcher", "userManager", "terminal")}
+        if processes:
+            channels.update(process_environments(item, instances))
+        for channel, env in channels.items():
+            check(set(env) == set(KEYS), f"{channel} 主题环境键缺失")
             if env != expected:
                 check(quick, f"{phase} 的 {channel} 登录变量不符")
                 warnings.append(dict(account=user, phase=phase, source=channel,
