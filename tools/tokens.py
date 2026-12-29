@@ -36,7 +36,7 @@ def visual_rules():
     for primary, secondary in visual.SIDEBARS:
         lines.append(f"    {{0x{primary[1:]}, 0x{secondary[1:]}}},")
     lines += ["};", f"inline constexpr unsigned int darkCard = 0x{visual.DARK_CARD[1:]};"]
-    for name, n in (visual.NATIVE_METRICS | visual.NATIVE_STATES).items():
+    for name, n in (visual.NATIVE_METRICS | visual.LAYOUT | visual.NATIVE_STATES).items():
         lines.append(f"inline constexpr int {name} = {n};")
     for role, (light, dark) in visual.SURFACE_SHARES.items():
         lines.append(f"inline constexpr int {role}Share[] = {{{light}, {dark}}};")
@@ -149,6 +149,7 @@ def render_sass(data):
         is_metric = name in METRICS
         value = data["metrics" if is_metric else "mix"][name]
         sass.append(f"${kebab(name)}: {value}{'px' if is_metric else ''};")
+    sass.extend(f"$tb-{kebab(name)}: {n}px;" for name, n in visual.LAYOUT.items())
     curve = ", ".join(map(str, visual.BUTTON_EASING))
     sass.extend([f"$button-duration: {visual.BUTTON_DURATION}ms;",
                  f"$button-easing: cubic-bezier({curve});"])

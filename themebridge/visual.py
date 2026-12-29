@@ -10,6 +10,16 @@ NATIVE_PALETTE = (
          muted="#c2c2c6", button="#38383b", border="#434346"),
 )
 NATIVE_METRICS = dict(radius=9, cardRadius=12, controlHeight=34, barHeight=46)
+# 各框架共享的模板尺寸，单位为逻辑像素。独立表单行与紧凑导航行使用不同的高度和内距。
+# 变体放宽内容控件时，按 controlHeight 相对基准的差值增加行高。
+LAYOUT = dict(
+    windowMargin=24, contentMargin=12, layoutSpacing=12,
+    smallSpacing=4, mediumSpacing=6, largeSpacing=8,
+    toolbarSpacing=6, buttonSpacing=6, buttonPadding=16,
+    navigationInset=6, navigationPadding=14, navigationSpacing=8, navigationHeight=36, navigationGap=2,
+    iconSize=16, focusWidth=2,
+    actionHeight=54, actionPadding=14, actionSpacing=12,
+)
 NATIVE_STATES = dict(hover=7, selected=25, selectedHover=32)
 SIDEBARS = (("#ebebed", "#f3f3f5"), ("#2e2e32", "#28282c"))
 DARK_CARD = "#333337"

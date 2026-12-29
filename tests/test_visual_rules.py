@@ -9,7 +9,7 @@ from themebridge import visual
 from themebridge.catalog import load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_tokens
 from themebridge.packages import read_theme, register
-from tools.tokens import render_qt, render_sass
+from tools.tokens import kebab, render_qt, render_sass
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -103,3 +103,17 @@ class SharedVisualTests(unittest.TestCase):
         self.assertIn("$button-easing: cubic-bezier(0.2, 0.4, 0.6, 0.8);", sass)
         self.assertIn("buttonDuration = 170;", cpp)
         self.assertIn("buttonEasing[] = {0.2, 0.4, 0.6, 0.8};", cpp)
+
+    def test_layout_is_explicit_and_shared_across_templates(self):
+        header = (ROOT / "engines/themebridge-qt/common/theme.h").read_text()
+        with patch.dict(visual.LAYOUT, navigationInset=11, actionHeight=61):
+            cpp = render_qt(self.catalog)
+            sass = render_sass(self.catalog.resolve())
+            for profile in self.catalog.profiles.values():
+                css = render_tokens(profile)
+                for name, px in visual.LAYOUT.items():
+                    with self.subTest(name=name):
+                        self.assertIn(f"inline constexpr int {name} = {px};", cpp)
+                        self.assertIn(f"THEMEBRIDGE_DIMENSION({name})", header)
+                        self.assertIn(f"$tb-{kebab(name)}: {px}px;", sass)
+                        self.assertIn(f"--tb-{kebab(name)}: {px}px;", css)
