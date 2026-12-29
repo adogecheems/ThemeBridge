@@ -75,6 +75,8 @@ class MatrixTests(unittest.TestCase):
     def test_missing_and_malformed_attempts_never_pass(self):
         row = report.publish(self.root, self.plan, self.stamp)
         self.assertFalse(row["complete"])
+        self.assertEqual(row["unattempted"], [self.key])
+        self.assertEqual(row["failed"], [])
         self.assertEqual(row["pages"], [])
         self.assertEqual(len(row["plannedPages"]), 1)
         folder = self.root / "cases" / self.key
@@ -85,6 +87,9 @@ class MatrixTests(unittest.TestCase):
         row = report.publish(self.root, self.plan, self.stamp)
         self.assertFalse(row["complete"])
         self.assertTrue(row["cases"][self.key]["attempts"][-1].endswith("run-10"))
+        self.assertEqual(row["unattempted"], [])
+        self.assertEqual(row["failed"], [self.key])
+        self.assertEqual(row["retried"], [self.key])
 
     def test_failed_attempt_can_be_retried_without_overwrite(self):
         seen = []
@@ -140,3 +145,47 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(checks["focus"]["status"], "difference")
         self.assertEqual(checks["sidebar"]["status"], "difference")
         self.assertEqual(checks["apply"]["status"], "missing")
+
+    def test_focus_comparison_requires_same_item_window_and_selection(self):
+        item = dict(rect=[10, 20, 80, 40], states=["selected"])
+        state = dict(objects={"stacked.general": item}, window=dict(width=120, height=80),
+                     page="preferences", focus="nav.general")
+        before = dict(state=state, sizePx=[120, 80], xid=7)
+        after = dict(before, state=dict(state, focus="stacked.general"))
+        for changed in (dict(after, xid=8), dict(after, sizePx=[200, 80]), before):
+            result = review.focus_pair(self.root, before, changed, "stacked.general", self.case)
+            self.assertEqual(result["status"], "missing")
+        for obj in (dict(item, states=["focused"]), dict(item, clip=[16, 20, 74, 40]),
+                    dict(item, rect=[10, 21, 80, 40]), dict(item, text=[24, 26, 48, 20])):
+            other = dict(after, state=dict(after["state"], objects={"stacked.general": obj}))
+            self.assertEqual(review.focus_pair(self.root, before, other, "stacked.general", self.case)["status"],
+                             "missing")
+
+    def test_vertical_focus_is_measured_independently_of_horizontal(self):
+        snapshots = []
+        objects = {"nav.general": dict(rect=[10, 10, 90, 36], states=["selected"]),
+                   "stacked.general": dict(rect=[110, 10, 60, 68], states=["selected"])}
+        for step, key in (("ready", "cancel"), ("horizontal", "nav.general"), ("vertical", "stacked.general")):
+            surface = cairo.ImageSurface(cairo.FORMAT_RGB24, 200, 100)
+            ctx = cairo.Context(surface)
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.paint()
+            ctx.set_source_rgb(.2, .2, .2)
+            ctx.rectangle(25, 19, 54, 16)
+            ctx.rectangle(125, 54, 30, 13)
+            ctx.fill()
+            if step != "ready":
+                ctx.set_source_rgb(0, 0, 1)
+                # 横向实线完整，纵向只圈文字。
+                ctx.rectangle(*(11, 11, 88, 34) if step == "horizontal" else (119, 51, 42, 21))
+                ctx.set_line_width(2)
+                ctx.stroke()
+            surface.write_to_png(str(self.root / (step + ".png")))
+            state = dict(objects=objects, window=dict(width=200, height=100), page="preferences", focus=key)
+            snapshots.append(dict(step=step, state=state, page="preferences", xid=42,
+                                  sizePx=[200, 100], screenshot=step + ".png"))
+        result = review.review(self.root, dict(options=self.case, steps=snapshots))
+        self.assertEqual(result["focus.horizontal"]["status"], "pass")
+        self.assertEqual(result["focus.vertical"]["status"], "difference")
+        self.assertEqual(result["focus.vertical"]["before"], "horizontal")
+        self.assertEqual(result["focus.vertical"]["target"], "stacked.general")
