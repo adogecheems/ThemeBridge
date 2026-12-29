@@ -86,6 +86,11 @@ def button(frame):
     return dict(height=bottom - top, margins=[890 - end, 685 - bottom], padding=[left - start, end - right])
 
 
+def settings_selection(at):
+    """同时核对两项，排除尚未更新的旧帧和两行同时着色的过渡帧。"""
+    return tuple(at(47, y) != at(47, 354) for y in (46, 134))
+
+
 def transfer_tabs(at):
     """两个页签和空白处取样。鼠标已移入新页签时，原选区也必须退回。"""
     return tuple(at(x, 789) != at(730, 789) for x in (212, 619))
@@ -126,7 +131,8 @@ def qbittorrent(shot):
                               focus=focus_outline(tab, keyboard, bounds),
                               pointer=focus_outline(tab, pointer, bounds),
                               settled=focus_outline(tab, settled, bounds)),
-                moved=second.at(47, 46) != keyboard.at(47, 46),
+                moved=(settings_selection(second.at) == (False, True)
+                       and settings_selection(keyboard.at) == (True, False)),
                 **transfer_actions(content, details, category))
 
 

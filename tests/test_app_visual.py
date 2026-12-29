@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tools.visual import app_windows
-from tools.visual.app_checks import check, focus_errors, transfer_actions, verify_plugins
+from tools.visual.app_checks import check, focus_errors, settings_selection, transfer_actions, verify_plugins
 from tools.visual.applications import measurements
 from tools.visual.app_windows import chooser_loaded, chooser_sidebar
 from themebridge.engines import KIRIGAMI_PLUGIN
@@ -58,6 +58,11 @@ class ApplicationTests(unittest.TestCase):
         self.assertFalse(chooser_loaded(frame([92, 122])))
         self.assertTrue(chooser_loaded(frame([92, 122, 152])))
         self.assertTrue(chooser_loaded(frame([94, 132, 170, 208])))
+
+    def test_settings_first_and_second_rows_must_swap(self):
+        for rows, selected in (((), (False, False)), ((46,), (True, False)),
+                               ((134,), (False, True)), ((46, 134), (True, True))):
+            self.assertEqual(settings_selection(lambda x, y: 2 if y in rows else 1), selected)
 
     def test_full_item_focus_is_required(self):
         bounds = [30, 160, 30, 96]
