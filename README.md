@@ -198,7 +198,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 ## 开发与验证
 
-下一阶段按[统一视觉路线图](docs/visual-roadmap.md)推进。先让同一份主题定义控制七个框架的布局、绘制和操作反馈，再用综合工作区和真实应用验收。当前可用的字段见[版本 2 主题格式](docs/theme-format.md)。
+下一阶段的目标是让主题作者[一次编写，到处运行](docs/architecture.md#主题作者与引擎的分工)。作者只需描述设计和差异，ThemeBridge 负责跨框架的控件、布局与绘制适配。按[统一视觉路线图](docs/visual-roadmap.md)，重构前先建立双布局综合样例，后续结合真实应用验收。当前可用的字段见[版本 2 主题格式](docs/theme-format.md)。
 
 先运行 `python3 tools/check_workflow.py` 核对[项目看板](AGENTS.md)。另见[架构](docs/architecture.md)、[发行包暂存](tools/BUILD.md#为发行包暂存文件)、[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)。
 
