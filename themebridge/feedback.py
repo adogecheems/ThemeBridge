@@ -2,20 +2,20 @@
 """在管理器和命令行共用的接管说明。只展示冲突项，不复制用户的配置值。"""
 import os
 
-from . import gtk_login, qt_login
+from . import gtk_login, qt_login, session
 from .core import BUNDLE, CATALOG, applied_style
 from .diagnostics import TAKEOVER_LABELS, TakeoverTarget, assess_takeover
 from .engines import INSTALLED, REGISTRY, present
 from .integration import deployed, read
 
 _SOURCES = {"session": "当前环境", "existing": "已有登录设置", "login": "后加载的配置",
-            "desktop": "当前桌面", "component": "本地组件"}
+            "desktop": "当前桌面", "component": "本地组件", "manager": "用户服务管理器"}
 _ACTIONS = {
     "confirm": "新登录时优先采用所选样式",
     "prepend": "保留已有路径和模块，优先加载主题桥",
     "late": "调整受管设置的加载顺序",
     "verify": "重新登录后复查，其他程序仍可能覆盖此项",
-    "absent": "未安装可选扩展，此框架暂不可用",
+    "absent": "未安装可选扩展，此框架暂不可用。如需使用，请安装对应组件后重新应用主题",
 }
 
 
@@ -25,12 +25,36 @@ def next_step(login_changed):
     return "若仍显示旧外观，请保存工作，完全退出相关应用后从原入口重开。"
 
 
+def _provider_scope():
+    if "gtk" not in INSTALLED:
+        return "仅应用于 Qt"
+    if "qt" not in INSTALLED:
+        return "仅应用于 GTK"
+    return ""
+
+
+def configured_scope(plan):
+    """只说明本次确认的配置范围，避免提交后重读文件造成前后混用。"""
+    absent = {issue.framework for issue in plan.issues if issue.action == "absent"}
+    frameworks = [key for key, target in REGISTRY.items()
+                  if target.provider in INSTALLED and "deploy" in target.actions and key not in absent]
+    notes = []
+    if scope := _provider_scope():
+        notes.append(f"本次{scope}。")
+    if absent:
+        names = "、".join(REGISTRY[key].name for key in sorted(absent))
+        notes.append(f"{names} {_ACTIONS['absent']}。")
+    if plan.login_changed and plan.activation == "unavailable":
+        notes.append(session.notice(plan.activation))
+    else:
+        notes.append(next_step(plan.login_changed))
+    return frameworks, "".join(notes)
+
+
 def plan_text(plan):
     name = CATALOG.styles.get(plan.style, {}).get("name", plan.style)
-    if "gtk" not in INSTALLED:
-        name += "，仅应用于 Qt"
-    elif "qt" not in INSTALLED:
-        name += "，仅应用于 GTK"
+    if scope := _provider_scope():
+        name += "，" + scope
     lines = [name]
     if plan.operation == "migrate":
         lines.append("迁移将保留原恢复记录。若旧版曾自动安装程序副本和菜单入口，将移除它们。")
@@ -55,7 +79,10 @@ def plan_text(plan):
         affected = "、".join(dict.fromkeys(names))
         source = "、".join(dict.fromkeys(sources))
         lines.append(f"{affected}\n{source}{setting}，{'，'.join(reasons)}。")
-    lines.append(next_step(plan.login_changed))
+    if plan.login_changed and plan.activation != "unchanged":
+        lines.append(session.notice(plan.activation))
+    if not plan.login_changed or plan.activation != "unavailable":
+        lines.append(next_step(plan.login_changed))
     return "\n\n".join(lines)
 
 

@@ -11,7 +11,7 @@ import tempfile
 from contextlib import contextmanager, ExitStack
 from dataclasses import asdict, dataclass
 
-from . import gtk_login, gtk_state, qt_login, theme_cache
+from . import gtk_login, gtk_state, qt_login, session as user_session, theme_cache
 from .engines import INSTALLED, PROVIDERS
 from .core import (ROOT, BUNDLE, BUILTINS, KEYS, SCHEMES, CATALOG, ACCENTS, prepare_theme,
                    applied_style, theme_folder, theme_name, validate, xdg)
@@ -40,6 +40,7 @@ class TakeoverPlan:
     login_changed: bool
     needs_confirmation: bool
     token: str
+    activation: str = "unchanged"
 
 
 class ConfirmationRequired(RuntimeError):
@@ -329,6 +330,7 @@ def check_restore_data(state, config):
             or (not gtk and (state["block"] or state["css_existed"]
                              or state.get("themes") != [] or state["files"] or "gtk_entry" in state))):
         raise RuntimeError("桌面恢复记录不完整，已保留原文件")
+    user_session.check_record(state)
     for values in (before, last):
         for key, options in (("accent-color", ACCENTS), ("color-scheme", SCHEMES)):
             if values.get(key) is not None and values[key] not in options:
@@ -368,6 +370,7 @@ def source_bundle(data):
 class DesktopIntegration:
     def __init__(self, desktop):
         self.desktop = desktop
+        self.activation = "unchanged"
         self.data = xdg("XDG_DATA_HOME", ".local/share")
         self.config = xdg("XDG_CONFIG_HOME", ".config")
         self.runtime = self.data / "themebridge"
@@ -542,7 +545,7 @@ class DesktopIntegration:
             raise RuntimeError("桌面恢复记录已改变，已停止操作")
         change_file(self.marker, previous, json.dumps(new, indent=2), rollback)
 
-    def deploy(self, old, new, changes, links, values, *, stage=None, current=None, guard=None):
+    def deploy(self, old, new, changes, links, values, *, stage=None, current=None, guard=None, activation=None):
         """在同一把锁内切换资源、入口和设置。最后才原子发布已应用的选择。"""
         if guard:
             guard("start")
@@ -551,6 +554,9 @@ class DesktopIntegration:
             legacy = old and old["version"] != INTEGRATION_VERSION
             with ExitStack() as rollback:
                 rollback.callback(retain_on_conflict, backup, self.data)
+                # 先撤回文件和桌面设置，再让用户服务管理器重读原配置。
+                if activation:
+                    rollback.callback(activation.undo)
                 if legacy:
                     # 旧版自动安装目录还含可执行文件，不能按个人资源处理。
                     move(self.runtime, backup, rollback)
@@ -580,6 +586,9 @@ class DesktopIntegration:
                     check_resources(backup, previous, LEGACY_MARKER if legacy else MARKER)
                     if legacy and read(backup / LEGACY_MARKER) != old["legacy_record"]:
                         raise RuntimeError("旧版安装记录已改变，已停止迁移")
+                if activation:
+                    _verify_changes(changes, links)
+                    activation.commit()
                 if new is not None:
                     if stage is not None:
                         check_resources(self.runtime, new["files"])
@@ -602,12 +611,14 @@ class DesktopIntegration:
                     if choice in old["themes"] and choice != values.get("gtk-theme"):
                         raise RuntimeError("切换期间 GTK 主题已改变，已撤回操作，请重试")
                 _verify_changes(changes, links)
+                if activation:
+                    activation.verify()
                 rollback.pop_all()
             if old and not legacy and (backup / "themes").is_dir():
                 theme_cache.put(backup, old.get("resources"))
             return True
 
-    def _login_plan(self, old, data, current, session):
+    def _login_plan(self, old, data, current, session, manager):
         # 独立适配器只核对自己的设置。先按旧记录检查两端，不依赖旧程序仍可用。
         for path, text in self.files(old).items() if old else ():
             if path.parent.is_symlink():
@@ -618,12 +629,14 @@ class DesktopIntegration:
         plans = []
         if "gtk" in INSTALLED:
             previous = old if "gtk" in deployed(old) else None
-            plan = gtk_adapter.preflight(BUNDLE, self.config, session, previous=previous, current=current)
+            plan = gtk_adapter.preflight(BUNDLE, self.config, session, previous=previous, current=current,
+                                         manager=manager.initial if manager else None)
             data.update(plan.record)
             plans.append(plan)
         if "qt" in INSTALLED:
             previous = old if "qt" in deployed(old) else None
-            plan = qt_adapter.preflight(BUNDLE, self.config, session, previous=previous)
+            plan = qt_adapter.preflight(BUNDLE, self.config, session, previous=previous,
+                                        manager=manager.initial if manager else None)
             data.update(qt_hidpi=True, qt_login=plan.path.name)
             plans.append(plan)
         return plans
@@ -657,11 +670,13 @@ class DesktopIntegration:
             gtk_adapter.plan_entry(data)
         original = _login_snapshot(self.config)
         session = _session()
+        manager = user_session.connect(self.config, self.data)
         # 迁移保留用户外部改选，不申请重新选择受管主题。
-        plans = self._login_plan(old, data, None if migration else current, session)
+        plans = self._login_plan(old, data, None if migration else current, session, manager)
         changes, links = self.plan(old, data)
         changes.extend(extra_changes)
         combined = _combined_login(self.config, original, changes)
+        activation = user_session.prepare(manager, old, data, original, changes)
         profile = CATALOG.profiles[style]
         if style not in BUILTINS.styles:
             if load_themes(BUILTINS, theme_folder()).profiles.get(style) != profile:
@@ -669,11 +684,14 @@ class DesktopIntegration:
         issues = tuple(issue for plan in plans for issue in plan.issues)
         operation = "migrate" if migration else "apply"
         changed = any(path.parent == self.config / "environment.d" and a != b for path, a, b in changes)
+        status = "refresh" if activation and activation.refresh else "unchanged" if activation else "unavailable"
+        changed |= status == "refresh"
         scope = (operation, old, data, current, explicit, session, original, changes, links,
+                 manager.initial if manager else None,
                  [asdict(issue) for issue in issues])
         token = hashlib.sha256(json.dumps(scope, sort_keys=True, default=str).encode()).hexdigest()
         review = TakeoverPlan(operation, style, target, issues, changed,
-                              any(plan.needs_confirmation for plan in plans), token)
+                              any(plan.needs_confirmation for plan in plans), token, status)
 
         def guard(phase):
             expected = original if phase == "start" else combined
@@ -693,10 +711,11 @@ class DesktopIntegration:
             raise ConfirmationRequired(review, changed=True)
         if review.needs_confirmation and confirmation is None:
             raise ConfirmationRequired(review, changed=False)
-        self._deploy_profile(old, data, changes, links, values, gtk, guard)
+        self._deploy_profile(old, data, changes, links, values, gtk, guard, activation)
+        self.activation = status
         return review
 
-    def _deploy_profile(self, old, data, changes, links, values, gtk, guard):
+    def _deploy_profile(self, old, data, changes, links, values, gtk, guard, activation):
         style = data["style"]
         profile = data["selection"]["profile"]
         key = None
@@ -705,7 +724,7 @@ class DesktopIntegration:
             if old and old["style"] == style and old.get("resources") == theme_cache.stamp(key, old["files"]):
                 # 已在锁内核对当前文件。切换配色只需随桌面设置一起更新恢复记录。
                 data.update(files=old["files"], resources=old["resources"])
-                self.deploy(old, data, changes, links, values, guard=guard)
+                self.deploy(old, data, changes, links, values, guard=guard, activation=activation)
                 return
 
         self.data.mkdir(parents=True, exist_ok=True)
@@ -728,7 +747,7 @@ class DesktopIntegration:
                     data["files"] = manifest(stage)
                     data["resources"] = theme_cache.stamp(key, data["files"])
             try:
-                self.deploy(old, data, changes, links, values, stage=stage, guard=guard)
+                self.deploy(old, data, changes, links, values, stage=stage, guard=guard, activation=activation)
             except BaseException:
                 # 当前资源移回暂存区后，再判断能否丢弃或缓存，避免丢失操作中的修改。
                 try:
@@ -819,7 +838,11 @@ class DesktopIntegration:
             changes, links = self.plan(old, None)
             current = self.desktop.current()
             values = gtk_state.restore_preferences(old, current)
-            self.deploy(old, None, changes, links, values)
+            manager = user_session.connect(self.config, self.data)
+            original = _login_snapshot(self.config) if manager else {}
+            activation = user_session.prepare(manager, old, None, original, changes)
+            self.deploy(old, None, changes, links, values, activation=activation)
+            self.activation = "refresh" if activation else "unavailable"
             return True
 
     def can_watch(self, state):

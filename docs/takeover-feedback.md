@@ -13,16 +13,20 @@ themebridge apply --style soft --preflight
 themebridge apply --style soft --preflight --json
 ```
 
-文本模式会列出可运行的确认命令。JSON 返回 `operation`、`style`、`target`、`login_changed`、`needs_confirmation`、`issues` 和 `token`。每条问题包含 `framework`、`source`、`keys` 和 `action`，键名只用于解释影响。无需手动修改任何键。已有设置可能需要让所选样式优先、保留原路径并前置插件、调整受管文件顺序，或重新登录后再核实。
+文本模式会列出可运行的确认命令。JSON 返回 `operation`、`style`、`target`、`login_changed`、`activation`、`needs_confirmation`、`issues` 和 `token`。每条问题包含 `framework`、`source`、`keys` 和 `action`，键名只用于解释影响。无需手动修改任何键。已有设置可能需要让所选样式优先、保留原路径并前置插件、调整受管文件顺序，或重新登录后再核实。
 
 确认后保持相同的命令、变体、用户和会话，用 `--confirm TOKEN` 替换 `--preflight`，将 `TOKEN` 换成刚核对的摘要。迁移不指定变体。旧版自动安装的程序副本和菜单入口会随迁移移除。
 
 | JSON 的 status | 结果 |
 |---|---|
-| configured | 已提交配置，退出码为 0。查看 login_changed 和 next_step，仍需复查应用窗口 |
+| configured | 已提交配置，退出码为 0。查看 `configured_frameworks`、`issues`、`login_changed`、`activation` 和 `next_step`，仍需复查应用窗口 |
 | unchanged | 没有待迁移的记录，退出码为 0 |
 | confirmation_required | 退出码为 1，查看 plan。changed 为真表示先前确认不再适用。重新展示计划并等待明确决定，不要自动重试 |
 | error | 退出码为 1，查看 message 并处理原因 |
+
+提交成功时，`configured_frameworks` 列出本次配置覆盖的框架标识，`issues` 保留这次预检时发现的问题。已经处置的冲突也会保留在列表中。缺少可选组件时，对应框架不在配置范围内，`action` 为 `absent`。例如 Qt Quick 可正常配置，Kirigami 仍需要安装对应组件后重新应用主题。普通命令的结果和 JSON 的 `next_step` 都会提示这项限制。
+
+`activation` 说明[用户服务环境的刷新](takeover-transaction.md#快速重新登录)。预检时 `refresh` 表示需要刷新，提交成功时表示已刷新并读回受管设置。`unchanged` 表示无需刷新。`unavailable` 表示无法核实用户服务管理器。若本次更改了登录设置，请保存工作，完整注销后重新登录。从旧桌面、已打开的终端或驻留应用中启动的窗口，仍可能继承原来的设置。
 
 ## 从原入口复查
 

@@ -3,13 +3,15 @@
 import ctypes as c
 import os
 from pathlib import Path
+import select
 import subprocess
 import time
+import weakref
 
-from themebridge import core, qt_login
+from themebridge import core, processes, qt_login
 from themebridge.diagnostics import TakeoverTarget, assess_takeover
 from themebridge.engines import REGISTRY
-from tools.visual.x11 import Window, connect
+from tools.visual.x11 import Window as XWindow, connect
 
 from .contract import HOME, KEYS, OLD, ROOT, color_delta, digest, identify, sample
 
@@ -24,31 +26,43 @@ def until(fn, limit=20):
     raise TimeoutError(f"等待目标应用超时 {fn.__name__}")
 
 
-def instance(path):
+def instance(path, app="kdeconnect-app"):
     try:
-        if path.stat().st_uid != os.getuid() or (path / "exe").readlink().name != "kdeconnect-app":
+        if path.stat().st_uid != os.getuid() or (path / "exe").readlink().name != app:
             return None
-        data = (path / "stat").read_text().rsplit(")", 1)[1].split()
-        return int(path.name), int(data[19])
+        return processes.process_identity(int(path.name), proc=path.parent)
     except (FileNotFoundError, PermissionError, ProcessLookupError):
         return None
 
 
-def instances():
+def instances(app="kdeconnect-app"):
     return {identity for path in Path("/proc").iterdir() if path.name.isdecimal()
-            and (identity := instance(path))}
+            and (identity := instance(path, app))}
 
 
 class Process:
-    def __init__(self, identity):
+    def __init__(self, identity, app="kdeconnect-app"):
         self.identity = identity
         self.pid = identity[0]
         self.path = Path("/proc") / str(self.pid)
         self.returncode = None
+        # 先固定进程，再复核归属。退出时 exe 链接可能先消失，只有原 pidfd 可读才确认退出。
+        fd = os.pidfd_open(self.pid)
+        self._close = weakref.finalize(self, os.close, fd)
+        if instance(self.path, app) != identity:
+            self._close()
+            raise RuntimeError("无法核实目标进程，权限或实例已改变")
+        self._poller = select.poll()
+        self._poller.register(fd, select.POLLIN)
 
     def poll(self):
-        if instance(self.path) != self.identity:
-            self.returncode = 0
+        if self.returncode is None:
+            events = self._poller.poll(0)
+            if events:
+                if not events[0][1] & select.POLLIN:
+                    raise RuntimeError("无法确认原进程退出")
+                self._close()
+                self.returncode = 0
         return self.returncode
 
     def environment(self):
@@ -64,6 +78,28 @@ class Process:
                     old=sorted(p.name for p in mapped if p.is_relative_to(OLD) and p.suffix == ".so"))
 
 
+class Window(XWindow):
+    def windows(self):
+        # gtk-launch 的辅助窗口可能在枚举和取属性之间销毁。只在读取窗口列表时锁定独立 Xvfb。
+        children, count = c.POINTER(c.c_ulong)(), c.c_uint()
+        root, parent = c.c_ulong(), c.c_ulong()
+        self.x.XGrabServer(self.display)
+        try:
+            self.x.XQueryTree(self.display, self.root, c.byref(root), c.byref(parent),
+                              c.byref(children), c.byref(count))
+            return [xid for xid in children[:count.value] if self.attributes(xid).map_state == 2
+                    and self.attributes(xid).width > 100
+                    and self.property(xid, b"_NET_WM_PID") == [self.process.pid]]
+        finally:
+            if children:
+                self.x.XFree(children)
+            self.x.XUngrabServer(self.display)
+            self.x.XFlush(self.display)
+
+    def find(self):
+        return next(iter(self.windows()), None)
+
+
 class _Message(c.Structure):
     # XClientMessageEvent，XSendEvent 从 XEvent 联合体读取。
     _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("send", c.c_int),
@@ -71,7 +107,7 @@ class _Message(c.Structure):
                 ("format", c.c_int), ("data", c.c_long * 5), ("padding", c.c_long * 24)]
 
 
-def close(win):
+def dismiss(win):
     x, d = win.x, win.display
     if win.process.poll() is not None:
         raise RuntimeError("取样结束前目标进程已退出")
@@ -80,6 +116,10 @@ def close(win):
     if not x.XSendEvent(d, win.xid, False, 0, c.byref(event)):
         raise RuntimeError("无法正常关闭临时窗口")
     x.XSync(d, False)
+
+
+def close(win):
+    dismiss(win)
     until(lambda: win.process.poll() is not None, 12)
 
 

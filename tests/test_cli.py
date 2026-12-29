@@ -37,9 +37,9 @@ class SessionTest(unittest.TestCase):
         self.autostart = self.home / "config/autostart/themebridge-sync.desktop"
         self.environment = self.home / "config/environment.d/99-themebridge.conf"
 
-    def stage(self):
+    def stage(self, components=None):
         dest = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / "build")))
-        return (dest / "usr/bin/themebridge", stage_package(dest),
+        return (dest / "usr/bin/themebridge", stage_package(dest, components),
                 dest / f"usr/share/applications/{APP_ID}.desktop")
 
     def command(self, *args):
@@ -147,10 +147,43 @@ Gio.Settings.sync()
         result = json.loads(self.command(*request, "--confirm", plan["token"], "--json"))
         self.assertEqual((result["status"], result["target"]), ("configured", plan["target"]))
         self.assertTrue(result["login_changed"])
+        self.assertEqual(result["issues"], plan["issues"])
+        self.assertNotIn(plan["token"], str(result))
+        self.assertNotIn("other", str(result))
+        self.assertEqual(result["configured_frameworks"], list(available_frameworks(BUNDLE)))
         self.assertNotIn(plan["token"], self.marker.read_text())
         self.assertIn("已恢复", self.command(CLI, "restore"))
         self.assertEqual(json.loads(self.command(CLI, "migrate", "--preflight", "--json")),
                          dict(operation="migrate", status="unchanged"))
+
+    def test_installed_scope_without_kirigami(self):
+        cli, _, _ = self.stage(["core", "gtk", "qt"])
+        request = [cli, "apply", "--style", "soft"]
+        plan = json.loads(self.command(*request, "--preflight", "--json"))
+        self.assertFalse(plan["needs_confirmation"])
+        preview = self.command(*request, "--preflight")
+        result = json.loads(self.command(*request, "--json"))
+        self.assertEqual(result["status"], "configured")
+        self.assertEqual(result["issues"], plan["issues"])
+        self.assertIn(dict(framework="kirigami", source="component", action="absent", keys=[]), result["issues"])
+        self.assertEqual(result["configured_frameworks"], ["gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"])
+        for notice in (preview, result["next_step"], self.command(*request)):
+            self.assertIn("Qt 6 Kirigami", notice)
+            self.assertIn("安装对应组件后重新应用主题", notice)
+        self.command(cli, "restore")
+        self.assertFalse(self.marker.exists())
+
+    def test_reduced_packages_only_report_installed_frameworks(self):
+        for provider, expected in (("gtk", ["gtk3", "gtk4", "libadwaita"]),
+                                   ("qt", ["qt5", "qt6", "quick"])):
+            with self.subTest(provider=provider):
+                cli, _, _ = self.stage(["core", provider])
+                data = json.loads(self.command(cli, "apply", "--json"))
+                self.assertEqual(data["configured_frameworks"], expected)
+                self.assertIn("仅应用于 " + ("Qt" if provider == "qt" else "GTK"), data["next_step"])
+                self.assertEqual("Kirigami" in data["next_step"], provider == "qt")
+                self.command(cli, "restore")
+                self.assertFalse(self.marker.exists())
 
     def test_per_entry_status_distinguishes_environment_probe_and_configuration(self):
         self.command(CLI, "apply", "--style", "soft")
