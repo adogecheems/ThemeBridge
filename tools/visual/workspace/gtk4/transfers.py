@@ -42,6 +42,9 @@ class Transfers(Page):
             factory.connect("bind", self.bind, name)
             factory.connect("unbind", self.unbind, name)
             field = Gtk.ColumnViewColumn(title=title, factory=factory, expand=name != "sizeMiB", resizable=True)
+            # 手动拖过的列沿用用户指定的宽度，余下空间交给其他可伸展列。
+            if field.get_expand():
+                field.connect("notify::fixed-width", self.adjust_expand)
             field.set_sorter(Gtk.CustomSorter.new(self.compare, name))
             self.table.append_column(field)
         self.sorted.set_sorter(self.table.get_sorter())
@@ -76,6 +79,10 @@ class Transfers(Page):
         self.context.add_css_class("menu")
         self.context.connect("closed", lambda *_: self.table.grab_focus())
         self.changed()
+
+    @staticmethod
+    def adjust_expand(field, _):
+        field.set_expand(field.get_fixed_width() < 0)
 
     def tab(self, name):
         self.tabs.set_visible_child_name(name)
