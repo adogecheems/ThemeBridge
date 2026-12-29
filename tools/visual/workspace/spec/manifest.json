@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "data": "data.json",
+  "frameworks": ["gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami"],
+  "environment": {
+    "sizes": ["wide", "small"], "schemes": ["default", "prefer-dark"], "scales": [1, 2],
+    "styles": ["standard", "soft", "enhanced"], "accents": ["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate"],
+    "extra": ["large-text", "rtl", "high-contrast", "no-animation", "fractional-scale", "mixed-input"]
+  },
+  "evidence": ["run", "build", "framework", "layout", "page", "scenario", "step", "timestamp", "load", "state", "originPx", "sizePx", "screenshot"],
+  "profiles": {
+    "surface": ["normal", "inactive"],
+    "button": ["normal", "hover", "pressed", "release-outside", "focused", "pointer", "inactive"],
+    "toggle": ["normal", "hover", "pressed", "release-outside", "selected", "selected-hover", "selected-pressed", "focused", "pointer", "inactive"],
+    "row": ["normal", "hover", "pressed", "selected", "selected-hover", "selected-pressed", "focused", "pointer", "inactive"],
+    "entry": ["normal", "hover", "focused", "pointer", "selection", "inactive"],
+    "range": ["normal", "hover", "pressed", "drag", "focused", "pointer", "inactive"],
+    "popup": ["normal", "focused", "dismiss", "refocus"],
+    "handle": ["normal", "hover", "pressed", "drag"],
+    "readonly": ["readonly", "selection", "focused", "inactive"],
+    "disabled": ["disabled", "inactive"],
+    "progress": ["normal", "loading", "inactive"],
+    "tree": ["normal", "hover", "pressed", "selected", "partial", "focused", "inactive"]
+  },
+  "layouts": {
+    "modern": {"header": "surface", "sidebar": "surface", "drawerButton": "button", "drawer": "popup", "back": "button", "details": "surface"},
+    "classic": {"menubar": "surface", "menu": "popup", "toolbar": "surface", "sidebar": "surface", "details": "surface", "splitter": "handle", "collapse": "toggle", "overflow": "button", "statusbar": "surface", "settingsDialog": "popup"}
+  },
+  "layoutChecks": {
+    "modern": {
+      "header": "分区标题栏随侧栏与详情同步变化，按钮不被裁切",
+      "sidebar": "上中下与末行以外的区域连续着色",
+      "drawerButton": "收窄后可打开抽屉并选择分类",
+      "drawer": "按 Escape 关闭后回焦，展开宽窗时还原侧栏",
+      "back": "从详情返回，仍保留列表筛选、选区和滚动位置",
+      "details": "宽窗同屏显示，收窄后可逐页进退"
+    },
+    "classic": {
+      "menubar": "键盘和鼠标均可展开菜单栏",
+      "menu": "逐级退出后焦点回到触发项",
+      "toolbar": "工具栏独立于菜单栏，窄窗操作仍可达",
+      "sidebar": "左侧分类树支持键盘选中，空白区连续着色",
+      "details": "右上表格、右下详情与标签内容独立滚动",
+      "splitter": "拖动分隔条改变两侧可用空间，无重叠或裁切",
+      "collapse": "折叠再展开面板后保留所选详情",
+      "overflow": "窄窗打开溢出菜单并执行同一操作",
+      "statusbar": "底部状态栏显示当前选中数和模拟时钟",
+      "settingsDialog": "首选项打开为独立窗口，退出后回焦触发项"
+    }
+  },
+  "pages": {
+    "transfers": {
+      "objects": {
+        "search": "entry", "list": "surface", "row.*": "row", "progress.*": "progress", "category.*": "row",
+        "preferences": "button", "sortName": "button", "columnGrip": "handle", "pause": "button", "resume": "button",
+        "context": "popup", "moveWork": "button", "undo": "button", "summary": "toggle", "history": "toggle", "emptyResult": "surface"
+      },
+      "checks": {
+        "list": "分类、搜索与空结果，多选后换页再返回，检查选区与滚动位置",
+        "row.*": "按住、移出释放、右键菜单、移动分类和撤销，核对目标行",
+        "progress.*": "暂停与续传只影响目标记录，进度数值与文本一致",
+        "columnGrip": "表头排序及拖动列宽后仍能按记录标识打开详情",
+        "history": "详情标签保留选中反馈，窄窗往返后保留列表状态"
+      }
+    },
+    "files": {
+      "objects": {
+        "breadcrumb": "button", "tree": "tree", "file.*": "row", "fileCheck.*": "tree", "grid": "toggle", "fileList": "toggle",
+        "scrollbar": "handle", "rename": "entry", "choose": "button", "chooser": "popup", "chooserCancel": "button", "denied": "surface"
+      },
+      "checks": {
+        "breadcrumb": "进入照片目录，再经面包屑返回主目录",
+        "tree": "勾选部分子项后显示半选，切换列表和网格仍保留",
+        "file.*": "拖放到文件夹、行内重命名，打开受限目录时显示无权限提示",
+        "scrollbar": "收窄并拖动滚动条，末行可见且可点击",
+        "chooser": "打开文件选择器，测侧栏、首行、页脚与按钮留白，取消后回焦"
+      }
+    },
+    "devices": {
+      "objects": {
+        "device.*": "row", "card": "surface", "expand": "toggle", "share": "toggle", "send": "button", "pair": "button",
+        "timeout": "surface", "retry": "button", "reconnect": "button", "battery": "progress"
+      },
+      "checks": {
+        "device.*": "切换设备后核对侧栏顶部、行间与末项下方空白区",
+        "card": "测单行与多行卡片、分隔线、尾部按钮及图文内距",
+        "expand": "点击整行展开，操作开关与发送按钮时不折叠",
+        "pair": "首次配对超时后重试成功，离线设备可以重新连接"
+      }
+    },
+    "preferences": {
+      "objects": {
+        "nav.general": "row", "nav.network": "row", "stacked.general": "row", "stacked.network": "row",
+        "group": "surface", "notify": "toggle", "auto": "toggle", "manual": "toggle", "protocol": "button", "protocolMenu": "popup",
+        "connections": "range", "volume": "range", "path": "entry", "browse": "button", "pathDialog": "popup", "invalid": "surface",
+        "footer": "surface", "apply": "button", "cancel": "button"
+      },
+      "checks": {
+        "nav.general": "水平图文导航用键盘和鼠标往返，测选区、基线、四边焦点和命中区",
+        "stacked.general": "上图下文导航执行相同动作，焦点包住图标和文字",
+        "group": "分组表单内逐项操作单选、复选、下拉、数值框与滑块，改变焦点时值保持",
+        "path": "选择路径，取消后回焦。清空路径后阻止应用并提示，修复后提交",
+        "footer": "测底部按钮外距、图文留白与相邻间隔，取消后草稿不生效并回焦"
+      }
+    },
+    "editor": {
+      "objects": {
+        "image": "toggle", "preview": "surface", "zoomIn": "button", "zoomOut": "button", "document": "toggle", "paper": "surface",
+        "text": "toggle", "body": "entry", "find": "entry", "replacement": "entry", "replace": "button", "close": "button",
+        "unsaved": "popup", "discard": "button", "keep": "button"
+      },
+      "checks": {
+        "preview": "缩放图片后色块原色不变，工具区随变体变化",
+        "paper": "文档纸张与正文保留原色，切换模式不丢草稿",
+        "body": "选中文本、输入法组合与提交、查找替换，收窄后恢复选区与草稿",
+        "unsaved": "关闭未保存内容时可以取消并继续编辑，也可放弃修改"
+      }
+    },
+    "controls": {
+      "objects": {
+        "action": "button", "linkedLeft": "toggle", "linkedRight": "toggle", "disabled": "disabled", "readonly": "readonly",
+        "menuButton": "button", "menuPopup": "popup", "submenu": "popup", "popover": "popup", "calendar": "surface",
+        "colorButton": "button", "colorDialog": "popup", "fontButton": "button", "fontDialog": "popup", "tooltip": "surface",
+        "notification": "surface", "load": "button", "spinner": "progress", "empty": "surface", "failure": "surface"
+      },
+      "checks": {
+        "action": "独立按钮按住移出释放不触发通知，正常点击显示通知",
+        "linkedLeft": "连体按钮切换与选中叠加，失活再返回，禁用按钮始终不触发",
+        "readonly": "只读内容能选择，不能修改",
+        "menuPopup": "展开嵌套菜单与弹出层，分别退出并检查回焦",
+        "calendar": "选择日期、颜色和字体，取消对话框后值不变",
+        "tooltip": "悬停出现工具提示，移出消失",
+        "load": "从空白状态进入加载，失败后给出错误提示"
+      }
+    }
+  },
+  "scenarios": {
+    "handoff": {
+      "start": "transfers",
+      "before": {"page": "transfers", "values": {"filter": "", "selected": [], "scroll": 0, "notify": true, "narrow": false}},
+      "steps": [
+        {"id": "search-focus", "action": "click", "target": "search", "expect": {"page": "transfers", "focus": "search"}, "sample": ["search"]},
+        {"id": "filter", "action": "type", "target": "search", "text": "sync", "expect": {"page": "transfers", "values": {"filter": "sync"}, "absent": ["row.t02"]}, "sample": ["row.t01", "row.t03"]},
+        {"id": "first", "action": "click", "target": "row.t01", "expect": {"page": "transfers", "values": {"selected": ["t01"]}}, "sample": ["row.t01"]},
+        {"id": "multi", "action": "ctrl-click", "target": "row.t03", "expect": {"page": "transfers", "values": {"selected": ["t01", "t03"]}}, "sample": ["row.t01", "row.t03"]},
+        {"id": "scroll", "action": "scroll", "target": "list", "ticks": 3, "expect": {"page": "transfers", "values": {"scroll": {"gt": 0}, "selected": ["t01", "t03"]}}, "sample": ["list"]},
+        {"id": "open", "action": "click", "target": "preferences", "expect": {"page": "preferences", "values": {"notify": true, "draftNotify": true}}, "sample": ["nav.general", "nav.network", "cancel"]},
+        {"id": "keyboard", "action": "tab-to", "target": "nav.general", "expect": {"page": "preferences", "focus": "nav.general"}, "sample": ["nav.general"]},
+        {"id": "pointer", "action": "click", "target": "nav.network", "expect": {"page": "preferences", "values": {"section": "network"}}, "sample": ["nav.network", "notify"]},
+        {"id": "tab", "action": "key", "key": "Tab", "expect": {"page": "preferences", "focus": "notify"}, "sample": ["nav.network", "notify"]},
+        {"id": "edit", "action": "key", "key": "space", "target": "notify", "expect": {"page": "preferences", "values": {"draftNotify": false, "notify": true}}, "sample": ["notify", "cancel", "apply"]},
+        {"id": "cancel", "action": "click", "target": "cancel", "expect": {"page": "transfers", "focus": "preferences", "values": {"filter": "sync", "selected": ["t01", "t03"], "scroll": {"same": "scroll"}, "notify": true, "draftNotify": true}}, "sample": ["preferences", "list"]},
+        {"id": "narrow", "action": "resize", "size": "small", "expect": {"page": "transfers", "values": {"narrow": true, "filter": "sync", "selected": ["t01", "t03"]}}, "sample": ["list"]},
+        {"id": "restore", "action": "resize", "size": "wide", "expect": {"page": "transfers", "values": {"narrow": false, "filter": "sync", "selected": ["t01", "t03"], "scroll": {"same": "scroll"}, "notify": true}}, "sample": ["list", "search"]}
+      ]
+    },
+    "transfer-actions": {
+      "start": "transfers",
+      "before": {"page": "transfers", "values": {"selected": []}},
+      "steps": [
+        {"id": "select", "action": "click", "target": "row.t01", "expect": {"page": "transfers", "values": {"selected": ["t01"]}}, "sample": ["row.t01"]},
+        {"id": "pause", "action": "click", "target": "pause", "expect": {"page": "transfers", "values": {"transferStatus": "paused"}}, "sample": ["resume"]},
+        {"id": "resume", "action": "click", "target": "resume", "expect": {"page": "transfers", "values": {"transferStatus": "running"}}, "sample": ["pause"]},
+        {"id": "history", "action": "click", "target": "history", "expect": {"page": "transfers", "values": {"detail": "history"}}, "sample": ["history"]},
+        {"id": "context", "action": "right-click", "target": "row.t01", "expect": {"page": "transfers", "values": {"selected": ["t01"]}}, "sample": ["context", "moveWork"]},
+        {"id": "move", "action": "click", "target": "moveWork", "expect": {"page": "transfers", "values": {"category": "work"}}, "sample": ["undo"]},
+        {"id": "undo", "action": "click", "target": "undo", "expect": {"page": "transfers", "values": {"category": "personal"}}, "sample": ["row.t01"]}
+      ]
+    },
+    "file-chooser": {
+      "start": "files",
+      "before": {"page": "files"},
+      "steps": [
+        {"id": "grid", "action": "click", "target": "grid", "expect": {"page": "files", "values": {"view": "grid"}}, "sample": ["file.notes", "file.photos"]},
+        {"id": "list", "action": "click", "target": "fileList", "expect": {"page": "files", "values": {"view": "list"}}, "sample": ["file.notes", "tree"]},
+        {"id": "choose", "action": "click", "target": "choose", "expect": {"page": "files", "values": {"choosing": true}}, "sample": ["chooser", "chooserCancel"]},
+        {"id": "cancel", "action": "click", "target": "chooserCancel", "expect": {"page": "files", "focus": "choose", "values": {"choosing": false}}, "sample": ["choose"]},
+        {"id": "locked", "action": "double-click", "target": "file.private", "expect": {"page": "files", "values": {"error": "denied"}}, "sample": ["denied"]}
+      ]
+    },
+    "device-pair": {
+      "start": "devices",
+      "before": {"page": "devices"},
+      "steps": [
+        {"id": "phone", "action": "click", "target": "device.phone", "expect": {"page": "devices", "values": {"device": "phone"}}, "sample": ["sidebar", "card"]},
+        {"id": "expand", "action": "click", "target": "expand", "expect": {"page": "devices", "values": {"expanded": true}}, "sample": ["card", "share"]},
+        {"id": "toggle", "action": "click", "target": "share", "expect": {"page": "devices", "values": {"expanded": true, "share": false}}, "sample": ["share"]},
+        {"id": "offline", "action": "click", "target": "device.tablet", "expect": {"page": "devices", "values": {"device": "tablet", "deviceStatus": "offline"}}, "sample": ["reconnect"]},
+        {"id": "reconnect", "action": "click", "target": "reconnect", "expect": {"page": "devices", "values": {"deviceStatus": "paired"}}, "sample": ["card"]},
+        {"id": "new", "action": "click", "target": "device.laptop", "expect": {"page": "devices", "values": {"device": "laptop", "deviceStatus": "new"}}, "sample": ["pair"]},
+        {"id": "pair", "action": "click", "target": "pair", "expect": {"page": "devices", "values": {"deviceStatus": "pairing"}}, "sample": ["card"]},
+        {"id": "timeout", "action": "wait", "expect": {"page": "devices", "values": {"deviceStatus": "timeout"}}, "sample": ["timeout", "retry"]},
+        {"id": "retry", "action": "click", "target": "retry", "expect": {"page": "devices", "values": {"deviceStatus": "paired"}}, "sample": ["card"]}
+      ]
+    },
+    "settings": {
+      "start": "preferences",
+      "before": {"page": "preferences", "values": {"notify": true}},
+      "steps": [
+        {"id": "horizontal", "action": "tab-to", "target": "nav.general", "expect": {"page": "preferences", "focus": "nav.general"}, "sample": ["nav.general"]},
+        {"id": "vertical", "action": "tab-to", "target": "stacked.general", "expect": {"page": "preferences", "focus": "stacked.general"}, "sample": ["stacked.general"]},
+        {"id": "network", "action": "click", "target": "stacked.network", "expect": {"page": "preferences", "values": {"section": "network"}}, "sample": ["stacked.network", "notify"]},
+        {"id": "modify", "action": "click", "target": "notify", "expect": {"page": "preferences", "values": {"notify": true, "draftNotify": false}}, "sample": ["notify", "footer", "apply", "cancel"]},
+        {"id": "apply", "action": "click", "target": "apply", "expect": {"page": "transfers", "values": {"notify": false}}, "sample": ["preferences"]}
+      ]
+    },
+    "edit-draft": {
+      "start": "editor",
+      "before": {"page": "editor", "values": {"dirty": false}},
+      "steps": [
+        {"id": "image", "action": "click", "target": "image", "expect": {"page": "editor", "values": {"mode": "image"}}, "sample": ["preview"]},
+        {"id": "zoom", "action": "click", "target": "zoomIn", "expect": {"page": "editor", "values": {"zoom": 125}}, "sample": ["preview"]},
+        {"id": "document", "action": "click", "target": "document", "expect": {"page": "editor", "values": {"mode": "document"}}, "sample": ["paper"]},
+        {"id": "text", "action": "click", "target": "text", "expect": {"page": "editor", "values": {"mode": "text"}}, "sample": ["body"]},
+        {"id": "focus", "action": "click", "target": "body", "expect": {"page": "editor", "focus": "body"}, "sample": ["body"]},
+        {"id": "write", "action": "type", "target": "body", "text": "draft", "expect": {"page": "editor", "values": {"dirty": true}}, "sample": ["body"]},
+        {"id": "prompt", "action": "click", "target": "close", "expect": {"page": "editor", "values": {"dirty": true}}, "sample": ["unsaved", "keep"]},
+        {"id": "keep", "action": "click", "target": "keep", "expect": {"page": "editor", "values": {"dirty": true}, "absent": ["unsaved"]}, "sample": ["body"]}
+      ]
+    },
+    "button-states": {
+      "start": "controls",
+      "before": {"page": "controls", "values": {"activations": 0}},
+      "steps": [
+        {"id": "hover", "action": "hover", "target": "action", "expect": {"page": "controls", "states": {"action": ["hover"]}}, "sample": ["action", "disabled", "readonly"]},
+        {"id": "press", "action": "press", "target": "action", "atMs": 80, "expect": {"page": "controls", "states": {"action": ["pressed"]}}, "sample": ["action"]},
+        {"id": "release", "action": "release-at", "target": "disabled", "expect": {"page": "controls", "values": {"activations": 0}, "absent": ["notification"]}, "sample": ["action", "disabled"]},
+        {"id": "activate", "action": "click", "target": "action", "expect": {"page": "controls", "values": {"activations": 1}}, "sample": ["notification"]},
+        {"id": "loading", "action": "click", "target": "load", "atMs": 100, "expect": {"page": "controls", "values": {"loading": true}}, "sample": ["spinner"]},
+        {"id": "failed", "action": "wait", "expect": {"page": "controls", "values": {"loading": false, "error": "failed"}}, "sample": ["failure"]}
+      ]
+    }
+  }
+}
