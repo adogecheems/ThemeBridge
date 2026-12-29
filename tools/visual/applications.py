@@ -98,14 +98,27 @@ def measurements(dest, apps, scale):
     return data
 
 
-def report(root, data):
+def verify_archive(source, apps, accents, schemes, scales, contrast):
+    """按指定计划核对旧采集范围，原始错误与实窗均保留。"""
+    data = json.loads((source / "results.json").read_text())
+    expected = {f"{accent}/{scheme}/{scale}x/{style}"
+                for accent, scheme, scale, style in product(accents, schemes, scales, ("native", *VARIANTS))}
+    if (data.get("complete") is not True or data["apps"] != list(apps)
+            or data["high_contrast"] is not contrast or set(data["cases"]) != expected
+            or any(group["errors"] for group in data["cases"].values())):
+        raise ValueError("原始采集不完整或范围与请求不符")
+    return data["errors"]
+
+
+def report(root, data, source=None):
     (root / "results.json").write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    source = source or root
     groups = {}
     for case in data["cases"]:
         group, style = case.rsplit("/", 1)
-        for file in sorted((root / case).glob("*/*.png")):
-            name = file.relative_to(root / case).as_posix()
-            groups.setdefault((group, name), {})[style] = file.relative_to(root).as_posix()
+        for file in sorted((source / case).glob("*/*.png")):
+            name = file.relative_to(source / case).as_posix()
+            groups.setdefault((group, name), {})[style] = os.path.relpath(file, root)
     title = "真实应用对照"
     page = [f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{title}</title>
 <style>body{{font:15px/1.5 system-ui;margin:2rem;color-scheme:light dark;background:Canvas;color:CanvasText}}
@@ -114,6 +127,9 @@ a{{color:LinkText}}img{{width:100%;display:block}}h2{{border-block-start:1px sol
 li{{overflow-wrap:anywhere}}small{{font-weight:normal}}</style><h1>{title}</h1>
 <p>已采集 {len(data['cases'])} 组，异常 {len(data['errors'])} 项。点击截图查看原图。
 <a href="results.json">加载、尺寸、取色及错误记录</a></p>"""]
+    if "original" in data:
+        link = escape(data["original"] + "/index.html")
+        page.append(f'<p>离线复核，保留<a href="{link}">原始采集与当时结论</a>。没有重新启动应用。</p>')
     if not data["complete"]:
         page.append("<strong>尚未完成全部采集</strong>")
     if data["errors"]:
@@ -131,6 +147,7 @@ li{{overflow-wrap:anywhere}}small{{font-weight:normal}}</style><h1>{title}</h1>
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--audit", type=Path, help="按相同范围重读旧采集的原图与加载证据，不覆盖原报告")
     parser.add_argument("--app", choices=APPS, nargs="+", default=APPS, help="默认全测，另取 Nautilus 作为参照")
     parser.add_argument("--accent", choices=core.ACCENTS, nargs="+", default=["pink"])
     parser.add_argument("--scale", type=int, choices=(1, 2), nargs="+", default=[1, 2])
@@ -139,16 +156,25 @@ def main():
     args = parser.parse_args()
     if "xournalpp" in args.app and "loupe" not in args.app:
         args.app = ["loupe", *args.app]
+    source = args.audit.resolve() if args.audit else None
+    original = None
+    if source:
+        try:
+            original = verify_archive(source, args.app, args.accent, args.scheme, args.scale, args.high_contrast)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(str(exc))
     required = ["bwrap", "dbus-run-session", "xvfb-run", "Xvfb", "xauth", "nautilus", *args.app]
-    if missing := [name for name in required if not shutil.which(name)]:
+    if not source and (missing := [name for name in required if not shutil.which(name)]):
         parser.error("缺少实测程序 " + "、".join(missing))
-    if not GENERATOR.is_file():
+    if not source and not GENERATOR.is_file():
         parser.error("缺少 systemd 登录环境生成器")
-    if "kdeconnect-app" in args.app and REGISTRY["kirigami"].probe(core.BUNDLE, "")["status"] != "ready":
+    if not source and "kdeconnect-app" in args.app and REGISTRY["kirigami"].probe(core.BUNDLE, "")["status"] != "ready":
         parser.error("请先构建 Kirigami 扩展")
     root = args.output.resolve()
     prepare_output(Path.home(), root)
     data = dict(cases={}, errors=[], complete=False, high_contrast=args.high_contrast, apps=args.app)
+    if source:
+        data.update(original=os.path.relpath(source, root), originalErrors=original)
     for accent, scheme, scale in product(args.accent, args.scheme, args.scale):
         group = f"{accent}/{scheme}/{scale}x"
         reference = {}
@@ -156,7 +182,10 @@ def main():
             case = f"{group}/{style}"
             print(case, flush=True)
             try:
-                info = collect(root / case, args.app, style, accent, scheme, scale, args.high_contrast)
+                if source:
+                    info = measurements(source / case, args.app if style != "native" else (), scale)
+                else:
+                    info = collect(root / case, args.app, style, accent, scheme, scale, args.high_contrast)
                 data["cases"][case] = info
                 reference[style] = info
                 errors = check(reference, args.app, style, accent, scheme == "dark", args.high_contrast)
@@ -164,10 +193,10 @@ def main():
             except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
                 reason = str(exc) if not isinstance(exc, subprocess.SubprocessError) else "采集未成功"
                 data["errors"].append(f"{case} {reason}，见 {case}/session.log")
-            report(root, data)
+            report(root, data, source)
     expected = len(args.accent) * len(args.scheme) * len(args.scale) * (len(VARIANTS) + 1)
     data["complete"] = len(data["cases"]) == expected and not any(c["errors"] for c in data["cases"].values())
-    report(root, data)
+    report(root, data, source)
     print(root / "index.html")
     if data["errors"]:
         raise SystemExit("\n".join(data["errors"]))

@@ -8,7 +8,10 @@ Adwaita 变体先看实际应用的整窗和连续操作，再用同内容样例
 tools/check-visual.sh --apps --output build/apps
 tools/check-visual.sh --apps --app qbittorrent --scale 1 --scheme dark --output build/qbit
 tools/check-visual.sh --apps --high-contrast --output build/apps-hc
+tools/check-visual.sh --apps --high-contrast --audit build/apps-hc --output build/apps-hc-review
 ```
+
+用 `--audit` 可对照同一份原始证据检查量法修订。应用、配色、缩放、明暗与高对比度范围须与原采集一致。原组有启动或操作错误时须重新采集。离线复核会重读原图与插件记录，把原报告和原错误保留在新报告的链接和 `originalErrors` 中。Xournal++ 在纸张内部取三个点，避开当前页的红框。采集结束时由隔离显示确认文件选择器已关闭，恢复主窗输入焦点再正常退出。这一步不作为应用自动回焦的证据。
 
 默认粉色、明暗和两档缩放。Nautilus 提供原生和应用后的浏览区、选区及搜索参照。Xournal++ 与 Loupe 打开同一目录，对比图文间隔、行高和底部按钮留白，另查工具栏和纸张。qBittorrent 操作九条任务、详情、分类、窄窗和设置页，实测键盘焦点四边和鼠标接管后的消退。KDE Connect 对照设备页和设置页，检查侧栏、卡片高度、悬停、按住和 Tab。VLC 验证播放列表，qmleasing-qt5 验证表单、代码和绘图区域。
 

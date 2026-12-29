@@ -136,6 +136,13 @@ def qbittorrent(shot):
                 **transfer_actions(content, details, category))
 
 
+def paper_colors(drawing):
+    # 居中纸张的左边随初次缩放变化，2× 时 x=378 会落在红色页框上。
+    # 在横线以上的页眉留白固定取三点。任一处被主题染色都必须单独报错。
+    return dict(paperLeft=drawing.at(555, 155), paper=drawing.at(675, 152),
+                paperRight=drawing.at(818, 155))
+
+
 def chooser(shot, app):
     initial, selected = [shot(name, (940, 620)) for name in ("chooser", "selected")]
     colors = dict(sidebar=initial.at(45, 336), path=initial.at(560, 22), header=initial.at(465, 65),
@@ -164,7 +171,7 @@ def chooser(shot, app):
         drawing, narrow = shot("workspace", (1240, 840)), shot("narrow", (830, 655))
         colors.update(menu=drawing.at(700, 13), tools=drawing.at(927, 50), bottom=drawing.at(635, 801),
                       thumbnails=drawing.at(59, 554), narrowMenu=narrow.at(699, 13),
-                      paper=drawing.at(378, 339))
+                      **paper_colors(drawing))
     return data
 
 
@@ -256,7 +263,7 @@ def check(reference, apps, style, accent, dark, contrast):
     bg = 0x222226 if dark else 0xfafafb
     roles = dict(view, window=mix(bg, accent, window), bar=mix(bg, accent, bar),
                  card=mix(0x333337 if dark else 0xffffff, accent, card),
-                 code=native["browse"], paper=0xffffff, canvas=0xffffff)
+                 code=native["browse"], paper=0xffffff, paperLeft=0xffffff, paperRight=0xffffff, canvas=0xffffff)
     roles.update(filter=mix(0x2e2e32 if dark else 0xffffff, accent, bar))
     for role, names in (("bar", ("menu", "tabs", "status", "narrowStatus", "tools", "bottom", "narrowMenu",
                                  "narrowBar", "settingsBar", "deviceBar")),
