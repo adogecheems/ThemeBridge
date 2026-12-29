@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+mkdir -p build/workspace/quick
+home=$(mktemp -d "$PWD/build/workspace/quick/.test-XXXXXXXX")
+trap 'rm -rf -- "$home"' EXIT
+touch "$home/Xauthority"
+cat > "$home/session.conf" <<'EOF'
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+display=(-a)
+if xvfb-run --help 2>&1 | grep -q -- '--auto-display'; then
+    display=(-d -w 0.15)
+fi
+env -i PATH="$PATH" LANG=zh_CN.UTF-8 QML_DISABLE_DISK_CACHE=1 QT_FONT_DPI=96 DBUS_SYSTEM_BUS_ADDRESS=disabled: HOME="$home" TMPDIR="$home" XDG_RUNTIME_DIR="$home" \
+    XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data" \
+    XDG_STATE_HOME="$home/state" GSETTINGS_BACKEND=keyfile QT_QPA_PLATFORM=xcb \
+    QT_QUICK_BACKEND=software dbus-run-session --config-file="$home/session.conf" -- \
+    xvfb-run "${display[@]}" -f "$home/Xauthority" -s "-screen 0 2600x1800x24 -noreset" \
+    python3 -m tools.visual.workspace.quick.check "$@"
