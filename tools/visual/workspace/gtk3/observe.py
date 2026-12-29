@@ -187,9 +187,13 @@ def snapshot(app):
     grab = Gtk.grab_get_current()
     active = window.is_active() or owner.is_active() or (
         isinstance(grab, Gtk.Menu) and grab.get_toplevel() == window)
+    values = app.values()
+    if window == app.window and "sidebar" in records:
+        values["pageLinks"] = {key: item.get("clip", item["rect"]) for key, row in app.links.items()
+                               if (item := describe(row, window, frame, None))}
     return dict(version=1, status="ready", framework="gtk3", layout=app.options.layout,
                 page=app.current, active=active, focus=focused, window=info, objects=records,
-                values=app.values(), load=load, pid=os.getpid())
+                values=values, load=load, pid=os.getpid())
 
 
 def update(app):

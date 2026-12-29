@@ -67,6 +67,7 @@ struct Snapshot {
     QQuickItem *focused;
     QString dialog;
     bool active;
+    QJsonObject pageLinks{};
 
     void collect(QQuickItem *item, QRectF clip)
     {
@@ -75,6 +76,8 @@ struct Snapshot {
         auto box = frame(item);
         auto visible = box.intersected(clip);
         auto name = item->objectName();
+        if (name.startsWith("pageLink:") && !visible.isEmpty())
+            pageLinks[name.mid(9)] = rect(visible);
         name = name.startsWith("tb:") ? name.mid(3) : QString();
         // QtQuick.Dialogs 的非原生对话框在窗口的 Overlay 中，读取真正的按钮。
         if (!dialog.isEmpty() && (item->inherits("QQuickPopupItem") || !item->parentItem()))
@@ -239,6 +242,11 @@ int main(int argc, char **argv)
             const auto m = window->frameMargins();
             info["frameMargins"] = QJsonArray{m.left(), m.top(), m.right(), m.bottom()};
             state["window"] = info;
+        }
+        if (!snapshot.pageLinks.isEmpty()) {
+            auto values = state["values"].toObject();
+            values["pageLinks"] = snapshot.pageLinks;
+            state["values"] = values;
         }
         if (previous == state) return;
         previous = state;

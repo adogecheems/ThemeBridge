@@ -37,6 +37,8 @@ class Editor(Page):
         paper.insert_with_tags(paper.get_start_iter(), source["paper"], tag)
         self.modes.add_named(scroll(self.paper), "document")
         self.body = self.add("body", Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR))
+        self.preedit = ""
+        self.body.connect("preedit-changed", self.preedit_changed)
         self.buf = self.body.get_buffer()
         self.reset()
         self.find = self.add("find", Gtk.SearchEntry(placeholder_text="查找", hexpand=True))
@@ -74,6 +76,9 @@ class Editor(Page):
                                          round(self.pixels.get_height() * factor),
                                          GdkPixbuf.InterpType.NEAREST)
         self.preview.set_paintable(Gdk.Texture.new_for_pixbuf(image))
+
+    def preedit_changed(self, _, text):
+        self.preedit = text or ""
 
     def reset(self):
         self.buf.set_text(self.data["editor"]["text"])
@@ -134,6 +139,12 @@ class Editor(Page):
         keep.grab_focus()
 
     def values(self):
+        bounds = self.buf.get_selection_bounds()
+        cursor = self.buf.get_iter_at_mark(self.buf.get_insert()).get_offset()
+        selection = [item.get_offset() for item in bounds] if bounds else [cursor, cursor]
+        paper = self.paper.get_buffer()
         return dict(dirty=self.buf.get_modified(), mode=self.modes.get_visible_child_name(), zoom=self.zoom,
                     text=self.buf.get_text(*self.buf.get_bounds(), True),
-                    selection=[item.get_offset() for item in self.buf.get_selection_bounds()])
+                    selection=selection, findText=self.find.get_text(), replacementText=self.replacement.get_text(),
+                    paperText=paper.get_text(*paper.get_bounds(), True),
+                    composing=bool(self.preedit), preedit=self.preedit)

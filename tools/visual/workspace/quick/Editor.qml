@@ -10,7 +10,22 @@ ColumnLayout {
     readonly property bool dirty: body.text !== workspaceData.editor.text
     readonly property var values: ({mode: ["text", "image", "document"][modes.currentIndex],
                                    zoom: zoom, dirty: dirty, selectionStart: body.selectionStart,
-                                   selectionEnd: body.selectionEnd, composing: body.inputMethodComposing})
+                                   selectionEnd: body.selectionEnd, composing: body.inputMethodComposing,
+                                   preedit: body.preeditText, text: body.text, paperText: paper.text,
+                                   findText: find.text, replacementText: replacement.text,
+                                   selection: [offset(body.selectionStart), offset(body.selectionEnd)]})
+    // Qt 的位置是 UTF-16 偏移，附上按 Unicode 码点计数的半开区间。
+    function offset(index) {
+        return body.text.slice(0, index).replace(/[\uDC00-\uDFFF]/g, "").length
+    }
+    function search() {
+        if (!find.text) return false
+        let index = body.text.indexOf(find.text, body.selectionEnd)
+        if (index < 0) index = body.text.indexOf(find.text)
+        if (index < 0) return false
+        body.select(index, index + find.text.length)
+        return true
+    }
     signal leave()
     function closeDocument() {
         if (dirty) unsaved.open()
@@ -67,12 +82,7 @@ ColumnLayout {
                     objectName: "tb:find"
                     placeholderText: "查找"
                     Layout.fillWidth: true
-                    onAccepted: {
-                        if (!text) return
-                        let index = body.text.indexOf(text, body.selectionEnd)
-                        if (index < 0) index = body.text.indexOf(text)
-                        if (index >= 0) body.select(index, index + text.length)
-                    }
+                    onAccepted: root.search()
                 }
                 TextField {
                     id: replacement
@@ -82,9 +92,15 @@ ColumnLayout {
                 }
                 Button {
                     objectName: "tb:replace"
-                    text: "全部替换"
+                    text: "替换"
                     enabled: !!find.text && body.text.includes(find.text)
-                    onClicked: body.text = body.text.split(find.text).join(replacement.text)
+                    onClicked: {
+                        if (body.selectedText !== find.text && !root.search()) return
+                        const start = body.selectionStart
+                        body.remove(start, body.selectionEnd)
+                        body.insert(start, replacement.text)
+                        body.forceActiveFocus()
+                    }
                 }
             }
             ScrollView {
@@ -115,6 +131,7 @@ ColumnLayout {
             id: document
             // 文档文字和纸色属于内容，工具区保持真实控件配色。
             TextEdit {
+                id: paper
                 objectName: "tb:paper"
                 text: workspaceData.editor.paper
                 readOnly: true
