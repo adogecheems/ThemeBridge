@@ -26,7 +26,9 @@ class Exercise(Recorder):
     def reveal_file(self, name, state):
         action, source = trigger(name, state["framework"])
         if directory(state) != "home":
-            state = self.act("click", "breadcrumb", predicate=lambda s: directory(s) == "home")
+            # 回到主目录后，等对应入口完成布局。不能沿用上一目录的行或坐标。
+            state = self.act("click", "breadcrumb", timeout=6,
+                             predicate=lambda s: directory(s) == "home" and visible(s, source))
         if directory(state) != "home":
             raise Unavailable("未确认已返回主目录")
         if not visible(state, source):
@@ -155,7 +157,8 @@ class Exercise(Recorder):
             win = state["window"]
             point = outside(rect, win)
             try:
-                self.act("press", name, predicate=lambda s: "pressed" in flags(s, name), timeout=.32)
+                # 这里没有指定取帧时点。等待应用报告按住，再移出，超时仍保留实际状态。
+                self.act("press", name, predicate=lambda s: "pressed" in flags(s, name), timeout=.90)
                 if "drag" in wanted:
                     x, y, width, height = rect
                     if width >= height:

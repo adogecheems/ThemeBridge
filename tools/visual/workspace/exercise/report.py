@@ -46,6 +46,11 @@ def reason(frames, key, flag):
                "inactive": "deactivate", "focused": "tab", "dismiss": "escape", "refocus": "escape"}
     for previous, frame in zip(frames, frames[1:]):
         event = frame["input"]
+        if flag == "pointer" and (previous["input"]["action"] != "tab" or previous["state"]["focus"] != key
+                                  or "focused" not in evidence.flags(previous["state"], key)):
+            continue
+        if flag in ("selected-pressed", "selected-hover") and "selected" not in evidence.flags(previous["state"], key):
+            continue
         if event["action"] == actions[flag] and (event.get("target") == key or
                 flag == "focused" and evidence.visible(frame["state"], key)
                 or flag == "inactive" and evidence.visible(previous["state"], key)):

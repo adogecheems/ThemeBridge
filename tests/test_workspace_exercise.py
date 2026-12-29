@@ -84,6 +84,14 @@ class Sequences(unittest.TestCase):
                 case[1]["input"]["target"] = "other"
             self.assertFalse(evidence.proof(case, "action", "release-outside"))
 
+    def test_plain_hover_does_not_count_as_an_attempt_after_selection_or_focus(self):
+        frames = [frame(), frame("hover", ["hover"])]
+        for flag in ("pointer", "selected-hover"):
+            self.assertEqual(report.reason(frames, "action", flag), "not-run")
+        frames[0] = frame("tab", ["selected", "focused"], focus="action")
+        for flag in ("pointer", "selected-hover"):
+            self.assertEqual(report.reason(frames, "action", flag), "no-feedback")
+
     def test_keyboard_and_pointer_cannot_use_click_focus(self):
         frames = [frame(), frame("tab", ["focused"], focus="action", tabs=["action"]),
                   frame("hover", ["hover", "focused"], focus="action")]
@@ -303,6 +311,23 @@ class Dynamic(unittest.TestCase):
 
 
 class Routes(unittest.TestCase):
+    def test_breadcrumb_waits_for_home_and_fresh_target(self):
+        from unittest.mock import Mock
+        from tools.visual.workspace.exercise.actions import Exercise
+
+        runner = Exercise.__new__(Exercise)
+        old = dict(frame()["state"], framework="quick", values=dict(folder="photos"))
+        empty = dict(old, values=dict(folder="home"))
+        home = dict(empty, objects={"file.private": old["objects"]["action"]})
+        runner.act = Mock(side_effect=[home, dict(home, values=dict(folder="home", error="denied"))])
+        runner.reveal_file("denied", old)
+        first, second = runner.act.call_args_list
+        self.assertEqual(first.args, ("click", "breadcrumb"))
+        self.assertFalse(first.kwargs["predicate"](old))
+        self.assertFalse(first.kwargs["predicate"](empty))
+        self.assertTrue(first.kwargs["predicate"](home))
+        self.assertEqual(second.args, ("double-click", "file.private"))
+
     def test_directory_change_needs_real_double_click_and_right_folder(self):
         frames = [frame(), frame("double-click", target="file.photos"), frame("neutral", target="file.lake")]
         for i, item in enumerate(frames):
