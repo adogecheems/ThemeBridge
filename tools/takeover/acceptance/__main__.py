@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""列出同版入口计划，分批采集或从原始证据重新复核。"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from . import GROUPS, plan
+from .run import destination, run
+from .summary import ERRORS, audit
+from ..contract import write
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--plan", action="store_true", help="输出全部组及预期，不采集")
+    mode.add_argument("--run", type=Path, help="在本树 build 下分批采集")
+    mode.add_argument("--audit", type=Path, help="复核全部组，不启动应用或客体")
+    parser.add_argument("--groups", nargs="+", choices=GROUPS, help="按给出顺序逐组采集")
+    parser.add_argument("--qtadwaita", type=Path, help="仅反例使用的现有 QtAdwaita 根目录")
+    parser.add_argument("--fixture", type=Path, help="仅限本地可信 KVM 夹具")
+    args = parser.parse_args()
+    if bool(args.groups) != bool(args.run) or not args.run and (args.fixture or args.qtadwaita):
+        parser.error("采集时同时提供 --run 和 --groups，复核及列计划不可携带采集参数")
+    if args.plan:
+        print(json.dumps(plan(), ensure_ascii=False, indent=2))
+        return 0
+    root = destination(args.run or args.audit)
+    if args.run:
+        legacy = args.qtadwaita or Path.home() / ".local/share/QtAdwaita"
+        fixture = args.fixture.resolve() if args.fixture else None
+        ok = run(root, args.groups, legacy.resolve(), fixture)
+        print("本次仅采集指定组。请用 --audit 复核全部组和实际冲突。")
+        return 0 if ok else 1
+    report = audit(root)
+    write(root / "review.json", report)
+    for group, result in report["results"].items():
+        print(group, result["state"], result.get("reason", ""))
+    print("缺少普通应用实窗的框架", "、".join(report["missingFrameworkWindows"]) or "无")
+    print(f'接管{report["product"]}，冲突 {len(report["conflicts"])} 项，见 {root / "review.json"}')
+    return 1 if report["incomplete"] else 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (*ERRORS, subprocess.SubprocessError) as exc:
+        sys.exit(f"联合验收未完成，{exc}")

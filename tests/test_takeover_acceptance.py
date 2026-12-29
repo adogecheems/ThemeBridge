@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""联合验收的离线正反例。无需构建、宿主用户设置、显示或 KVM。"""
+from copy import deepcopy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tools.takeover.acceptance import FRAMEWORKS, GROUPS, PHASES, TESTS, application_plan, plan
+from tools.takeover.acceptance.review import (application_rows, applications, check_deployment, desktop,
+                                              faults, gnome_apps)
+from tools.takeover.acceptance.run import BUNDLE, command, destination, environment, records, run
+from tools.takeover.acceptance.summary import audit, check_manifest
+from tools.takeover.contract import write
+from tools.takeover.faults import CASES
+
+
+def signature():
+    return dict(commit="a" * 40, build="b" * 64, bundle="c" * 64, harness="d" * 64,
+                kernel="test", binaries={str(i): "e" * 64 for i in range(8)})
+
+
+class Acceptance(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.identity = signature()
+        self.manifest = dict(signature=self.identity, plan=plan())
+        write(self.root / "manifest.json", self.manifest)
+
+    def attempt(self, group, number=1, code=0):
+        folder = self.root / group / f"{number:04}"
+        raw = folder / "raw"
+        raw.mkdir(parents=True)
+        stamp = dict(group=group, signature=self.identity)
+        write(folder / "start.json", stamp)
+        write(folder / "end.json", stamp | dict(code=code, records={}))
+        return raw
+
+    def seal(self, raw):
+        path = raw.parent / "end.json"
+        write(path, json.loads(path.read_text()) | dict(records=records(raw)))
+
+    def test_replaced_records_after_capture_are_detected(self):
+        raw = self.attempt("checks")
+        write(raw / "checks.json", dict(count=len(TESTS), passed=list(TESTS)))
+        self.seal(raw)
+        (raw / "checks.json").write_text(json.dumps(dict(count=len(TESTS), passed=list(TESTS))))
+        result = audit(self.root)["results"]["checks"]
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("原始资料", result["reason"])
+
+    def test_plan_fixes_applicable_entries_and_distinct_profiles(self):
+        table = plan()
+        self.assertEqual(table["gnome"]["routes"], {
+            "kdeconnect-app": ["menu", "terminal"],
+            "qbittorrent": ["menu", "terminal", "file"],
+            "nautilus": ["menu", "terminal", "file", "dbus"]})
+        self.assertEqual(set(table["pendingRoutes"]), {"quick", "gtk3", "gtk4", "qt5"})
+        for key, rows in table["x11"].items():
+            negative = key in ("override", "combined")
+            self.assertEqual(len(rows), 20 if negative else 46)
+            self.assertEqual(sum("conflict" in r["expected"] for r in rows), 4 if negative else 0)
+            self.assertEqual(sum(r["entry"] == "run" for r in rows), 4 if negative else 0)
+            self.assertEqual(sum(r["mode"] == "resident" for r in rows), 0 if negative else 1)
+            self.assertTrue(all(r["expected"] == ["unknown"] for r in rows if r["entry"] == "run"))
+
+    def test_scope_and_command_guards(self):
+        for directory in (BUNDLE, BUNDLE / "logs", BUNDLE.parent, BUNDLE.parent.parent):
+            with self.assertRaises(ValueError):
+                destination(directory)
+        for group in ("apps", "rapid", "full"):
+            with self.assertRaises(ValueError):
+                command(group, self.root, None, None)
+        for group in ("clean", "existing"):
+            argv = command(group, self.root, Path("other"), None)
+            self.assertNotIn("--qtadwaita", argv)
+            self.assertNotIn("run", argv)
+        self.assertIn("--require-scope", command("faults", self.root, None, None))
+        env = environment(self.root)
+        self.assertEqual(env["GSETTINGS_BACKEND"], "memory")
+        self.assertFalse({"DISPLAY", "WAYLAND_DISPLAY", "QT_STYLE_OVERRIDE", "GTK_THEME"}.intersection(env))
+
+    def test_incomplete_or_changed_manifest(self):
+        for change in (dict(commit=""), dict(build=None), dict(binaries={}), dict(bundle="x")):
+            with self.assertRaises((TypeError, ValueError)):
+                check_manifest(self.manifest | dict(signature=self.identity | change))
+        with self.assertRaises(ValueError):
+            check_manifest(self.manifest | dict(plan=plan() | dict(groups=[])))
+
+    def test_run_declines_drift_and_keeps_interruption(self):
+        with patch("tools.takeover.acceptance.run.signature", side_effect=[self.identity,
+                   self.identity | dict(commit="f" * 40)]), patch("subprocess.run") as child:
+            with self.assertRaisesRegex(ValueError, "变化"):
+                run(self.root, ["checks"], None, None)
+            child.assert_called_once()
+        self.assertEqual(audit(self.root)["results"]["checks"]["state"], "failed")
+        with patch("tools.takeover.acceptance.run.signature", return_value=self.identity | dict(build="f" * 64)):
+            with self.assertRaisesRegex(ValueError, "变化"):
+                run(self.root, ["clean"], None, None)
+
+    def test_partial_results_or_skipped_tests_never_count_as_pass(self):
+        self.assertEqual(audit(self.root)["incomplete"], list(GROUPS))
+        first = self.attempt("checks")
+        write(first / "checks.json", dict(count=len(TESTS), passed=list(TESTS)))
+        self.seal(first)
+        self.assertEqual(audit(self.root)["results"]["checks"]["state"], "verified")
+        second = self.attempt("checks", 2)
+        write(second / "checks.json", dict(count=len(TESTS), passed=list(TESTS[:-1])))
+        self.seal(second)
+        result = audit(self.root)
+        self.assertEqual(result["results"]["checks"]["state"], "failed")
+        self.assertEqual(result["results"]["checks"]["attempts"], ["0001", "0002"])
+        self.assertEqual(result["missingFrameworkWindows"], list(FRAMEWORKS))
+        self.assertEqual(result["product"], "待验证")
+        self.assertTrue((first / "checks.json").is_file())
+
+    def test_cross_revision_records_and_missing_start_rejected(self):
+        raw = self.attempt("checks")
+        write(raw / "checks.json", dict(count=len(TESTS), passed=list(TESTS)))
+        self.seal(raw)
+        end = raw.parent / "end.json"
+        stamp = json.loads(end.read_text())
+        for key in self.identity:
+            with self.subTest(field=key):
+                write(end, stamp | dict(signature=self.identity | {key: "other"}))
+                self.assertEqual(audit(self.root)["results"]["checks"]["state"], "failed")
+        write(end, stamp)
+        (raw.parent / "start.json").unlink()
+        self.assertEqual(audit(self.root)["results"]["checks"]["state"], "failed")
+
+    def test_old_or_smaller_entry_plans_do_not_count(self):
+        expected = application_plan("clean") | dict(build=self.identity["build"])
+        for change in (dict(version=1), dict(apps=["nautilus"]), dict(plan=expected["plan"][:-1]),
+                       dict(styles=["soft"]), dict(profile="existing"), dict(build=self.identity["bundle"])):
+            write(self.root / "request.json", expected | change)
+            with self.assertRaisesRegex(ValueError, "计划不同"):
+                applications(self.root, "clean", self.identity)
+
+    def test_old_fault_reports_are_rejected_even_with_matching_bundle(self):
+        request = dict(version=1, build=self.identity["build"], cases=list(CASES), requireScope=True)
+        for change in (dict(cases=["gtk3"]), dict(requireScope=False), dict(build="1"*64)):
+            write(self.root / "request.json", request | change)
+            with self.assertRaisesRegex(ValueError, "严格模式"):
+                faults(self.root, self.identity)
+
+    def test_probe_and_cli_have_distinct_evidence(self):
+        probe = dict(loaded=True, styleId="soft", fallbackReason="", drawingFallbackReason="")
+        log = self.root / "soft/probe.log"
+        log.parent.mkdir()
+        log.write_text("qml: ThemeBridge:" + json.dumps(probe))
+        step = dict(style="soft", gtkTheme="ThemeBridge-soft-pink", review=dict(issues=[]),
+                    config=dict(gtk="'ThemeBridge-soft-pink'", files={"third": "old"}),
+                    output=dict(configured_frameworks=list(FRAMEWORKS), issues=[], next_step="重新登录"))
+        check_deployment(self.root, step, {"third": "old"})
+        for update in (dict(issues=["other"]), dict(configured_frameworks=list(FRAMEWORKS[:-1])),
+                       dict(next_step=" ")):
+            with self.assertRaises(ValueError):
+                check_deployment(self.root, step | dict(output=step["output"] | update), {"third": "old"})
+        with self.assertRaises(ValueError):
+            check_deployment(self.root, step, {"third": "changed"})
+        for update in (dict(loaded=False), dict(styleId="enhanced"), dict(drawingFallbackReason="fallback")):
+            log.write_text("qml: ThemeBridge:" + json.dumps(probe | update))
+            with self.assertRaises(ValueError):
+                check_deployment(self.root, step, {})
+
+    def test_legacy_override_is_product_failure_even_when_reproduced(self):
+        terminal = dict(app="kdeconnect-app", entry="terminal", phase="soft", requested="soft",
+                        mode="fresh", instance=[2, 3], observed=None, status="conflict")
+        diagnostic = terminal | dict(entry="run", instance=[4, 5], observed="soft", status="unknown")
+        rows = application_rows("combined", [terminal, diagnostic])
+        self.assertEqual([row["role"] for row in rows], ["ordinary", "diagnostic"])
+        self.attempt("combined")
+        with patch("tools.takeover.acceptance.summary.review",
+                   return_value=dict(rows=rows, conflicts=[rows[0]])):
+            report = audit(self.root)
+        self.assertEqual(report["results"]["combined"]["state"], "reproduced")
+        self.assertEqual(report["product"], "未通过")
+        self.assertEqual(report["effectiveRoutes"]["kirigami"], [])
+        for row in (terminal, diagnostic, terminal | dict(mode="resident")):
+            with self.assertRaises(ValueError):
+                application_rows("combined", [row | dict(status="effective")])
+
+    def test_full_and_rapid_are_not_interchangeable(self):
+        write(self.root / "plan.json", self.identity | dict(mode="full", foreground=4))
+        with self.assertRaisesRegex(ValueError, "桌面计划"):
+            desktop(self.root, "rapid", self.identity)
+        for key in ("commit", "bundle", "kernel", "harness"):
+            with self.assertRaisesRegex(ValueError, "桌面计划"):
+                desktop(self.root, "full", self.identity | {key: "wrong"})
+
+    def test_probes_do_not_create_app_windows_and_failed_rapid_is_preserved(self):
+        dest = self.attempt("rapid", code=1)
+        write(dest / "plan.json", self.identity | dict(mode="rapid", foreground=4))
+        self.seal(dest)
+        checks = [dict(style=style, frameworks=dict.fromkeys(FRAMEWORKS)) for style in ("soft", "enhanced")]
+        records = [dict(account="existing", phase="quick-apply", menu=dict(exe="kdeconnect-app", pid=2, ticks=3)),
+                   dict(account="existing", phase="active", checks=checks)]
+        result = dict(mode="rapid", commit=self.identity["commit"], status="failed", records=records,
+                      conflicts=[dict(source="menu")], colors={"00-window.png": dict(verdict="conflict")})
+        with patch("tools.takeover.acceptance.review.session_verify", return_value=result):
+            report = audit(self.root)
+        self.assertEqual(report["results"]["rapid"]["state"], "failed")
+        self.assertEqual(len(report["results"]["rapid"]["probes"]), 2)
+        self.assertEqual(report["missingFrameworkWindows"], list(FRAMEWORKS))
+        self.assertEqual(report["product"], "未通过")
+
+    def test_apps_is_a_full_matrix_of_distinct_windows(self):
+        result = self.identity | dict(windows=[], images={})
+        for account in ("fresh", "existing"):
+            for phase, (style, verdict) in PHASES.items():
+                for app, routes in plan()["gnome"]["routes"].items():
+                    for entry in routes:
+                        n = len(result["windows"]) + 1
+                        image = f"{n}.png"
+                        result["images"][image] = "f" * 64
+                        result["windows"].append(dict(application=app, exe=app, account=account, phase=phase,
+                            style=style, verdict=verdict, entry=entry, pid=n+1, ticks=n, session="1", manager="1",
+                            image=image, measured=dict(sidebar=23)))
+        self.assertEqual(len(gnome_apps(result, self.identity)), 72)
+        for change in (dict(entry="run"), dict(pid=3, ticks=2), dict(measured={}), dict(phase="restored"),
+                       dict(image="2.png"), dict(verdict="effective"), dict(style="soft"), dict(exe="probe")):
+            bad = deepcopy(result)
+            bad["windows"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gnome_apps(bad, self.identity)
+        result["windows"].pop()
+        with self.assertRaisesRegex(ValueError, "缺少 1 个"):
+            gnome_apps(result, self.identity)

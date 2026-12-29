@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""逐组重放离线检查，失败不覆盖已有记录，也不回退到上一次成功。"""
+import re
+
+import cairo
+
+from . import FRAMEWORKS, GROUPS, MODES, NEGATIVE, plan
+from .review import read, review
+from .run import attempts, records
+from ..faults.audit import require
+
+ERRORS = (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, IndexError,
+          ImportError, cairo.Error)
+
+
+def check_manifest(manifest):
+    require(manifest["plan"] == plan(), "联合计划不同，请用原版本复核")
+    signature = manifest["signature"]
+    binaries = signature["binaries"]
+    require(re.fullmatch("[0-9a-f]{40}", signature["commit"]) and signature["kernel"]
+            and len(binaries) == 8 and all(re.fullmatch("[0-9a-f]{64}", digest) for digest in (
+                signature["build"], signature["bundle"], signature["harness"], *binaries.values())),
+            "源码、应用或构建身份不完整")
+    return signature
+
+
+def assess(root, group, signature):
+    try:
+        history = attempts(root, group)
+    except ERRORS as error:
+        return dict(state="failed", reason=str(error))
+    if not history:
+        return dict(state="missing", reason="未采集")
+    current = history[-1]
+    result = dict(attempts=[p.name for p in history], raw=str((current / "raw").relative_to(root)))
+    stamp = dict(group=group, signature=signature)
+    try:
+        require(read(current / "start.json") == stamp, "采集前源码或构建不符")
+        end = read(current / "end.json")
+        code = end["code"]
+        require(type(code) is int and end == stamp | dict(code=code, records=records(current / "raw")),
+                "采集结束记录或原始资料已变化")
+        details = review(current / "raw", group, signature)
+        result.update(details, code=code)
+        if group in MODES:
+            require(code == 0 and details["status"] == "captured" and not details["conflicts"]
+                    and all(row["status"] in ("baseline", "effective", "restored") for row in details["rows"]),
+                    "桌面会话存在冲突、待确认项或采集中断")
+        require(code == 0, "采集程序未正常结束")
+        result["state"] = "reproduced" if group in NEGATIVE else "verified"
+    except ERRORS as error:
+        result.update(state="failed", reason=str(error) or type(error).__name__)
+    return result
+
+
+def audit(root):
+    signature = check_manifest(read(root / "manifest.json"))
+    results = {group: assess(root, group, signature) for group in GROUPS}
+    actual = {name: [] for name in FRAMEWORKS}
+    conflicts = []
+    gaps = []
+    for group, data in results.items():
+        if data["state"] in ("failed", "missing"):
+            gaps.append(group)
+        for issue in data.get("conflicts", []):
+            conflicts.append(dict(group=group, detail=issue))
+        if data["state"] != "verified":
+            continue
+        for row in data.get("rows", []):
+            if row["role"] == "ordinary" and row.get("status") == "effective":
+                key = row["framework"]
+                route = [group, row["app"], row["entry"]]
+                if route not in actual[key]:
+                    actual[key].append(route)
+    missing = [framework for framework, rows in actual.items() if not rows]
+    return dict(signature=signature, results=results, incomplete=gaps, conflicts=conflicts,
+                pendingRoutes=plan()["pendingRoutes"],
+                effectiveRoutes=actual, missingFrameworkWindows=missing, limits=plan()["limits"],
+                product="未通过" if conflicts else "待验证")
