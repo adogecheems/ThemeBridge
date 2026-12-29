@@ -15,7 +15,7 @@ _ACTIONS = {
     "prepend": "保留已有路径和模块，优先加载主题桥",
     "late": "调整受管设置的加载顺序",
     "verify": "重新登录后复查，其他程序仍可能覆盖此项",
-    "absent": "未安装可选扩展，此框架暂不可用",
+    "absent": "未安装可选扩展，此框架暂不可用。如需使用，请安装对应组件后重新应用主题",
 }
 
 
@@ -25,12 +25,33 @@ def next_step(login_changed):
     return "若仍显示旧外观，请保存工作，完全退出相关应用后从原入口重开。"
 
 
+def _provider_scope():
+    if "gtk" not in INSTALLED:
+        return "仅应用于 Qt"
+    if "qt" not in INSTALLED:
+        return "仅应用于 GTK"
+    return ""
+
+
+def configured_scope(plan):
+    """只说明本次确认的配置范围，避免提交后重读文件造成前后混用。"""
+    absent = {issue.framework for issue in plan.issues if issue.action == "absent"}
+    frameworks = [key for key, target in REGISTRY.items()
+                  if target.provider in INSTALLED and "deploy" in target.actions and key not in absent]
+    notes = []
+    if scope := _provider_scope():
+        notes.append(f"本次{scope}。")
+    if absent:
+        names = "、".join(REGISTRY[key].name for key in sorted(absent))
+        notes.append(f"{names} {_ACTIONS['absent']}。")
+    notes.append(next_step(plan.login_changed))
+    return frameworks, "".join(notes)
+
+
 def plan_text(plan):
     name = CATALOG.styles.get(plan.style, {}).get("name", plan.style)
-    if "gtk" not in INSTALLED:
-        name += "，仅应用于 Qt"
-    elif "qt" not in INSTALLED:
-        name += "，仅应用于 GTK"
+    if scope := _provider_scope():
+        name += "，" + scope
     lines = [name]
     if plan.operation == "migrate":
         lines.append("迁移将保留原恢复记录。若旧版曾自动安装程序副本和菜单入口，将移除它们。")
