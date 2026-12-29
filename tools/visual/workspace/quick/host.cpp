@@ -229,11 +229,17 @@ int main(int argc, char **argv)
             {"status", "ready"}, {"framework", framework}, {"layout", layout},
             {"page", workspace->property("page").toString()},
             {"window", QJsonObject{{"title", window->title().isEmpty() ? main->title() : window->title()}, {"width", window->width()},
-                {"height", window->height()}, {"xid", qint64(window->winId())},
+                {"height", window->height()}, {"xid", QGuiApplication::platformName() == "xcb" ? qint64(window->winId()) : 0},
                 {"x", origin.x()}, {"y", origin.y()}, {"scale", window->devicePixelRatio()}}},
             {"load", load}, {"objects", snapshot.objects}, {"active", window->isActive()},
             {"focus", snapshot.focus}, {"values", object(workspace, "valuesJson")}
         };
+        if (QGuiApplication::platformName().startsWith("wayland")) {
+            auto info = state["window"].toObject();
+            const auto m = window->frameMargins();
+            info["frameMargins"] = QJsonArray{m.left(), m.top(), m.right(), m.bottom()};
+            state["window"] = info;
+        }
         if (previous == state) return;
         previous = state;
         if (!publish(state)) app.exit(error("写入状态失败"));

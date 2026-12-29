@@ -134,7 +134,12 @@ public:
             }
             Object info{{"title", window->windowTitle().isEmpty() ? main->windowTitle() : window->windowTitle()},
                         {"width", window->width()}, {"height", window->height()},
-                        {"scale", window->devicePixelRatioF()}, {"xid", int(window->winId())}};
+                        {"scale", window->devicePixelRatioF()},
+                        {"xid", QGuiApplication::platformName() == "xcb" ? int(window->winId()) : 0}};
+            if (window->windowHandle() && QGuiApplication::platformName().startsWith("wayland")) {
+                const auto m = window->windowHandle()->frameMargins();
+                info["frameMargins"] = QJsonArray{m.left(), m.top(), m.right(), m.bottom()};
+            }
             Object snapshot{{"version", 1}, {"status", "ready"}, {"framework", framework}, {"layout", layout},
                             {"pid", int(qApp->applicationPid())}, {"load", load}, {"page", page},
                             {"active", window->isActiveWindow()}, {"window", info}, {"objects", frame.objects},
