@@ -41,7 +41,7 @@ Rectangle {
         anchors.margins: -2
         radius: width / 2
         color: "transparent"
-        border.width: 2
+        border.width: ThemeBridge.focusWidth
         border.color: ThemeBridge.focus
     }
 }

@@ -4,10 +4,11 @@ import ThemeBridgeQt.Theme
 
 Basic.ToolButton {
     id: root
-    padding: 6
+    padding: ThemeBridge.toolbarSpacing
     horizontalPadding: text && display !== Basic.AbstractButton.IconOnly ? 10 : padding
-    icon.width: 16
-    icon.height: 16
+    spacing: ThemeBridge.buttonSpacing
+    icon.width: ThemeBridge.iconSize
+    icon.height: ThemeBridge.iconSize
     palette.buttonText: !enabled ? ThemeBridge.disabled : checked || highlighted ? ThemeBridge.controlSelectedText
                         : !ThemeBridge.nativeControls && (hovered || down) ? ThemeBridge.ink : ThemeBridge.controlText
     palette.highlight: checked || highlighted ? ThemeBridge.controlSelectedText : ThemeBridge.nativeControls ? ThemeBridge.controlText : ThemeBridge.ink

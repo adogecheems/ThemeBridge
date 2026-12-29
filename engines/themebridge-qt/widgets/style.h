@@ -9,6 +9,11 @@
 #include <QTreeView>
 #include <QTableView>
 #include <QStatusBar>
+#include <QDialogButtonBox>
+#include <QFileSystemModel>
+#include <QAbstractProxyModel>
+#include <QToolBar>
+#include <QRadioButton>
 #include "symbols.h"
 #include <QApplication>
 #include <QMenuBar>
@@ -27,6 +32,8 @@
 #include <QStyleOption>
 #include <QTabBar>
 #include <QTabWidget>
+
+namespace Visual = ThemeBridgeVisual;
 
 class ThemeBridgeStyle final : public ComplexStyle
 {
@@ -124,7 +131,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (buttonFocusVisible(&b, w) && !externalFocus(w)) {
             const int inset = c.nativeControls && !primary ? 0 : 2;
             surface(p, b.rect.adjusted(inset, inset, -inset, -inset), radius - inset,
-                    Qt::transparent, primary || (checked && c.highContrast) ? fg : c.focus, 2);
+                    Qt::transparent, primary || (checked && c.highContrast) ? fg : c.focus, Visual::focusWidth);
         }
         if (label) {
             QStyleOptionButton copy(b);
@@ -143,7 +150,21 @@ class ThemeBridgeStyle final : public ComplexStyle
             if (!flat && font.weight() < QFont::DemiBold && b.rect.height() >= c.compactHeight)
                 font.setWeight(QFont::DemiBold);
             p->setFont(font);
-            ComplexStyle::drawControl(CE_PushButtonLabel, &copy, p, w);
+            if (c.nativeControls && !copy.icon.isNull() && !copy.text.isEmpty()) {
+                const int flags = Qt::TextShowMnemonic | (styleHint(SH_UnderlineShortcut, &copy, w)
+                                                        ? 0 : Qt::TextHideMnemonic);
+                const int gap = Visual::buttonSpacing;
+                const int width = copy.iconSize.width() + gap + p->fontMetrics().size(flags, copy.text).width();
+                const auto row = alignedRect(copy.direction, Qt::AlignCenter,
+                    QSize(qMin(width, copy.rect.width()), copy.rect.height()), copy.rect);
+                const auto icon = alignedRect(copy.direction, Qt::AlignLeading | Qt::AlignVCenter, copy.iconSize, row);
+                copy.icon.paint(p, icon, Qt::AlignCenter, QIcon::Normal, checked ? QIcon::On : QIcon::Off);
+                const auto caption = visualRect(copy.direction, row, row.adjusted(icon.width() + gap, 0, 0, 0));
+                p->setPen(fg);
+                p->drawText(caption, flags | Qt::AlignCenter, copy.text);
+            } else {
+                ComplexStyle::drawControl(CE_PushButtonLabel, &copy, p, w);
+            }
         }
         if (group.isActive()) {
             group.end();
@@ -152,24 +173,39 @@ class ThemeBridgeStyle final : public ComplexStyle
         target->restore();
     }
 
+    static QRect navigationRow(const QStyleOptionViewItem &item, const QWidget *w)
+    {
+        const auto *view = static_cast<const QAbstractItemView *>(w);
+        // 有边框的视口已经留出空隙，嵌套树的缩进只移动内容。
+        const int margin = qMax(0, Visual::navigationInset - view->frameWidth());
+        QRect row = item.rect;
+        if (qobject_cast<const QTreeView *>(w)) {
+            row.setLeft(0);
+            row.setRight(view->viewport()->width() - 1);
+        }
+        return row.adjusted(margin, 0, -margin, -Visual::navigationGap);
+    }
+
     void paintNavigation(const QStyleOptionViewItem &item, QPainter *p, const QWidget *w) const
     {
         const auto &c = colors();
         const bool selected = item.state & State_Selected;
         const bool hover = item.state & State_MouseOver;
-        const bool focus = keyboardFocus(&item);
+        const bool focus = c.nativeControls ? (item.state & State_HasFocus) && itemFocusVisible(w)
+                                            : keyboardFocus(&item);
         const bool down = pressed(&item, w);
-        const int margin = c.nativeControls ? 6 : 3;
-        const auto row = item.rect.adjusted(margin, 1, -margin, -1);
+        const auto row = c.nativeControls ? navigationRow(item, w) : item.rect.adjusted(3, 1, -3, -1);
         if (selected || hover || focus || down) {
             const QColor fill = c.navigation.fill(selected, hover, down);
-            surface(p, row, c.compactRadius, fill, focus && selected && c.highContrast ? c.accentText : c.focus,
-                    focus ? 2 : 0);
+            surface(p, row, c.compactRadius, fill);
+            if (focus)
+                surface(p, row, c.compactRadius, Qt::transparent, selected && c.highContrast ? c.accentText : c.focus, Visual::focusWidth);
         }
         QStyleOptionViewItem copy(item);
-        if (ThemeBridgeExtension::symbols(w)) ThemeBridgeSymbols::adapt(copy, p, c, true);
-        const int padding = c.nativeControls ? (item.icon.isNull() ? 19 : 12) : 9;
-        copy.rect.adjust(padding, 0, -padding, 0);
+        // 大图标由应用提供，保留原色。仅将小型命令图标及 symbolic 图标适配为状态前景。
+        if (ThemeBridgeExtension::symbols(w))
+            ThemeBridgeSymbols::adapt(copy, p, c, item.decorationSize.width() <= Visual::iconSize);
+        if (!c.nativeControls) copy.rect.adjust(9, 0, -9, 0);
         copy.state &= ~(State_HasFocus | State_Selected | State_MouseOver);
         copy.backgroundBrush = QBrush();
         if (selected)
@@ -212,7 +248,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         drawKnob(p, knob, on || hover || down ? c.accentText : c.knob, enabled && !c.highContrast);
         if (keyboardFocus(o) && !externalFocus(w))
             surface(p, track.adjusted(1, 1, -1, -1), c.switchHeight/2 - 1,
-                    Qt::transparent, on ? c.accentText : c.focus, 2);
+                    Qt::transparent, on ? c.accentText : c.focus, Visual::focusWidth);
         p->restore();
     }
 
@@ -368,6 +404,38 @@ class ThemeBridgeStyle final : public ComplexStyle
         p->restore();
     }
 
+    bool fileColors(const QWidget *w) const
+    {
+        const auto &c = colors();
+        if (!c.nativeControls || c.layered || c.highContrast
+            || qRound(c.rows.selected.alphaF() * 100) != Visual::selected) return false;
+        auto view = qobject_cast<const QAbstractItemView *>(w);
+        auto model = view ? view->model() : nullptr;
+        while (auto proxy = qobject_cast<QAbstractProxyModel *>(model)) model = proxy->sourceModel();
+        return qobject_cast<QFileSystemModel *>(model);
+    }
+
+    // 文件浏览区使用原生文件选择器的局部中性强调色。普通任务表保留系统
+    // 强调色。表格的树缩进和单元格可能重复绘制，先合成一次不透明底色。
+    QColor itemFill(const QWidget *w, bool selected, bool hover, bool down, bool table) const
+    {
+        const auto &c = colors();
+        if (!c.nativeControls || c.layered || c.highContrast)
+            return (table ? c.cells : c.rows).fill(selected, hover, down);
+        auto tint = c.rows.fill(selected, hover, down);
+        if (selected && fileColors(w)) {
+            tint.setRgb(149, 149, 149, tint.alpha());
+        } else if (!selected && hover && !down && qRound(tint.alphaF() * 100) == 3) {
+            tint.setAlphaF(.04);
+        }
+        if (!table) return tint;
+        const auto mix = [&](int base, int ink) {
+            return qRound(base + (ink - base) * tint.alphaF());
+        };
+        return QColor(mix(c.browse.red(), tint.red()), mix(c.browse.green(), tint.green()),
+                      mix(c.browse.blue(), tint.blue()));
+    }
+
     void paintItem(const QStyleOptionViewItem &item, QPainter *p, const QWidget *w) const
     {
         const auto &c = colors();
@@ -379,7 +447,7 @@ class ThemeBridgeStyle final : public ComplexStyle
             return ComplexStyle::drawPrimitive(PE_PanelItemViewItem, &item, p, w);
         const QColor idle = hover ? c.hover : item.palette.alternateBase().color();
         if (auto list = qobject_cast<const QListView *>(w)) {
-            const QColor fill = selected || hover || down ? c.rows.fill(selected, hover, down) : idle;
+            const QColor fill = selected || hover || down ? itemFill(w, selected, hover, down, false) : idle;
             if (!flushList(w))
                 return surface(p, item.rect, c.radius, fill);
             p->save();
@@ -392,7 +460,7 @@ class ThemeBridgeStyle final : public ComplexStyle
             p->restore();
             return;
         }
-        const QColor fill = selected || hover || down ? c.cells.fill(selected, hover, down) : idle;
+        const QColor fill = selected || hover || down ? itemFill(w, selected, hover, down, true) : idle;
         if (ThemeBridgeExtension::table(w)) {
             // Paint a continuous selection across columns. Clip the rounded
             // ends at the viewport too, even with hidden or reordered columns.
@@ -443,37 +511,61 @@ public:
         case PM_FocusFrameHMargin: case PM_FocusFrameVMargin:
             // Qt 5 和 Qt 6 查询留白时可能省略控件，或传焦点框的目标控件。
             if (focusFrame && focusFrame->widget() && (!w || focusFrame == w || externalFocus(w)))
-                return 3;
-            break;
+                return Visual::focusWidth + 1;
+            return Visual::focusWidth;
         case PM_IndicatorHeight: case PM_IndicatorWidth:
             if (isSwitch(w))
                 return metric == PM_IndicatorWidth ? colors().switchWidth : colors().switchHeight;
             return qobject_cast<const QAbstractItemView *>(w) ? 16 : colors().indicatorSize;
         case PM_ExclusiveIndicatorHeight: case PM_ExclusiveIndicatorWidth:
             return qobject_cast<const QAbstractItemView *>(w) ? 16 : colors().indicatorSize;
-        case PM_CheckBoxLabelSpacing: case PM_RadioButtonLabelSpacing: return 6;
-        case PM_ListViewIconSize:
-            if (ThemeBridgeExtension::navigation(w)) return 16;
-            break;
-        case PM_HeaderMargin:
-            if (ThemeBridgeExtension::heading(w)) return 6;
-            break;
+        case PM_CheckBoxLabelSpacing: case PM_RadioButtonLabelSpacing: return Visual::smallSpacing;
+        case PM_ListViewIconSize: case PM_SmallIconSize: case PM_TabBarIconSize:
+        case PM_ButtonIconSize: case PM_ToolBarIconSize: case PM_TitleBarButtonIconSize:
+            return Visual::iconSize;
+        case PM_LargeIconSize: case PM_IconViewIconSize: return 2 * Visual::iconSize;
+        case PM_MessageBoxIconSize: return 3 * Visual::iconSize;
+        case PM_ButtonMargin: return Visual::buttonPadding;
+        case PM_ButtonDefaultIndicator: return 0;
+        case PM_HeaderMargin: return Visual::mediumSpacing;
+        case PM_HeaderMarkSize: return Visual::iconSize;
+        case PM_HeaderGripMargin: return Visual::smallSpacing;
+        case PM_TreeViewIndentation: return Visual::iconSize + Visual::smallSpacing;
+        case PM_SplitterWidth: return Visual::smallSpacing;
+        case PM_TabBarTabHSpace: return 2 * Visual::contentMargin;
+        case PM_TabBarTabVSpace: return Visual::mediumSpacing;
+        case PM_TabBarTabShiftHorizontal: case PM_TabBarBaseHeight: return 0;
+        case PM_TabBarBaseOverlap: return 1;
+        case PM_TabBarScrollButtonWidth: return colors().compactHeight;
+        case PM_MenuBarPanelWidth: case PM_MenuBarItemSpacing: case PM_MenuBarHMargin: return 0;
+        case PM_ToolBarFrameWidth: return 0;
+        case PM_ToolBarExtensionExtent: return colors().compactHeight;
+        case PM_ScrollView_ScrollBarSpacing: return 0;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
+        case PM_LineEditIconSize: return Visual::iconSize;
+        case PM_LineEditIconMargin: return Visual::smallSpacing;
+#endif
         case PM_MenuPanelWidth: return 1;
         case PM_MenuHMargin: case PM_MenuVMargin: return 5;
         case PM_MenuBarVMargin: return 2;
         case PM_TabBarTabOverlap: case PM_TabBarTabShiftVertical:
         case PM_ButtonShiftVertical: case PM_ButtonShiftHorizontal: return 0;
-        case PM_ToolBarItemSpacing: return 6;
-        case PM_ToolBarItemMargin: return 4;
-        case PM_ToolBarIconSize: return 16;
+        case PM_ToolBarItemSpacing: case PM_ToolBarItemMargin: return Visual::toolbarSpacing;
         case PM_DockWidgetTitleMargin: return 5;
         case PM_ToolBarHandleExtent: return 10;
         case PM_ToolBarSeparatorExtent: return 8;
         case PM_LayoutLeftMargin: case PM_LayoutRightMargin:
         case PM_LayoutTopMargin: case PM_LayoutBottomMargin:
-            if (w && w->isWindow()) return 16;
-            break;
+            if (qobject_cast<const QDialogButtonBox *>(w)) return 0;
+            if (qobject_cast<const QToolBar *>(w)) return Visual::toolbarSpacing;
+            return w && w->isWindow() ? Visual::windowMargin : Visual::contentMargin;
+        case PM_LayoutHorizontalSpacing: case PM_LayoutVerticalSpacing:
+            if (qobject_cast<const QDialogButtonBox *>(w)) return Visual::buttonSpacing;
+            if (qobject_cast<const QToolBar *>(w) || qobject_cast<const QStatusBar *>(w))
+                return Visual::toolbarSpacing;
+            return Visual::layoutSpacing;
         case PM_DefaultFrameWidth:
+            if (colors().nativeControls && ThemeBridgeExtension::navigation(w)) return Visual::navigationInset;
             if (flushList(w)) return colors().nativeControls && !colors().highContrast ? 0 : 1;
             if (ThemeBridgeExtension::card(w)) {
                 // The square viewport must clear the inner edge of the arc at 45 degrees.
@@ -483,8 +575,8 @@ public:
                 const int inset = int(std::ceil(radius * (1 - std::sqrt(.5)))) + (editor ? 1 : 2);
                 return qBound(editor ? 4 : 7, inset, 12);
             }
-            if (qobject_cast<const QLineEdit *>(w)) return 2;
-            break;
+            if (qobject_cast<const QLineEdit *>(w)) return Visual::focusWidth;
+            return 1;
         default: break;
         }
         return ComplexStyle::pixelMetric(metric, o, w);
@@ -503,8 +595,13 @@ public:
                     break;
                 const int extra = b->features & QStyleOptionButton::HasMenu ? 16 : 0;
                 // Match the intrinsic label width, including icons and mnemonics.
-                const int padding = b->text.isEmpty() ? 12 : 34;
-                s.setWidth(qMax(height, contents.width() + padding + extra));
+                // 原生文字按钮每边 16 像素内容留白，另留 1 像素边界。
+                const int padding = b->text.isEmpty() ? Visual::mediumSpacing : Visual::buttonPadding + 1;
+                int label = contents.width();
+                if (c.nativeControls && !b->icon.isNull() && !b->text.isEmpty())
+                    label = b->iconSize.width() + Visual::buttonSpacing
+                          + b->fontMetrics.size(Qt::TextShowMnemonic, b->text).width();
+                s.setWidth(qMax(height, label + 2 * padding + extra));
                 s.setHeight(qMax(height, contents.height() + 10));
             }
             break;
@@ -516,22 +613,21 @@ public:
             break;
         case CT_LineEdit:
             s.setHeight(qMax(height, contents.height() + 10));
-            s.rwidth() += 12;
+            s.setWidth(contents.width() + 2 * (Visual::mediumSpacing + Visual::focusWidth));
             break;
         case CT_TabBarTab:
             if (auto *tab = qstyleoption_cast<const QStyleOptionTab *>(o)) {
                 const bool vertical = tab->shape == QTabBar::RoundedWest || tab->shape == QTabBar::RoundedEast
                                    || tab->shape == QTabBar::TriangularWest || tab->shape == QTabBar::TriangularEast;
+                s = contents;
                 if (vertical) s.transpose();
-                s.setHeight(qMax(c.compactHeight + (c.nativeControls ? 3 : 6), s.height() + 4));
-                if (c.nativeControls && ThemeBridgeExtension::flatBar(w)) {
-                    s.rwidth() += 8;
-                    // 纯文字标签两侧各 12 像素，标签之间再留 8 像素。
-                    if (tab->icon.isNull() && tab->leftButtonSize.isEmpty() && tab->rightButtonSize.isEmpty())
-                        s.setWidth(qMax(contents.width(), tab->fontMetrics.horizontalAdvance(tab->text) + 32));
-                } else {
-                    s.rwidth() += 4;
-                }
+                const int width = tab->fontMetrics.size(Qt::TextShowMnemonic, tab->text).width()
+                    + (tab->icon.isNull() ? 0 : tab->iconSize.width() + Visual::buttonSpacing)
+                    + qMax(0, tab->leftButtonSize.width()) + qMax(0, tab->rightButtonSize.width());
+                const int gap = c.nativeControls && ThemeBridgeExtension::flatBar(w) ? Visual::largeSpacing : 0;
+                s.setWidth(qMax(s.width(), qMax(30, width) + 2 * Visual::contentMargin + gap));
+                s.setHeight(qMax(c.compactHeight + (c.nativeControls ? 3 : 6),
+                                 qMax(s.height(), tab->fontMetrics.height() + Visual::mediumSpacing)));
                 if (vertical) s.transpose();
             }
             break;
@@ -543,12 +639,21 @@ public:
                 }
             }
             break;
-        case CT_MenuBarItem: s += QSize(6, 6); break;
-        case CT_CheckBox:
-            // Leave paint space for the offset shadow without enlarging the track.
-            if (isSwitch(w)) s.setHeight(qMax(c.switchHeight + 6, s.height()));
+        case CT_MenuBarItem:
+            s = QSize(contents.width() + 2 * Visual::contentMargin, qMax(c.compactHeight, contents.height() + Visual::mediumSpacing));
+            break;
+        case CT_CheckBox: case CT_RadioButton: {
+            if (isSwitch(w)) {
+                s = QSize(c.switchWidth + (contents.width() > 0 ? contents.width() + Visual::smallSpacing : 0),
+                          qMax(c.switchHeight + Visual::mediumSpacing, contents.height()));
+                break;
+            }
+            const int gap = contents.width() > 0 ? Visual::smallSpacing : 0;
+            s = QSize(contents.width() + c.indicatorSize + gap + 2 * Visual::smallSpacing,
+                      qMax(c.indicatorSize, contents.height()) + 2 * Visual::smallSpacing);
             if (ThemeBridgeExtension::groupLabel(w)) s.setHeight(qMax(29, s.height()));
             break;
+        }
         case CT_HeaderSection:
             if (ThemeBridgeExtension::heading(w))
                 s.setHeight(qMax(c.compactHeight - 2, s.height()));
@@ -556,6 +661,20 @@ public:
         case CT_ItemViewItem:
             if (ThemeBridgeExtension::navigation(w)) {
                 const bool grouped = w->property("_themeBridgeNavigation").toInt() == 2;
+                if (auto *item = qstyleoption_cast<const QStyleOptionViewItem *>(o); c.nativeControls && item) {
+                    const auto icon = item->icon.isNull() ? QSize(0, 0) : item->decorationSize;
+                    const bool stacked = item->decorationPosition == QStyleOptionViewItem::Top
+                                         || item->decorationPosition == QStyleOptionViewItem::Bottom;
+                    const auto text = item->fontMetrics.size(Qt::TextSingleLine, item->text);
+                    const int inset = 2 * (Visual::navigationInset + Visual::navigationPadding);
+                    if (stacked)
+                        return QSize(qMax(text.width(), icon.width()) + 2 * Visual::navigationPadding,
+                                     qMax(Visual::navigationHeight, text.height() + icon.height()
+                                          + Visual::largeSpacing + Visual::mediumSpacing) + Visual::navigationGap);
+                    return QSize(text.width() + icon.width() + inset + Visual::navigationSpacing,
+                                 qMax(Visual::navigationHeight, qMax(text.height(), icon.height())
+                                     + Visual::mediumSpacing) + Visual::navigationGap);
+                }
                 s.setHeight(qMax(c.compactHeight + (grouped ? -5 : 4), s.height() + 8));
                 s.rwidth() += 18;
             } else if (ThemeBridgeExtension::table(w) && ThemeBridgeExtension::card(w)) {
@@ -578,6 +697,58 @@ public:
     QRect subElementRect(SubElement element, const QStyleOption *o,
                          const QWidget *w = nullptr) const override
     {
+        if (o && isSwitch(w) && element == SE_CheckBoxIndicator) {
+            return alignedRect(o->direction, Qt::AlignLeading | Qt::AlignVCenter,
+                               QSize(colors().switchWidth, colors().switchHeight), o->rect);
+        }
+        if (o && !isSwitch(w)) {
+            switch (element) {
+            case SE_CheckBoxIndicator: case SE_RadioButtonIndicator: {
+                const int size = colors().indicatorSize;
+                return alignedRect(o->direction, Qt::AlignLeading | Qt::AlignVCenter, QSize(size, size),
+                                   o->rect.adjusted(Visual::smallSpacing, 0, -Visual::smallSpacing, 0));
+            }
+            case SE_CheckBoxContents: case SE_RadioButtonContents:
+                return visualRect(o->direction, o->rect, o->rect.adjusted(colors().indicatorSize
+                                  + 2 * Visual::smallSpacing, 0, -Visual::smallSpacing, 0));
+            case SE_CheckBoxFocusRect: case SE_RadioButtonFocusRect:
+                return o->rect;
+            default: break;
+            }
+        }
+        if (colors().nativeControls && o && (element == SE_ItemViewItemText
+            || element == SE_ItemViewItemDecoration || element == SE_ItemViewItemFocusRect)) {
+            if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o)) {
+                if (element == SE_ItemViewItemFocusRect) return item->rect;
+                if (ThemeBridgeExtension::navigation(w) && !(item->features & QStyleOptionViewItem::HasCheckIndicator)
+                    && item->backgroundBrush.style() == Qt::NoBrush) {
+                    auto row = navigationRow(*item, w);
+                    const auto icon = item->decorationSize;
+                    if (item->decorationPosition == QStyleOptionViewItem::Top
+                        || item->decorationPosition == QStyleOptionViewItem::Bottom) {
+                        const int height = item->fontMetrics.height();
+                        const int gap = qBound(0, row.height() - height - icon.height(), Visual::mediumSpacing);
+                        const bool above = item->decorationPosition == QStyleOptionViewItem::Top;
+                        const int top = row.top() + (row.height() - height - gap - icon.height()) / 2;
+                        if (element == SE_ItemViewItemDecoration)
+                            return QRect(row.left() + (row.width() - icon.width()) / 2,
+                                         above ? top : top + height + gap, icon.width(), icon.height());
+                        return QRect(row.left(), above ? top + icon.height() + gap : top, row.width(), height);
+                    }
+                    const bool decorated = item->features & QStyleOptionViewItem::HasDecoration;
+                    if (element == SE_ItemViewItemDecoration) {
+                        if (!decorated) return {};
+                        return alignedRect(item->direction, Qt::AlignLeading | Qt::AlignVCenter,
+                                           icon, row.adjusted(Visual::navigationPadding, 0, -Visual::navigationPadding, 0));
+                    }
+                    // 文字由标准委托绘制时还会额外内缩，行内控件直接使用返回的矩形。
+                    const int text = decorated ? Visual::navigationPadding + icon.width() + Visual::navigationSpacing
+                                               : Visual::navigationPadding + Visual::navigationGap;
+                    const int extra = item->features & QStyleOptionViewItem::HasDisplay ? Visual::focusWidth + 1 : 0;
+                    return visualRect(item->direction, row, row.adjusted(text - extra, 0, -8, 0));
+                }
+            }
+        }
         // Use the same padded content rectangle for label layout, inline
         // editors and checkbox hit tests. Never move the cell background.
         if ((element == SE_ItemViewItemText || element == SE_ItemViewItemDecoration
@@ -653,6 +824,25 @@ public:
         }
         case PE_FrameFocusRect:
             if (isSwitch(w)) return;
+            if (c.nativeControls) {
+                if (qobject_cast<const QCheckBox *>(w) || qobject_cast<const QRadioButton *>(w)) {
+                    if (o->state & State_KeyboardFocusChange)
+                        surface(p, r, c.compactRadius, Qt::transparent, c.focus, Visual::focusWidth);
+                    return;
+                }
+                auto view = qobject_cast<const QAbstractItemView *>(w ? w : o->styleObject);
+                if (view && (w || paintedTable(nullptr, p))) {
+                    if (!itemFocusVisible(view)) return;
+                    const bool table = ThemeBridgeExtension::table(view);
+                    const auto rect = (table ? r.adjusted(0, 1, 0, -1) : r).intersected(view->viewport()->rect());
+                    const bool selected = (o->state & State_Selected)
+                        || (view->selectionModel() && view->selectionModel()->isSelected(view->currentIndex()));
+                    const auto outline = fileColors(view) ? (c.dark ? QColor(206, 206, 206, 128) : QColor(99, 99, 99, 128))
+                        : c.highContrast && selected ? c.accentText : c.focus;
+                    return surface(p, rect, table ? c.compactRadius : c.radius,
+                                   Qt::transparent, outline, Visual::focusWidth);
+                }
+            }
             if ((o->state & State_KeyboardFocusChange) || c.highContrast) {
                 // 容器或委托单独请求焦点框时，按原控件的轮廓绘制。
                 // 控件自己绘制的内部焦点和普通列表仍走原有路径。
@@ -679,7 +869,7 @@ public:
                 auto rect = r;
                 const auto view = paintedTable(w, p);
                 if (view) rect = rect.intersected(view->viewport()->rect());
-                surface(p, rect, c.radius, Qt::transparent, c.focus, view && !c.highContrast ? 1 : 2);
+                surface(p, rect, c.radius, Qt::transparent, c.focus, 2);
             }
             return;
         case PE_FrameTabWidget:
@@ -755,7 +945,7 @@ public:
             return;
         case PE_PanelStatusBar:
             if (ThemeBridgeExtension::flatBar(w)) return;
-            p->fillRect(r, c.windowBase);
+            p->fillRect(r, c.layered ? c.bar : c.windowBase);
             p->fillRect(r.left(), r.top(), r.width(), 1, c.border);
             return;
         case PE_FrameStatusBarItem:

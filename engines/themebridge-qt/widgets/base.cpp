@@ -2,6 +2,9 @@
 #include "base.h"
 #include "../common/cardshadow.h"
 #include <QGraphicsEffect>
+#include <QBoxLayout>
+#include <QFormLayout>
+#include <QDialogButtonBox>
 #include "extensions.h"
 #include <QStackedWidget>
 #include <QStyleOption>
@@ -34,7 +37,10 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
         if (!mouseFocus) return;
         if (!buttonFocus.window() && externalFocus(mouseFocus))
             focusFrame->setWidget(nullptr);
-        mouseFocus->update();
+        if (auto view = qobject_cast<QAbstractItemView *>(mouseFocus.data()))
+            view->viewport()->update();
+        else
+            mouseFocus->update();
     });
     auto publishTheme = [this] {
         setProperty("themeBridgeApiVersion", colors().apiVersion);
@@ -295,8 +301,20 @@ void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
                 w->setMinimumWidth(width);
             }
         }
-        if (role == Surface::Navigation || role == Surface::GroupedNavigation)
+        // 让树视图在绘完全部单元格后请求整行焦点，避免后续列覆盖描边。
+        if (auto tree = qobject_cast<QTreeView *>(w); tree && role == Surface::Browse
+            && tree->selectionBehavior() == QAbstractItemView::SelectRows && !tree->allColumnsShowFocus()) {
+            tree->setProperty("_themeBridgeRowFocus", true);
+            tree->setAllColumnsShowFocus(true);
+        }
+        if (role == Surface::Navigation || role == Surface::GroupedNavigation) {
             w->setProperty("_themeBridgeNavigation", role == Surface::Navigation ? 1 : 2);
+            auto viewport = static_cast<QAbstractItemView *>(w)->viewport();
+            if (role == Surface::Navigation && !viewport->autoFillBackground()) {
+                viewport->setProperty("_themeBridgeFill", true);
+                viewport->setAutoFillBackground(true);
+            }
+        }
         w->setProperty("_themeBridgePalette", w->testAttribute(Qt::WA_SetPalette) ? w->palette() : QPalette());
         adaptSurfaces(w, colors(), role);
         connect(&desktop, &ThemeBridgeTheme::changed, w, [this, w, role] { adaptSurfaces(w, colors(), role); });
@@ -347,6 +365,9 @@ void ThemeBridgeBase::polish(QWidget *w)
     if (qobject_cast<QAbstractItemView *>(w) || qobject_cast<QScrollArea *>(w))
         w->installEventFilter(this);
     if (auto stack = ThemeBridgeExtension::pageStack(w)) {
+        auto host = w->parentWidget();
+        host->setProperty("_themeBridgePageBar", true);
+        host->installEventFilter(this);
         // Repaint both buttons on keyboard page changes, without changing
         // the button group's checked state or connecting any page actions.
         pageUpdates.insert(w, connect(stack, &QStackedWidget::currentChanged, w, [w](int) { w->update(); }));
@@ -381,6 +402,14 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
         }
         if (w->property("_themeBridgeMinWidth").isValid() && w->minimumWidth() == w->property("_themeBridgeMinWidth").toInt())
             w->setMinimumWidth(0);
+        if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeFill").toBool()) {
+            view->viewport()->setAutoFillBackground(false);
+            view->viewport()->setProperty("_themeBridgeFill", {});
+        }
+        if (w->property("_themeBridgeRowFocus").toBool()) {
+            static_cast<QTreeView *>(w)->setAllColumnsShowFocus(false);
+            w->setProperty("_themeBridgeRowFocus", {});
+        }
         if (auto fill = w->property("_themeBridgeSidebarPane"); fill.isValid()) {
             w->setAutoFillBackground(fill.toBool());
             w->setProperty("_themeBridgeSidebarPane", {});
@@ -394,9 +423,11 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
 void ThemeBridgeBase::unpolish(QWidget *w)
 {
     if (mouseFocus == w) mouseFocus.clear();
+    if (keyboardView == w) keyboardView.clear();
     if (externalFocus(w))
         focusFrame->setWidget(nullptr);
     restoreSurface(w);
+    w->setProperty("_themeBridgePageBar", {});
     if (auto view = qobject_cast<QAbstractItemView *>(w))
         view->viewport()->removeEventFilter(this);
     if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeHover").toBool()) {
@@ -424,6 +455,14 @@ void ThemeBridgeBase::unpolish(QWidget *w)
 
 int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWidget *w, QStyleHintReturn *data) const
 {
+    switch (hint) {
+    case SH_FormLayoutWrapPolicy: return QFormLayout::WrapLongRows;
+    case SH_FormLayoutFieldGrowthPolicy: return QFormLayout::AllNonFixedFieldsGrow;
+    case SH_FormLayoutFormAlignment: return Qt::AlignLeading | Qt::AlignTop;
+    case SH_FormLayoutLabelAlignment: return Qt::AlignLeading | Qt::AlignVCenter;
+    case SH_DialogButtonLayout: return QDialogButtonBox::GnomeLayout;
+    default: break;
+    }
     // 系统焦点框的矩形遮罩会裁掉开关上下两侧的圆弧。
     if (hint == SH_FocusFrame_Mask && focusFrame && w == focusFrame)
         return 0;
@@ -462,6 +501,13 @@ bool ThemeBridgeBase::pressed(const QStyleOption *o, const QWidget *w) const
     return w && pressedWidget == w && o->rect.contains(pressedPoint);
 }
 
+bool ThemeBridgeBase::itemFocusVisible(const QWidget *view) const
+{
+    if (view == mouseFocus)
+        return buttonFocus.window() && buttonFocus.window() == view->window()->windowHandle();
+    return view == keyboardView || view->testAttribute(Qt::WA_KeyboardFocusChange);
+}
+
 bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidget *widget) const
 {
     if (!(option->state & State_HasFocus)) return false;
@@ -473,8 +519,39 @@ bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidg
 
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+    if (event->type() == QEvent::Paint && colors().layered && obj->property("_themeBridgePageBar").toBool()) {
+        auto host = static_cast<QWidget *>(obj);
+        if (auto strip = ThemeBridgeExtension::pageBar(host)) {
+            QPainter painter(host);
+            painter.fillRect(strip->geometry(), colors().bar);
+        }
+    }
     const bool click = event->type() == QEvent::MouseButtonPress
         && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton;
+    // Qt 的项目委托会给鼠标选中的项目补上键盘标志。侦听实际视图和
+    // 视口的输入，只在最近一次键盘导航的提示期内保留鼠标焦点线。
+    if (colors().nativeControls && (event->type() == QEvent::FocusIn || click
+        || event->type() == QEvent::KeyPress)) {
+        auto view = qobject_cast<QAbstractItemView *>(obj);
+        if (!view && click) {
+            view = qobject_cast<QAbstractItemView *>(obj->parent());
+            if (view && obj != view->viewport()) view = nullptr;
+        }
+        if (view) {
+            const auto reason = event->type() == QEvent::FocusIn
+                ? static_cast<QFocusEvent *>(event)->reason() : Qt::OtherFocusReason;
+            if (click || reason == Qt::MouseFocusReason) {
+                mouseFocus = view;
+                keyboardView.clear();
+            } else if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
+                       || reason == Qt::ShortcutFocusReason || event->type() == QEvent::KeyPress) {
+                mouseFocus.clear();
+                keyboardView = view;
+                buttonFocus.navigate(view->window()->windowHandle());
+                view->viewport()->update();
+            }
+        }
+    }
     if (event->type() == QEvent::FocusIn || click) {
         auto *button = qobject_cast<QAbstractButton *>(obj);
         const auto *action = qobject_cast<QPushButton *>(button);
@@ -503,6 +580,7 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
         }
     } else if (event->type() == QEvent::FocusOut) {
         if (mouseFocus == obj) mouseFocus.clear();
+        if (keyboardView == obj) keyboardView.clear();
         if (focusFrame && focusFrame->widget() == obj) focusFrame->setWidget(nullptr);
     }
     // 列表和部分 QTabBar 不会传 State_Sunken。保留命中位置，

@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/themebridge/kirigami">
+    <file>FormRow.qml</file>
+    <file>FormSurface.qml</file>
+  </qresource>
+</RCC>
