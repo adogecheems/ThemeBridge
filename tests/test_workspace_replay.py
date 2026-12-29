@@ -15,7 +15,7 @@ import cairo
 
 from themebridge.engines import REGISTRY
 from tools.visual.workspace.replay.audit import audit
-from tools.visual.workspace.replay.display import hit_point
+from tools.visual.workspace.replay.display import Display, hit_point
 from tools.visual.workspace.replay.launch import verify_load
 from tools.visual.workspace.replay.session import ROOT, private_desktop, write
 from tools.visual.workspace.replay.worker import Driver, check_identity, reached
@@ -48,6 +48,19 @@ class ReplayTests(unittest.TestCase):
             hit_point(dict(obj, hit=[20, 40]), window)
         with self.assertRaises(ValueError):
             hit_point(dict(obj, clip=[80, 0, 5, 5]), window)
+
+    def test_only_fully_offscreen_toplevel_is_moved(self):
+        display = Display.__new__(Display)
+        display.screen = SimpleNamespace(width=2880, height=2048)
+        display.x, display.display, display.moves = Mock(), None, []
+        attrs = SimpleNamespace(x=-2240, y=0, width=2240, height=1520, redirect=1)
+        self.assertFalse(display.place(40, attrs))
+        attrs.redirect, attrs.x = 0, -2239
+        self.assertFalse(display.place(40, attrs))
+        attrs.x = -2240
+        self.assertTrue(display.place(40, attrs))
+        display.x.XMoveWindow.assert_called_once_with(None, 40, 0, 0)
+        self.assertEqual(display.moves[0]["fromPx"], [-2240, 0])
 
     def test_wrong_identity_stale_and_error(self):
         state = sample()
@@ -131,6 +144,15 @@ class ReplayTests(unittest.TestCase):
                                             sample(), dict(sample(), focus=None)] * 3)
             with self.assertRaises(RuntimeError):
                 driver.tab_to("row.t03")
+
+    def test_slow_focus_notification_does_not_queue_two_tabs(self):
+        display = Mock()
+        driver = Driver(Mock(), display, Path("."), {"options": options()}, None, {})
+        old = dict(sample(), focus=None)
+        driver.read = Mock(side_effect=[old, old, old, dict(sample(), seq=2)])
+        with patch("time.sleep"), patch("time.monotonic", side_effect=[1.0, 1.30, 1.44]):
+            self.assertEqual(driver.tab_to("search"), ["search"])
+        display.key.assert_called_once_with("Tab")
 
     def test_missing_image_and_wrong_build(self):
         with TemporaryDirectory() as folder:

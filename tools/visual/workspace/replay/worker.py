@@ -90,7 +90,8 @@ class Driver:
                 raise RuntimeError("按 Tab 前操作窗口失活或更换")
             self.display.key("Tab")
             # 有些中间焦点没有业务标识。等待上一个按键反馈，允许经过这些控件。
-            end = time.monotonic() + .22
+            # 未收到有效反馈前不连发。可重复的容器焦点由上面的业务标识区分。
+            end = time.monotonic() + .90
             while True:
                 time.sleep(.012)
                 state = self.read()
@@ -143,7 +144,9 @@ class Driver:
         target = started + step["atMs"] / 1000 if "atMs" in step else None
         if target:
             deadline = target + 1 / 60
-        delay = .25 if step.get("action") == "scroll" else .10
+        # 高负载下会连续收到数个相同的中间偏移，需覆盖滚轮惯性并在读帧后复查。
+        scrolling = step.get("action") == "scroll"
+        delay = .55 if scrolling else .10
         stable, since = None, None
         while time.monotonic() < deadline:
             state = self.read()
@@ -152,8 +155,12 @@ class Driver:
                 observed = (state["window"], state["focus"], state["values"], state["objects"])
                 if stable != observed:
                     stable, since = observed, now
+                if scrolling and state["values"].get("scrollMoving"):
+                    since = now
                 if target and now >= target or not target and now - since >= delay:
-                    return self.record(step, event, state, started, target)
+                    if self.record(step, event, state, started, target):
+                        return
+                    stable, since = None, None
             else:
                 stable, since = None, None
             time.sleep(.002 if target else .015)
@@ -175,6 +182,12 @@ class Driver:
         load = verify_load(self.options, theme, state, mapped_files(self.process.pid))
         path = self.output / f'{len(self.history):02}-{step["id"]}.png'
         surface.write_to_png(str(path))
+        if step.get("action") == "scroll":
+            latest = self.read()
+            if (not latest or latest["values"].get("scrollMoving")
+                    or latest["values"].get("scroll") != state["values"].get("scroll")):
+                path.unlink()
+                return False
         evidence = dict(run=self.report["run"], build=self.report["build"],
                         framework=state["framework"], layout=state["layout"], page=state["page"],
                         scenario=self.options["scenario"], step=step["id"], timestamp=instant, load=load,
@@ -185,6 +198,7 @@ class Driver:
         self.history[step["id"]] = state
         self.report["steps"].append(evidence)
         write(self.output / "result.json", self.report)
+        return True
 
     def run(self, scenario):
         previous = {"id": "ready", "expect": scenario["before"], "sample": []}
@@ -238,7 +252,7 @@ def execute(output, report):
         try:
             display = Display(process, options["scale"])
             driver = Driver(process, display, output, report, manifest, sizes)
-            report.update(pid=process.pid)
+            report.update(pid=process.pid, topLevelMoves=display.moves)
             try:
                 driver.run(scenario)
             except Exception:

@@ -68,6 +68,8 @@ class Display(x11.Window):
         self.xid = None
         self.origin = self.size = None
         self.held = False
+        self.screen = self.attributes(self.root)
+        self.moves = []
         # 菜单可能在 XQueryTree 和 XGetWindowProperty 之间消失。重读窗口树，
         # 只将查询已关闭窗口和激活已隐藏窗口的竞态作为暂时不可用。
         self.errors = []
@@ -118,6 +120,17 @@ class Display(x11.Window):
         self.check_errors()
         return result
 
+    def place(self, xid, frame):
+        # 某些从右向左的顶层窗口将原点初始化为负的整窗宽度。
+        # 只接管完全离屏的普通窗口位置，弹出层、窗口大小与内容布局保持原样。
+        if frame.redirect or (frame.x < self.screen.width and frame.y < self.screen.height
+                              and frame.x + frame.width > 0 and frame.y + frame.height > 0):
+            return False
+        self.moves.append(dict(xid=xid, fromPx=[frame.x, frame.y], toPx=[0, 0]))
+        self.x.XMoveWindow(self.display, xid, 0, 0)
+        self.x.XSync(self.display, False)
+        return True
+
     def sync(self, window=None):
         frames = self.windows()
         if not frames:
@@ -126,6 +139,8 @@ class Display(x11.Window):
         self.x.XGetInputFocus(self.display, c.byref(focused), c.byref(revert))
         normal = [xid for xid, frame in frames.items() if not frame.redirect]
         # 无 WM 时以堆叠顺序激活新窗口。弹出菜单沿用原窗口的键盘抓取。
+        if normal and self.place(normal[-1], frames[normal[-1]]):
+            return False
         if normal and focused.value != normal[-1] and focused.value not in set(frames) - set(normal):
             self.x.XSetInputFocus(self.display, normal[-1], 1, 0)
             self.x.XSync(self.display, False)
