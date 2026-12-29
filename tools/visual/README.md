@@ -20,6 +20,43 @@ tools/check-visual.sh --apps --high-contrast --output build/apps-hc
 
 已构建 Kirigami 插件时，另需 KF6 Kirigami QML 模块。控件、阅读清单、焦点和改色检查默认覆盖可用的 Kirigami。未安装插件时默认检查原六个框架，控件与阅读清单报告会在 `uninstalledFrameworks` 中记录缺项。显式选择 `--framework kirigami` 时必须安装。空文件、损坏的链接、意外回退到 Kirigami 默认平台都会报错。
 
+## 传输与设备管理中心
+
+[综合样例协议](workspace/spec/README.md)统一七个框架、现代和传统两种布局、六个页面及七条操作链。根目录下运行以下命令。完整矩阵需要带 Kirigami 的构建，另需 xrandr 和 dbus-run-session。入口核实既有引擎，并按需构建所选样例。实际桌面入口由[真实应用专项](../../AGENTS.md#主题接管可靠性验收)单独验证。
+
+```sh
+# 查看计划，不启动窗口
+tools/check-visual.sh --workspace --matrix --plan
+# 只打开一个临时预览，可直接键鼠操作。需要当前会话的 X11 或 XWayland
+tools/check-visual.sh --workspace --interactive --framework qt6 --layout classic --page preferences
+# 只取指定页首帧
+tools/check-visual.sh --workspace --framework gtk4 --layout modern --page devices --output build/device-view
+# 独立窗口，筛选多选、键鼠交接、取消和回焦、收窄与还原
+tools/check-visual.sh --workspace --framework kirigami --layout modern --scenario handoff \
+    --scheme prefer-dark --style enhanced --scale 2 --output build/paired-run
+# 完整计划，续跑和复核
+tools/check-visual.sh --workspace --matrix --jobs 2 --output build/workspace-run
+tools/check-visual.sh --workspace --resume build/workspace-run --jobs 1
+tools/check-visual.sh --workspace --audit build/workspace-run
+```
+
+未指定矩阵或页面时默认回放 `handoff`，未筛选框架与布局时列出全部 14 组。其他场景可用 `--sizes` 在业务操作前增加收窄与复原。每步按[回放规则](workspace/replay/README.md)核对真实插件、页面、对象和输入。手动预览仅继承显示连接，使用临时设置和总线，没有自动输入，也不计为验收。
+
+| 范围 | 计划内容 |
+|---|---|
+| `--matrix core` | 柔和，七端两布局七场景各测明暗和 1×、2×，共 392 组。六页都核对宽窄 |
+| `--matrix variants` | 标准和染色额外复测导航焦点、文件选择和设备侧栏，共 336 组 |
+| `--matrix native` | 官方 libadwaita 在两布局独立复测七场景，共 56 组 |
+| `--matrix accessibility` | 交接场景逐项开启高对比度、大字号、从右向左、动画，共 56 组。常规场景关闭动画 |
+| `--matrix` | 上述 840 组。可再按框架、布局、场景、变体、明暗、倍率和辅助功能筛选 |
+
+每次运行先写 `plan.json` 与 `build.json`。同一目录仅允许相同提交、清单、源码和产物续跑。原始记录保留在 `cases/`，每次重试有独立子目录，汇总按最新一次记录重新核对。离线检查可在没有显示时执行。缺端、错操作、证据不全或跨构建都会返回非零。视觉参照沿用[首轮规则](../../docs/visual-roadmap.md#首个可验收的界面)，只用于定位差异，不能从旧引擎的实测结果倒推合格值。
+
+- `index.html` 和 `results.json` 按原计划列出通过或失败的采集，链接到原图、原始值和每步目标。筛选结果只覆盖相应范围。
+- `coverage.html` 与 `coverage.json` 按框架、布局、页和控件类型列出已观察的状态、缺项与逐项检查说明。重复数据保留原始标识，按清单中的对象模式汇总。对象已出现不代表命中点、全部交互或视觉已通过。
+- 每轮 `measure.json` 分开记录[布局、纯色取样与焦点四边](workspace/measure/README.md)。预期与实测有差异、条件不满足和未观察到分别标明。侧栏取样与文件选择器边距需回看原图，排除文字、圆角和应用自定约束。原生、高对比度和大字结果保留原图与对象，单独复核。
+- 计时数据仅供定位回放问题。性能独立运行。分数缩放、真实触摸、输入法、人工状态和盲测应另行记录，不能从 Xvfb 整数倍率或键鼠回放推断。
+
 ## 复现
 
 在同一台机器上，先保留一次审核过的结果，再改动源码并重新构建。每次使用新的输出目录。下例只检查标准的浅色 1×。
