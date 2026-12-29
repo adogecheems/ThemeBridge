@@ -15,10 +15,22 @@ from themebridge.engines import KIRIGAMI_PLUGIN
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_snapshot_always_releases_private_server(self):
+        for ok in (True, False):
+            win = Mock()
+            win.x.XQueryTree.return_value = ok
+            if ok:
+                self.assertEqual(app_windows.Application.windows(win), {})
+            else:
+                with self.assertRaisesRegex(RuntimeError, "枚举"):
+                    app_windows.Application.windows(win)
+            self.assertEqual([call[0] for call in win.x.method_calls],
+                             ["XGrabServer", "XQueryTree", "XUngrabServer", "XSync"])
+
     def test_editor_waits_through_window_remap(self):
         win = Mock(scale=2)
-        win.windows.side_effect = [[], [3], [3], [4], [], [3, 4], [3, 4]]
-        win.attributes.side_effect = lambda xid: Mock(map_state=2, width=300*xid, height=560)
+        win.windows.side_effect = [{xid: (300*xid, 560) for xid in ids}
+                                   for ids in ([], [3], [3], [4], [], [3, 4], [3, 4])]
 
         def wait(callback):
             for _ in range(6):
