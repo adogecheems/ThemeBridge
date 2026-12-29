@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """用独立失效样例核对真实应用验收的判据。"""
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from tools.visual.app_checks import check, focus_errors
+from tools.visual.app_checks import check, focus_errors, transfer_actions, verify_plugins
+from tools.visual.applications import measurements
+from themebridge.engines import KIRIGAMI_PLUGIN
 
 
 class ApplicationTests(unittest.TestCase):
@@ -19,3 +24,35 @@ class ApplicationTests(unittest.TestCase):
                                           selected=0xe4e4e4, hover=0xf7f7f7, narrow=0xffffff))
         errors = check(dict(native=ref, standard=ref), ["qbittorrent"], "standard", "pink", False, False)
         self.assertTrue(any("qbittorrent" in error for error in errors))
+
+    def test_recording_must_identify_executable_plugins(self):
+        widgets = "qt/qt6/styles/libthemebridgeqt6.so"
+        quick = "qt/qml/ThemeBridgeQt/Theme/libthemebridgeqttheme.so"
+        verify_plugins("kdeconnect-app", [widgets, quick, KIRIGAMI_PLUGIN])
+        for actual in ([], None, [widgets, quick], [widgets, KIRIGAMI_PLUGIN],
+                       [widgets, quick, "other.so"], [widgets, quick, KIRIGAMI_PLUGIN, "other.so"]):
+            with self.subTest(actual=actual), self.assertRaises(ValueError):
+                verify_plugins("kdeconnect-app", actual)
+
+    def test_missing_reference_frame_invalidates_saved_colors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "measurements.json").write_text(json.dumps({"nautilus": {"browse": 1}, "errors": []}))
+            result = measurements(root, [], 1)
+            self.assertNotIn("nautilus", result)
+            self.assertTrue(result["errors"])
+
+    def test_transfer_actions_require_both_changes(self):
+        class Frame:
+            def __init__(self, tab, row):
+                self.tab = tab
+                self.row = row
+
+            def at(self, x, y):
+                return int((y == 789 and x == self.tab) or (x == 138 and y in (140, self.row)))
+
+        content, details, category = Frame(619, 730), Frame(212, 730), Frame(212, 800)
+        self.assertEqual(transfer_actions(content, details, category), {"details": True, "category": True})
+        self.assertFalse(transfer_actions(details, details, category)["details"])
+        self.assertFalse(transfer_actions(content, details, details)["category"])
+        self.assertFalse(transfer_actions(content, details, Frame(212, 760))["category"])
