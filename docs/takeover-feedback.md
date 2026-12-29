@@ -19,10 +19,12 @@ themebridge apply --style soft --preflight --json
 
 | JSON 的 status | 结果 |
 |---|---|
-| configured | 已提交配置，退出码为 0。查看 login_changed 和 next_step，仍需复查应用窗口 |
+| configured | 已提交配置，退出码为 0。查看 `configured_frameworks`、`issues`、`login_changed` 和 `next_step`，仍需复查应用窗口 |
 | unchanged | 没有待迁移的记录，退出码为 0 |
 | confirmation_required | 退出码为 1，查看 plan。changed 为真表示先前确认不再适用。重新展示计划并等待明确决定，不要自动重试 |
 | error | 退出码为 1，查看 message 并处理原因 |
+
+提交成功时，`configured_frameworks` 列出本次配置覆盖的框架标识，`issues` 保留这次预检时发现的问题。已经处置的冲突也会保留在列表中。缺少可选组件时，对应框架不在配置范围内，`action` 为 `absent`。例如 Qt Quick 可正常配置，Kirigami 仍需要安装对应组件后重新应用主题。普通命令的结果和 JSON 的 `next_step` 都会提示这项限制。
 
 ## 从原入口复查
 

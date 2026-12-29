@@ -13,7 +13,7 @@ from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
 from .engines import ACTIONS, ENGINES, INSTALLED, STATUS
-from .feedback import entry_text, inspect_frameworks, next_step, plan_text, summary
+from .feedback import configured_scope, entry_text, inspect_frameworks, plan_text, summary
 from .integration import ConfirmationRequired, DesktopIntegration, deployed
 from .rules import identifier
 from .sync import start_watcher, watch
@@ -282,10 +282,11 @@ def _configure(app, args):
             print(str(error), plan_text(error.plan), "确认以上计划后运行以下命令，取消无需操作。",
                   _review_command(args, error.plan), sep="\n", file=sys.stderr)
         return 1
-    hint = next_step(plan.login_changed)
+    frameworks, hint = configured_scope(plan)
     if args.json:
         _json(dict(operation=args.command, style=plan.style, target=plan.target, login_changed=plan.login_changed,
-                   status="configured", next_step=hint))
+                   status="configured", next_step=hint, configured_frameworks=frameworks,
+                   issues=[asdict(issue) for issue in plan.issues]))
     else:
         if migrate:
             print("已迁移桌面集成，仅保留一个受管 GTK 入口。桌面设置和原恢复记录不变。")
