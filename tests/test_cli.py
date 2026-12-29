@@ -152,6 +152,42 @@ Gio.Settings.sync()
         self.assertEqual(json.loads(self.command(CLI, "migrate", "--preflight", "--json")),
                          dict(operation="migrate", status="unchanged"))
 
+    def test_per_entry_status_distinguishes_environment_probe_and_configuration(self):
+        self.command(CLI, "apply", "--style", "soft")
+
+        def inspect(*args):
+            report = json.loads(self.command(CLI, "status", "--json", *args))
+            self.assertEqual(report["style"], "soft")
+            self.assertEqual(len(report["frameworks"]), 7)
+            self.assertIn("尚未核实应用窗口", report["summary"])
+            return report["frameworks"]
+
+        initial = inspect()
+        for name in ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"):
+            self.assertEqual(initial[name]["config"]["status"], "configured", initial[name])
+            self.assertTrue(all(entry["status"] == "unknown" for entry in initial[name]["entries"].values()))
+        self.assertEqual(initial["qt6"]["environment"]["status"], "pending")
+        self.assertEqual(inspect("--terminal")["gtk3"]["entries"]["terminal"]["status"], "pending")
+        self.env["QT_STYLE_OVERRIDE"] = "Fusion"
+        override = inspect("--terminal", "--after-login")
+        self.assertEqual(override["qt6"]["entries"]["terminal"]["status"], "conflict")
+        self.assertEqual(override["qt6"]["entries"]["menu"]["status"], "unknown")
+        self.assertEqual(override["qt6"]["config"]["status"], "configured")
+        self.assertEqual(override["gtk3"]["entries"]["terminal"]["status"], "conflict")
+        # 终端继承的设置符合部署，也没有目标应用窗口证据。
+        from themebridge.qt_login import application_environment
+        self.env = application_environment(BUNDLE, self.env)
+        checked = inspect("--terminal", "--after-login")
+        for name in ("qt5", "qt6", "quick"):
+            self.assertEqual(checked[name]["entries"]["terminal"]["status"], "configured")
+            self.assertEqual(checked[name]["entries"]["menu"]["status"], "unknown")
+        self.setting("set", "gtk-theme", "Other")
+        self.environment.write_text("# changed")
+        changed = inspect()
+        self.assertIn("改选", changed["gtk4"]["config"]["reason"])
+        self.assertEqual(changed["qt5"]["config"]["status"], "conflict")
+        self.assertIsNone(changed["qt5"]["environment"])
+
     def test_run_uses_applied_qt_despite_a_session_override(self):
         self.set_colors("pink", "prefer-dark")
         self.env.update(QT_STYLE_OVERRIDE="Fusion", QT_QUICK_CONTROLS_STYLE="Basic",

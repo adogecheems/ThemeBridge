@@ -13,7 +13,7 @@ from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
 from .engines import ACTIONS, ENGINES, INSTALLED, STATUS
-from .feedback import next_step, plan_text
+from .feedback import entry_text, inspect_frameworks, next_step, plan_text, summary
 from .integration import ConfirmationRequired, DesktopIntegration, deployed
 from .rules import identifier
 from .sync import start_watcher, watch
@@ -45,7 +45,10 @@ def parser():
     query.add_argument("--json", action="store_true", help="输出 JSON")
     add = commands.add_parser("import", help="导入主题，不更改桌面外观")
     add.add_argument("file", metavar="FILE.tbtheme", help="版本 2 主题文件")
-    commands.add_parser("status", help="查看桌面设置和主题加载结果")
+    status = commands.add_parser("status", help="重新检查各框架和日常入口，单列探针结果")
+    status.add_argument("--terminal", action="store_true", help="确认本命令从普通终端运行，核对此终端继承的设置")
+    status.add_argument("--after-login", action="store_true", help="与 --terminal 合用，确认已重新登录")
+    status.add_argument("--json", action="store_true", help="输出 JSON")
     run = commands.add_parser("run", help="用已应用的主题启动 Qt 应用",
                               description="仅为本次启动设置 Qt 样式和插件路径，保留登录设置。请先退出原应用。")
     run.add_argument("program", metavar="程序", help="例如 kdeconnect-app")
@@ -64,8 +67,8 @@ def parser():
                         description="恢复首次应用前的设置，移除桌面集成。保留手动更改和已导入的主题。"
                                     "请重新登录，让应用加载新的主题设置。")
     migrate = commands.add_parser("migrate", help="合并旧版 GTK 入口，移除旧版自动安装的副本及菜单入口",
-                        description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
-                                    "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
+                                 description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
+                                             "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
     for command in (apply, migrate):
         mode = command.add_mutually_exclusive_group()
         mode.add_argument("--preflight", action="store_true", help="只看计划，不提交。取消时无需其他操作")
@@ -93,6 +96,8 @@ def main():
     command = parser()
     args = command.parse_args()
     try:
+        if args.command == "status" and args.after_login and not args.terminal:
+            command.error("--after-login 需要 --terminal")
         if args.command == "processes" and args.wait:
             if args.pid is None:
                 command.error("--wait 需要用 --pid 指定一个进程")
@@ -151,21 +156,31 @@ def main():
             try:
                 state = app.state() if app.integrated and not app.legacy else None
             except (ValueError, OSError, RuntimeError):
-                if args.command == "status":
+                if args.command == "status" and not args.json:
                     print("桌面集成记录无法读取，继续诊断当前外观")
                     print(diagnose(current, app.desktop.high_contrast))
                 raise
             applied = applied_theme(state, current)
         if args.command == "status":
+            high_contrast = app.desktop.high_contrast
+            probe = diagnose(current, high_contrast)
+            rows = inspect_frameworks(app, state, current, high_contrast, terminal=args.terminal,
+                                      after_login=args.after_login) if not app.legacy else None
+            if args.json:
+                _json(dict(style=applied.style, frameworks=rows, high_contrast=high_contrast,
+                           summary=summary(rows) if rows else "旧版集成待迁移",
+                           probe=probe))
+                return 0
             print("GNOME", current["accent-color"], current["color-scheme"])
             print("已应用　" + (applied.name or "无"))
             if state and tuple(deployed(state)) != INSTALLED:
                 print("已安装的适配器有变化，请重新应用主题或恢复桌面集成")
-            high_contrast = app.desktop.high_contrast
             if follow := applied.gtk_status(app.autostart.is_file(), high_contrast):
                 print(follow)
-            print("主题诊断（独立进程）")
-            print(diagnose(current, high_contrast))
+            if rows:
+                print(entry_text(rows, terminal=args.terminal))
+            print("主题诊断（独立进程，不能证明日常入口生效）")
+            print(probe)
             print("GTK", current["gtk-theme"])
             print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
             print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))

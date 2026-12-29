@@ -259,6 +259,7 @@ def run():
     check_entry()
     check_imports(applied=False)
     win.apply_button.emit("clicked")
+    wait_for(lambda: not win.busy)
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel" and "海港 晨潮" in dialog.get_body()
     assert "重新登录" in dialog.get_body()
@@ -267,6 +268,13 @@ def run():
     dialog.set_close_response("ok")
     with patch("themebridge.gui.start_watcher") as start:
         dialog.close()
+        wait_for(lambda: not win.busy and win.get_visible_dialog() not in (None, dialog))
+        assert not win.store.integrated
+        start.assert_not_called()
+        changed = win.get_visible_dialog()
+        assert "重新确认" in changed.get_heading() and "海港 晨潮" in changed.get_body()
+        changed.set_close_response("ok")
+        changed.close()
         wait_for(lambda: win.get_visible_dialog() is None and not win.busy)
         start.assert_called_once_with(win.store)
     assert win.store.integrated and win.style_id == first and win.fixed == "#006d70"
