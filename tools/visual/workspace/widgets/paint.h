@@ -26,10 +26,12 @@ public:
             auto widget = qobject_cast<QWidget *>(receiver);
             if (widget && widget->window() == target) painted = true;
         }
-        if (updating || !target ||
-            !((event->type() == QEvent::UpdateRequest && receiver == target) ||
-              (event->type() == QEvent::Expose && receiver == target->windowHandle())))
-            return QApplication::notify(receiver, event);
+        if (updating || !target) return QApplication::notify(receiver, event);
+        // Qt 可在原生窗口尺寸变化时直接绘制整棵控件树，不再派发单独的更新请求。
+        const bool update = event->type() == QEvent::UpdateRequest && receiver == target;
+        const bool windowEvent = (event->type() == QEvent::Expose || event->type() == QEvent::Resize)
+                                 && receiver == target->windowHandle();
+        if (!update && !windowEvent) return QApplication::notify(receiver, event);
 
         updating = true;
         painted = false;
