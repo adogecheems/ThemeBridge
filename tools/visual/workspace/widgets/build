@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+cd "$(dirname "$0")"
+out=../../../../build/workspace/widgets
+mkdir -p "$out"
+case "${1:-all}" in
+  qt5|qt6) versions=("${1#qt}");;
+  all) versions=(5 6);;
+  *) echo "用法 $0 [qt5|qt6]" >&2; exit 2;;
+esac
+for version in "${versions[@]}"; do
+  package=Qt${version}Widgets
+  flags=$(pkg-config --cflags --libs "$package")
+  # Qt 5 和 6 各自编译、链接。一次只运行一个编译器。
+  tmp=$(mktemp "$out/.qt$version-XXXXXX")
+  trap 'rm -f -- "$tmp"' EXIT
+  "${CXX:-c++}" -std=c++17 -Wall -Wextra -fPIC main.cpp $flags -o "$tmp"
+  chmod 755 "$tmp"
+  mv -f -- "$tmp" "$out/qt$version"
+  echo "已构建 $package $(pkg-config --modversion "$package")"
+done
