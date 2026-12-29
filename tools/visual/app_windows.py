@@ -252,17 +252,27 @@ def loupe(conn, dest, scale):
         choose_file(win)
 
 
+def chooser_loaded(at):
+    # GTK 的目录枚举异步完成。至少三行出现图标或文件名后才发送选择操作。
+    # 按本行空白处取背景，不依靠选区、图标配色或某个固定的行高。
+    def has_ink(y):
+        background = at(400, y)
+        return sum(at(x, y) != background for x in range(152, 245, 3)) >= 3
+
+    bands = groupby(has_ink(y) for y in range(85, 288))
+    return sum(1 for visible, rows in bands if visible and sum(1 for _ in rows) >= 4) >= 3
+
+
 def choose_file(win):
     key(win, "Control_L", "o")
     win.show(940, 620, dialog=True)
     win.click(52, 62)
-    time.sleep(.35)
     win.show(940, 620)
-    win.shot("chooser")
+    win.shot("chooser", ready=chooser_loaded)
     win.click(288, 98)
     key(win, "Down")
     win.move(352, 169)
-    win.shot("selected")
+    win.shot("selected", ready=chooser_loaded)
 
 
 def curve(conn, dest, scale):

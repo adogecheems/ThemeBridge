@@ -7,10 +7,23 @@ import unittest
 
 from tools.visual.app_checks import check, focus_errors, transfer_actions, verify_plugins
 from tools.visual.applications import measurements
+from tools.visual.app_windows import chooser_loaded
 from themebridge.engines import KIRIGAMI_PLUGIN
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_chooser_waits_for_file_rows_before_selecting(self):
+        def frame(rows):
+            def pixel(x, y):
+                background = "selected" if 88 <= y < 115 else "ordinary"
+                return "ink" if x < 170 and any(a <= y < a + 12 for a in rows) else background
+            return pixel
+
+        self.assertFalse(chooser_loaded(frame([])))
+        self.assertFalse(chooser_loaded(frame([92, 122])))
+        self.assertTrue(chooser_loaded(frame([92, 122, 152])))
+        self.assertTrue(chooser_loaded(frame([94, 132, 170, 208])))
+
     def test_full_item_focus_is_required(self):
         bounds = [30, 160, 30, 96]
         sides = [[30, 32], [158, 160]]
