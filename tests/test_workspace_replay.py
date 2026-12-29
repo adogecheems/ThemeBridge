@@ -14,8 +14,8 @@ from unittest.mock import Mock, patch
 import cairo
 
 from themebridge.engines import REGISTRY
-from tools.visual.workspace.replay.audit import audit
-from tools.visual.workspace.replay.display import Display, hit_point
+from tools.visual.workspace.replay.audit import audit, verify_input
+from tools.visual.workspace.replay.display import FRAME_NS, Display, hit_point
 from tools.visual.workspace.replay.launch import verify_load
 from tools.visual.workspace.replay.session import ROOT, private_desktop, write
 from tools.visual.workspace.replay.worker import Driver, check_identity, reached
@@ -53,6 +53,8 @@ class ReplayTests(unittest.TestCase):
         display = Display.__new__(Display)
         display.screen = SimpleNamespace(width=2880, height=2048)
         display.x, display.display, display.moves = Mock(), None, []
+        display.attributes = Mock(return_value=SimpleNamespace(x=0, y=0, width=2240, height=1520))
+        display.property = Mock(return_value=[])
         attrs = SimpleNamespace(x=-2240, y=0, width=2240, height=1520, redirect=1)
         self.assertFalse(display.place(40, attrs))
         attrs.redirect, attrs.x = 0, -2239
@@ -61,6 +63,164 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(display.place(40, attrs))
         display.x.XMoveWindow.assert_called_once_with(None, 40, 0, 0)
         self.assertEqual(display.moves[0]["fromPx"], [-2240, 0])
+
+    def test_transient_window_needs_ordinary_type_and_same_process(self):
+        display = Display.__new__(Display)
+        display.display, display.process = None, SimpleNamespace(pid=42)
+        display.x = Mock()
+        display.x.XInternAtom.side_effect = lambda d, name, only: 2 if name.endswith(b"DIALOG") else 1
+        props = {(40, b"_NET_WM_WINDOW_TYPE"): [2], (40, b"WM_TRANSIENT_FOR"): [39],
+                 (39, b"_NET_WM_PID"): [42]}
+        display.property = lambda xid, prop: props.get((xid, prop), [])
+        self.assertTrue(display.managed_toplevel(40))
+        props[39, b"_NET_WM_PID"] = [43]
+        self.assertFalse(display.managed_toplevel(40))
+        props[39, b"_NET_WM_PID"] = [42]
+        for kinds in ([], [3], [3, 1]):
+            props[40, b"_NET_WM_WINDOW_TYPE"] = kinds
+            self.assertFalse(display.managed_toplevel(40))
+
+    def test_offscreen_target_does_not_move_popup_or_bypass_cover(self):
+        display = Display.__new__(Display)
+        display.screen = SimpleNamespace(width=2880, height=2048)
+        display.x, display.display, display.moves = Mock(), None, []
+        display.input, display.root = Mock(), 1
+        display.origin, display.size, display.scale, display.xid = [-1119, 0], [1120, 760], 1, 40
+        window = dict(width=1120, height=760)
+        obj = dict(rect=[505, 53, 451, 34])
+        attrs = SimpleNamespace(x=-1119, y=0, width=1120, height=760, redirect=1)
+        display.windows, display.property = Mock(return_value={40: attrs}), Mock(return_value=[])
+        with self.assertRaisesRegex(RuntimeError, "顶层"):
+            display.move_to(obj, window)
+        attrs.redirect = 0
+        display.property.return_value = [39]
+        with self.assertRaisesRegex(RuntimeError, "顶层"):
+            display.move_to(obj, window)
+        display.property.return_value = []
+        display.origin = [-1, 0]
+        with self.assertRaisesRegex(RuntimeError, "遮挡"):
+            display.move_to(obj, window)
+        with self.assertRaisesRegex(ValueError, "可命中"):
+            display.move_to(dict(obj, hit=[-2, 4]), window)
+        display.x.XMoveWindow.assert_not_called()
+        self.assertFalse(display.moves)
+
+    def test_timed_frame_cannot_use_a_later_image(self):
+        display = Display.__new__(Display)
+        display.x, display.size = Mock(), [20, 20]
+        target = 1_000_000_000
+        for offset in (-1, FRAME_NS + 1):
+            with patch("time.monotonic_ns", return_value=target+offset), self.assertRaises(TimeoutError):
+                display.capture_frame(target_ns=target)
+        display.x.XGetImage.assert_not_called()
+
+    def test_raw_timing_catches_late_frame_hidden_by_rounding(self):
+        step = dict(id="press", action="press", target="action", atMs=80)
+        event = dict(action="press", target="action", dispatched=True, beforeSeq=3, completedNs=1_000_000_000)
+        item = dict(input=event, state=dict(seq=4), requestNs=1_080_000_000+FRAME_NS, responseMs=96.667)
+        previous = dict(seq=3)
+        verify_input(step, item, previous, True)
+        for change in (dict(requestNs=item["requestNs"]+1), dict(requestNs=1_079_999_999, responseMs=80),
+                       dict(responseMs=80), dict(requestNs=None), dict(input=dict(event, target="other")),
+                       dict(input=dict(event, alreadyReached=True))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify_input(step, dict(item, **change), previous, True)
+
+    def test_timed_click_waits_for_exact_button_and_times_actual_release(self):
+        display = Mock(scale=1, origin=[0, 0])
+        display.move_to.return_value = [400, 35]
+        before = sample()
+        pressed = copy.deepcopy(before)
+        pressed["seq"] += 1
+        pressed["objects"]["search"]["states"] = ["pressed"]
+        step = dict(id="load", action="click", target="search", atMs=100)
+        event = dict(action="click", target="search", beforeSeq=before["seq"], dispatched=True)
+        driver = Driver(Mock(), display, Path("."), {"options": options(), "pendingInput": event}, None, {})
+        driver.read = Mock(side_effect=[before, pressed])
+        times = [1_000_000_000+i*1_000_000 for i in (0, 1, 2, 101, 102, 103)]
+        with patch("time.sleep"), patch("time.monotonic_ns", side_effect=times):
+            driver.send(step, before)
+        self.assertEqual(event["pressObservedNs"]-event["pressSentNs"], 102_000_000)
+        self.assertEqual([c.args for c in display.mouse.call_args_list], [(1, True), (1, False)])
+        event["completedNs"] = 1_104_000_000
+        item = dict(input=event, state=dict(seq=pressed["seq"]+1), requestNs=1_204_000_000, responseMs=100)
+        verify_input(step, item, before, True)
+        for change in (dict(pressObservedNs=None), dict(pressSeq=before["seq"]), dict(releaseSentNs=1_050_000_000)):
+            with self.assertRaises(ValueError):
+                verify_input(step, dict(item, input=dict(event, **change)), before, True)
+        pressed["objects"]["search"]["rect"][0] = 480
+        driver.read = Mock(return_value=pressed)
+        with patch("time.sleep"), self.assertRaisesRegex(ValueError, "可命中"):
+            driver.send(step, before)
+        display.mouse.assert_called_with(1, False)
+
+    def test_changed_snapshot_requires_fresh_checks_before_capture(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            report = dict(options=options(), environment={"theme": "Example"}, run="r", build="b", steps=[])
+            display = Mock()
+            driver = Driver(Mock(), display, output, report, validate.load_manifest(), {})
+            driver.state_path.touch()
+            driver.last_file = (-1, -1)
+            with patch("tools.visual.workspace.replay.worker.mapped_files", return_value=libraries("qt6")):
+                self.assertFalse(driver.record(dict(id="press", atMs=80), dict(completedNs=1),
+                                               sample(), driver.start, 1))
+            display.capture_frame.assert_not_called()
+            self.assertFalse(driver.history)
+
+    def test_millisecond_only_legacy_record_stays_within_frame(self):
+        event = dict(action="press", target="action", dispatched=True, beforeSeq=3)
+        step = dict(id="press", action="press", target="action", atMs=80)
+        item = dict(input=event, state=dict(seq=4), responseMs=96.667)
+        verify_input(step, item, dict(seq=3), False)
+        with self.assertRaises(ValueError):
+            verify_input(step, item, dict(seq=3), True)
+        for value in (79.999, 96.668):
+            with self.assertRaises(ValueError):
+                verify_input(step, dict(item, responseMs=value), dict(seq=3), False)
+
+    def test_wait_only_accepts_exact_natural_successor(self):
+        manifest = validate.load_manifest()
+        before, after = manifest["scenarios"]["button-states"]["steps"][-2:]
+        driver = Driver(Mock(), Mock(), Path("."), {"options": options()}, manifest, {})
+        obj = dict(rect=[1, 2, 10, 10], states=["normal"])
+        loading = dict(sample(), seq=8, page="controls", values=dict(loading=True), objects=dict(spinner=obj))
+        driver.history["loading"] = loading
+        done = dict(loading, seq=9, values=dict(loading=False, error="failed"), objects=dict(failure=obj))
+        self.assertNotIn("alreadyReached", driver.begin(before, after, loading))
+        event = driver.begin(before, after, done)
+        self.assertTrue(event["alreadyReached"])
+        self.assertEqual(driver.send(after, done), {})
+        driver.display.pointer.assert_not_called()
+        driver.display.key.assert_not_called()
+        verify_input(after, dict(input=dict(event, dispatched=True), state=done), loading, True)
+        for change in (dict(seq=8), dict(page="files"), dict(active=False), dict(objects={}),
+                       dict(window=dict(done["window"], xid=903)), dict(values=dict(loading=False, error=""))):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                driver.begin(before, after, dict(done, **change))
+        for step in (dict(after, action="click", target="failure"), dict(after, target="failure")):
+            with self.assertRaises(RuntimeError):
+                driver.begin(before, step, done)
+
+    def test_deferred_frame_is_encoded_once_even_on_failure(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            report = dict(options=options(), environment={"theme": "Example"}, run="r", build="b", steps=[])
+            display = Mock(xid=1, origin=[0, 0], size=[1120, 760])
+            display.capture_frame.return_value = cairo.ImageSurface(cairo.FORMAT_RGB24, 1120, 760)
+            driver = Driver(Mock(), display, output, report, validate.load_manifest(), None)
+            driver.defer = True
+            with patch("tools.visual.workspace.replay.worker.mapped_files", return_value=libraries("qt6")):
+                driver.record({"id": "press"}, {}, sample(), driver.start, None)
+            self.assertFalse((output / "00-press.png").exists())
+            self.assertIn("press", driver.history)
+            driver.flush()
+            driver.flush()
+            self.assertIsNone(driver.pending_frame)
+            self.assertTrue((output / "00-press.png").is_file())
+            self.assertEqual(len(report["steps"]), 1)
+            self.assertGreaterEqual(report["steps"][0]["encodeMs"], 0)
+            display.capture_frame.assert_called_once()
 
     def test_wrong_identity_stale_and_error(self):
         state = sample()
@@ -154,6 +314,29 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(driver.tab_to("search"), ["search"])
         display.key.assert_called_once_with("Tab")
 
+    def test_known_focus_is_not_skipped_after_900ms(self):
+        display = Mock()
+        driver = Driver(Mock(), display, Path("."), {"options": options()}, validate.load_manifest(), {})
+        start = dict(sample(), page="preferences", focus="nav.general")
+        driver.read = Mock(side_effect=[start, start, dict(start, focus="nav.network", seq=2)])
+        with patch("time.sleep"), patch("time.monotonic", side_effect=[1.0, 1.95]):
+            self.assertEqual(driver.tab_to("nav.network"), ["nav.network"])
+        display.key.assert_called_once_with("Tab")
+        display.key.reset_mock()
+        driver.read = Mock(return_value=start)
+        with patch("time.sleep"), patch("time.monotonic", side_effect=[1.0, 7.1]), self.assertRaises(RuntimeError):
+            driver.tab_to("nav.network")
+        display.key.assert_called_once_with("Tab")
+
+    def test_container_can_have_multiple_internal_tab_stops(self):
+        display = Mock()
+        driver = Driver(Mock(), display, Path("."), {"options": options()}, validate.load_manifest(), {})
+        start = dict(sample(), focus="sidebar")
+        driver.read = Mock(side_effect=[start, start, start, dict(sample(), seq=2)])
+        with patch("time.sleep"), patch("time.monotonic", side_effect=[1.0, 1.95, 2.0]):
+            self.assertEqual(driver.tab_to("search"), ["sidebar", "search"])
+        self.assertEqual(display.key.call_count, 2)
+
     def test_missing_image_and_wrong_build(self):
         with TemporaryDirectory() as folder:
             output = Path(folder)
@@ -237,8 +420,15 @@ def observe(expected):
     raise TimeoutError(expected)
 try:
     root=observe('ready')
+    screen.x.XMoveWindow(screen.display,root['xid'],1-root['width'],0)
+    screen.x.XSync(screen.display,False)
+    assert screen.sync(root)
+    assert screen.origin==[1-root['width'],0]
     state=dict(window=root,objects={'button':{'rect':[0,0,root['width'],root['height']]}})
     screen.pointer(dict(action='click',target='button'),state)
+    assert screen.moves[-1]['reason']=='target-offscreen'
+    assert screen.moves[-1]['fromPx']==[1-root['width'],0]
+    assert screen.moves[-1]['toPx']==[0,0]
     dialog=observe('open')
     assert root['xid']!=dialog['xid']
     screen.key('h')
