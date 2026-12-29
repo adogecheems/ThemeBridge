@@ -18,7 +18,7 @@ import wave
 from themebridge import core, qt_login
 from themebridge.engines import GTK3_MODULE, REGISTRY
 from .applications import GENERATOR, HOME
-from .app_checks import transfer_category, transfer_tabs
+from .app_checks import settings_selection, transfer_category, transfer_tabs
 from .cases import Case
 from .check import deployment, settings, FONT
 from .files import key, sample_folder, take
@@ -203,9 +203,9 @@ def qbittorrent(conn, dest, scale):
         key(win, "Alt_L", "o")
         win.show(890, 685, dialog=True)
         key(win, "Down")
-        win.shot("download")
+        win.shot("download", ready=lambda at: settings_selection(at) == (False, True))
         key(win, "Up")
-        win.shot("keyboard")
+        win.shot("keyboard", ready=lambda at: settings_selection(at) == (True, False))
         win.click(52, 134)
         win.click(52, 50)
         win.shot("pointer")
@@ -245,6 +245,10 @@ def xournal(conn, dest, scale):
         key(win, "Escape")
         win.xid = parent
         key(win, "Control_L", "q")
+        # 正常退出时再发 SIGTERM 会触发紧急保存，甚至让两个退出流程相互等待。
+        code = win.process.wait(timeout=10)
+        if code:
+            raise RuntimeError(f"Xournal++ 正常退出失败，退出码 {code}")
 
 
 def loupe(conn, dest, scale):
