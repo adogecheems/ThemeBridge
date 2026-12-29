@@ -15,7 +15,7 @@ ScrollView {
     readonly property string dialog: colorPicker.visible ? "colorDialog" : fontPicker.visible ? "fontDialog" : ""
     readonly property var values: ({activations: count, loading: loading.running, error: failed ? "failed" : "",
                                     date: date.toLocaleDateString(Qt.locale("C"), "yyyy-MM-dd"),
-                                    color: swatch.toString(), family: family})
+                                    color: swatch.toString(), family: family, readonlyText: readonlyField.text})
     contentWidth: availableWidth
     Timer { id: notice; interval: 2500 }
     Timer { id: loading; interval: 1250; onTriggered: root.failed = true }
@@ -41,6 +41,7 @@ ScrollView {
             }
             Button { objectName: "tb:disabled"; enabled: false; text: "不可用" }
             TextField {
+                id: readonlyField
                 objectName: "tb:readonly"
                 text: workspaceData.controls.readonly
                 readOnly: true
@@ -73,8 +74,14 @@ ScrollView {
                     id: actions
                     popupType: Popup.Item
                     y: menuButton.height
-                    onAboutToShow: contentItem.objectName = "tb:menuPopup"
-                    onClosed: menuButton.forceActiveFocus()
+                    onAboutToShow: {
+                        contentItem.objectName = "tb:menuPopup"
+                        itemAt(0).objectName = "tb:submenuTrigger"
+                    }
+                    onClosed: {
+                        if (!popover.visible)
+                            menuButton.forceActiveFocus()
+                    }
                     Menu {
                         title: "发送到"
                         popupType: Popup.Item
@@ -88,7 +95,11 @@ ScrollView {
                             }
                         }
                     }
-                    MenuItem { text: "查看信息"; onTriggered: popover.open() }
+                    MenuItem {
+                        objectName: "tb:infoTrigger"
+                        text: "查看信息"
+                        onTriggered: Qt.callLater(function() { popover.open() })
+                    }
                 }
                 Popup {
                     id: popover

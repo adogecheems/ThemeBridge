@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+if [[ "${1:-}" == --workspace ]]; then
+    shift
+    exec python3 -m tools.visual.workspace "$@"
+fi
 module=tools.visual.check
 if [[ "${1:-}" == --apps ]]; then
     module=tools.visual.applications

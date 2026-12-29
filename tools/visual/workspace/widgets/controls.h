@@ -134,6 +134,12 @@ void Workspace::setupControls()
     column->addStretch();
     record.observe([=](Frame &frame) {
         if (record.page != "controls") return;
+        frame.add("submenuTrigger", popup, popup->actionGeometry(sub->menuAction()));
+        frame.add("infoTrigger", popup, popup->actionGeometry(help));
+        // 日历由子视图填满，父控件的 visibleRegion 可能为空。命中区来自实际日期网格。
+        if (auto table = calendar->findChild<QTableView *>())
+            frame.add("calendar", table->viewport());
+        frame.values["readonlyText"] = readonly->text();
         frame.values["activations"] = action->property("count").toInt();
         frame.values["loading"] = !load->isEnabled();
         frame.values["error"] = failure->isVisible() ? "failed" : "";

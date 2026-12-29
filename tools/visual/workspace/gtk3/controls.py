@@ -24,7 +24,7 @@ class Controls(Page):
         self.submenu = self.add("submenu", Gtk.Menu())
         trigger = self.add("menuButton", Gtk.MenuButton(popup=self.menu, label="操作"))
         self.menu.connect("deactivate", lambda *_: trigger.grab_focus())
-        more = Gtk.MenuItem(label="更多")
+        more = self.add("submenuTrigger", Gtk.MenuItem(label="更多"))
         more.set_submenu(self.submenu)
         run = Gtk.MenuItem(label="执行")
         run.connect("activate", lambda *_: self.activate())
@@ -34,7 +34,7 @@ class Controls(Page):
         self.popup.add(column(Gtk.Label(label=data["tooltip"]), button("关闭", self.popup.popdown)))
         self.popup.get_child().show_all()
         self.popup.connect("closed", lambda *_: trigger.grab_focus())
-        info = Gtk.MenuItem(label="查看信息")
+        info = self.add("infoTrigger", Gtk.MenuItem(label="查看信息"))
         info.connect("activate", lambda *_: self.popup.popup())
         self.menu.append(info)
         self.menu.show_all()
@@ -122,7 +122,8 @@ class Controls(Page):
 
     def values(self):
         year, month, day = self.calendar.get_date()
-        return dict(activations=self.activations, loading=self.spinner.props.active,
+        return dict(activations=self.activations, readonlyText=self.widgets["readonly"].get_text(),
+                    loading=self.spinner.props.active,
                     error="failed" if self.failure.get_visible() else "",
                     date=f"{year:04d}-{month+1:02d}-{day:02d}", color=self.color.to_string(), font=self.font,
                     alignment="left" if self.left.get_active() else "right")
