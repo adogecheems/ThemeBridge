@@ -6,9 +6,10 @@ import ThemeBridgeQt.Theme
 Basic.Button {
     id: root
     padding: 5
-    horizontalPadding: text && display !== Basic.AbstractButton.IconOnly ? 17 : padding
-    icon.width: 16
-    icon.height: 16
+    horizontalPadding: text && display !== Basic.AbstractButton.IconOnly ? ThemeBridge.buttonPadding + 1 : padding
+    spacing: ThemeBridge.buttonSpacing
+    icon.width: ThemeBridge.iconSize
+    icon.height: ThemeBridge.iconSize
     font.weight: Font.DemiBold
     palette.buttonText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     palette.windowText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled

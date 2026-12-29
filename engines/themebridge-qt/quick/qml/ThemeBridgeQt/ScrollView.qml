@@ -6,9 +6,11 @@ import QtQuick.Templates as T
 
 Basic.ScrollView {
     id: root
+    readonly property Layers _themeBridgeLayers: Layers {}
     // 列表与表格填满整个视口，编辑器和自绘画布保留自己的背景。
     background: Rectangle {
         color: ThemeBridge.layered && root.palette.window === ThemeBridge.window
+               && !root._themeBridgeLayers.sidebarBackground(root)
                && (root.contentItem instanceof ListView || root.contentItem instanceof GridView
                    || root.contentItem instanceof TableView) ? ThemeBridge.browse : "transparent"
     }
