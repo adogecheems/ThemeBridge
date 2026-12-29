@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Qt 插件、登录环境、独立预览和加载检查。桌面文件由部署事务统一写入。"""
+from dataclasses import dataclass
 import json
+from pathlib import Path
+import shlex
 import shutil
+import subprocess
+import tempfile
 
+from . import qt_login
 from .engines import KIRIGAMI_PLUGIN, QT_QML, QT_STYLE, REGISTRY, SAMPLES, ThemeCheck, plan, present
 from .qt_login import _widgets_path, application_environment, login_environment
 from .rules import field_path, valid_id
@@ -125,3 +131,117 @@ def _result(output, name, style, fallback=None):
             return ThemeCheck("引擎未返回有效的绘制风格信息")
         return ThemeCheck(f"已加载“{style(key)}”，未知绘制风格 {requested}，模板回退到 {actual}")
     return ThemeCheck(f"已加载“{style(key)}”")
+
+
+_GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
+
+
+@dataclass(frozen=True)
+class LoginIssue:
+    framework: str
+    source: str
+    keys: tuple[str, ...]
+    action: str
+
+
+@dataclass(frozen=True)
+class QtLoginPlan:
+    path: Path
+    text: str
+    issues: tuple[LoginIssue, ...]
+    changes: tuple[tuple[Path, str | None, str | None], ...]
+
+    @property
+    def needs_confirmation(self):
+        return any(issue.action == "confirm" or (issue.action == "late" and _selects_style(issue.keys))
+                   for issue in self.issues)
+
+
+def _generated(folder):
+    # 只运行系统自带的环境生成器。输入是隔离副本，输出按数据解析，不作为脚本执行。
+    try:
+        output = subprocess.run(
+            [_GENERATOR], env={"HOME": str(folder.parent), "XDG_CONFIG_HOME": str(folder.parent)},
+            capture_output=True, check=True, timeout=5, text=True,
+        ).stdout
+        return dict(line.split("=", 1) for line in shlex.split(output)
+                    if line.startswith(("QT_", "QML_", "QML2_")) and "=" in line)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise RuntimeError("无法核对 Qt 登录环境，已保留原配置") from None
+
+
+def _selects_style(keys):
+    return any(key in ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE") for key in keys)
+
+
+def _issues(bundle, frameworks, source, env):
+    for framework in frameworks:
+        keys = tuple(key for key in qt_login.entry_mismatch(bundle, framework, env) if env.get(key))
+        if keys:
+            yield LoginIssue(framework, source, keys, "confirm" if _selects_style(keys) else "prepend")
+
+
+def preflight(bundle, config, env, *, previous=None):
+    """在部署锁内检查原文件和候选登录顺序。只生成变更，交给共享事务写入和回滚。"""
+    from .integration import read
+
+    issues, frameworks = [], []
+    for item in targets("deploy"):
+        if item.uninstalled(bundle):
+            issues.append(LoginIssue(item.key, "component", (), "absent"))
+        elif not all(present(path) for path in item.paths(bundle, "")):
+            raise RuntimeError(f"{item.name} 的主题文件不完整，请先修复安装。")
+        else:
+            frameworks.append(item.key)
+
+    directory = config / "environment.d"
+    if directory.is_symlink():
+        raise RuntimeError("登录配置目录是符号链接，已保留原配置")
+    old_path = old_text = None
+    if previous is not None:
+        if previous.get("config") != str(config):
+            raise RuntimeError("原登录配置目录不匹配，已保留原配置")
+        old_path, old_text = qt_login.managed_login(config, previous)
+        if read(old_path) != old_text:
+            raise RuntimeError("原 Qt 登录文件已改动，已保留原配置")
+
+    candidates = (qt_login.LOGIN_FILE, qt_login.LATE_LOGIN_FILE)
+    if old_path and old_path.name == qt_login.LATE_LOGIN_FILE:
+        candidates = candidates[1:]
+    issues.extend(_issues(bundle, frameworks, "session", env))
+    with tempfile.TemporaryDirectory(prefix="themebridge-qt-") as tmp:
+        folder = Path(tmp) / "environment.d"
+        folder.mkdir()
+        for path in directory.iterdir() if directory.exists() else ():
+            if not path.name.endswith(".conf") or path == old_path:
+                continue
+            if path.is_symlink() and path.readlink() == Path("/dev/null"):
+                (folder / path.name).symlink_to("/dev/null")
+                continue
+            content = read(path)
+            if content is None:
+                raise RuntimeError("检查期间登录配置已改变，请重试")
+            (folder / path.name).write_text(content)
+
+        if previous is None:
+            issues.extend(_issues(bundle, frameworks, "existing", _generated(folder)))
+        for name in candidates:
+            path, text = qt_login.managed_login(config, {
+                "bundle": str(bundle), "qt_hidpi": True, "qt_login": name,
+            })
+            if path != old_path and read(path) is not None:
+                raise RuntimeError(f"Qt 登录文件 {name} 已被占用，已保留原配置")
+            candidate = folder / name
+            candidate.write_text(text)
+            generated = _generated(folder)
+            candidate.unlink()
+            conflicts = [LoginIssue(key, "login", keys, "late")
+                         for key in frameworks if (keys := qt_login.entry_mismatch(bundle, key, generated))]
+            if not conflicts:
+                changes = [(path, old_text if path == old_path else None, text)]
+                if old_path and old_path != path:
+                    changes.append((old_path, old_text, None))
+                return QtLoginPlan(path, text, tuple(issues), tuple(changes))
+            issues.extend(conflicts)
+    keys = "、".join(dict.fromkeys(key for issue in conflicts for key in issue.keys))
+    raise RuntimeError(f"Qt 登录设置仍被其他配置覆盖（{keys}），已保留原配置")
