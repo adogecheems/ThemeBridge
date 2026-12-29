@@ -241,3 +241,23 @@ class Dynamic(unittest.TestCase):
         state["objects"]["row.t48"] = state["objects"].pop("row.t01")
         self.assertFalse(evidence.visible(runner.reveal("row.t01"), "row.t01"))
         self.assertLess(runner.act.call_args.kwargs["ticks"], 0)
+
+    def test_stopping_on_tab_cycle_keeps_final_focus(self):
+        from unittest.mock import Mock
+        from tools.visual.workspace.exercise.capture import Recorder
+
+        runner = Recorder.__new__(Recorder)
+        runner.manifest = plan.load_manifest()
+        initial = dict(layout="modern", page="controls", active=True, window=dict(xid=8), focus=None, seq=1)
+        runner.frames = [dict(state=initial)]
+        runner.current = Mock(return_value=initial)
+        runner.display = Mock()
+        visits = ["linkedLeft", "action"] * 3
+        runner.wait = Mock(side_effect=[dict(initial, focus=k, seq=i) for i, k in enumerate(visits, 2)])
+        runner.capture = Mock()
+        runner.keyboard({"readonly": {"focused"}})
+        event, state = runner.capture.call_args.args
+        self.assertEqual(event["tabs"], visits)
+        self.assertEqual(event["target"], state["focus"])
+        self.assertEqual(state["focus"], visits[-1])
+        self.assertEqual(state["seq"], 7)

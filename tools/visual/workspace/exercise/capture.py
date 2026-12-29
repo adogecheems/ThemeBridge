@@ -221,13 +221,14 @@ class Recorder(Driver):
                     todo.remove(target)
                     if "pointer" in names[target] and visible(after, target):
                         self.act("hover", target, predicate=lambda s: "hover" in flags(s, target))
+            # 即使循环在本次按键后终止，末帧也必须对应最后一次实际到达的焦点。
+            state = after
             if not groups or groups[-1] != target:
                 groups.append(target)
             if (target == focus and not grouped or len(paths) >= 4 and len(set(paths[-4:])) == 1
                     or any(groups[-n:] == groups[-2*n:-n] == groups[-3*n:-2*n]
                            for n in range(2, len(groups)//3+1))):
                 break
-            state = after
         if paths:
             self.capture(dict(action="tab", target=state["focus"], tabs=paths, timestamp=instant, startedNs=start,
                               beforeSeq=self.frames[-1]["state"]["seq"], completedNs=time.monotonic_ns(),
