@@ -46,6 +46,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="workspace-files-") as tmp:
         app = Workspace(options, data, Path(tmp))
         app.start()
+        if "THEMEBRIDGE_WORKSPACE_FRAME_FD" in os.environ:
+            from tools.visual.workspace.benchmark.paint import record_gtk
+            record_gtk(app)
         if not failed:
             app.loop.run()
     return int(failed)

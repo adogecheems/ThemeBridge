@@ -15,6 +15,7 @@
 #include <QStandardItemModel>
 #include <QTemporaryDir>
 #include <QTimer>
+#include "paint.h"
 
 // 高负载时不能只靠下一次轮询观察短暂的按住状态。事件由 Qt 正常分发后立即读取。
 class Application : public QGuiApplication
@@ -258,6 +259,8 @@ int main(int argc, char **argv)
     auto main = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto workspace = main ? main->findChild<QQuickItem *>("workspace") : nullptr;
     if (!workspace) return error("找不到工作区");
+    const int fd = qEnvironmentVariableIntValue("THEMEBRIDGE_WORKSPACE_FRAME_FD");
+    if (fd >= 3) recordRendering(main, fd);
     QTimer timer;
     QJsonObject previous;
     auto sample = [&] {

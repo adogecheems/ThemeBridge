@@ -4,6 +4,7 @@ from math import ceil
 from statistics import median
 
 from ..measure.performance import summarize_batch
+from .paint import metrics as paint_metrics
 
 ACTIONS = ("selection", "resize", "scroll")
 
@@ -49,6 +50,8 @@ def derive(raw):
     values["completeMs"] = (target[-1]["lastNs"] - start) / 1e6 if target and switch["settled"] else None
     for name in ACTIONS:
         values[name] = phase_metrics(phases[name])
+        if "paint" in raw:
+            values[name].update(paint_metrics(raw["paint"], phases[name]))
     return values
 
 

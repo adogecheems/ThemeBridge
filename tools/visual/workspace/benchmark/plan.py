@@ -10,6 +10,7 @@ import time
 from ..matrix import build_samples
 from ..replay.session import ROOT, FRONTENDS, WORKSPACE, fingerprint
 from ..spec.validate import LAYOUTS, read_json
+from .paint import METHOD
 
 
 def digest(obj):
@@ -27,6 +28,8 @@ def machine():
 
 
 def check(config):
+    if type(config.get("paint", False)) is not bool:
+        raise ValueError("应用绘制采集开关无效")
     if not config["frameworks"] or not set(config["frameworks"]) <= FRONTENDS.keys():
         raise ValueError("框架无效")
     if not config["layouts"] or not set(config["layouts"]) <= LAYOUTS:
@@ -95,6 +98,9 @@ def request(plan, slot, identifier):
     options = dict(framework=key, layout=layout, style=config["style"], scale=config["scale"],
                    accent="blue", scheme="default", rtl=False, animations=False, large_text=False,
                    high_contrast=False, native=False)
-    return dict(id=identifier, build=selected, version=digest(selected), options=options,
-                batch=batch, index=index, count=config["count"], machine=digest(plan["machine"]),
-                plan=digest(plan))
+    result = dict(id=identifier, build=selected, version=digest(selected), options=options,
+                  batch=batch, index=index, count=config["count"], machine=digest(plan["machine"]),
+                  plan=digest(plan))
+    if config.get("paint"):
+        result["paint"] = METHOD[key]
+    return result
