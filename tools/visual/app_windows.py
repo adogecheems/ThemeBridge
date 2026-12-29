@@ -94,6 +94,19 @@ class Application(Window):
         self.move(2, 2)
         time.sleep(.25)
 
+    def return_from_dialog(self, parent):
+        # Xvfb 没有窗口管理器，销毁对话框后焦点可能停在根窗口。
+        # 先确认原进程确实只剩主窗，再由测试端执行通常的回焦。
+        def dialog_closed():
+            return parent if list(self.windows()) == [parent] else None
+
+        self.xid = self.wait(dialog_closed)
+        self.x.XSetInputFocus(self.display, self.xid, 1, 0)
+        current, revert = c.c_ulong(), c.c_int()
+        self.x.XGetInputFocus(self.display, c.byref(current), c.byref(revert))
+        if current.value != parent:
+            raise RuntimeError("关闭文件选择器后主窗没有取得退出按键的焦点")
+
     def shot(self, name, *, ready=None):
         # 加载文件列表或恢复窗口状态后，应用可能延迟回写初始尺寸。
         for _ in range(3):
@@ -243,7 +256,7 @@ def xournal(conn, dest, scale):
         win.show(1240, 840)
         choose_file(win)
         key(win, "Escape")
-        win.xid = parent
+        win.return_from_dialog(parent)
         key(win, "Control_L", "q")
         # 正常退出时再发 SIGTERM 会触发紧急保存，甚至让两个退出流程相互等待。
         code = win.process.wait(timeout=10)
