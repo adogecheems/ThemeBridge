@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+cd "$(dirname "$0")"
+out=../../../../build/workspace/quick
+mkdir -p "$out"
+tmp=$(mktemp "$out/.host-XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+"${CXX:-c++}" -std=c++17 -fPIC -Wall -Wextra host.cpp \
+    $(pkg-config --cflags --libs Qt6Quick Qt6QuickControls2) -o "$tmp"
+chmod 755 "$tmp"
+mv -- "$tmp" "$out/host"
