@@ -11,7 +11,7 @@ class Preferences(Page):
         self.selecting = False
         self.nav = {}
         horizontal = column(style="sidebar")
-        vertical = box(style="linked")
+        vertical = box(style="linked", halign=Gtk.Align.START)
         for prefix, group in (("nav", horizontal), ("stacked", vertical)):
             for entry in self.data["navigation"]:
                 key = entry["id"]
@@ -19,7 +19,7 @@ class Preferences(Page):
                                    icon=entry["icon"], toggle=True, vertical=prefix == "stacked")
                 group.add(control)
                 self.nav[prefix, key] = control
-        self.notify = self.add("notify", Gtk.CheckButton(label="完成时通知"))
+        self.notify = self.add("notify", Gtk.CheckButton(label="传输完成后通知"))
         self.auto = self.add("auto", Gtk.RadioButton.new_with_label_from_widget(None, "自动"))
         self.manual = self.add("manual", Gtk.RadioButton.new_with_label_from_widget(self.auto, "手动"))
         self.protocol = self.add("protocol", Gtk.ComboBoxText())
@@ -28,7 +28,10 @@ class Preferences(Page):
         self.connections = self.add("connections", Gtk.SpinButton.new_with_range(1, 64, 1))
         self.volume = self.add("volume", Gtk.Scale.new_with_range(H, 0, 100, 1))
         self.volume.set_hexpand(True)
-        self.volume.set_draw_value(True)
+        self.volume.set_draw_value(False)
+        percent = Gtk.Label()
+        self.volume.connect("value-changed", lambda scale: percent.set_label(f"{scale.get_value():.0f}%"))
+        percent.set_label(f"{self.volume.get_value():.0f}%")
         self.path = self.add("path", Gtk.Entry(hexpand=True))
         self.browse = self.btn("browse", "浏览", lambda: app.choose(self, "pathDialog", self.browse))
         self.invalid = self.add("invalid", Gtk.Label(label=self.data["errors"]["invalid"], no_show_all=True))
@@ -37,10 +40,13 @@ class Preferences(Page):
         self.group = self.add("group", Gtk.Frame())
         self.heading = label()
         self.group.set_label_widget(self.heading)
-        form = column(self.notify, box(self.auto, self.manual))
-        for title, child in (("传输协议", self.protocol), ("并行连接", self.connections),
-                             ("通知音量", self.volume), ("保存路径", box(self.path, self.browse))):
-            form.add(box(label(title, hexpand=True), child))
+        form = column(self.notify)
+        for title, child, stretch in (("传输模式", box(self.auto, self.manual), False),
+                                      ("传输协议", self.protocol, False), ("并发连接", self.connections, False),
+                                      ("通知音量", box(self.volume, percent), True),
+                                      ("保存路径", box(self.path, self.browse), True)):
+            child.set_hexpand(stretch)
+            form.add(box(Gtk.Label(label=title, xalign=0, hexpand=not stretch), child))
         self.group.add(form)
         self.cancel = self.btn("cancel", "取消", self.dismiss)
         self.apply = self.btn("apply", "应用", self.commit)
@@ -58,10 +64,25 @@ class Preferences(Page):
             return True
         if key == Gdk.KEY_Tab and not state & Gdk.ModifierType.SHIFT_MASK:
             if self.apply.has_focus():
-                self.nav["nav", "general"].grab_focus()
+                self.nav["nav", self.section].grab_focus()
                 return True
-            if self.nav["nav", "network"].has_focus() and self.section == "network":
+            if self.nav["nav", self.section].has_focus():
+                target = self.notify if self.section == "network" else self.nav["stacked", self.section]
+                target.grab_focus()
+                return True
+            if self.nav["stacked", self.section].has_focus():
                 self.notify.grab_focus()
+                return True
+        # 和列表的方向键操作一致。上下切换左列，左右切换上方图标。
+        rtl = self.root.get_direction() == Gtk.TextDirection.RTL
+        for prefix, previous, following in (
+                ("nav", Gdk.KEY_Up, Gdk.KEY_Down),
+                ("stacked", Gdk.KEY_Right if rtl else Gdk.KEY_Left, Gdk.KEY_Left if rtl else Gdk.KEY_Right)):
+            if key in (previous, following) and any(
+                    control.has_focus() for (kind, _), control in self.nav.items() if kind == prefix):
+                name = "general" if key == previous else "network"
+                self.select(name)
+                self.nav[prefix, name].grab_focus()
                 return True
         return False
 
@@ -83,7 +104,8 @@ class Preferences(Page):
         for (_, key), widget in self.nav.items():
             widget.set_active(key == name)
         self.selecting = False
-        self.heading.set_label("常规设置" if name == "general" else "网络设置")
+        title = next(entry["name"] for entry in self.data["navigation"] if entry["id"] == name)
+        self.heading.set_label(title + "设置")
 
     def commit(self):
         path = self.path.get_text().strip()
