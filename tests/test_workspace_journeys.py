@@ -65,6 +65,9 @@ class JourneyTests(TestCase):
                      originPx=[7, 19], pathPx=[[686-13*i, 49] for i in range(9)])
         item = dict(input=event, state=dict(seq=12))
         verify_input(step, item, before, True)
+        for bad in (None, [], [-52], [False, 0]):
+            with self.subTest(vector=bad), self.assertRaisesRegex(ValueError, "二维位移"):
+                verify_input(dict(step, vector=bad), item, before, True)
         event["pathPx"][4][0] += 1
         with self.assertRaises(ValueError):
             verify_input(step, item, before, True)
