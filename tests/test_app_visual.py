@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """用独立失效样例核对真实应用验收的判据。"""
 import json
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
+from tools.visual import app_windows
 from tools.visual.app_checks import check, focus_errors, transfer_actions, verify_plugins
 from tools.visual.applications import measurements
 from tools.visual.app_windows import chooser_loaded, chooser_sidebar
@@ -12,6 +15,33 @@ from themebridge.engines import KIRIGAMI_PLUGIN
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_quit_finishes_before_forced_cleanup(self):
+        for code in (0, 1):
+            win = Mock()
+            events = []
+
+            @contextmanager
+            def launch(*_args):
+                try:
+                    yield win
+                finally:
+                    events.append("cleanup")
+
+            def wait(*, timeout):
+                events.append("exit")
+                return code
+
+            win.process.wait.side_effect = wait
+            with (patch.object(app_windows, "launch", launch),
+                  patch.object(app_windows, "choose_file"),
+                  patch.object(app_windows, "key", lambda _, *keys: events.append(keys))):
+                if code:
+                    with self.assertRaisesRegex(RuntimeError, "退出失败"):
+                        app_windows.xournal(None, None, 1)
+                else:
+                    app_windows.xournal(None, None, 1)
+            self.assertEqual(events, [("Escape",), ("Control_L", "q"), "exit", "cleanup"])
+
     def test_wait_for_sidebar_icon_and_label(self):
         self.assertFalse(chooser_sidebar(lambda x, y: y))
         self.assertFalse(chooser_sidebar(lambda x, y: x < 32))
