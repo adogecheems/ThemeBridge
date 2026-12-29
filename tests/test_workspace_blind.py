@@ -2,6 +2,7 @@
 """程序生成的单元测试夹具没有人工验收效力。"""
 from copy import deepcopy
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,7 +10,8 @@ from unittest.mock import patch
 
 import cairo
 
-from tools.visual.workspace.blind import judge, samples
+from tools.visual.workspace import matrix
+from tools.visual.workspace.blind import judge, redact, samples
 from tools.visual.workspace.spec.validate import load_manifest, read_json
 
 
@@ -17,7 +19,7 @@ def fixture(round_no=1):
     data = read_json(samples.WORKSPACE / "spec/data.json")
     if round_no == 2:
         data["navigation"][0]["name"] = "通用"
-    rows = []
+    rows, builds, selected = [], {}, {}
     for layout in samples.LAYOUTS:
         keys = list(samples.FRONTENDS)
         if round_no == 2:
@@ -26,14 +28,23 @@ def fixture(round_no=1):
             options = dict(framework=name, layout=layout, scale=1, rtl=False, scenario="handoff")
             whole, local, _, sequence = samples.plan("handoff", layout)
             run = f"demo-{round_no}-{layout}-{name}"
-            frames = [dict(step=step, elapsedMs=i+1, captureMs=1, responseMs=1, sizePx=[1120, 760],
+            frames = [dict(step=step, elapsedMs=i+1, captureMs=1, responseMs=1, sizePx=[320, 220],
                            screenshot="original.png", sha256=f"demo-{round_no}", page="preferences",
                            target="nav.general", action="tab-to") for i, step in enumerate((whole, local, *sequence))]
             frames[1]["crop"] = [0, 0, 320, 220]
-            rows.append(dict(id=run, run=run, frames=frames, options=options, source=".",
-                             build=dict(bundle="demo", spec=str(round_no), frontend="demo"),
+            key = f"{name}/{layout}/handoff/{samples.DEFAULT}"
+            selected[key] = key + "/run-1"
+            folder = samples.FRONTENDS[name]
+            build = dict(bundle="a"*64, spec=str(round_no)*64, frontend=sha256(folder.encode()).hexdigest())
+            if folder in ("quick", "widgets"):
+                binary = "host" if folder == "quick" else name
+                build["executable"] = sha256(binary.encode()).hexdigest()
+            builds[name] = build.copy()
+            rows.append(dict(id=run, run=run, frames=frames, options=options, source=selected[key], build=build,
                              environment=dict(font="测试字体", theme="测试主题", renderer="demo")))
-    return dict(version=1, pack=f"pack-{round_no}", previous=None if round_no == 1 else "pack-1",
+    stamp = dict(builds=builds, commit="e"*40, workspace="f"*64, core="c"*64)
+    return dict(version=2, pack=f"pack-{round_no}", previous=None if round_no == 1 else "pack-1",
+                matrix=dict(stamp=stamp, selected=selected, plan="b"*64, build="d"*64),
                 data=data, samples=rows, findings=dict(sizeDifferences={}), scenario="handoff",
                 condition=samples.DEFAULT, protocol="demo", runNumber=1)
 
@@ -86,6 +97,117 @@ class Samples(unittest.TestCase):
                     batch["samples"].pop()
                 samples.inspect(batch)
 
+    def test_shared_sources_and_executables(self):
+        batch = fixture()
+        builds = batch["matrix"]["stamp"]["builds"]
+        self.assertNotEqual(builds["qt5"]["executable"], builds["qt6"]["executable"])
+        samples.inspect(batch)
+        for name, field in (("qt5", "frontend"), ("kirigami", "executable"),
+                            ("quick", "frontend"), ("libadwaita", "frontend")):
+            with self.subTest(name=name, field=field), self.assertRaisesRegex(ValueError, "共享宿主"):
+                wrong = deepcopy(batch)
+                wrong["matrix"]["stamp"]["builds"][name][field] = "b"*64
+                for sample in wrong["samples"]:
+                    if sample["options"]["framework"] == name:
+                        sample["build"][field] = "b"*64
+                samples.inspect(wrong)
+        builds["qt5"]["executable"] = "b"*64
+        with self.assertRaisesRegex(ValueError, "矩阵"):
+            samples.inspect(batch)
+
+    def test_latest_is_numeric_per_case_and_never_reuses_old_success(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cases = root/"cases"
+            plan = matrix.get_plan({"sizes": True})
+            stamp = fixture()["matrix"]["stamp"]
+            matrix.write(root/"plan.json", plan)
+            matrix.write(root/"build.json", stamp)
+            for key in plan["cases"]:
+                (cases/key/"run-1").mkdir(parents=True)
+            key = next(iter(plan["cases"]))
+            folder = cases/key
+            for n in (10, 2):
+                (folder/f"run-{n}").mkdir()
+            (folder/"run-2-error.json").touch()
+            info, _ = samples.matrix_sources(cases, "handoff", samples.DEFAULT, samples.LATEST)
+            self.assertEqual(info["selected"][key], key+"/run-10")
+            self.assertEqual(sum(p.endswith("/run-1") for p in info["selected"].values()), 13)
+            # 最后一次未结束时，真实审计必须在该次失败。
+            matrix.write(folder/"run-10/result.json", {"complete": False})
+            with self.assertRaisesRegex(ValueError, "完整结束"):
+                samples.collect(cases, "handoff", samples.DEFAULT, samples.LATEST)
+            for n in (10, 11):
+                marker = folder/f"run-{n}-error.json"
+                marker.touch()
+                with self.assertRaisesRegex(ValueError, "失败标记"):
+                    samples.select_run(root, key, samples.LATEST)
+                self.assertEqual(samples.select_run(root, key, 1), folder/"run-1")
+                marker.unlink()
+            del stamp["builds"]["kirigami"]
+            matrix.write(root/"build.json", stamp)
+            with self.assertRaisesRegex(ValueError, "构建"):
+                samples.matrix_sources(cases, "handoff", samples.DEFAULT, samples.LATEST)
+            del plan["cases"][key]
+            matrix.write(root/"plan.json", plan)
+            with self.assertRaisesRegex(ValueError, "计划"):
+                samples.matrix_sources(cases, "handoff", samples.DEFAULT, samples.LATEST)
+
+    def test_identity_mask_direction_scale_and_pixels(self):
+        size = [800, 440]
+        raw = BytesIO()
+        cairo.ImageSurface(cairo.FORMAT_RGB24, *size).write_to_png(raw)
+        for rtl in (False, True):
+            for scale in (1, 2):
+                options = dict(layout="modern", rtl=rtl, scale=scale)
+                data = redact.publish(raw.getvalue(), options, size)
+                redact.compare_pixels(raw.getvalue(), data, options, size)
+                with self.assertRaisesRegex(ValueError, "遮罩未固化"):
+                    redact.compare_pixels(raw.getvalue(), raw.getvalue(), options, size)
+                surface = cairo.ImageSurface.create_from_png(BytesIO(data))
+                pixels = surface.get_data().cast("I")
+                for x, y, expected in ((0, 0, True), (179*scale, 45*scale, True),
+                                       (180*scale, 45*scale, False), (0, 46*scale, False)):
+                    index = y * size[0] + (size[0]-1-x if rtl else x)
+                    self.assertEqual(pixels[index] & 0xffffff, 0x82919c if expected else 0)
+                context = cairo.Context(surface)
+                context.set_source_rgb(1, 0, 0)
+                context.rectangle(size[0]-1, size[1]-1, 1, 1)
+                context.fill()
+                changed = BytesIO()
+                surface.write_to_png(changed)
+                with self.assertRaisesRegex(ValueError, "遮罩外"):
+                    redact.compare_pixels(raw.getvalue(), changed.getvalue(), options, size)
+
+    def test_reject_sensitive_content_or_overlapping_targets(self):
+        batch = fixture()
+        batch["samples"][0]["options"]["large_text"] = True
+        with self.assertRaisesRegex(ValueError, "大字号"):
+            samples.inspect(batch)
+        data = batch["data"]
+        with self.assertRaisesRegex(ValueError, "选择器"):
+            redact.check_content("file-chooser", data)
+        for text in ("/tmp/demo", "Qt 6", "ＧＴＫ", "Kirigami", data["title"]):
+            data["preferences"]["path"] = text
+            with self.assertRaisesRegex(ValueError, "身份"):
+                redact.check_content("settings", data)
+        step = dict(step="keyboard", sizePx=[1600, 960], state=dict(objects=dict(nav=dict(rect=[620, 45, 50, 32]))))
+        options = dict(layout="modern", rtl=True, scale=2)
+        with self.assertRaisesRegex(ValueError, "相交"):
+            redact.check_targets(options, step, {"nav"})
+        step["state"]["objects"]["nav"]["rect"][1] = 46
+        redact.check_targets(options, step, {"nav"})
+
+    def test_legacy_unmasked_deck_fails_before_images_are_opened(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            private = root/"private"
+            private.mkdir()
+            samples.write(private/"answers.json", dict(version=1, pack="f"*24))
+            (private/"answers.sha256").write_text(samples.digest(private/"answers.json"))
+            with self.assertRaisesRegex(ValueError, "重建"):
+                samples.verify(root)
+
     def test_viewport(self):
         step = dict(sizePx=[960, 800], state=dict(objects=dict(nav=dict(rect=[360, 340, 100, 20]))))
         self.assertEqual(samples.viewport(step, "nav", 2), [320, 360, 640, 440])
@@ -97,17 +219,20 @@ class Samples(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             png = root / "original.png"
-            cairo.ImageSurface(cairo.FORMAT_RGB24, 2, 2).write_to_png(str(png))
+            cairo.ImageSurface(cairo.FORMAT_RGB24, 320, 220).write_to_png(str(png))
             with self.assertRaises(ValueError):
-                samples.check_png(png.read_bytes()+b"extra")
+                redact.check_png(png.read_bytes()+b"extra")
             with self.assertRaises(ValueError):
-                samples.check_png(png.read_bytes().replace(b"IDAT", b"tEXt"))
+                redact.check_png(png.read_bytes().replace(b"IDAT", b"tEXt"))
             batch = fixture()
             for sample in batch["samples"]:
+                folder = root/sample["source"]
+                folder.mkdir(parents=True)
+                (folder/png.name).write_bytes(png.read_bytes())
                 for frame in sample["frames"]:
                     frame["sha256"] = sha256(png.read_bytes()).hexdigest()
             output = root/"pack"
-            with patch.object(samples, "collect", return_value=batch):
+            with patch.object(samples, "collect", return_value=deepcopy(batch)):
                 samples.prepare(root, output)
             samples.verify(output)
             public = output/"public"
@@ -117,7 +242,16 @@ class Samples(unittest.TestCase):
                 self.assertNotIn(hint, html)
             images = list(public.glob("*.png"))
             self.assertEqual(len(images), 63)
-            self.assertTrue(all(img.read_bytes() == png.read_bytes() for img in images))
+            self.assertEqual(sum(img.read_bytes() == png.read_bytes() for img in images), 28)
+            self.assertTrue(all((output/"private/originals"/img.name).read_bytes() == png.read_bytes()
+                                for img in images))
+            with patch.object(samples, "collect", return_value=deepcopy(batch)):
+                samples.verify(output, root)
+            for key in ("plan", "build", "selected"):
+                drift = deepcopy(batch)
+                drift["matrix"][key] = "changed"
+                with patch.object(samples, "collect", return_value=drift), self.assertRaisesRegex(ValueError, "矩阵"):
+                    samples.verify(output, root)
             self.assertEqual((output/"private").stat().st_mode & 0o077, 0)
             extra = public/"answers.json"
             extra.touch()

@@ -4,14 +4,21 @@
 
 ## 从真实回放准备一轮
 
-在仓库根目录运行。第一项参数指向[统一回放](../replay/README.md)矩阵的 `cases` 目录，第二项须是新目录。默认取 `handoff/soft-blue-default-1x-sizes/run-1`，不会按成功结果另挑轮次补缺。可用 `--scenario`、`--condition` 和 `--run` 指定另一组，条件串按回放目录原名填写。原生参照和高对比度回退不能替代受管样本。
+在仓库根目录运行。选用[统一回放](../replay/README.md)矩阵的 `cases/`，上一级须有原始 `plan.json` 和 `build.json`。使用采集时的 `spec/`。下例假设联合采集根目录为 `build/TB-148/joint`，输出目录须为新目录。命令只读回放，准备两种布局各七份的 `handoff` 样本。
 
 ```sh
-python3 -m tools.visual.workspace.blind prepare build/matrix/cases build/blind/one
-python3 -m tools.visual.workspace.blind verify build/blind/one --cases build/matrix/cases
+cases=build/TB-148/joint/matrix/cases
+output=build/TB-148/blind/one
+python3 -m tools.visual.workspace.blind prepare "$cases" "$output" --latest
+python3 -m tools.visual.workspace.blind verify "$output" --cases "$cases"
 ```
 
-每组从明确的 14 个目录逐案调用回放的 `audit`，核对全部步骤、数据、进程、窗口、活动样式、原图哈希和尺寸。使用与采集时相同的 `spec/`。再对照请求、主题、字体、缩放、屏幕、构建指纹及操作次序。运行号重复、换图和少一端都会中止。不同端真实绘出相同图像时保留各自证据并登记相同哈希，不修改像素。尺寸不一致时仍能整理试用材料，不能判为通过。单案审计不能替代整轮矩阵验收。
+默认场景与条件为 `handoff/soft-blue-default-1x-sizes`。可用 `--scenario settings` 准备首选项专项，用 `--condition` 指定目录中的完整条件串。原生参照和高对比度回退不能替代受管样本。
+
+- `--latest` 按 14 组分别取整数编号最大的 `run-N`。缺少一端、末次失败、未结束、原图变更或存在同次或更新的失败标记，整轮都中止。不会从较早的成功运行中补图。
+- `--run N` 固定取每组的第 N 次，不与 `--latest` 同用。省略两项时沿用第 1 次。固定轮次适合复查指定历史记录。
+- 工具从筛选条件重建计划，逐组调用 `verify_case` 与 `audit`，核查全部步骤、数据、进程、窗口、活动样式、原图摘要和尺寸。逐端对照矩阵构建、主题、字体、缩放、屏幕和操作次序。普通 GTK 4 与 libadwaita 共用源码，Qt 5 和 Qt 6 Widgets 共用源码但分别核对各自的程序，Quick 与 Kirigami 还须共用同一个宿主程序。
+- `verify --cases` 重新选轮和审计，对照计划与构建文件摘要、所选运行、原始记录和图片。在 `--latest` 模式下，即使新增的末轮也成功，旧包也会报告来源变化。应保留旧包并另建一轮。本组核验不能替代整轮矩阵验收。
 
 | 场景 | 整窗 | 局部 | 连续操作片段 |
 |---|---|---|---|
@@ -19,7 +26,7 @@ python3 -m tools.visual.workspace.blind verify build/blind/one --cases build/mat
 | handoff 传统 | scroll | keyboard 常规导航 | cancel、narrow |
 | settings | ready | horizontal 常规导航 | vertical、network、modify |
 | transfer-actions | ready | select 第一行 | pause、resume、history |
-| file-chooser | ready | grid 网格按钮 | list、choose、cancel |
+| file-chooser | 仅私下核查 | 选择器可能显示真实路径 | 禁止出包 |
 | device-pair | ready | phone 手机 | expand、toggle、offline |
 | edit-draft | image | focus 正文 | write、prompt、keep |
 | button-states | ready | activate 操作按钮 | hover、press、release |
@@ -28,8 +35,8 @@ python3 -m tools.visual.workspace.blind verify build/blind/one --cases build/mat
 
 ## 分发与记录
 
-1. 组织者先检查实际画面和文件名。**只给评审者一份独立的 `public/` 副本**，外层目录用中性名称。网页直接离线打开 `index.html`，没有网络服务和外部资源。图片按随机名逐字节复制，禁止图片文本等多余数据块。局部通过 CSS 视口展示目标周围的 320 × 220 逻辑像素。现代组在页面上统一挡住标题侧上角 180 × 46 逻辑像素，原图仍在副本内。遮挡只防止观看中意外提示，无法抵御刻意查找源图。分发前需检查遮挡范围，特别是大字、双向布局和新内容。若出现名称、标识、文件名或遮挡目标控件等问题，停用该组，重新取样。
-2. `private/answers.json` 及校验值由组织者留存，保留同一轮的原始 cases。表内含运行号、源目录、加载记录、步骤、窗口、计时、视口和图片哈希。`findings` 列出尺寸差异及同图来源。`verify` 不带 `--cases` 可在同版工具下离线复查页面、图片、私有表和多余文件。校验值用于发现意外更改，不能证明采集人的身份。
+1. 组织者先逐张看图，检查标题、路径、标识和文件名。**只给评审者一份独立的 `public/` 副本**，外层目录用中性名称。网页直接离线打开 `index.html`，没有网络服务和外部资源。局部通过视口展示目标周围的 320 × 220 逻辑像素。现代布局每张公开 PNG 在标题侧上角固化 180 × 46 逻辑像素的遮罩，通常位于左上角，右向左布局位于右上角。核查遮罩内为固定色，外部像素逐一不变，传统布局逐字节保留原图。文件名随机，禁止多余的图片元数据。大字号标题可能超出遮罩，拒绝出包。共享内容含已知身份提示、路径或遮罩与取样控件相交也会中止。程序无法识别画面中的任意文字或图标，发现泄漏或遮住控件须停用该组并重新取样。
+2. 组织者保留同轮原始矩阵及 `private/`。原图存于 `originals/`，与公开图片同名。`answers.json` 第 2 版保留构建、运行号、源目录、加载记录、步骤、窗口、计时、视口和两套图像摘要。`findings` 列出尺寸差异及同图来源。尺寸不一致可用于排查，不能判为通过。省略 `--cases` 可在同版工具下离线核查页面、图片、私有表和多余文件。校验值用于发现意外更改，不能证明采集人身份。第 1 版公开图片仍含未遮挡的原始内容，禁止分发，请从原矩阵重建。
 3. 两名未看过答案的评审者独立查看每一份的全部画面，记录判断范围、名称、画面、控件、状态和依据。可以选择“无法判断”，写明原因。具体框架名按七端常用名称填写，框架族填 GTK 或 Qt。发现泄漏要勾选并说明。两轮使用同一评审代号。每人每轮完成后导出一份 JSON，分别存放，避免同名覆盖。页面只在当前会话保留输入。完成两轮之前不得揭晓答案。
 
 ## 换样及复核
@@ -38,9 +45,9 @@ python3 -m tools.visual.workspace.blind verify build/blind/one --cases build/mat
 
 ```sh
 python3 -m tools.visual.workspace.blind prepare build/second/cases build/blind/two \
-  --previous build/blind/one
+  --latest --previous build/TB-148/blind/one
 python3 -m tools.visual.workspace.blind verify build/blind/two --cases build/second/cases
-python3 -m tools.visual.workspace.blind compare build/blind/one build/blind/two \
+python3 -m tools.visual.workspace.blind compare build/TB-148/blind/one build/blind/two \
   build/blind/review build/records/a1.json build/records/b1.json \
   build/records/a2.json build/records/b2.json
 ```

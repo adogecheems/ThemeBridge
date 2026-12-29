@@ -19,7 +19,7 @@ aside :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;m
 label{display:block;margin:10px 0}h1{font-size:20px;margin:0}p{margin:8px 0;color:#435362}
 small{color:#516274}.bar{gap:8px}#stage{overflow:auto;background:#dce2e6;padding:10px;margin:16px 0;min-height:290px}
 #viewport{position:relative;overflow:hidden;margin:auto}#image{position:absolute;left:0;top:0}
-#mask{position:absolute;background:#82919c}#warning{color:#962b11}
+#warning{color:#962b11}
 footer{padding-top:0}footer p{margin-right:auto}input[type=checkbox]{accent-color:#124a66}
 @media(max-width:960px){main{grid-template-columns:1fr}header,main,footer{padding:12px}}
 </style>
@@ -34,7 +34,7 @@ footer{padding-top:0}footer p{margin-right:auto}input[type=checkbox]{accent-colo
     <button id="play">播放</button><button id="step">下一帧</button>
     <span id="frame"></span>
   </div>
-  <div id="stage"><div id="viewport"><img id="image" alt="待观察的画面"><div id="mask"></div></div></div>
+  <div id="stage"><div id="viewport"><img id="image" alt="待观察的画面"></div></div>
   <div class="bar"><span id="seen"></span><span id="warning" role="alert"></span></div>
   <p>请逐一查看整窗、局部和每帧操作。片段按动作顺序逐帧展示，每帧停留 900 毫秒，不能用来判断动画速度。灰色遮挡区隐去标题。</p>
   <small>请使用浏览器原始缩放。超出窗口的画面可滚动查看。请独立判断，不查看图片源文件。</small>
@@ -86,7 +86,6 @@ function show(index) {
   img.alt = "待观察的画面";
   el("warning").textContent = "";
   el("image").replaceWith(img);
-  el("mask").hidden = true;
   img.onerror = () => {
     if (img !== el("image")) return;
     stop();
@@ -96,12 +95,8 @@ function show(index) {
     if (img !== el("image")) return;
     const [x,y,w,h] = index === 1 ? card.crop : [0,0,img.naturalWidth,img.naturalHeight];
     const px = v => v + "px";
-    const scale = deck.scale;
     Object.assign(el("viewport").style, {width:px(w),height:px(h)});
     Object.assign(img.style, {left:px(-x),top:px(-y)});
-    const left = deck.rtl ? img.naturalWidth-180*scale : 0;
-    Object.assign(el("mask").style,{left:px(left-x),top:px(-y),width:px(180*scale),height:px(46*scale)});
-    el("mask").hidden = card.group !== 0;
     el("stage").scrollTo(0,0);
     if (!row.seen.includes(index)) row.seen.push(index);
     el("seen").textContent = "已查看 " + row.seen.length + " / " + card.images.length + " 帧";
