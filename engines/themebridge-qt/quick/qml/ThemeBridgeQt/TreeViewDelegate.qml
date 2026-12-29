@@ -10,8 +10,11 @@ Basic.TreeViewDelegate {
     required property int column
     implicitHeight: Math.max(ThemeBridge.compactHeight - 6, implicitContentHeight + 6)
     indicator.height: root.height
-    leftMargin: 6
-    rightMargin: 6
+    spacing: ThemeBridge.smallSpacing
+    indentation: ThemeBridge.indicatorSize
+    indicator.implicitWidth: indentation
+    leftMargin: ThemeBridge.mediumSpacing
+    rightMargin: ThemeBridge.mediumSpacing
     palette.base: ThemeBridge.browse
     palette.alternateBase: ThemeBridge.browseAlternate
     palette.highlight: ThemeBridge.cells.fill(true, false, false)

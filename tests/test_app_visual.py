@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""用独立失效样例核对真实应用验收的判据。"""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from tools.visual.app_checks import check, focus_errors, transfer_actions, verify_plugins
+from tools.visual.applications import measurements
+from tools.visual.app_windows import chooser_loaded, chooser_sidebar
+from themebridge.engines import KIRIGAMI_PLUGIN
+
+
+class ApplicationTests(unittest.TestCase):
+    def test_wait_for_sidebar_icon_and_label(self):
+        self.assertFalse(chooser_sidebar(lambda x, y: y))
+        self.assertFalse(chooser_sidebar(lambda x, y: x < 32))
+        self.assertTrue(chooser_sidebar(lambda x, y: x < 32 or 46 < x < 84))
+
+    def test_chooser_waits_for_file_rows_before_selecting(self):
+        def frame(rows):
+            def pixel(x, y):
+                background = "selected" if 88 <= y < 115 else "ordinary"
+                return "ink" if x < 170 and any(a <= y < a + 12 for a in rows) else background
+            return pixel
+
+        self.assertFalse(chooser_loaded(frame([])))
+        self.assertFalse(chooser_loaded(frame([92, 122])))
+        self.assertTrue(chooser_loaded(frame([92, 122, 152])))
+        self.assertTrue(chooser_loaded(frame([94, 132, 170, 208])))
+
+    def test_full_item_focus_is_required(self):
+        bounds = [30, 160, 30, 96]
+        sides = [[30, 32], [158, 160]]
+        self.assertFalse(focus_errors(bounds, [sides, [[30, 32], [94, 96]]]))
+        for vertical in ([], [[59, 61], [94, 96]], [[30, 31], [95, 96]]):
+            with self.subTest(vertical=vertical):
+                self.assertTrue(focus_errors(bounds, [sides, vertical]))
+
+    def test_unmeasured_application_is_not_a_pass(self):
+        ref = dict(errors=[], nautilus=dict(sidebar=0xebebed, browse=0xffffff,
+                                          selected=0xe4e4e4, hover=0xf7f7f7, narrow=0xffffff))
+        errors = check(dict(native=ref, standard=ref), ["qbittorrent"], "standard", "pink", False, False)
+        self.assertTrue(any("qbittorrent" in error for error in errors))
+
+    def test_recording_must_identify_executable_plugins(self):
+        widgets = "qt/qt6/styles/libthemebridgeqt6.so"
+        quick = "qt/qml/ThemeBridgeQt/Theme/libthemebridgeqttheme.so"
+        verify_plugins("kdeconnect-app", [widgets, quick, KIRIGAMI_PLUGIN])
+        for actual in ([], None, [widgets, quick], [widgets, KIRIGAMI_PLUGIN],
+                       [widgets, quick, "other.so"], [widgets, quick, KIRIGAMI_PLUGIN, "other.so"]):
+            with self.subTest(actual=actual), self.assertRaises(ValueError):
+                verify_plugins("kdeconnect-app", actual)
+
+    def test_missing_reference_frame_invalidates_saved_colors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "measurements.json").write_text(json.dumps({"nautilus": {"browse": 1}, "errors": []}))
+            result = measurements(root, [], 1)
+            self.assertNotIn("nautilus", result)
+            self.assertTrue(result["errors"])
+
+    def test_transfer_actions_require_both_changes(self):
+        class Frame:
+            def __init__(self, tab, row):
+                self.tab = tab
+                self.row = row
+
+            def at(self, x, y):
+                return int((y == 789 and x == self.tab) or (x == 138 and y in (140, self.row)))
+
+        content, details, category = Frame(619, 730), Frame(212, 730), Frame(212, 800)
+        self.assertEqual(transfer_actions(content, details, category), {"details": True, "category": True})
+        self.assertFalse(transfer_actions(details, details, category)["details"])
+        hovering = Frame(212, 730)
+        hovering.at = lambda x, y: int(y == 789 and x in (212, 619))
+        self.assertFalse(transfer_actions(content, hovering, category)["details"])
+        self.assertFalse(transfer_actions(content, details, details)["category"])
+        self.assertFalse(transfer_actions(content, details, Frame(212, 760))["category"])
