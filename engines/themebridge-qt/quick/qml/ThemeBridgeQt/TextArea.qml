@@ -15,7 +15,7 @@ Basic.TextArea {
     background: FieldSurface {
         focused: area.activeFocus
         color: ThemeBridge.view
-        border.width: focused ? 2 : 1
+        border.width: focused ? ThemeBridge.focusWidth : 1
         border.color: focused ? ThemeBridge.fieldFocus : highContrast ? ThemeBridge.text : ThemeBridge.border
     }
 }

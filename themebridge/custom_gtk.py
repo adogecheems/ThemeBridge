@@ -263,6 +263,8 @@ headerbar:not(.default-decoration), .titlebar:not(headerbar):not(.default-decora
 
 def _gtk3_controls(size, native, *, compact=False):
     parents = ("box", "grid")
+    if native and not compact:
+        parents += ("buttonbox.dialog-action-area",)
     if compact:
         bars = ("toolbar", "headerbar", "actionbar", ".primary-toolbar", ".toolbar")
         nested = [f"{bar} {parent}" for bar in bars for parent in parents]
@@ -317,7 +319,7 @@ def _gtk3_surfaces(colors, mix, changed, dark):
                   tb_tab_checked_hover="@tb_selected_hover", tb_tab_checked_active="@tb_selected_active")
 
 
-def _gtk3_states(colors, mix, drawing, dark):
+def _gtk3_states(colors, mix, drawing, dark, text_alpha):
     variant = drawing in ("relaxed", "tinted")
     view = "@tb_browse" if variant else "@view_bg_color"
     for name, role in (("selected", "selected"), ("selected_hover", "selectedHover")):
@@ -328,8 +330,10 @@ def _gtk3_states(colors, mix, drawing, dark):
     if variant or mix["hover"] != NATIVE_STATES["hover"]:
         ink = "@window_fg_color" if drawing == "relaxed" else "@accent_bg_color"
         hover = mix["hover"] / 100
+        # 普通行直接叠色，树表则预混到底色里。预混时须先计入前景本身的透明度。
+        tree_hover = round(hover * text_alpha, 5) if drawing == "relaxed" else hover
         colors.update(tb_state_hover=f"alpha({ink}, {hover})",
-                      tb_tree_hover=f"mix({view}, {ink}, {hover})",
+                      tb_tree_hover=f"mix({view}, {ink}, {tree_hover})",
                       tb_row_hover="@tb_state_hover", tb_boxed_hover="@tb_state_hover",
                       tb_toggle_hover="@tb_state_hover")
     if variant:
@@ -358,6 +362,7 @@ def _gtk3_native(profile, dark):
     changed = native_colors(palette, dark)
     tint = _window_tint(profile, changed)
     custom_tree = any(key in changed for key in ("view", "text", "accent"))
+    text_alpha = 1 if dark or "text" in changed else 0.8
     changed.setdefault("text", "white" if dark else "rgba(0, 0, 6, 0.8)")
     colors = _colors(changed)
     size, mix = profile["metrics"], profile["mix"]
@@ -378,7 +383,12 @@ def _gtk3_native(profile, dark):
         colors.update(tb_border=changed["border"], tb_borders=changed["border"], tb_linked_border=changed["border"])
     if "button" in changed:
         colors["tb_normal"] = changed["button"]
-    _gtk3_states(colors, mix, drawing, dark)
+    _gtk3_states(colors, mix, drawing, dark, text_alpha)
+    if not variant and not custom_tree and not mix["selectedText"]:
+        # libadwaita 的文件选择器单独采用中性选区及焦点，其他树表沿用系统强调色。
+        colors["tb_file_focus"] = "#cecece" if dark else "#636363"
+        for key, role in (("selected", "selected"), ("selected_hover", "selectedHover")):
+            colors["tb_file_" + key] = f"mix(@view_bg_color, #959595, {mix[role] / 100})"
     if dark and not custom_tree and not mix["selectedText"]:
         colors["tb_tree_row"] = "@tb_browse" if variant else "@view_bg_color"
         colors["tb_tree_backdrop"] = "mix(@view_fg_color, @view_bg_color, 0.88)"
@@ -390,7 +400,7 @@ def _gtk3_native(profile, dark):
             colors[key] = _gtk3_tree_fill(colors[key], 0.5)
     css = _GTK3_MARKER + _named(colors) + _gtk3_geometry(size, native=True)
     if tint:
-        css += f"{_WINDOW} {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
+        css += f"{_WINDOW}, dialog.background {{ background-color: mix(@window_bg_color, @accent_bg_color, {tint / 100}); }}\n"
     if size["cardRadius"] != NATIVE_METRICS["cardRadius"]:
         css += _gtk3_cards(size) + "\n"
     if "muted" in changed:
@@ -405,6 +415,8 @@ def _gtk3_native(profile, dark):
     if mix["selectedText"]:
         css += "list:not(.osd) > row:selected:not(.expander):not(:disabled) { color: @tb_selected_ink; }\n"
     if drawing == "relaxed" or size["controlHeight"] != NATIVE_METRICS["controlHeight"]:
+        # GTK 4 路径栏的视图切换按钮决定整栏高度，GTK 3 只有连体路径按钮。
+        css += f"filechooser #pathbarbox .path-bar {{ min-height: {size['controlHeight']}px; }}\n"
         padding = max(2, 2 + (size["controlHeight"] - NATIVE_METRICS["controlHeight"]) / 2)
         css += f"""list.boxed-list:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator),
 list.content:not(.rich-list):not(.data-table):not(.navigation-sidebar) > row:not(.expander):not(.entry):not(.spin):not(.combo):not(.button):not(.property):not(.separator) {{
