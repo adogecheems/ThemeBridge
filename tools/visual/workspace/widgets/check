@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+mkdir -p build
+home=$(mktemp -d "$PWD/build/.widgets-XXXXXXXX")
+trap 'rm -rf -- "$home"' EXIT
+mkdir -m 700 "$home"/{state,config,data,cache,run}
+# 本端无需激活门户或其他桌面服务，保留独立会话总线。
+cat > "$home/bus.conf" <<'XML'
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <policy context="default">
+    <allow own="*"/>
+    <allow send_destination="*"/>
+    <allow receive_sender="*" />
+  </policy>
+</busconfig>
+XML
+display=-a
+if xvfb-run --help 2>&1 | grep -q -- --auto-display; then display=-d; fi
+env -i HOME="$home" TMPDIR="$home" PATH="$PATH" PYTHONPATH="$PWD" LANG=C.UTF-8 \
+    XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
+    XDG_RUNTIME_DIR="$home/run" XDG_STATE_HOME="$home/state" XDG_CURRENT_DESKTOP=GNOME \
+    GSETTINGS_BACKEND=keyfile QT_QPA_PLATFORM=xcb QT_FONT_DPI=96 THEMEBRIDGE_PREVIEW_FONT=1 \
+    GIO_USE_VFS=local NO_AT_BRIDGE=1 GTK_A11Y=none LIBGL_ALWAYS_SOFTWARE=1 MAGICK_THREAD_LIMIT=1 \
+    xvfb-run "$display" -s "-screen 0 2600x1800x24 -nolisten tcp -noreset" dbus-run-session --config-file="$home/bus.conf" -- \
+    python3 -m tools.visual.workspace.widgets.check "$@"
