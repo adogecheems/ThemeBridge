@@ -157,6 +157,7 @@ Page {
             model: workspaceData.pages.filter(p => p.id !== "preferences")
             ItemDelegate {
                 required property var modelData
+                objectName: "pageLink:" + modelData.id
                 Layout.fillWidth: true
                 icon.name: modelData.icon
                 text: modelData.name

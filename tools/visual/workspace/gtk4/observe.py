@@ -134,9 +134,13 @@ def snapshot(app):
     load = dict(gtkVersion=version(Gtk), adwVersion=version(app.adw) if app.adw else None,
                 theme=window.get_settings().get_property("gtk-theme-name"), marker=marker,
                 windowType=window.__gtype__.name, direction=window.get_direction().value_nick)
+    values = app.values()
+    if native == app.window and "sidebar" in records:
+        values["pageLinks"] = {key: item.get("clip", item["rect"]) for key, row in app.links.items()
+                               if (item := describe(row, native, frame, None))}
     return dict(version=1, status="ready", framework=app.options.framework, layout=app.options.layout,
                 page=app.current, active=window.is_active(), focus=focused, window=info, objects=records,
-                values=app.values(), load=load, pid=os.getpid())
+                values=values, load=load, pid=os.getpid())
 
 
 def update(app):
