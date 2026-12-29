@@ -724,7 +724,7 @@ class Window(Adw.ApplicationWindow):
         if self.busy:
             return
         self.confirm("恢复首次应用前的设置？", "将移除桌面集成。\n保留手动更改和已导入的主题。\n"
-                     "请重新登录，让应用加载新的主题设置。", "恢复", True)
+                     "将尝试刷新用户服务的登录设置。若无法核实，请完整注销后再登录。", "恢复", True)
 
     def _set_busy(self, busy, restore=False):
         self.busy = busy
@@ -794,7 +794,7 @@ class Window(Adw.ApplicationWindow):
         if not refreshed:
             text += "，请重启主题桥"
         if relogin:
-            text += "，请重新登录"
+            text += "，请完整注销后再登录" if self.store.activation == "unavailable" else "，请重新登录"
         result = Adw.Toast(title=text)
         # 窄窗口先给重新登录和重载失败的提示留足空间。
         if refreshed and not relogin:
