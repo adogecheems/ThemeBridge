@@ -278,6 +278,25 @@ class DesktopSessionTests(unittest.TestCase):
             frame.write_to_png(str(path))
             self.assertIsNone(window_sample(path))
 
+    def test_uniform_basic_still_needs_content_in_both_regions(self):
+        import cairo
+        from tools.desktop_session.display import window_sample
+        with tempfile.TemporaryDirectory() as tmp:
+            frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+            painter = cairo.Context(frame)
+            path = Path(tmp) / "frame.png"
+            for left, right in ((True, False), (False, True), (True, True)):
+                painter.set_source_rgb(.98, .98, .98)
+                painter.paint()
+                painter.set_source_rgb(.25, .25, .25)
+                if left:
+                    painter.rectangle(240, 240, 90, 20)
+                if right:
+                    painter.rectangle(560, 326, 90, 20)
+                painter.fill()
+                frame.write_to_png(str(path))
+                self.assertEqual(bool(window_sample(path)), left and right)
+
     def test_wait_for_stable_window(self):
         from tools.desktop_session.display import steady
         self.assertFalse(steady(None, [1]))

@@ -66,24 +66,25 @@ def window_sample(path):
     stride = frame.get_stride() // 4
     area = [pixels[y * stride + x] & 0xffffff
             for y in range(168, 672, 3) for x in range(256, 1024, 3)]
-    # 分栏窗口应已有两个大面积低彩度色块和可辨认的图标或文字。
+    # 检查浅色或深色应用表面。原有 Basic 样式的主区与侧栏可能完全同色。
     colors = Counter(area)
     surfaces = []
     for color, count in colors.most_common(10):
         channels = color >> 16, (color >> 8) & 255, color & 255
         if max(channels) - min(channels) < 45 and count > len(area) * .025:
             surfaces.append((color, count))
-    if len(surfaces) < 2 or sum(n for _, n in surfaces) < len(area) * .45:
+    if sum(n for _, n in surfaces) < len(area) * .45:
         return None
     base = surfaces[0][0] >> 8 & 255
     if sum(abs((rgb >> 8 & 255) - base) > 96 for rgb in area) < 40:
         return None
-    # Console 退出后的只读条和重叠标题栏也有多种颜色。中央设备区必须有真实内容。
-    middle = [pixels[y * stride + x] >> 8 & 255
-              for y in range(278, 558, 2) for x in range(500, 900, 2)]
-    common = Counter(middle).most_common(1)[0][0]
-    if sum(abs(value - common) > 32 for value in middle) < 35:
-        return None
+    # 侧栏的无设备提示和主区的下载卡片都需实际绘制，排除 Console 标题栏、空白页与半帧。
+    for x1, x2, y1, y2 in ((163, 411, 211, 370), (500, 900, 278, 558)):
+        region = [pixels[y * stride + x] >> 8 & 255
+                  for y in range(y1, y2, 2) for x in range(x1, x2, 2)]
+        common = Counter(region).most_common(1)[0][0]
+        if sum(abs(value - common) > 32 for value in region) < 100:
+            return None
     return area
 
 
