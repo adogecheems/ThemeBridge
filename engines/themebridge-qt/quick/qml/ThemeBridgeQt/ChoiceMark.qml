@@ -29,7 +29,7 @@ Rectangle {
         visible: mark.control.visualFocus && !mark.trailing
         radius: mark.radius + 4
         color: "transparent"
-        border.width: 2
+        border.width: ThemeBridge.focusWidth
         border.color: ThemeBridge.focus
     }
 

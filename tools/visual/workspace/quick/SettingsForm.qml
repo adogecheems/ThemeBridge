@@ -12,6 +12,7 @@ Page {
     required property var saved
     signal finished(var value)
     property string section: "general"
+    property bool invalidPath: false
     readonly property string dialog: folder.visible ? "pathDialog" : ""
     readonly property var values: ({section: section, draftNotify: notify.checked,
                                    draftMode: autoMode.checked ? "auto" : "manual",
@@ -19,16 +20,18 @@ Page {
                                    draftVolume: volume.value, draftPath: path.text})
     function apply() {
         if (!path.text.trim()) {
+            invalidPath = true
             path.forceActiveFocus()
             return
         }
         finished(Object.assign({}, saved, {notify: notify.checked, mode: values.draftMode,
-            protocol: protocol.currentText, connections: connections.value, volume: volume.value, path: path.text}))
+            protocol: protocol.currentText, connections: connections.value, volume: volume.value, path: path.text.trim()}))
     }
     Keys.onEscapePressed: finished(null)
     KeyNavigation.tab: general
-    Component.onCompleted: Qt.callLater(() => root.forceActiveFocus())
+    Component.onCompleted: Qt.callLater(() => cancelButton.forceActiveFocus())
     header: ToolBar {
+        visible: !workspaceClassic
         Label { text: "首选项"; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
     }
 
@@ -42,10 +45,19 @@ Page {
         display: stacked ? AbstractButton.TextUnderIcon : AbstractButton.TextBesideIcon
         highlighted: root.section === topic.id
         readonly property bool rowSelected: highlighted
-        Layout.fillWidth: true
-        onClicked: {
+        Layout.fillWidth: !stacked
+        function choose(reason) {
             root.section = topic.id
-            forceActiveFocus(Qt.MouseFocusReason)
+            forceActiveFocus(reason)
+        }
+        onClicked: choose(Qt.MouseFocusReason)
+        Keys.onPressed: event => {
+            const previous = stacked ? (root.mirrored ? Qt.Key_Right : Qt.Key_Left) : Qt.Key_Up
+            const next = stacked ? (root.mirrored ? Qt.Key_Left : Qt.Key_Right) : Qt.Key_Down
+            if (event.key !== previous && event.key !== next) return
+            const entries = stacked ? [stackedGeneral, stackedNetwork] : [general, network]
+            entries[event.key === previous ? 0 : 1].choose(Qt.TabFocusReason)
+            event.accepted = true
         }
     }
     RowLayout {
@@ -53,7 +65,7 @@ Page {
         Pane {
             Layout.fillHeight: true
             contentItem: ColumnLayout {
-                Nav { id: general; entry: 0; KeyNavigation.tab: network }
+                Nav { id: general; entry: 0; KeyNavigation.tab: stackedGeneral }
                 Nav { id: network; entry: 1; KeyNavigation.tab: notify }
                 Item { Layout.fillHeight: true }
             }
@@ -61,19 +73,23 @@ Page {
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            clip: true
             contentWidth: availableWidth
             ColumnLayout {
                 width: parent.width
                 RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    Nav { id: stackedGeneral; entry: 0; stacked: true; KeyNavigation.tab: stackedNetwork }
+                    Layout.alignment: Qt.AlignLeft
+                    Nav { id: stackedGeneral; entry: 0; stacked: true; KeyNavigation.tab: notify }
                     Nav { id: stackedNetwork; entry: 1; stacked: true; KeyNavigation.tab: notify }
                 }
                 CardPanel {
                     objectName: "tb:group"
                     Layout.fillWidth: true
                     body: ColumnLayout {
-                        Label { text: root.section === "general" ? "常规" : "网络"; font.bold: true }
+                        Label {
+                            text: workspaceData.navigation.find(item => item.id === root.section).name + "设置"
+                            font.bold: true
+                        }
                         CheckBox {
                             id: notify
                             objectName: "tb:notify"
@@ -82,6 +98,7 @@ Page {
                             KeyNavigation.tab: autoMode
                         }
                         RowLayout {
+                            Label { text: "传输模式"; Layout.fillWidth: true }
                             RadioButton {
                                 id: autoMode
                                 objectName: "tb:auto"
@@ -95,7 +112,7 @@ Page {
                             }
                         }
                         RowLayout {
-                            Label { text: "传输协议" }
+                            Label { text: "传输协议"; Layout.fillWidth: true }
                             ComboBox {
                                 id: protocol
                                 objectName: "tb:protocol"
@@ -105,12 +122,12 @@ Page {
                             }
                         }
                         RowLayout {
-                            Label { text: "并发连接" }
+                            Label { text: "并发连接"; Layout.fillWidth: true }
                             SpinBox {
                                 id: connections
                                 objectName: "tb:connections"
                                 from: 1
-                                to: 32
+                                to: 64
                                 editable: true
                                 value: root.saved.connections
                             }
@@ -123,16 +140,18 @@ Page {
                                 value: root.saved.volume
                                 to: 100
                                 stepSize: 1
+                                snapMode: Slider.SnapAlways
                                 Layout.fillWidth: true
                             }
                             Label { text: Math.round(volume.value) + "%" }
                         }
                         RowLayout {
+                            Label { text: "保存路径" }
                             TextField {
                                 id: path
                                 objectName: "tb:path"
                                 Layout.fillWidth: true
-                                placeholderText: "保存路径"
+                                onTextChanged: root.invalidPath = false
                                 text: root.saved.path
                                 selectByMouse: true
                             }
@@ -140,14 +159,14 @@ Page {
                                 id: browse
                                 objectName: "tb:browse"
                                 text: "浏览"
-                                KeyNavigation.tab: stackedGeneral
+                                KeyNavigation.tab: cancelButton
                                 onClicked: folder.open()
                             }
                         }
                         Label {
                             objectName: "tb:invalid"
                             text: workspaceData.errors.invalid
-                            visible: !path.text.trim()
+                            visible: root.invalidPath
                         }
                     }
                 }
@@ -156,24 +175,32 @@ Page {
     }
     Dialogs.FolderDialog {
         id: folder
-        title: "选择保存位置"
+        title: "选择保存路径"
         options: Dialogs.FolderDialog.DontUseNativeDialog
         currentFolder: workspaceFiles
         onAccepted: {
-            path.text = selectedFolder.toString()
+            const chosen = selectedFolder.toString().replace(/\/$/, "")
+            const base = workspaceFiles.toString().replace(/\/$/, "")
+            if (chosen === base || chosen.startsWith(base + "/"))
+                path.text = decodeURIComponent(chosen.split("/").pop())
             browse.forceActiveFocus()
         }
         onRejected: browse.forceActiveFocus()
     }
     footer: DialogButtonBox {
         objectName: "tb:footer"
+        alignment: Qt.AlignRight
         Button {
+            id: cancelButton
+            KeyNavigation.tab: applyButton
             objectName: "tb:cancel"
             text: "取消"
             DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             onClicked: root.finished(null)
         }
         Button {
+            id: applyButton
+            KeyNavigation.tab: root.section === "general" ? general : network
             objectName: "tb:apply"
             text: "应用"
             highlighted: true

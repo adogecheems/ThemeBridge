@@ -142,6 +142,9 @@ def tree_rows(tree, window):
 
 def snapshot(app):
     owner, objects = app.objects()
+    # GtkStack 切页后至首次分配前，已映射的控件仍可能只有 1×1 的占位矩形。
+    if "nav.general" in objects and app.prefs.root.get_allocated_width() <= 1:
+        return
     window = owner
     combo = objects.get("protocol")
     if combo and combo.props.popup_shown:

@@ -1,8 +1,61 @@
-# 七个框架的控件视觉回归
+# 七个框架的视觉回归
+
+## 真实应用对照
+
+Adwaita 变体先看实际应用的整窗和连续操作，再用同内容样例和单控件定位。实窗版在独立的网络命名空间、空家目录、私有 D-Bus 和 Xvfb 内运行。每组实际应用主题、读取 systemd 登录设置、检查目标进程的模块映射，结束后恢复。需要 bubblewrap、systemd 环境生成器和下述应用。用本地停止任务和静音文件测试，不接触真实下载、设备配对和用户配置。
+
+```sh
+tools/check-visual.sh --apps --output build/apps
+tools/check-visual.sh --apps --app qbittorrent --scale 1 --scheme dark --output build/qbit
+tools/check-visual.sh --apps --high-contrast --output build/apps-hc
+```
+
+默认粉色、明暗和两档缩放。Nautilus 提供原生和应用后的浏览区、选区及搜索参照。Xournal++ 与 Loupe 打开同一目录，对比图文间隔、行高和底部按钮留白，另查工具栏和纸张。qBittorrent 操作九条任务、详情、分类、窄窗和设置页，实测键盘焦点四边和鼠标接管后的消退。KDE Connect 对照设备页和设置页，检查侧栏、卡片高度、悬停、按住和 Tab。VLC 验证播放列表，qmleasing-qt5 验证表单、代码和绘图区域。
+
+检查按中文界面和固定窗口定位。应用升级或位置变化时，先对照操作前后截图排除误点。缺图、错误插件和超限均需复核。打开输出中的 index.html 对照原图，results.json 记录每项实测和异常。真实登录与已配对设备需另行验证。
+
+## 控件检查
 
 先在项目根目录完成[构建](../BUILD.md)。检查工具在 Linux 上自行启动 Xvfb，另需 `xvfb-run`、`xauth`、libX11、libXtst、可读取本用户进程的 `/proc`、GTK 3/4 的 GdkX11 类型库、PyCairo、Qt 5/6 Test 及 Qt 6 Quick Controls 2 开发文件。GTK 4 需支持 `gtk-interface-contrast`。对照机器应安装相同的 Adwaita Sans 和中文字体。
 
 已构建 Kirigami 插件时，另需 KF6 Kirigami QML 模块。控件、阅读清单、焦点和改色检查默认覆盖可用的 Kirigami。未安装插件时默认检查原六个框架，控件与阅读清单报告会在 `uninstalledFrameworks` 中记录缺项。显式选择 `--framework kirigami` 时必须安装。空文件、损坏的链接、意外回退到 Kirigami 默认平台都会报错。
+
+## 传输与设备管理中心
+
+[综合样例协议](workspace/spec/README.md)统一七个框架、现代和传统两种布局、六个页面及七条操作链。根目录下运行以下命令。完整矩阵需要带 Kirigami 的构建，另需 xrandr 和 dbus-run-session。入口核实既有引擎，并按需构建所选样例。实际桌面入口由[真实应用专项](../../AGENTS.md#主题接管可靠性验收)单独验证。
+
+```sh
+# 查看计划，不启动窗口
+tools/check-visual.sh --workspace --matrix --plan
+# 只打开一个临时预览，可直接键鼠操作。需要当前会话的 X11 或 XWayland
+tools/check-visual.sh --workspace --interactive --framework qt6 --layout classic --page preferences
+# 只取指定页首帧
+tools/check-visual.sh --workspace --framework gtk4 --layout modern --page devices --output build/device-view
+# 独立窗口，筛选多选、键鼠交接、取消和回焦、收窄与还原
+tools/check-visual.sh --workspace --framework kirigami --layout modern --scenario handoff \
+    --scheme prefer-dark --style enhanced --scale 2 --output build/paired-run
+# 完整计划，续跑和复核
+tools/check-visual.sh --workspace --matrix --jobs 2 --output build/workspace-run
+tools/check-visual.sh --workspace --resume build/workspace-run --jobs 1
+tools/check-visual.sh --workspace --audit build/workspace-run
+```
+
+未指定矩阵或页面时默认回放 `handoff`，未筛选框架与布局时列出全部 14 组。其他场景可用 `--sizes` 在业务操作前增加收窄与复原。每步按[回放规则](workspace/replay/README.md)核对真实插件、页面、对象和输入。手动预览仅继承显示连接，使用临时设置和总线，没有自动输入，也不计为验收。
+
+| 范围 | 计划内容 |
+|---|---|
+| `--matrix core` | 柔和，七端两布局七场景各测明暗和 1×、2×，共 392 组。六页都核对宽窄 |
+| `--matrix variants` | 标准和染色额外复测导航焦点、文件选择和设备侧栏，共 336 组 |
+| `--matrix native` | 官方 libadwaita 在两布局独立复测七场景，共 56 组 |
+| `--matrix accessibility` | 交接场景逐项开启高对比度、大字号、从右向左、动画，共 56 组。常规场景关闭动画 |
+| `--matrix` | 上述 840 组。可再按框架、布局、场景、变体、明暗、倍率和辅助功能筛选 |
+
+每次运行先写 `plan.json` 与 `build.json`。同一目录仅允许相同提交、清单、源码和产物续跑。原始记录保留在 `cases/`，每次重试有独立子目录，汇总按最新一次记录重新核对。离线检查可在没有显示时执行。缺端、错操作、证据不全或跨构建都会返回非零。视觉参照沿用[首轮规则](../../docs/visual-roadmap.md#首个可验收的界面)，只用于定位差异，不能从旧引擎的实测结果倒推合格值。
+
+- `index.html` 和 `results.json` 按原计划列出通过或失败的采集，链接到原图、原始值和每步目标。筛选结果只覆盖相应范围。
+- `coverage.html` 与 `coverage.json` 按框架、布局、页和控件类型列出已观察的状态、缺项与逐项检查说明。重复数据保留原始标识，按清单中的对象模式汇总。对象已出现不代表命中点、全部交互或视觉已通过。
+- 每轮 `measure.json` 分开记录[布局、纯色取样与焦点四边](workspace/measure/README.md)。预期与实测有差异、条件不满足和未观察到分别标明。侧栏取样与文件选择器边距需回看原图，排除文字、圆角和应用自定约束。原生、高对比度和大字结果保留原图与对象，单独复核。
+- 计时数据仅供定位回放问题。性能独立运行。分数缩放、真实触摸、输入法、人工状态和盲测应另行记录，不能从 Xvfb 整数倍率或键鼠回放推断。
 
 ## 复现
 

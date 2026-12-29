@@ -24,7 +24,13 @@ def scenario_for(manifest, options):
     if options.get("page"):
         page = options["page"]
         return {"start": page, "before": {"page": page}, "steps": []}
-    return manifest["scenarios"][options["scenario"]]
+    scenario = manifest["scenarios"][options["scenario"]]
+    if not options.get("sizes") or options["scenario"] == "handoff":
+        return scenario
+    # 先在原始页面验证收窄和还原。实际业务动作仍按共享清单执行。
+    steps = [{"id": "window-" + size, "action": "resize", "size": size,
+              "expect": scenario["before"], "sample": []} for size in ("small", "wide")]
+    return dict(scenario, steps=steps + scenario["steps"])
 
 
 def check_identity(state, previous, process, options):

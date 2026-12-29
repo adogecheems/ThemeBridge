@@ -4,6 +4,7 @@
 #include <QString>
 class QWidget;
 class QStackedWidget;
+class QHBoxLayout;
 
 // Roles are inferred from Qt's public controls and layout relationships.
 // Dynamic properties allow a custom control to opt in or out before polish.
@@ -23,6 +24,7 @@ bool card(const QWidget *widget);
 bool cardList(const QWidget *widget);
 bool fieldButton(const QWidget *widget);
 bool symbols(const QWidget *widget);
+QHBoxLayout *pageBar(const QWidget *widget);
 QStackedWidget *pageStack(const QWidget *widget);
 QString caption(QString text);
 } // namespace ThemeBridgeExtension
