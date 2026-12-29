@@ -42,6 +42,20 @@ bool listMode(const QListView *v)
            && !v->isWrapping() && v->flow() == QListView::TopToBottom;
 }
 
+// 单列图标也可用作页面选择器。只识别与相邻页面一一对应的导航，
+// 保留普通缩略图、可换行的图标网格和多选内容列表。
+bool pageIcons(const QListView *list)
+{
+    if (!list || list->viewMode() != QListView::IconMode || list->isWrapping()
+        || list->flow() != QListView::TopToBottom || list->gridSize().isValid()
+        || !list->model()) return false;
+    auto split = qobject_cast<QSplitter *>(list->parentWidget());
+    if (!split || split->orientation() != Qt::Horizontal || split->count() != 2
+        || split->widget(0) != list) return false;
+    auto pages = qobject_cast<QStackedWidget *>(split->widget(1));
+    return pages && pages->count() > 1 && pages->count() == list->model()->rowCount(list->rootIndex());
+}
+
 bool navigationList(const QWidget *w)
 {
     auto view = qobject_cast<const QAbstractItemView *>(w);
@@ -51,7 +65,8 @@ bool navigationList(const QWidget *w)
     if (view->testAttribute(Qt::WA_SetPalette) || view->viewport()->testAttribute(Qt::WA_SetPalette)
         || view->selectionMode() != QAbstractItemView::SingleSelection || cardList(view)) return false;
     auto tree = qobject_cast<const QTreeView *>(w);
-    return listMode(qobject_cast<const QListView *>(w))
+    auto list = qobject_cast<const QListView *>(w);
+    return listMode(list) || pageIcons(list)
         || (tree && tree->isHeaderHidden() && tree->header()->count() == 1);
 }
 
@@ -85,7 +100,10 @@ bool leadingPane(const QWidget *w)
     const auto parent = w->parentWidget();
     if (auto split = qobject_cast<QSplitter *>(parent)) {
         const int i = split->indexOf(const_cast<QWidget *>(w));
-        if (split->orientation() != Qt::Horizontal || split->count() < 2 || i < 0) return false;
+        if (split->count() < 2 || i < 0) return false;
+        // 水平分栏的导航区可以再纵向分成导航树和预览图。
+        if (split->orientation() == Qt::Vertical)
+            return i == 0 && leadingPane(split);
         if (i == 0) return true;
         // 三列分栏以及外层侧栏本身再分栏的情况。
         return sidebarPane(split->widget(i - 1)) && (i < split->count() - 1 || leadingPane(split));
@@ -311,7 +329,7 @@ bool card(const QWidget *w)
     if (w->window()->windowType() == Qt::Popup || qobject_cast<QComboBox *>(w->parentWidget())) return false;
     if (editor(w)) return true;
     if (auto grid = qobject_cast<const QTableView *>(w)) return !grid->showGrid();
-    return qobject_cast<const QTreeView *>(w) || listMode(qobject_cast<const QListView *>(w));
+    return navigation(w) || qobject_cast<const QTreeView *>(w) || listMode(qobject_cast<const QListView *>(w));
 }
 
 bool cardList(const QWidget *w)
@@ -348,6 +366,29 @@ QStackedWidget *pageStack(const QWidget *w)
             || member->menu()) return nullptr;
     }
     return stack;
+}
+
+// 有些程序用一排页面按钮和中间的伸缩空白代替标签栏。只铺这一行，
+// 避免底色传给页面栈、编辑区域或单独设置过颜色的控件。
+QHBoxLayout *pageBar(const QWidget *host)
+{
+    auto layout = qobject_cast<QVBoxLayout *>(host->layout());
+    if (!layout || layout->count() != 2 || styled(host) || host->testAttribute(Qt::WA_SetPalette))
+        return nullptr;
+    for (int i : {0, 1}) {
+        auto row = qobject_cast<QHBoxLayout *>(layout->itemAt(i)->layout());
+        auto stack = qobject_cast<QStackedWidget *>(layout->itemAt(1 - i)->widget());
+        if (!row || !stack) continue;
+        int buttons = 0;
+        for (int j = 0; j < row->count(); ++j) {
+            auto item = row->itemAt(j);
+            if (item->spacerItem()) continue;
+            if (!item->widget() || pageStack(item->widget()) != stack) return nullptr;
+            ++buttons;
+        }
+        if (buttons == stack->count()) return row;
+    }
+    return nullptr;
 }
 
 QString caption(QString text)

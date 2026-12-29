@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // GTK 3 的开关和标签内部节点不会稳定地向样式表提供 :active。
-// 只调整按住样式和焦点线可见性，不截取事件或移动输入焦点。
+// 补齐按住样式、焦点线和文件名间距，不截取事件或移动输入焦点。
 #include <gtk/gtk.h>
 
+#define FILE_WIDTH "themebridge-file-width"
+#define FILE_PADDING "themebridge-file-padding"
 #define PRESSED "themebridge-pressed"
 #define LAST_KEY "themebridge-last-key"
 #define FOCUS_TIMEOUT "themebridge-focus-timeout"
@@ -105,10 +107,115 @@ static void after_event(GtkWidget *widget, GdkEvent *event, gpointer data)
         gtk_style_context_add_class(gtk_widget_get_style_context(widget), PRESSED);
 }
 
+// GtkCellRenderer 不接受 CSS 内边距。文件图标已留出 6px 间距，文件名
+// 再加 2px 会挤开图文，也会让中日韩文字回退时整行额外增高 4px。
+static void file_padding(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
+{
+    GObject *name = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                  "list_name_renderer");
+    GObject *column = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                    "list_name_column");
+    if (!GTK_IS_CELL_RENDERER_TEXT(name) || !GTK_IS_TREE_VIEW_COLUMN(column))
+        return;
+
+    gboolean managed = g_object_get_data(name, FILE_PADDING) != NULL;
+    gboolean enabled = uses_themebridge(chooser);
+    if (managed == enabled)
+        return;
+
+    // 只接管 GTK 3 模板的原值。切回系统主题或高对比度时保留应用另行设置的值。
+    int x, y;
+    gtk_cell_renderer_get_padding(GTK_CELL_RENDERER(name), &x, &y);
+    if (x != y || x != (managed ? 0 : 2)) {
+        g_object_set_data(name, FILE_PADDING, NULL);
+        return;
+    }
+    int padding = enabled ? 0 : 2;
+    g_object_set_data(name, FILE_PADDING, GINT_TO_POINTER(enabled));
+    gtk_cell_renderer_set_padding(GTK_CELL_RENDERER(name), padding, padding);
+    gtk_tree_view_column_queue_resize(GTK_TREE_VIEW_COLUMN(column));
+}
+
+// GTK 3 在映射时把设置架构的缺省位置写回分隔条。仅在缺省位置使用侧栏
+// 自然宽度。记住原位置，用户拖动分隔条后不再恢复旧值。
+typedef struct {
+    int original;
+    int applied;
+} SidebarWidth;
+
+static void reset_sidebar(GtkWidget *chooser)
+{
+    SidebarWidth *width = g_object_steal_data(G_OBJECT(chooser), FILE_WIDTH);
+    if (!width)
+        return;
+    GObject *split = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                  "browse_widgets_hpaned");
+    if (GTK_IS_PANED(split) && gtk_paned_get_position(GTK_PANED(split)) == width->applied)
+        gtk_paned_set_position(GTK_PANED(split), width->original);
+    g_free(width);
+}
+
+static void file_sidebar(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
+{
+    if (!gtk_widget_get_mapped(chooser))
+        return;
+    if (!uses_themebridge(chooser)) {
+        reset_sidebar(chooser);
+        return;
+    }
+    if (g_object_get_data(G_OBJECT(chooser), FILE_WIDTH))
+        return;
+    GObject *split = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                  "browse_widgets_hpaned");
+    if (!GTK_IS_PANED(split))
+        return;
+    GtkWidget *sidebar = gtk_paned_get_child1(GTK_PANED(split));
+    if (!GTK_IS_PLACES_SIDEBAR(sidebar))
+        return;
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+    if (!source)
+        return;
+    g_autoptr(GSettingsSchema) schema =
+        g_settings_schema_source_lookup(source, "org.gtk.Settings.FileChooser", TRUE);
+    if (!schema || !g_settings_schema_has_key(schema, "sidebar-width"))
+        return;
+    g_autoptr(GSettingsSchemaKey) key = g_settings_schema_get_key(schema, "sidebar-width");
+    g_autoptr(GVariant) value = g_settings_schema_key_get_default_value(key);
+    int position = gtk_paned_get_position(GTK_PANED(split));
+    if (!g_variant_is_of_type(value, G_VARIANT_TYPE_INT32) || position != g_variant_get_int32(value))
+        return;
+
+    int natural;
+    gtk_widget_get_preferred_width(sidebar, NULL, &natural);
+    if (natural <= 0 || natural >= position)
+        return;
+    SidebarWidth *width = g_new(SidebarWidth, 1);
+    *width = (SidebarWidth){position, natural};
+    g_object_set_data_full(G_OBJECT(chooser), FILE_WIDTH, width, g_free);
+    gtk_paned_set_position(GTK_PANED(split), natural);
+}
+
+// unmap 的默认处理先保存分隔条位置，普通信号回调已太迟。只在文件选择器的
+// 类处理器入口撤回仍由引擎设置的位置，随后交回 GTK 继续保存用户偏好。
+static void file_unmap(GtkWidget *chooser)
+{
+    reset_sidebar(chooser);
+    g_signal_chain_from_overridden_handler(chooser);
+}
+
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
+    if (GTK_IS_FILE_CHOOSER_WIDGET(widget)) {
+        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, file_padding, NULL)) {
+            g_signal_connect(widget, "style-updated", G_CALLBACK(file_padding), NULL);
+            g_signal_connect(widget, "style-updated", G_CALLBACK(file_sidebar), NULL);
+            g_signal_connect(widget, "map", G_CALLBACK(file_sidebar), NULL);
+        }
+        file_padding(widget, NULL);
+        return TRUE;
+    }
     if (GTK_IS_WINDOW(widget) || GTK_IS_BUTTON(widget)) {
         if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, focus_event, NULL)) {
             g_signal_connect(widget, "event-after", G_CALLBACK(focus_event), NULL);
@@ -132,6 +239,13 @@ static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint coun
 G_MODULE_EXPORT void gtk_module_init(gint *argc G_GNUC_UNUSED, gchar ***argv G_GNUC_UNUSED)
 {
     gpointer klass = g_type_class_ref(GTK_TYPE_WIDGET);
+    GQuark installed = g_quark_from_static_string("themebridge-gtk3-realize");
+    if (g_type_get_qdata(GTK_TYPE_WIDGET, installed)) {
+        g_type_class_unref(klass);
+        return;
+    }
+    g_type_set_qdata(GTK_TYPE_WIDGET, installed, GINT_TO_POINTER(1));
+    g_signal_override_class_handler("unmap", GTK_TYPE_FILE_CHOOSER_WIDGET, G_CALLBACK(file_unmap));
     g_signal_add_emission_hook(g_signal_lookup("realize", GTK_TYPE_WIDGET), 0, on_realize, NULL, NULL);
     g_type_class_unref(klass);
 }

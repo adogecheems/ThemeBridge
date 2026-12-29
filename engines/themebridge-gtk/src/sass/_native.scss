@@ -1,4 +1,6 @@
 @use 'modules' as *;
+@use 'accent';
+@use 'widgets/file-chooser';
 
 // 保留独立的原生绘制段。导入旧模板时生成器会连同此标记一并移除。
 /* ThemeBridge GTK 3 native */
@@ -45,7 +47,7 @@ entry:not(.flat):not(.osd):not(.error):not(.warning):not(.success):not(:disabled
 }
 
 button:not(.flat):not(.suggested-action):not(.destructive-action):not(.osd):not(.opaque):not(.titlebutton):not(.linked):not(:disabled) {
-  @at-root box > &, grid > & {
+  @at-root box > &, grid > &, buttonbox.dialog-action-area > & {
     &.text-button, &.image-button {
       background-color: gtkcolor(tb_normal);
       &:hover { background-color: gtkcolor(tb_button_hover); }
@@ -158,6 +160,8 @@ list > row:not(.expander).activatable {
 }
 
 list.navigation-sidebar > row, .sidebar row {
+  outline-width: accent.$tb-focus-width;
+  outline-offset: -1 * accent.$tb-focus-width;
   &:not(.expander).activatable:not(:selected):hover { background-color: gtkcolor(tb_state_hover); }
   &:not(.expander).activatable:not(:selected):active { background-color: gtkcolor(tb_state_active); }
   &:selected { background-color: gtkcolor(tb_checked); }
@@ -206,9 +210,16 @@ notebook {
 }
 
 menubar, .menubar {
-  background-color: transparent;
   box-shadow: inset 0 -1px $border_color;
 }
+
+// 分栏中的侧栏有些只设置控件名称，不带 .sidebar 类。只给外层容器铺底。
+paned.horizontal > box#sidebar:not(.view):not(.background):not(.osd) {
+  background-color: $sidebar_bg_color;
+  &:backdrop { background-color: $sidebar_backdrop_color; }
+}
+
+@include file-chooser.native;
 
 // 与 GtkColumnView 的表头对齐，列标题与列表使用相同底色。
 treeview.view header button {

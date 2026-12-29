@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <QtWidgets>
+#include <functional>
+
+using Object = QJsonObject;
+using Array = QJsonArray;
+
+static bool publish(const QString &path, const Object &snapshot)
+{
+    QSaveFile file(path);
+    const QByteArray data = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+}
+
+// 普通控件使用本身的可见矩形。表格行、标签和菜单项使用视图公开的子区域。
+struct Frame {
+    QWidget *window;
+    Object objects, values;
+    QString focus;
+    const QPoint cursor = QCursor::pos();
+
+    void add(const QString &id, QWidget *widget, QRect area = {}, bool selected = false,
+             bool current = false, QStringList states = {})
+    {
+        if (!widget || widget->window() != window || !widget->isVisible())
+            return;
+        const bool whole = area.isNull();
+        const QRect region = whole ? widget->rect() : area;
+        const QRect visible = region.intersected(widget->visibleRegion().boundingRect());
+        if (visible.isEmpty()) return;
+        const QPoint offset = widget->mapTo(window, QPoint());
+        const bool over = visible.contains(widget->mapFromGlobal(cursor)) && widget->underMouse();
+        QPoint hit = visible.center();
+        if (over) states << "hover";
+        if (!widget->isEnabled()) states << "disabled";
+        if (!window->isActiveWindow()) states << "inactive";
+        if (const auto button = qobject_cast<QAbstractButton *>(widget)) {
+            selected |= button->isChecked();
+            if (button->isDown()) states << "pressed";
+            if (qobject_cast<QCheckBox *>(widget) || qobject_cast<QRadioButton *>(widget)) {
+                const QRect label = QStyle::alignedRect(button->layoutDirection(), Qt::AlignLeading | Qt::AlignVCenter,
+                                                       button->sizeHint(), region);
+                hit = label.intersected(visible).center();
+            }
+        } else if (!whole && over && (QApplication::mouseButtons() & Qt::LeftButton)) {
+            states << "pressed";
+        }
+        if (auto entry = qobject_cast<QLineEdit *>(widget)) {
+            if (entry->isReadOnly()) states << "readonly";
+            if (entry->hasSelectedText()) states << "selection";
+        }
+        if (auto editor = qobject_cast<QPlainTextEdit *>(widget))
+            if (editor->textCursor().hasSelection()) states << "selection";
+        if (auto progress = qobject_cast<QProgressBar *>(widget))
+            if (!progress->maximum() && !progress->minimum()) states << "loading";
+        if (auto slider = qobject_cast<QAbstractSlider *>(widget))
+            if (slider->isSliderDown()) states << "pressed" << "drag";
+        if (selected) states << "selected";
+        if ((whole && widget == qApp->focusWidget()) || current) {
+            states << "focused";
+            focus = id;
+        }
+        if (states.isEmpty()) states << "normal";
+        hit += offset;
+        auto box = [offset](QRect rect) {
+            return Array{rect.x() + offset.x(), rect.y() + offset.y(), rect.width(), rect.height()};
+        };
+        objects[id] = Object{{"rect", box(region)}, {"clip", box(visible)}, {"hit", Array{hit.x(), hit.y()}},
+                             {"states", Array::fromStringList(states)}, {"type", widget->metaObject()->className()}};
+    }
+
+    void item(const QString &id, QAbstractItemView *view, const QModelIndex &index, QStringList states = {})
+    {
+        const auto rect = view->visualRect(index);
+        if (rect.isEmpty()) return;
+        add(id, view->viewport(), rect, view->selectionModel()->isSelected(index),
+            view->hasFocus() && view->currentIndex() == index, states);
+        if (objects.contains(id)) {
+            auto entry = objects[id].toObject();
+            entry["type"] = view->metaObject()->className();
+            objects[id] = entry;
+        }
+    }
+};
+
+class Recorder : public QObject {
+    QString path, framework, layout;
+    QMap<QString, QPointer<QWidget>> widgets;
+    QMap<QString, QString> pages;
+    QList<std::function<void(Frame &)>> probes;
+    Object last;
+    int sequence = 0;
+    QTimer timer;
+public:
+    QString page;
+    Object values;
+
+    Recorder(QString file, QString implementation, QString arrangement)
+        : path(file), framework(implementation), layout(arrangement) {}
+
+    template<class T>
+    T *watch(QString id, T *widget, QString owner = {})
+    {
+        widgets[id] = widget;
+        pages[id] = owner;
+        return widget;
+    }
+
+    void observe(std::function<void(Frame &)> probe) { probes << probe; }
+
+    void start(QWidget *main)
+    {
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, this, [this, main] {
+            auto window = QApplication::activePopupWidget();
+            if (!window) window = QApplication::activeModalWidget();
+            if (!window) window = QApplication::activeWindow();
+            if (!window) window = main;
+            if (!window->isVisible()) return;
+            Frame frame{window, {}, values, {}};
+            for (auto it = widgets.cbegin(); it != widgets.cend(); ++it)
+                if (pages[it.key()].isEmpty() || pages[it.key()] == page)
+                    frame.add(it.key(), it.value());
+            for (const auto &probe : probes) probe(frame);
+            if (frame.objects.isEmpty()) return;
+            auto style = qApp->style();
+            Object load{{"style", style->objectName()}, {"qtVersion", qVersion()}};
+            load["direction"] = window->layoutDirection() == Qt::RightToLeft ? "rtl" : "ltr";
+            for (QByteArray name : {"RequestedTheme", "StyleId", "FallbackReason", "DrawingStyle", "DrawingFallbackReason", "ApiVersion"}) {
+                auto value = style->property(("themeBridge" + name).constData());
+                if (value.isValid())
+                    load[QString::fromLatin1(name.left(1).toLower() + name.mid(1))] = QJsonValue::fromVariant(value);
+            }
+            Object info{{"title", window->windowTitle().isEmpty() ? main->windowTitle() : window->windowTitle()},
+                        {"width", window->width()}, {"height", window->height()},
+                        {"scale", window->devicePixelRatioF()}, {"xid", int(window->winId())}};
+            Object snapshot{{"version", 1}, {"status", "ready"}, {"framework", framework}, {"layout", layout},
+                            {"pid", int(qApp->applicationPid())}, {"load", load}, {"page", page},
+                            {"active", window->isActiveWindow()}, {"window", info}, {"objects", frame.objects},
+                            {"focus", frame.focus.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(frame.focus)},
+                            {"values", frame.values}};
+            if (snapshot == last) return;
+            last = snapshot;
+            snapshot["seq"] = ++sequence;
+            if (!publish(path, snapshot)) {
+                qCritical() << "无法原子写入状态" << path;
+                qApp->exit(1);
+            }
+        });
+        qApp->installEventFilter(this);
+        timer.start(0);
+    }
+
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        // 合并同一轮输入、布局和绘制通知，空闲时不轮询控件。
+        switch (event->type()) {
+        case QEvent::Paint: case QEvent::Move: case QEvent::Resize: case QEvent::LayoutRequest:
+        case QEvent::Show: case QEvent::Hide: case QEvent::Enter: case QEvent::Leave:
+        case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::MouseMove:
+        case QEvent::KeyPress: case QEvent::KeyRelease: case QEvent::Wheel:
+        case QEvent::FocusIn: case QEvent::FocusOut: case QEvent::WindowActivate: case QEvent::WindowDeactivate:
+            if (!timer.isActive()) timer.start(8);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};

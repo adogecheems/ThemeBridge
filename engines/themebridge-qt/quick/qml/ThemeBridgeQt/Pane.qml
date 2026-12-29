@@ -5,6 +5,7 @@ import ThemeBridgeQt.Theme
 
 Basic.Pane {
     id: root
+    padding: ThemeBridge.contentMargin
     readonly property Layers _themeBridgeLayers: Layers {}
     property bool themeBridgeSecondary: _themeBridgeLayers.secondary(root)
     palette.window: themeBridgeSecondary ? ThemeBridge.secondarySidebar : ThemeBridge.sidebar

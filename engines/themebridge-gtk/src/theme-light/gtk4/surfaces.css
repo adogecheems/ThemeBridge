@@ -9,6 +9,7 @@
   }
 
   headerbar.titlebar:not(.flat):not(:backdrop),
+  filechooser > box > actionbar > revealer > box:not(:backdrop),
   box.top-bar.raised:not(:backdrop),
   box.bottom-bar.raised:not(:backdrop),
   toolbarview > .top-bar.raised:not(:backdrop),
