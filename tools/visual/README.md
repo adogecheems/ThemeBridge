@@ -65,6 +65,28 @@ tools/check-visual.sh --workspace --audit build/workspace-run
 - 每轮 `measure.json` 分开记录[布局、纯色取样与焦点四边](workspace/measure/README.md)。预期与实测有差异、条件不满足和未观察到分别标明。侧栏取样与文件选择器边距需回看原图，排除文字、圆角和应用自定约束。原生、高对比度和大字结果保留原图与对象，单独复核。
 - 计时数据仅供定位回放问题。性能独立运行。分数缩放、真实触摸、输入法、人工状态和盲测应另行记录，不能从 Xvfb 整数倍率或键鼠回放推断。
 
+### 七端联合复核
+
+在同一个工作树内先构建引擎，再固定联合计划。下列五项可分开启动。重复执行一项时只重跑未完成或复核失败的组，保留此前所有尝试。没有足够内存时先串行执行。常规矩阵和连续操作可用 `--jobs 2`。性能采集应另择空闲时段。
+
+```sh
+joint=tools.visual.workspace.joint
+root=build/workspace-verification
+python3 -m "$joint" "$root" --init
+python3 -m "$joint" "$root" --part matrix --jobs 2
+python3 -m "$joint" "$root" --part journeys --jobs 2
+python3 -m "$joint" "$root" --part files
+python3 -m "$joint" "$root" --part editor
+python3 -m "$joint" "$root" --part wayland
+python3 -m "$joint" "$root" --audit
+```
+
+计划含常规矩阵 840 组、连续操作 126 组、[文件树与拖放](workspace/filecheck/README.md) 14 组、[编辑与输入法](workspace/editorcheck/README.md) 14 组、[Wayland 分数缩放及触摸](workspace/fractional/README.md) 28 组，共 1,022 组。后两项需要独立的 IBus 拼音环境和支持测试输入的隔离合成器。每一组都重新验证原图、加载、输入和业务结果。复核不启动应用。打开联合目录的 `index.html` 查看 84 个起始页的覆盖数、失败与未执行项，再进入分组查看各次记录。提交、样例来源和引擎产物发生变化时应重新建目录。
+
+两种图文排列分别使用取得焦点前后的同窗、同项和同一选区。位置变动、窗口裁剪和未稳定的动画不作为焦点测量。文件选择器按实际侧栏、首行和按钮分组记录逻辑坐标，按钮实测并集和容器边缘分开。顶部或侧边操作不套用底部按钮的距离。仅实测的数值不计入视觉合格数。
+
+联合工具只核对五项采集。另见[逐控件状态](workspace/exercise/README.md)、[独立性能基线](workspace/benchmark/README.md)和[匿名材料](workspace/blind/README.md)。真实应用、普通桌面入口、视觉偏差与正式盲测各有自己的验收记录。
+
 ## 复现
 
 在同一台机器上，先保留一次审核过的结果，再改动源码并重新构建。每次使用新的输出目录。下例只检查标准的浅色 1×。

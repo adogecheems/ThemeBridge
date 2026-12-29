@@ -189,3 +189,16 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(result["focus.vertical"]["status"], "difference")
         self.assertEqual(result["focus.vertical"]["before"], "horizontal")
         self.assertEqual(result["focus.vertical"]["target"], "stacked.general")
+
+    def test_chooser_side_actions_do_not_use_bottom_bar_expectation(self):
+        dialog = dict(objects=dict(chooser=dict(rect=[0, 0, 600, 400]),
+                                   chooserCancel=dict(rect=[488, 190, 80, 34])))
+        state = dict(objects={}, page="files", window=dict(width=1100, height=760))
+        data = dict(options=self.case, steps=[dict(step="ready", state=state, page="files"),
+                                               dict(step="choose", state=dialog)])
+        for where in ("right", "left", "top", "bottom", None):
+            button = dict(status="observed" if where else "missing", position=where)
+            with patch.object(review.chooser, "review", return_value=dict(chooserButtons=button)):
+                records = review.review(self.root, data)
+                self.assertEqual(records["chooserButtons"], button)
+                self.assertEqual("chooserCancel" in records, where == "bottom")

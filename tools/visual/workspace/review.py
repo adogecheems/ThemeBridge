@@ -3,7 +3,7 @@
 from collections import defaultdict
 from fnmatch import fnmatchcase
 
-from . import measure
+from . import chooser, measure
 from .replay.session import ROOT
 from .replay.journeys import PAGES
 from .spec import validate
@@ -61,6 +61,9 @@ def review(path, result):
     steps = {s["step"]: s for s in result["steps"]}
     scale = case["scale"]
     records = {}
+    if "choose" in steps:
+        dialog = steps["choose"]["state"]
+        records.update(chooser.review(dialog))
     if case["native"] or case["high_contrast"] or case["large_text"]:
         return records
     snapshot = steps.get("open") or steps["ready"]
@@ -99,8 +102,8 @@ def review(path, result):
             records["sidebar"] = measure.check_colors(path / first["screenshot"], size, scale, samples)
         else:
             records["sidebar"] = dict(status="missing", reason="侧栏没有足够的可见取样区域")
-    if "choose" in steps:
-        dialog = steps["choose"]["state"]
+    # 只有底部横排按钮适用页脚检查。顶部和侧边操作保留真实方位与各边距离。
+    if records.get("chooserButtons", {}).get("position") == "bottom":
         cancel = dialog["objects"]["chooserCancel"]
         bounds = dialog["objects"]["chooser"]["rect"]
         records["chooserCancel"] = geometry(cancel, bounds, direction, {"outer.bottom": 24})
