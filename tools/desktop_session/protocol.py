@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 
 
 MODES = ("smoke", "full", "rapid")
@@ -46,9 +47,16 @@ def guard(cmdline, home, uid):
 
 
 def sync_running(units):
-    # D-Bus 临时激活的测试服务也含 themebridge，只有此自动启动单元才是同步服务。
-    return any(line.split(maxsplit=1)[0] == r"app-themebridge\x2dsync@autostart.service"
-               for line in units.splitlines() if line.strip())
+    # GNOME 会话服务直接启动的程序属于 scope，systemd 生成器另有对应的 service。
+    # 两者都须匹配完整名称，避免把 D-Bus 临时激活服务计为同步进程。
+    for line in units.splitlines():
+        if not line.strip():
+            continue
+        unit = line.split(maxsplit=1)[0]
+        if (unit == r"app-themebridge\x2dsync@autostart.service"
+                or re.fullmatch(r"app-gnome-themebridge\\x2dsync-[1-9][0-9]*\.scope", unit)):
+            return True
+    return False
 
 
 def expected_env(user, active):

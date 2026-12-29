@@ -58,6 +58,8 @@ def chosen(name):
 def watching():
     units = run("systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager", "--full",
                 "--state=running", "*themebridge*")
+    if units:
+        print("运行单元", units)
     return sync_running(units)
 
 

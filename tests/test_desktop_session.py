@@ -122,6 +122,9 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertFalse(sync_running(service))
         self.assertFalse(sync_running(""))
         self.assertTrue(sync_running(service + "\n" + r"app-themebridge\x2dsync@autostart.service loaded active running"))
+        self.assertTrue(sync_running(r"app-gnome-themebridge\x2dsync-1935.scope loaded active running"))
+        self.assertFalse(sync_running(r"app-gnome-themebridge\x2dsync-1935.scope.other loaded active running"))
+        self.assertFalse(sync_running(r"app-gnome-themebridge\x2dsync-old.scope loaded active running"))
 
     def test_guest_service_only_keeps_requested_environment(self):
         from tools.desktop_session.activation import environment, service_file
