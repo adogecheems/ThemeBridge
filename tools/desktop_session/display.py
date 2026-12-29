@@ -9,15 +9,28 @@ from .protocol import check, digest
 
 
 def overview_shown(path):
-    """测试桌面底部在概览中才会出现收藏栏。排除壁纸与铺满背景的浅色窗口。"""
+    """核实空搜索框和应用网格。登录后收藏图标可能还没加载。"""
     import cairo
     frame = cairo.ImageSurface.create_from_png(str(path))
     check((frame.get_width(), frame.get_height()) == (1280, 800), "客体显示尺寸已改变")
     pixels = frame.get_data().cast("I")
     stride = frame.get_stride() // 4
-    bright = sum(min((pixels[y * stride + x] >> shift) & 255 for shift in (0, 8, 16)) > 200
-                 for y in range(700, 799, 2) for x in range(440, 840, 2))
-    return 100 < bright < 6000
+
+    def channels(x, y):
+        value = pixels[y * stride + x]
+        return [(value >> shift) & 255 for shift in (0, 8, 16)]
+
+    for y in (722, 738, 754):
+        for x in (784, 800, 816):
+            if min(channels(x, y)) < 220 or max(channels(x + 8, y)) > 115:
+                return False
+    # 当前客体的英文搜索框在顶部居中，空白区两端均应比外侧背景略亮。
+    for inside, outside in ((484, 432), (795, 855)):
+        left, right = channels(inside, 60), channels(outside, 60)
+        if not all(18 <= a - b <= 55 for a, b in zip(left, right)):
+            return False
+    # 已经输入查询时，边缘会出现强调色。不要在上一次结果后追加文字。
+    return all(abs(a - b) <= 5 for a, b in zip(channels(640, 45), channels(640, 48)))
 
 
 def kde_target(path):

@@ -242,6 +242,32 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertFalse(any(item.args[0] not in ("meta_l", "esc") for item in fake.key.call_args_list))
         fake.click_app.assert_not_called()
 
+    def test_overview_requires_both_grid_and_search_without_favorite_icons(self):
+        import cairo
+        from tools.desktop_session.display import overview_shown
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "overview.png"
+            for bar, dots, expect in ((False, 0, False), (True, 8, False), (False, 9, False), (True, 9, True)):
+                frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+                paint = cairo.Context(frame)
+                paint.set_source_rgb(.13, .13, .15)
+                paint.paint()
+                if bar:
+                    paint.set_source_rgb(.25, .25, .27)
+                    paint.rectangle(455, 44, 370, 37)
+                    paint.fill()
+                paint.set_source_rgb(.98, .98, .98)
+                for number in range(dots):
+                    paint.arc(784 + number % 3 * 16, 722 + number // 3 * 16, 4, 0, 6.284)
+                    paint.fill()
+                frame.write_to_png(str(path))
+                self.assertEqual(overview_shown(path), expect)
+            paint.set_source_rgb(.45, .65, .70)
+            paint.rectangle(480, 44, 320, 2)
+            paint.fill()
+            frame.write_to_png(str(path))
+            self.assertFalse(overview_shown(path))
+
     def test_match_highlight_on_each_target_after_search(self):
         import cairo
         from tools.desktop_session.display import kde_target, pointed
