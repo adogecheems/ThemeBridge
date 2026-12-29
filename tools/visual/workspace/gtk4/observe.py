@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """由当前窗口、弹出层及其控件的实际分配与状态生成只读快照。"""
 import os
+import time
 
+from tools.visual.workspace.chooser import gtk_parts
 from tools.visual.workspace.spec.validate import write_state
 from ui import GdkX11, Gtk, Pango, descend
 
@@ -135,6 +137,17 @@ def snapshot(app):
                 theme=window.get_settings().get_property("gtk-theme-name"), marker=marker,
                 windowType=window.__gtype__.name, direction=window.get_direction().value_nick)
     values = app.values()
+    if objects.get("chooser") == native and "chooser" in records:
+        parts = gtk_parts(window, Gtk, descend, lambda w: describe(w, native, frame, None))
+        # GTK 可能先映射 1×1 的占位行，再分配目录项。持续缺项仍需上报。
+        if parts.get("firstRow", {}).get("pending"):
+            if not hasattr(app, "chooser_deadline"):
+                app.chooser_deadline = time.monotonic() + 1
+            if time.monotonic() < app.chooser_deadline:
+                return
+        values["chooserParts"] = parts
+    elif hasattr(app, "chooser_deadline"):
+        del app.chooser_deadline
     if native == app.window and "sidebar" in records:
         values["pageLinks"] = {key: item.get("clip", item["rect"]) for key, row in app.links.items()
                                if (item := describe(row, native, frame, None))}

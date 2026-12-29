@@ -46,6 +46,81 @@ public:
     }
 };
 
+// QFileDialog 的目录视图与按钮盒属于对话框。只读取已映射的真实控件。
+static Object chooserParts(QFileDialog *dialog)
+{
+    Object parts;
+    auto bounds = [dialog](QWidget *widget, QRect region) {
+        const auto p = widget->mapTo(dialog, region.topLeft());
+        return Array{p.x(), p.y(), region.width(), region.height()};
+    };
+    auto observe = [&](QWidget *widget) {
+        return Object{{"rect", bounds(widget, widget->rect())}, {"type", widget->metaObject()->className()}};
+    };
+    auto buttons = dialog->findChild<QDialogButtonBox *>();
+    if (buttons && buttons->isVisible() && !buttons->rect().isEmpty()) {
+        auto box = observe(buttons);
+        Array actions;
+        for (auto button : buttons->buttons())
+            if (button->isVisible() && !button->rect().isEmpty())
+                actions.append(bounds(button, button->rect()));
+        box["actions"] = actions;
+        parts["buttons"] = box;
+    }
+    auto view = dialog->findChild<QListView *>("sidebar");
+    if (!view || !view->isVisible() || view->rect().isEmpty()) return parts;
+    parts["sidebar"] = observe(view);
+    if (!view->model()) return parts;
+    const auto index = view->model()->index(0, 0, view->rootIndex());
+    if (!index.isValid()) return parts;
+    const auto row = view->visualRect(index);
+    auto viewport = view->viewport();
+    const auto visible = row.intersected(viewport->rect());
+    if (visible.isEmpty()) return parts;
+    Object entry{{"rect", bounds(viewport, row)}, {"clip", bounds(viewport, visible)},
+                 {"type", view->metaObject()->className()}};
+    // 通过继承访问受保护的查询接口，成员函数仍在实际视图和实际委托上调用。
+    struct ViewQuery : QListView {
+        static QAbstractItemDelegate *read(QListView *view, QStyleOptionViewItem &option,
+                                           const QModelIndex &index)
+        {
+#if QT_VERSION_MAJOR >= 6
+            (view->*&ViewQuery::initViewItemOption)(&option);
+            return view->itemDelegateForIndex(index);
+#else
+            option = (view->*&ViewQuery::viewOptions)();
+            return view->itemDelegate(index);
+#endif
+        }
+    };
+    struct DelegateQuery : QStyledItemDelegate {
+        static void read(QStyledItemDelegate *delegate, QStyleOptionViewItem &option, const QModelIndex &index)
+        {
+            (delegate->*&DelegateQuery::initStyleOption)(&option, index);
+        }
+    };
+    QStyleOptionViewItem option;
+    auto delegate = ViewQuery::read(view, option, index);
+    if (delegate) entry["delegate"] = delegate->metaObject()->className();
+    const auto styled = qobject_cast<QStyledItemDelegate *>(delegate);
+    if (!styled) {
+        parts["firstRow"] = entry;
+        return parts;
+    }
+    DelegateQuery::read(styled, option, index);
+    option.rect = row;
+    if (view->selectionModel()->isSelected(index)) option.state |= QStyle::State_Selected;
+    if (view->hasFocus() && view->currentIndex() == index) option.state |= QStyle::State_HasFocus;
+    const auto style = view->style();
+    const auto icon = style->subElementRect(QStyle::SE_ItemViewItemDecoration, &option, view);
+    const auto text = style->subElementRect(QStyle::SE_ItemViewItemText, &option, view);
+    if (!icon.isEmpty() && !option.icon.isNull()) entry["icon"] = bounds(viewport, icon);
+    if (!text.isEmpty() && !option.text.isEmpty()) entry["text"] = bounds(viewport, text);
+    entry["geometrySource"] = "QStyle::subElementRect";
+    parts["firstRow"] = entry;
+    return parts;
+}
+
 void Workspace::setupFiles()
 {
     auto page = views["files"] = new QWidget;
@@ -198,7 +273,9 @@ void Workspace::setupFiles()
     record.observe([=](Frame &frame) {
         if (record.page != "files") return;
         frame.values["view"] = grid->isChecked() ? "grid" : "list";
-        frame.values["choosing"] = bool(qobject_cast<QFileDialog *>(frame.window));
+        auto dialog = qobject_cast<QFileDialog *>(frame.window);
+        frame.values["choosing"] = bool(dialog);
+        if (dialog && dialog->isVisible()) frame.values["chooserParts"] = chooserParts(dialog);
         frame.values["error"] = message->isVisible() ? "denied" : "";
         frame.values["folder"] = files->property("folder").toString();
         frame.values["partial"] = root->checkState(0) == Qt::PartiallyChecked;
