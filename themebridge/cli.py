@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+from dataclasses import asdict
 import json
 import os
+import shlex
 import sys
 
 from gi.repository import GLib
@@ -11,7 +13,8 @@ from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
 from .engines import ACTIONS, ENGINES, INSTALLED, STATUS
-from .integration import DesktopIntegration, deployed
+from .feedback import next_step, plan_text
+from .integration import ConfirmationRequired, DesktopIntegration, deployed
 from .rules import identifier
 from .sync import start_watcher, watch
 
@@ -60,9 +63,14 @@ def parser():
     commands.add_parser("restore", help="恢复首次应用前的设置并移除桌面集成",
                         description="恢复首次应用前的设置，移除桌面集成。保留手动更改和已导入的主题。"
                                     "请重新登录，让应用加载新的主题设置。")
-    commands.add_parser("migrate", help="合并旧版 GTK 入口，移除旧版自动安装的副本及菜单入口",
+    migrate = commands.add_parser("migrate", help="合并旧版 GTK 入口，移除旧版自动安装的副本及菜单入口",
                         description="仅保留一个受管 GTK 入口，桌面设置和原恢复记录不变。"
                                     "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
+    for command in (apply, migrate):
+        mode = command.add_mutually_exclusive_group()
+        mode.add_argument("--preflight", action="store_true", help="只看计划，不提交。取消时无需其他操作")
+        mode.add_argument("--confirm", metavar="TOKEN", help="确认已查看的计划，配置变化时停止")
+        command.add_argument("--json", action="store_true", help="输出 JSON，不进行交互确认")
     commands.add_parser("sync", help="按系统配色更新一次 GTK 主题",
                         description="按系统配色更新一次 GTK 主题。")
     commands.add_parser("watch", help="在前台监听系统配色变化")
@@ -176,29 +184,8 @@ def main():
                           args.accent or current["accent-color"],
                           (args.scheme or current["color-scheme"]) == "prefer-dark",
                           args.style or applied.preview_style).wait()
-        elif args.command == "apply":
-            relogin = app.login_changed
-            target = app.apply(style=args.style)
-            hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
-            print(f"已应用 {target}。{hint}")
-            if "qt" in INSTALLED:
-                session = qt_login.session_check(BUNDLE, os.environ)
-                if session.has_problem:
-                    print("Qt 当前环境　" + session.details)
-            print("用 themebridge processes 检查关窗后仍在运行的应用。")
-            _start_sync(app)
-        elif args.command == "migrate":
-            legacy = app.legacy
-            relogin = legacy or (app.integrated and app.login_changed)
-            if app.migrate():
-                print("已迁移桌面集成，仅保留一个受管 GTK 入口。桌面设置和原恢复记录不变。")
-                if legacy:
-                    print("已移除旧版自动安装的程序副本和菜单入口。")
-                if relogin:
-                    print("请重新登录，让应用加载新的主题设置。")
-                _start_sync(app)
-            else:
-                print("没有需要迁移的旧版桌面集成。")
+        elif args.command in ("apply", "migrate"):
+            return _configure(app, args)
         elif args.command == "restore":
             if app.restore():
                 print("已恢复。请重新登录，让应用读取原有设置。")
@@ -214,7 +201,88 @@ def main():
             print(report(app, current, args.pid))
         return 0
     except (RuntimeError, ValueError, OSError, GLib.Error, ImportError) as exc:
-        print(f"ThemeBridge {exc}", file=sys.stderr)
+        if getattr(args, "json", False) and args.command in ("apply", "migrate", "status"):
+            _json(dict(status="error", message=str(exc)))
+        else:
+            print(f"ThemeBridge {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
+
+
+def _json(result):
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _review_command(args, plan):
+    command = [sys.argv[0], args.command]
+    if getattr(args, "style", None):
+        command.extend(["--style", args.style])
+    return shlex.join([*command, "--confirm", plan.token])
+
+
+def _configure(app, args):
+    migrate = args.command == "migrate"
+    legacy = migrate and app.legacy
+    plan = app.preflight(migrate=migrate, style=getattr(args, "style", None))
+    if plan is None:
+        if args.json:
+            _json(dict(operation="migrate", status="unchanged"))
+        else:
+            print("没有需要迁移的旧版桌面集成。")
+        return 0
+    if args.preflight:
+        if args.json:
+            _json(asdict(plan))
+        else:
+            print(plan_text(plan))
+            print("仅预检，未更改设置。确认后运行以下命令，取消无需操作。")
+            print(_review_command(args, plan))
+        return 0
+
+    try:
+        if args.confirm is not None and args.confirm != plan.token:
+            raise ConfirmationRequired(plan, changed=True)
+        if plan.needs_confirmation and args.confirm is None:
+            if args.json or not sys.stdin.isatty() or not sys.stdout.isatty():
+                raise ConfirmationRequired(plan, changed=False)
+            print(plan_text(plan))
+            try:
+                answer = input("确认接管以上设置？输入 y 继续，回车取消　")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() != "y":
+                print("已取消，原设置不变。")
+                return 1
+        # 即使没有冲突，提交也只接受刚检查过的范围。
+        if migrate:
+            if not app.migrate(confirmation=plan.token):
+                raise RuntimeError("待迁移记录已改变，请重新检查。")
+        else:
+            app.apply(style=args.style, confirmation=plan.token)
+    except ConfirmationRequired as error:
+        if args.json:
+            _json(dict(status="confirmation_required", changed=error.changed, plan=asdict(error.plan)))
+        else:
+            print(str(error), plan_text(error.plan), "确认以上计划后运行以下命令，取消无需操作。",
+                  _review_command(args, error.plan), sep="\n", file=sys.stderr)
+        return 1
+    hint = next_step(plan.login_changed)
+    if args.json:
+        _json(dict(operation=args.command, style=plan.style, target=plan.target, login_changed=plan.login_changed,
+                   status="configured", next_step=hint))
+    else:
+        if migrate:
+            print("已迁移桌面集成，仅保留一个受管 GTK 入口。桌面设置和原恢复记录不变。")
+            if legacy:
+                print("已移除旧版自动安装的程序副本和菜单入口。")
+        else:
+            print(f"已配置 {plan.target}，尚未核实应用窗口。")
+        print(hint)
+        if "qt" in INSTALLED:
+            session = qt_login.session_check(BUNDLE, os.environ)
+            if session.has_problem:
+                print("Qt 当前环境　" + session.details)
+        print("用 themebridge status 复查配置，用 themebridge processes 检查常驻应用。")
+    _start_sync(app)
+    return 0

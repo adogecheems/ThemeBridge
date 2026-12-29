@@ -117,6 +117,41 @@ Gio.Settings.sync()
     def test_staged_sync_restore_across_processes(self):
         self.check_session(*self.stage())
 
+    def test_explicit_review_drift_cancel_and_restore(self):
+        self.env.update(QT_STYLE_OVERRIDE="Fusion", GTK_THEME="Adwaita")
+        request = [CLI, "apply", "--style", "soft"]
+
+        def reject(*args):
+            result = subprocess.run([*request, *args, "--json"], cwd=self.home, env=self.env,
+                                    text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 1, result)
+            self.assertFalse(self.marker.exists())
+            self.assertFalse(self.environment.exists())
+            return json.loads(result.stdout)
+
+        preview = self.command(*request, "--preflight")
+        for item in ("清空强制主题", "QT_STYLE_OVERRIDE", "确认", "取消", "--confirm"):
+            self.assertIn(item, preview)
+        plan = json.loads(self.command(*request, "--preflight", "--json"))
+        self.assertTrue(plan["needs_confirmation"])
+        self.assertEqual((plan["operation"], plan["style"]), ("apply", "soft"))
+        self.assertEqual({i["source"] for i in plan["issues"]}, {"session"})
+        self.assertNotIn("Fusion", str(plan))
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(reject(), dict(status="confirmation_required", changed=False, plan=plan))
+        self.env.update(QT_STYLE_OVERRIDE="other")
+        stale = reject("--confirm", plan["token"])
+        self.assertTrue(stale["changed"])
+        self.assertNotEqual(stale["plan"]["token"], plan["token"])
+        plan = json.loads(self.command(*request, "--preflight", "--json"))
+        result = json.loads(self.command(*request, "--confirm", plan["token"], "--json"))
+        self.assertEqual((result["status"], result["target"]), ("configured", plan["target"]))
+        self.assertTrue(result["login_changed"])
+        self.assertNotIn(plan["token"], self.marker.read_text())
+        self.assertIn("已恢复", self.command(CLI, "restore"))
+        self.assertEqual(json.loads(self.command(CLI, "migrate", "--preflight", "--json")),
+                         dict(operation="migrate", status="unchanged"))
+
     def test_run_uses_applied_qt_despite_a_session_override(self):
         self.set_colors("pink", "prefer-dark")
         self.env.update(QT_STYLE_OVERRIDE="Fusion", QT_QUICK_CONTROLS_STYLE="Basic",
