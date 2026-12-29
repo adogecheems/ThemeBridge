@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // GTK 3 的开关和标签内部节点不会稳定地向样式表提供 :active。
-// 只调整按住样式和焦点线可见性，不截取事件或移动输入焦点。
+// 补齐按住样式、焦点线和文件名间距，不截取事件或移动输入焦点。
 #include <gtk/gtk.h>
 
+#define FILE_PADDING "themebridge-file-padding"
 #define PRESSED "themebridge-pressed"
 #define LAST_KEY "themebridge-last-key"
 #define FOCUS_TIMEOUT "themebridge-focus-timeout"
@@ -105,10 +106,45 @@ static void after_event(GtkWidget *widget, GdkEvent *event, gpointer data)
         gtk_style_context_add_class(gtk_widget_get_style_context(widget), PRESSED);
 }
 
+// GtkCellRenderer 不接受 CSS 内边距。文件图标已留出 6px 间距，文件名
+// 再加 2px 会挤开图文，也会让中日韩文字回退时整行额外增高 4px。
+static void file_padding(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
+{
+    GObject *name = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                  "list_name_renderer");
+    GObject *column = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
+                                                    "list_name_column");
+    if (!GTK_IS_CELL_RENDERER_TEXT(name) || !GTK_IS_TREE_VIEW_COLUMN(column))
+        return;
+
+    gboolean managed = g_object_get_data(name, FILE_PADDING) != NULL;
+    gboolean enabled = uses_themebridge(chooser);
+    if (managed == enabled)
+        return;
+
+    // 只接管 GTK 3 模板的原值。切回系统主题或高对比度时保留应用另行设置的值。
+    int x, y;
+    gtk_cell_renderer_get_padding(GTK_CELL_RENDERER(name), &x, &y);
+    if (x != y || x != (managed ? 0 : 2)) {
+        g_object_set_data(name, FILE_PADDING, NULL);
+        return;
+    }
+    int padding = enabled ? 0 : 2;
+    g_object_set_data(name, FILE_PADDING, GINT_TO_POINTER(enabled));
+    gtk_cell_renderer_set_padding(GTK_CELL_RENDERER(name), padding, padding);
+    gtk_tree_view_column_queue_resize(GTK_TREE_VIEW_COLUMN(column));
+}
+
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
+    if (GTK_IS_FILE_CHOOSER_WIDGET(widget)) {
+        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, file_padding, NULL))
+            g_signal_connect(widget, "style-updated", G_CALLBACK(file_padding), NULL);
+        file_padding(widget, NULL);
+        return TRUE;
+    }
     if (GTK_IS_WINDOW(widget) || GTK_IS_BUTTON(widget)) {
         if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, focus_event, NULL)) {
             g_signal_connect(widget, "event-after", G_CALLBACK(focus_event), NULL);

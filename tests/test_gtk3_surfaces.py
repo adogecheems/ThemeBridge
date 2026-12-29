@@ -124,3 +124,77 @@ for style in ('standard', 'soft', 'enhanced'):
             for scope in ("toolbar ", "headerbar ", "actionbar ", ".primary-toolbar "):
                 compact = css.split(scope + selector, 1)[1].split("}", 1)[0]
                 self.assertIn("min-width: 24px;", compact)
+
+    def test_file_chooser_has_its_own_native_selection(self):
+        for dark, focus in ((False, "#636363"), (True, "#cecece")):
+            standard = self.profiles["standard"]
+            css = gtk3_overrides(standard, dark)
+            self.assertIn(f"tb_file_focus {focus};", css)
+            self.assertIn("tb_file_selected mix(@view_bg_color, #959595, 0.25);", css)
+            self.assertIn("tb_file_selected_hover mix(@view_bg_color, #959595, 0.32);", css)
+            self.assertRegex(css, r"tb_tree_selected [^;]*mix\(@view_bg_color, @accent_bg_color,")
+            for style in ("soft", "enhanced"):
+                css = gtk3_overrides(self.profiles[style], dark)
+                self.assertNotIn("tb_file_selected", css)
+                self.assertIn("dialog.background { background-color: mix(@window_bg_color,", css)
+            standard["palette"]["dark" if dark else "light"]["view"] = "#456789"
+            self.assertNotIn("tb_file_selected", gtk3_overrides(standard, dark))
+
+    def test_file_chooser_spacing_and_module_restore(self):
+        from themebridge.engines import GTK3_MODULE
+
+        path = os.pathsep.join((str(ROOT / "build/bin"), os.environ["PATH"]))
+        module = ROOT / "build/bundle" / GTK3_MODULE
+        if not module.is_file() or any(not shutil.which(name, path=path)
+                                       for name in ("xvfb-run", "Xvfb", "xauth")):
+            self.skipTest("请先构建 GTK 主题包并准备 Xvfb")
+        # 自定义预览树表和应用明确指定的文件名留白不得被接管。
+        script = """
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+settings = Gtk.Settings.get_default()
+settings.set_property("gtk-enable-animations", False)
+fallback = Gtk.CssProvider()
+fallback.load_from_data(b"filechooser treeview.view { -GtkTreeView-vertical-separator: 77; }")
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), fallback,
+                                         Gtk.STYLE_PROVIDER_PRIORITY_THEME - 1)
+win = Gtk.FileChooserDialog(action=Gtk.FileChooserAction.OPEN)
+chooser = next(c for c in win.get_content_area().get_children() if isinstance(c, Gtk.FileChooserWidget))
+label = chooser.get_template_child(Gtk.FileChooserWidget, "list_name_renderer")
+tree = chooser.get_template_child(Gtk.FileChooserWidget, "browse_files_tree_view")
+preview, other = Gtk.TreeView(), Gtk.CellRendererText()
+preview.append_column(Gtk.TreeViewColumn("文件", other, text=0))
+win.set_preview_widget(preview)
+win.set_preview_widget_active(True)
+win.show_all()
+
+def switch(theme, expected):
+    settings.set_property("gtk-theme-name", theme)
+    loop = GLib.MainLoop()
+    GLib.timeout_add(160, loop.quit)
+    loop.run()
+    assert label.get_padding() == expected, (theme, label.get_padding())
+    assert other.get_padding() == (2, 2), other.get_padding()
+    if theme.startswith("ThemeBridge"):
+        assert tree.style_get_property("vertical-separator") == 15
+        assert preview.style_get_property("vertical-separator") != 15
+
+switch("ThemeBridge-pink", (0, 0))
+switch("HighContrast", (2, 2))
+switch("ThemeBridge-soft-pink", (0, 0))
+label.set_padding(7, 3)
+switch("Adwaita", (7, 3))
+switch("ThemeBridge-standard-pink", (7, 3))
+win.destroy()
+"""
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(HOME=home, PATH=path, GSETTINGS_BACKEND="memory", GDK_BACKEND="x11",
+                       NO_AT_BRIDGE="1", GTK3_MODULES=str(module), XDG_CONFIG_HOME=home,
+                       XDG_DATA_DIRS=f"{ROOT / 'build/bundle'}:/usr/share",
+                       DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/disabled")
+            result = subprocess.run(["xvfb-run", "-a", "-w", "1", sys.executable, "-c", script],
+                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("Theme parsing error", result.stderr)
