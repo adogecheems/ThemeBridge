@@ -70,19 +70,30 @@ def login():
 
 class Application(Window):
     def windows(self):
+        # 选择器关闭时窗口随时可能销毁。只在本次独立 Xvfb 上同步读取顶层和属性，
+        # 释放服务器后才返回快照，等待、取图和事件分发都在保护范围之外。
         children, count = c.POINTER(c.c_ulong)(), c.c_uint()
         root, parent = c.c_ulong(), c.c_ulong()
-        self.x.XQueryTree(self.display, self.root, c.byref(root), c.byref(parent),
-                          c.byref(children), c.byref(count))
+        result = {}
+        self.x.XGrabServer(self.display)
         try:
+            if not self.x.XQueryTree(self.display, self.root, c.byref(root), c.byref(parent),
+                                     c.byref(children), c.byref(count)):
+                raise RuntimeError("无法枚举测试显示内的窗口")
             for xid in children[:count.value]:
                 a = self.attributes(xid)
                 if (a.map_state == 2 and min(a.width, a.height) > 100 * self.scale
                         and self.property(xid, b"_NET_WM_PID") == [self.process.pid]):
-                    yield xid
+                    result[xid] = (a.width, a.height)
         finally:
+            self.x.XUngrabServer(self.display)
+            self.x.XSync(self.display, False)
             if children:
                 self.x.XFree(children)
+        return result
+
+    def find(self):
+        return next(iter(self.windows()), None)
 
     def show(self, width, height, *, dialog=False):
         if dialog:
@@ -361,11 +372,7 @@ def editor_window(win):
 
     def main_editor():
         nonlocal previous
-        candidates = []
-        for xid in win.windows():
-            attrs = win.attributes(xid)
-            if attrs.map_state == 2:
-                candidates.append((xid, attrs.width, attrs.height))
+        candidates = [(xid, width, height) for xid, (width, height) in win.windows().items()]
         current = max(candidates, default=None, key=lambda row: row[1]*row[2])
         if not trace or trace[-1] != candidates:
             trace.append(candidates)
