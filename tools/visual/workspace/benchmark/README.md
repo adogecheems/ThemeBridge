@@ -13,6 +13,8 @@ python3 -m "$b" --output build/bench-trial --smoke
 python3 -m "$b" --output build/bench-old
 python3 -m "$b" --output build/bench-old --resume
 python3 -m "$b" --output build/bench-old --report
+python3 -m "$b" --output build/bench-frames --paint --actions 24
+python3 -m "$b" --output build/bench-frames --report
 ```
 
 - 默认采集七端、现代与传统两种布局，各两批每批五次，共 140 个首次和预热后启动配对。按批次、轮次、框架、布局排序。框架和布局可用 `--framework gtk3 --layout modern` 筛选，两个选项均可重复。`--smoke` 只采一批一次，用于检查入口和实窗，不用于正式判断。
@@ -30,8 +32,22 @@ python3 -m "$b" --output build/bench-old --report
 
 `plan.json` 固定机器摘要、工具、宿主、引擎资源和参数。每个组合目录按 A-001、B-001 等分批。每次尝试的 `request.json` 和 `run.json` 保存条件、窗口、实际版本、各段事件和测量结果。成功退出后才写 `accepted.json`，记录原始文件摘要。失败保留 `session.log` 和可获得的 `partial.json`。根目录 `report.json` 汇总缺失、每批原值、中位数、波动和超过预算的项目。
 
+## 应用侧绘制计时
+
+加 `--paint` 后，仅在预热后启动的样例中启用主窗口绘制计时。使用同一套可执行文件的默认运行不注册绘制回调。两轮分别存放，不能把开启计时后的启动、内存或绘制归到未开启的版本。对比两版时固定计时方法和动作长度。
+
+| 端 | 区间 | 适用边界 |
+|---|---|---|
+| GTK 3、GTK 4、libadwaita | 帧时钟的 before-paint 到 after-paint，仅取经过 paint 的帧 | 包括这一帧的更新与布局。复用已采到的主窗口编号，在发布业务快照前结束计时 |
+| Qt 5、Qt 6 Widgets | 主窗口更新请求或暴露事件的进入与退出 | 须发生实际绘制事件。嵌套子控件绘制计入同一帧 |
+| Qt 6 Quick、Kirigami | 主窗口同步前到渲染后 | 渲染线程直接取时，不等待交换或显示器呈现 |
+
+使用单调时钟，原始记录放在 `raw.paint`，初始单位为纳秒。记录写入预热进程独占的内存文件，样例不保存截图或日志。每帧记录本进程、主窗口、首末时点和上一条记录的写入耗时。首次写入前用零占位，最后一次写入耗时不可见。报告的 `writeP95Us` 和 `writeMaxUs` 以微秒为单位，仅用于估计写入成本。它们不含所有信号处理和时钟调用开销，不能从帧间隔直接扣除。
+
+每段动作只取第一次输入后开始、在该段结束前完整结束的帧。按 `frameIndices` 回查原值，连续结束时点之差用作应用帧间隔，单帧首尾之差用作应用重绘区间。分别计算超过刷新周期的比例 `slowPercent` 和重绘耗时 `repaintP95Ms`。一个区间内可能合并多次输入。少于两帧不能求间隔，不能补零。未稳定、缺帧或缺少完整配对时 `applicationFrames.complete` 为假，另列 `gaps`。即使此项为真，仍须复核运行次数、两批波动、输入调度延误和计量精度。每种框架只与使用相同区间定义的旧版比较。
+
 ## 精度范围
 
 `raw.phases` 包含各段原点 `originNs` 和相对该原点的单调时钟纳秒值。XDamage 监听独占 Xvfb 的根窗口，覆盖实际应用子窗口及弹窗。相同服务器毫秒的更新合并为一条，记录通知数量、首末本地接收时点和矩形并集外框（物理像素左、上、右、下）。`serverMs` 是 X 服务器 32 位毫秒时间，单独处理回绕，不与本地时钟直接相减。
 
-XDamage 只能证明服务器区域更新，不能确认显示器已呈现，也没有引擎内部的绘制起点。因此 `slowPercent` 和 `repaintP95Ms` 保持缺测。另列 `slowUpdatesPercent` 与 `nextUpdateP95Ms` 供定位，分别是超过刷新周期的服务器更新间隔比例，以及各输入后、下一输入前收到首个区域更新的延迟 P95。后者按最近秩计算，输入区间内没有更新记 null 并统计 `unobserved`。调度延迟、指针悬停、局部重绘和合并更新都会影响观察量。切换完成时间也只代表静止前末次相关更新。报告保留 `precisionOk=false` 和 `status=pending`，不得据此判断正式性能通过。
+XDamage 只能证明服务器区域更新，不能确认显示器已呈现，也没有引擎内部的绘制起点。未开启应用绘制计时时，`slowPercent` 和 `repaintP95Ms` 保持缺测。另列 `slowUpdatesPercent` 与 `nextUpdateP95Ms` 供定位，分别是超过刷新周期的服务器更新间隔比例，以及各输入后、下一输入前收到首个区域更新的延迟 P95。后者按最近秩计算，输入区间内没有更新记 null 并统计 `unobserved`。调度延迟、指针悬停、局部重绘和合并更新都会影响观察量。切换完成时间也只代表静止前末次相关更新。报告保留 `precisionOk=false` 和 `status=pending`，不得据此判断正式性能通过。

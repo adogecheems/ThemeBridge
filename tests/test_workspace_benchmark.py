@@ -128,6 +128,33 @@ class PaintTests(unittest.TestCase):
         self.assertEqual(self.run_data["resize"]["intervalsMs"], [])
         self.assertIsNone(observation_summary([self.run_data])["resize.repaintP95Ms"]["median"])
 
+    def test_report_exposes_one_frame_gaps_and_excludes_unmeasured_final_write(self):
+        plan = sample_plan()
+        plan["config"].update(paint=True, runs=1, batches=1)
+        slot = next(slots(plan["config"]))
+        req = request(plan, slot, "painted")
+        with TemporaryDirectory() as root:
+            root = Path(root)
+            path = slot_path(root, slot)
+            out = path / "try-1"
+            out.mkdir(parents=True)
+            write(out / "request.json", req)
+            for count, complete in ((15, True), (2, False)):
+                self.raw["paint"]["frames"] = self.raw["paint"]["frames"][:count]
+                self.run_data.update(derive(self.raw))
+                write(out / "run.json", self.run_data)
+                stamp = sha256((out / "run.json").read_bytes()).hexdigest()
+                write(path / "accepted.json", dict(attempt=1, sha256=stamp))
+                report = summarize(root, plan)
+                self.assertTrue(report["complete"])
+                self.assertFalse(report["precisionOk"])
+                self.assertEqual(report["applicationFrames"]["complete"], complete)
+                group = report["groups"]["gtk3-modern"]
+                self.assertEqual(group["diagnostics"]["paint"]["writes"], count - 1)
+                self.assertEqual(group["diagnostics"]["paint"]["writeP95Us"], 5)
+            self.assertEqual({row["action"] for row in report["applicationFrames"]["gaps"]},
+                             {"selection", "resize", "scroll"})
+
     def test_in_memory_channel_is_opt_in_and_rejects_partial_data(self):
         raw = {}
         original = {paint.FD: "1"}
