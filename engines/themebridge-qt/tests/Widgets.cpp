@@ -5,6 +5,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDebug>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QStackedWidget>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -212,11 +215,107 @@ static void checkLayers(QApplication &app, bool dark)
 
 // Check geometry with the real event handlers. A painted icon must still
 // coincide with the hit target, even after padding, mirroring and elision.
+// 覆盖真实程序中常见的图标导航、页面栈、嵌套分栏和自定义内容。
+static void checkAppWidgets(QApplication &app, bool dark)
+{
+    QWidget host;
+    auto outer = new QVBoxLayout(&host);
+    auto content = new QWidget;
+    auto form = new QFormLayout(content);
+    outer->addWidget(content);
+    auto box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply);
+    outer->addWidget(box);
+    check(outer->contentsMargins() == QMargins(24, 24, 24, 24) && outer->spacing() == 12,
+          "窗口留白或布局间距错误");
+    check(form->contentsMargins() == QMargins(12, 12, 12, 12)
+          && form->verticalSpacing() == 12 && form->horizontalSpacing() == 12, "表单间距错误");
+    check(box->layout()->spacing() == 6, "对话框按钮间距错误");
+    outer->setSpacing(3);
+    form->setContentsMargins(3, 2, 1, 0);
+    host.ensurePolished();
+    check(outer->spacing() == 3 && form->contentsMargins() == QMargins(3, 2, 1, 0), "覆盖了应用布局");
+
+    const auto sidebar = QColor(dark ? "#2e2e32" : "#ebebed");
+    QSplitter settings;
+    auto icons = new QListWidget;
+    icons->setViewMode(QListView::IconMode);
+    icons->setFlow(QListView::TopToBottom);
+    icons->setWrapping(false);
+    icons->setMovement(QListView::Static);
+    icons->setIconSize(QSize(32, 32));
+    auto pages = new QStackedWidget;
+    settings.addWidget(icons);
+    settings.addWidget(pages);
+    QPixmap custom(32, 32);
+    custom.fill(Qt::transparent);
+    QPainter pen(&custom);
+    const auto original = QColor("#1991ff");
+    pen.fillRect(4, 4, 24, 24, original);
+    pen.end();
+    for (auto text : {"行为", "下载", "连接"}) {
+        new QListWidgetItem(QIcon(custom), text, icons);
+        pages->addWidget(new QWidget);
+    }
+    settings.resize(450, 350);
+    settings.show();
+    settings.activateWindow();
+    app.processEvents();
+    check(icons->viewport()->palette().base().color() == sidebar && icons->frameWidth() == 6,
+          "单列图标导航没有采用侧栏背景或留白");
+    icons->setCurrentRow(0);
+    icons->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(icons, Qt::Key_Down);
+    app.processEvents();
+    const auto area = icons->visualItemRect(icons->item(1));
+    const auto screenshot = icons->viewport()->grab().toImage();
+    const auto sample = [&](int x, int y) {
+        return screenshot.pixelColor(QPoint(x, y) * screenshot.devicePixelRatio());
+    };
+    const int center = area.center().x();
+    const auto ring = sample(center, area.top());
+    check(icons->currentRow() == 1 && ring != sidebar && sample(center, area.top()+1) == ring
+          && sample(center, area.top()+2) != ring && sample(area.left(), area.center().y()) == ring
+          && sample(center, area.bottom()-2) == ring, "图标和文字未共用两像素焦点框");
+    check(sample(center, area.top()+18) == original, "应用自带彩色图标被改色");
+    QTest::mouseClick(icons->viewport(), Qt::LeftButton, Qt::NoModifier, icons->visualItemRect(icons->item(0)).center());
+    check(icons->currentRow() == 0, "鼠标选择图标导航失效");
+
+    QSplitter columns;
+    auto stacked = new QSplitter(Qt::Vertical);
+    columns.addWidget(stacked);
+    auto tree = new QTreeWidget;
+    tree->setHeaderHidden(true);
+    tree->setRootIsDecorated(false);
+    tree->setFrameShape(QFrame::NoFrame);
+    tree->viewport()->setAutoFillBackground(false);
+    auto node = new QTreeWidgetItem(tree, {"资料"});
+    stacked->addWidget(tree);
+    stacked->addWidget(new QLabel("预览"));
+    auto table = new QTreeWidget;
+    table->setColumnCount(2);
+    table->setRootIsDecorated(false);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setAllColumnsShowFocus(false);
+    for (int n = 0; n < 3; ++n) new QTreeWidgetItem(table, {"内容", "状态"});
+    columns.addWidget(table);
+    columns.resize(500, 240);
+    columns.show();
+    columns.activateWindow();
+    app.processEvents();
+    check(tree->visualItemRect(node).height() == 38 && tree->viewport()->palette().base().color() == sidebar
+          && tree->viewport()->autoFillBackground(), "嵌套导航行高或底色错误");
+    check(table->allColumnsShowFocus(), "整行选择只显示单元格焦点");
+    table->style()->unpolish(table);
+    tree->style()->unpolish(tree);
+    check(!table->allColumnsShowFocus() && !tree->viewport()->autoFillBackground(), "卸载样式后未恢复控件");
+}
+
 static void checkDetails(QApplication &app, bool dark)
 {
     const auto palette = app.palette();
     checkControls(palette, dark);
     checkLayers(app, dark);
+    checkAppWidgets(app, dark);
     check(palette.dark().color().lightness() < 116, "Dark headings lost contrast");
     QPushButton brief("应用"), full("新建文件夹");
     check(brief.sizeHint().width() < full.sizeHint().width()

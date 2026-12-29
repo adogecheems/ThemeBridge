@@ -13,6 +13,23 @@
   window.view:not(.popup):not(.osd):not(.tooltip):not(.message):not(.messagedialog):not(.alert) {
     background-color: var(--tb-browse);
   }
+  /* 路径与列表外缘属于浏览区。独立绘制底色，避免把变量传给预览和编辑控件。 */
+  filechooser #pathbarbox.view, filechooser stack.view {
+    background-color: var(--tb-browse);
+  }
+  placessidebar .navigation-sidebar {
+    padding: var(--tb-navigation-inset) 0 calc(var(--tb-navigation-inset) - var(--tb-navigation-gap));
+  }
+  placessidebar .navigation-sidebar > row.sidebar-row:not(.sidebar-placeholder-row) {
+    margin: 0 var(--tb-navigation-inset) var(--tb-navigation-gap);
+    min-height: var(--tb-navigation-height);
+    padding: 0;
+  }
+  placessidebar .navigation-sidebar > row > revealer {
+    padding: 0 var(--tb-navigation-padding);
+  }
+  placessidebar image.sidebar-icon:dir(ltr) { padding-right: var(--tb-navigation-spacing); }
+  placessidebar image.sidebar-icon:dir(rtl) { padding-left: var(--tb-navigation-spacing); }
   list:not(.osd), listview:not(.osd), gridview:not(.osd), columnview,
   iconview:not(.osd), treeview.view {
     --view-bg-color: var(--tb-browse);

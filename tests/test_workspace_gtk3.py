@@ -175,10 +175,13 @@ def exercise():
                         keypress(ord(char))
                     keypress(0xff0d)
                     wait(lambda s: s["values"]["files"]["notes"][0] == "readme")
+                    # 重命名输入很快时，立即按下同一行会被 GTK 识别为打开文档的双击。
+                    from gi.repository import Gtk
+                    time.sleep(Gtk.Settings.get_default().props.gtk_double_click_time / 1000 + .05)
                     x, y = point("file.notes")
                     tx, ty = point("file.photos")
                     drag("file.notes", tx - x, ty - y)
-                    wait(lambda s: s["values"]["files"]["notes"][1] == "photos")
+                    wait(lambda s: s["page"] == "files" and s["values"]["files"]["notes"][1] == "photos")
                     window.resize(*validate.read_json(DATA)["window"]["small"])
                     wait(lambda s: "drawerButton" in s["objects"] and "sidebar" not in s["objects"])
                     window.click(*point("drawerButton"))
