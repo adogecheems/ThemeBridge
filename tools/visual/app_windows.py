@@ -245,6 +245,10 @@ def xournal(conn, dest, scale):
         key(win, "Escape")
         win.xid = parent
         key(win, "Control_L", "q")
+        # 正常退出时再发 SIGTERM 会触发紧急保存，甚至让两个退出流程相互等待。
+        code = win.process.wait(timeout=10)
+        if code:
+            raise RuntimeError(f"Xournal++ 正常退出失败，退出码 {code}")
 
 
 def loupe(conn, dest, scale):
