@@ -57,7 +57,7 @@ struct Frame {
         if (auto slider = qobject_cast<QAbstractSlider *>(widget))
             if (slider->isSliderDown()) states << "pressed" << "drag";
         if (selected) states << "selected";
-        if ((whole && widget->hasFocus()) || current) {
+        if ((whole && widget == qApp->focusWidget()) || current) {
             states << "focused";
             focus = id;
         }

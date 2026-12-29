@@ -61,6 +61,12 @@ class WidgetTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "notify"):
             driver.send({"focus": "nav.network"}, step)
 
+    def test_notification_must_not_hide_load_button(self):
+        driver = Driver.__new__(Driver)
+        for objects in ({}, {"load": {"rect": [279, 706, 398, 40], "clip": [279, 706, 398, 23]}}):
+            with self.assertRaisesRegex(RuntimeError, "裁切"):
+                driver.send({"objects": objects}, {"action": "click", "target": "load"})
+
     @unittest.skipUnless(can_replay(), "需构建两个 Widgets 样例与插件，并提供独立的 Xvfb 环境")
     def test_two_frameworks_and_layouts_with_real_input(self):
         result = subprocess.run([HERE / "check", "--scenario", "handoff", "--scale", "2",

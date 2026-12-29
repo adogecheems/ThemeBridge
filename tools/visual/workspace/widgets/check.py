@@ -98,7 +98,9 @@ class Driver(x11.Window):
                     if current["seq"] > previous["seq"] and current["focus"] != previous["focus"]:
                         break
                 if current["focus"] == target:
-                    return
+                    time.sleep(.12)
+                    if self.read()["focus"] == target:
+                        return
             raise RuntimeError(f"键盘无法到达 {target}")
         if op == "resize":
             self.resize(*validate.read_json(DATA)["window"][step["size"]])
@@ -109,6 +111,10 @@ class Driver(x11.Window):
             for key in step["text"] if op == "type" else [step["key"]]:
                 self.key(key)
             return
+        if target == "load":
+            button = state["objects"].get(target)
+            if not button or button["rect"] != button["clip"]:
+                raise RuntimeError("操作通知出现后，加载按钮被裁切")
         self.move_to(state, target)
         if op == "hover":
             return

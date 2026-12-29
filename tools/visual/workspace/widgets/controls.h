@@ -106,7 +106,6 @@ void Workspace::setupControls()
         activateWindow();
         font->setFocus();
     });
-    column->addWidget(choices);
     auto load = record.watch("load", new QPushButton("加载内容"));
     auto empty = record.watch("empty", new QLabel(dataSet["empty"].toString()));
     auto spinner = record.watch("spinner", new QProgressBar);
@@ -131,6 +130,7 @@ void Workspace::setupControls()
     status->addWidget(spinner);
     status->addWidget(failure);
     column->addLayout(status);
+    column->addWidget(choices);
     column->addStretch();
     record.observe([=](Frame &frame) {
         if (record.page != "controls") return;
