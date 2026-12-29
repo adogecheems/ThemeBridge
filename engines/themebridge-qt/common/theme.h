@@ -68,6 +68,30 @@ public:
     std::optional<QFont> desktopFont() const;
     const ThemeBridgeColors &colors() const { return current; }
 
+    // 与 Widgets 使用相同的模板参数。切换主题时，变体的行高增量另由 controlHeight 决定。
+#define THEMEBRIDGE_DIMENSION(name) Q_PROPERTY(int name READ name CONSTANT) \
+    int name() const { return ThemeBridgeVisual::name; }
+    THEMEBRIDGE_DIMENSION(windowMargin)
+    THEMEBRIDGE_DIMENSION(contentMargin)
+    THEMEBRIDGE_DIMENSION(layoutSpacing)
+    THEMEBRIDGE_DIMENSION(smallSpacing)
+    THEMEBRIDGE_DIMENSION(mediumSpacing)
+    THEMEBRIDGE_DIMENSION(largeSpacing)
+    THEMEBRIDGE_DIMENSION(toolbarSpacing)
+    THEMEBRIDGE_DIMENSION(buttonSpacing)
+    THEMEBRIDGE_DIMENSION(buttonPadding)
+    THEMEBRIDGE_DIMENSION(navigationInset)
+    THEMEBRIDGE_DIMENSION(navigationPadding)
+    THEMEBRIDGE_DIMENSION(navigationSpacing)
+    THEMEBRIDGE_DIMENSION(navigationHeight)
+    THEMEBRIDGE_DIMENSION(navigationGap)
+    THEMEBRIDGE_DIMENSION(iconSize)
+    THEMEBRIDGE_DIMENSION(focusWidth)
+    THEMEBRIDGE_DIMENSION(actionHeight)
+    THEMEBRIDGE_DIMENSION(actionPadding)
+    THEMEBRIDGE_DIMENSION(actionSpacing)
+#undef THEMEBRIDGE_DIMENSION
+
 #define THEMEBRIDGE_ROLE(type, role) Q_PROPERTY(type role READ role NOTIFY changed) \
     type role() const { return current.role; }
     THEMEBRIDGE_ROLE(int, apiVersion)

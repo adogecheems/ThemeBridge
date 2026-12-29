@@ -10,4 +10,23 @@
   --themebridge-gtk-token-selected: 25%;
   --themebridge-gtk-token-selected-hover: 32%;
   --themebridge-gtk-token-selected-text: 0%;
+  --tb-window-margin: 24px;
+  --tb-content-margin: 12px;
+  --tb-layout-spacing: 12px;
+  --tb-small-spacing: 4px;
+  --tb-medium-spacing: 6px;
+  --tb-large-spacing: 8px;
+  --tb-toolbar-spacing: 6px;
+  --tb-button-spacing: 6px;
+  --tb-button-padding: 16px;
+  --tb-navigation-inset: 6px;
+  --tb-navigation-padding: 14px;
+  --tb-navigation-spacing: 8px;
+  --tb-navigation-height: 36px;
+  --tb-navigation-gap: 2px;
+  --tb-icon-size: 16px;
+  --tb-focus-width: 2px;
+  --tb-action-height: 54px;
+  --tb-action-padding: 14px;
+  --tb-action-spacing: 12px;
 }
