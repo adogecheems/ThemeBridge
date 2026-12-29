@@ -724,7 +724,7 @@ class Window(Adw.ApplicationWindow):
         if self.busy:
             return
         self.confirm("恢复首次应用前的设置？", "将移除桌面集成。\n保留手动更改和已导入的主题。\n"
-                     "将尝试刷新用户服务的登录设置。若无法核实，请完整注销后再登录。", "恢复", True)
+                     "将尝试刷新用户服务的登录设置。请重新登录。若无法核实，请先完整注销。", "恢复", True)
 
     def _set_busy(self, busy, restore=False):
         self.busy = busy

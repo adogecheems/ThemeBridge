@@ -61,7 +61,7 @@ class SessionScopeTests(unittest.TestCase):
     def test_bus_binds_owner_user_and_xdg_paths_and_filters_result(self):
         bus = Mock()
         owner = ":1.17"
-        bus.get_guid.return_value = "bus"
+        uid = os.getuid()
         home = Path("/isolated")
         env = ["HOME=/isolated", "XDG_RUNTIME_DIR=/private", "QT_PLUGIN_PATH=/a b:/c=d", "UNRELATED=private"]
 
@@ -70,7 +70,10 @@ class SessionScopeTests(unittest.TestCase):
             if method == "GetNameOwner":
                 return GLib.Variant("(s)", (owner,))
             if method == "GetConnectionUnixUser":
-                return GLib.Variant("(u)", (os.getuid(),))
+                return GLib.Variant("(u)", (uid,))
+            if method == "GetId":
+                self.assertIsNone(args[4])
+                return GLib.Variant("(s)", ("bus",))
             if method == "Get":
                 return GLib.Variant("(v)", (GLib.Variant("as", env),))
             return GLib.Variant("()", ())
@@ -85,6 +88,12 @@ class SessionScopeTests(unittest.TestCase):
             self.assertEqual(call[4].unpack(), (["GTK_THEME"], ["QT_PLUGIN_PATH=/test"]))
             with self.assertRaisesRegex(RuntimeError, "目录"):
                 session.UserManager(bus, home / "other", home / ".local/share")
+            self.assertEqual(manager.scope, "bus:1.17")
+            with self.assertRaisesRegex(ValueError, "无关"):
+                manager.update(["PATH"], [])
+            uid += 1
+            with self.assertRaisesRegex(RuntimeError, "归属"):
+                session.UserManager(bus, home / ".config", home / ".local/share")
             owner = ":1.19"
             with self.assertRaisesRegex(RuntimeError, "更换"):
                 manager.reload()
@@ -269,3 +278,92 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "恢复记录无效"):
             self.store.restore()
         self.assertEqual(self.manager.reloads, 1)
+
+    def test_reapply_without_a_bus_keeps_original_owner_until_it_can_be_verified(self):
+        self.manager.client.update(QT_STYLE_OVERRIDE="Other", GTK_THEME="Forced")
+        initial = self.manager.read()
+        self.apply()
+        self.connect.side_effect = None
+        self.connect.return_value = None
+        self.assertEqual(self.apply("enhanced").activation, "unavailable")
+        self.connect.side_effect = self.manager.connect
+        self.store.restore()
+        self.assertEqual(self.manager.read(), initial)
+
+    def test_stop_if_manager_changes_after_last_preflight(self):
+        original = self.store._write_preferences
+
+        def external(*args):
+            original(*args)
+            self.manager.client["QT_STYLE_OVERRIDE"] = "Changed"
+
+        with patch.object(self.store, "_write_preferences", side_effect=external):
+            with self.assertRaisesRegex(RuntimeError, "环境已改变"):
+                self.apply()
+        self.assertFalse(self.store.integrated)
+        self.assertEqual(self.manager.read(), {"QT_STYLE_OVERRIDE": "Changed"})
+        self.assertEqual(self.manager.reloads, 0)
+
+    def test_post_publish_change_is_not_reverted_with_this_transaction(self):
+        original = self.store._publish
+
+        def external(*args):
+            original(*args)
+            self.manager.client["QT_STYLE_OVERRIDE"] = "Changed"
+
+        with patch.object(self.store, "_publish", side_effect=external):
+            with self.assertRaisesRegex(RuntimeError, "未按预期更新"):
+                self.apply()
+        self.assertFalse(self.store.integrated)
+        self.assertEqual(self.manager.read(), {"QT_STYLE_OVERRIDE": "Changed"})
+
+    def test_preserve_change_while_reloading_the_rollback(self):
+        reload = self.manager.reload
+
+        def external():
+            reload()
+            if self.manager.reloads == 2:
+                self.manager.client["QT_STYLE_OVERRIDE"] = "Changed"
+
+        with patch.object(self.manager, "reload", side_effect=external), \
+                patch.object(self.store, "_publish", side_effect=RuntimeError("写入失败")):
+            with self.assertRaisesRegex(RuntimeError, "写入失败"):
+                self.apply()
+        self.assertFalse(self.store.integrated)
+        self.assertEqual(self.manager.read(), {"QT_STYLE_OVERRIDE": "Changed"})
+
+    def test_failed_reload_reverts_the_file_and_noop_sync_does_not_connect(self):
+        reload = self.manager.reload
+
+        def fail_once():
+            reload()
+            if self.manager.reloads == 1:
+                raise RuntimeError("刷新失败")
+
+        with patch.object(self.manager, "reload", side_effect=fail_once):
+            with self.assertRaisesRegex(RuntimeError, "刷新失败"):
+                self.apply()
+        self.assertFalse(self.store.integrated)
+        self.assertEqual(self.manager.read(), {})
+        self.apply()
+        self.connect.reset_mock()
+        self.store.sync(automatic=True)
+        self.connect.assert_not_called()
+
+    def test_noop_update_is_not_mistaken_for_success(self):
+        self.manager.client.update(QT_STYLE_OVERRIDE="Fusion")
+        with patch.object(self.manager, "update", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "未按预期更新"):
+                self.apply()
+        self.assertFalse(self.store.integrated)
+        self.assertEqual(self.manager.read(), {"QT_STYLE_OVERRIDE": "Fusion"})
+
+    def test_full_login_then_file_edit_uses_new_file_on_restore(self):
+        self.existing()
+        self.apply()
+        self.manager = Manager(self.store, "next")
+        self.connect.side_effect = self.manager.connect
+        self.external.write_text(self.external.read_text().replace("/my qt", "/new qt"))
+        self.external.with_name("zz-last.conf").write_text("QT_STYLE_OVERRIDE=Other\n")
+        self.store.restore()
+        self.assertEqual(self.manager.read(), self.manager.files())

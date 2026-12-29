@@ -42,12 +42,13 @@ class UserManager:
         if (not Gio.dbus_is_unique_name(self.owner)
                 or self._lookup("GetConnectionUnixUser", self.owner, "(u)") != os.getuid()):
             raise RuntimeError("无法核对用户服务管理器归属")
-        self.scope = self.bus.get_guid() + self.owner
+        self.scope = self._lookup("GetId", None, "(s)") + self.owner
         self.initial = self.read()
 
     def _lookup(self, name, value, result):
-        reply = self.bus.call_sync(_BUS, "/org/freedesktop/DBus", _BUS, name,
-                                   GLib.Variant("(s)", (value,)), GLib.VariantType.new(result),
+        arg = GLib.Variant("(s)", (value,)) if value is not None else None
+        reply = self.bus.call_sync(_BUS, "/org/freedesktop/DBus", _BUS, name, arg,
+                                   GLib.VariantType.new(result),
                                    Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
         return reply.unpack()[0]
 
@@ -163,17 +164,18 @@ def _without_prefix(state, key, value):
 
 
 def _base(manager, old, keys, generated, unmanaged):
-    # 仅同一管理器可沿用上次暂存的覆盖。完整登录后用当前第三方配置重算。
+    # 上次目标只用于判断归属。完整登录后，恢复时采用当前第三方文件，不能套用旧实例的覆盖。
     previous = (old or {}).get("activation", {})
-    if previous.get("scope") != manager.scope:
-        previous = {}
+    overrides = previous["overrides"] if previous.get("scope") == manager.scope else {}
     last = previous.get("last", generated)
     owned = _keys(old)
     base = {}
     for key in keys:
         current = manager.initial.get(key)
-        if key in owned and current == last.get(key):
-            value = previous.get("overrides", {}).get(key, unmanaged.get(key))
+        if key in owned and current == last.get(key, generated.get(key)):
+            value = overrides.get(key, unmanaged.get(key))
+        elif key in owned and current == generated.get(key):
+            value = unmanaged.get(key)
         elif key in owned:
             value = _without_prefix(old, key, current)
         else:
@@ -204,6 +206,9 @@ class Activation:
             else:
                 assign.append(f"{key}={target[key]}")
         if unset or assign:
+            latest = self.manager.read()
+            if any(latest.get(k) != current.get(k) for k in self.keys):
+                raise RuntimeError("写入前用户服务的环境已改变，请重新检查")
             self.manager.update(unset, assign)
         self.verify(target)
 
@@ -232,15 +237,19 @@ class Activation:
         try:
             current = self.manager.read()
             self.manager.reload()
-            # 文件已回滚。仅撤回仍与此次写入相符的键，不认领其他程序后续写入的值。
-            before = self.manager.initial.copy()
+            # 文件已回滚。重读前后都可能发生外部改选，只撤回仍与此次写入相符的键。
+            refreshed = self.manager.read()
+            before = {}
             for key in self.keys:
-                if current.get(key) not in (self.desired.get(key), self.generated.get(key)):
-                    if key in current:
-                        before[key] = current[key]
-                    else:
-                        before.pop(key, None)
-            self._change(self.manager.read(), before, self.previous)
+                if refreshed.get(key) not in (current.get(key), self.previous.get(key)):
+                    value = refreshed.get(key)
+                elif current.get(key) not in (self.desired.get(key), self.generated.get(key)):
+                    value = current.get(key)
+                else:
+                    value = self.manager.initial.get(key)
+                if value is not None:
+                    before[key] = value
+            self._change(refreshed, before, self.previous)
         except (GLib.Error, RuntimeError):
             raise RuntimeError("无法核实用户服务环境已撤回，请保存工作并完整注销后重新登录") from None
 
@@ -248,6 +257,13 @@ class Activation:
 def prepare(manager, old, new, original, changes):
     """只在用户明确应用、迁移或恢复时调用。自动同步不刷新会话。"""
     if manager is None:
+        # 暂时无法核实时也保留仍在接管范围内的恢复值。重连时还需核对原实例和当前值。
+        previous = (old or {}).get("activation")
+        if previous and new:
+            active = _keys(new)
+            new["activation"] = {"scope": previous["scope"], **{
+                name: {k: v for k, v in previous[name].items() if k in active}
+                for name in ("last", "overrides")}}
         return None
     files = original.copy()
     final = original.copy()

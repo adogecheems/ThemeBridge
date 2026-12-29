@@ -289,8 +289,8 @@ def preflight(bundle, config, env, *, previous=None, current=None, manager=None)
 
         original = _generated(folder.parent)
         forced = (manager or {}).get("GTK_THEME")
-        clear = bool(original.get("GTK_THEME") or env.get("GTK_THEME") or forced
-                     or manager is not None and previous and previous.get("gtk_clear_theme"))
+        saved = (previous or {}).get("activation", {}).get("overrides", {}).get("GTK_THEME")
+        clear = bool(original.get("GTK_THEME") or env.get("GTK_THEME") or forced or saved)
         if forced:
             issues.extend(LoginIssue(key, "manager", ("GTK_THEME",), "confirm") for key in frameworks)
         if env.get("GTK_THEME"):
