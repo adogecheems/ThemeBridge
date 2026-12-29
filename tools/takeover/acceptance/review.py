@@ -121,6 +121,7 @@ def gnome_apps(result, signature):
         require(all(type(n) is int and n > 0 for n in identity) and identity not in seen
                 and window["exe"] == app and window["image"] in result["images"]
                 and window["image"] not in images
+                and "plugins" in window and "env" in window
                 and window["measured"] and window["session"] and window["manager"],
                 "目标实例、会话或窗口证据缺失")
         seen.add(identity)
@@ -137,8 +138,13 @@ def desktop(folder, mode, signature):
     require(request["mode"] == mode and request["foreground"] >= 4 and all(
         request[key] == signature[key] for key in ("commit", "bundle", "harness", "kernel")),
         "桌面计划、源码、内核、采集工具或客体构建不符")
+    if request["foreground"] >= 5 or "build" in request:
+        require(request["build"] == signature["build"], "客体所用普通入口构建摘要不符")
     result = session_verify(folder)
     require(result["mode"] == mode and result["commit"] == signature["commit"], "客体记录与计划不符")
+    if request["foreground"] >= 5:
+        require(all(result[key] == signature[key] for key in ("build", "bundle", "harness")),
+                "串口返回的程序或构建与采集计划不同")
     require(result["status"] in ("captured", "pending", "failed"), "未知桌面复核状态")
     if mode == "apps":
         return dict(rows=gnome_apps(result, signature), conflicts=result["conflicts"], status=result["status"])

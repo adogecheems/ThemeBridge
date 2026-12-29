@@ -189,6 +189,18 @@ class Acceptance(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "桌面计划"):
                 desktop(self.root, "full", self.identity | {key: "wrong"})
 
+    def test_v5_boot_and_plan_must_share_both_build_fingerprints(self):
+        request = self.identity | dict(mode="full", foreground=5)
+        path = self.root / "plan.json"
+        write(path, request | dict(build="e" * 64))
+        with self.assertRaisesRegex(ValueError, "普通入口构建"):
+            desktop(self.root, "full", self.identity)
+        write(path, request)
+        for key in ("build", "bundle", "harness"):
+            with patch("tools.takeover.acceptance.review.session_verify", return_value=request | {key: "other"}):
+                with self.assertRaisesRegex(ValueError, "串口"):
+                    desktop(self.root, "full", self.identity)
+
     def test_probes_do_not_create_app_windows_and_failed_rapid_is_preserved(self):
         dest = self.attempt("rapid", code=1)
         write(dest / "plan.json", self.identity | dict(mode="rapid", foreground=4))
@@ -216,7 +228,7 @@ class Acceptance(unittest.TestCase):
                         result["images"][image] = "f" * 64
                         result["windows"].append(dict(application=app, exe=app, account=account, phase=phase,
                             style=style, verdict=verdict, entry=entry, pid=n+1, ticks=n, session="1", manager="1",
-                            image=image, measured=dict(sidebar=23)))
+                            image=image, measured=dict(sidebar=23), plugins=[], env={}))
         self.assertEqual(len(gnome_apps(result, self.identity)), 72)
         for change in (dict(entry="run"), dict(pid=3, ticks=2), dict(measured={}), dict(phase="restored"),
                        dict(image="2.png"), dict(verdict="effective"), dict(style="soft"), dict(exe="probe")):

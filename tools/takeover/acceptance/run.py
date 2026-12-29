@@ -118,7 +118,9 @@ def run(root, groups, legacy, fixture):
         with TemporaryDirectory(prefix=".acceptance-", dir=BUILD) as home, (attempt / "run.log").open("xb") as log:
             result = subprocess.run(args, cwd=ROOT, env=environment(Path(home)), stdout=log, stderr=subprocess.STDOUT)
         sealed = records(dest)
-        require(signature() == frozen, "采集结束时联合构建或程序已经变化")
+        after = signature()
+        changed = [key for key, value in frozen.items() if after[key] != value]
+        require(not changed, "采集结束时以下项目已变化，" + "、".join(changed))
         write(attempt / "end.json", dict(group=group, signature=frozen, code=result.returncode, records=sealed))
         if result.returncode:
             passed = False
