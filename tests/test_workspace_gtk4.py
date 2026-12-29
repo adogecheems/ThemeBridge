@@ -195,6 +195,16 @@ def check_widgets(framework):
         current = read("controls", "action", "disabled", "readonly", "calendar")
         test.assertIn("disabled", current["objects"]["disabled"]["states"])
         test.assertIn("readonly", current["objects"]["readonly"]["states"])
+        # 原生弹出层在自己的窗口中，不能用主区域或上一级浮层裁剪。
+        popups = [("menuPopup", controls.menu), ("submenu", controls.submenu)]
+        for key, popup in popups:
+            popup.popup()
+            layer = read("controls", key)
+            test.assertNotEqual(layer["window"]["xid"], current["window"]["xid"])
+            test.assertNotIn("clip", layer["objects"][key])
+        for _, popup in reversed(popups):
+            popup.popdown()
+        read("controls", "menuButton")
         for kind in ("color", "font"):
             old = controls.values()[kind]
             controls.choose(kind)

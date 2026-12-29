@@ -36,7 +36,7 @@ def describe(widget, root, frame, focus):
     if not rect:
         return None
     visible = clip(rect, frame)
-    parent = widget.get_parent()
+    parent = None if widget == root else widget.get_parent()
     while visible and parent and parent != root:
         if isinstance(parent, Gtk.ScrolledWindow) or parent.get_overflow() == Gtk.Overflow.HIDDEN:
             viewport = bounds(parent, root)
