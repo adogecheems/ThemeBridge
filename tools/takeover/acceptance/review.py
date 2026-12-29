@@ -127,9 +127,10 @@ def additional(folder, profile, signature):
     require(extra and request == dict(version=1, profile=profile, apps=list(EXTRA_APPS), entries=None,
             plan=additional_plan(profile), root=signature["root"], build=signature["build"], sources=extra["sources"]),
             "附加应用、程序摘要、采集路径或完整入口计划不同")
-    from tools.desktop_session.host import tree_digest
+    from tools.desktop_session.host import HERE, tree_digest
     from ..additional import FRAMEWORKS as frameworks, ROUTES, audit as verify
     from ..additional import plan as protocol
+    require(tree_digest(HERE) == signature["harness"], "预检复核脚本与采集时不同")
     require(tree_digest(Path(protocol.__file__).parent) == extra["harness"]
             and {app: (frameworks[app], routes) for app, routes in ROUTES.items()} == EXTRA_APPS,
             "附加应用复核脚本或入口定义与采集时不同")

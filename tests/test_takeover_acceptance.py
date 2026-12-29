@@ -264,6 +264,40 @@ class Acceptance(unittest.TestCase):
             self.assertEqual({row["framework"] for row in rows if row["application"] == "vlc"}, {"qt6"})
             self.assertEqual({row["application"] for row in rows if row["framework"] == "qt5"}, {"qmleasing-qt5"})
 
+    def test_additional_matches_frozen_routes_and_both_reviewers(self):
+        from tools.desktop_session.host import HERE, tree_digest
+        from tools.takeover.additional import plan as protocol
+        from tools.takeover.acceptance.run import additional_signature
+
+        with patch.object(protocol, "sources", return_value={"vlc": "e" * 64}):
+            frozen = self.identity | dict(root="/frozen", additional=additional_signature(),
+                                          harness=tree_digest(HERE))
+        for profile in ADDITIONAL.values():
+            matrix = protocol.plan(profile, list(protocol.ROUTES), None)
+            self.assertEqual(matrix, additional_plan(profile))
+        request = dict(version=1, profile="clean", entries=None, root=frozen["root"],
+                       apps=list(EXTRA_APPS), plan=additional_plan("clean"),
+                       build=frozen["build"], sources=frozen["additional"]["sources"])
+        write(self.root / "request.json", request)
+        steps = []
+        for style, target in (("soft", "ThemeBridge-soft-pink"), ("enhanced", "ThemeBridge-pink")):
+            review = dict(operation="apply", style=style, target=target, activation="unavailable",
+                          login_changed=not steps, needs_confirmation=False, issues=[])
+            steps.append(dict(style=style, review=review))
+        write(self.root / "result.json", dict(steps=steps))
+        with patch("tools.takeover.additional.audit", return_value=self.extra_records()) as verify:
+            for bad in (frozen | dict(harness="a" * 64),
+                        frozen | dict(additional=frozen["additional"] | dict(harness="b" * 64))):
+                with self.assertRaisesRegex(ValueError, "脚本"):
+                    additional(self.root, "clean", bad)
+            verify.assert_not_called()
+            self.assertEqual(len(additional(self.root, "clean", frozen)["rows"]), 36)
+            verify.assert_called_once_with(self.root, require_activation=True)
+            steps[0]["review"]["needs_confirmation"] = True
+            write(self.root / "result.json", dict(steps=steps))
+            with self.assertRaisesRegex(ValueError, "确认范围"):
+                additional(self.root, "clean", frozen)
+
     def test_additional_source_or_subset_mismatch_stops_before_audit(self):
         frozen = self.identity | dict(root="/frozen", additional=dict(sources={"vlc": "e" * 64}))
         request = dict(version=1, profile="clean", entries=None, root=frozen["root"],
