@@ -89,7 +89,8 @@ class Workspace(Page):
         clock = self.window.get_frame_clock()
         clock.connect_after("after-paint", lambda *_: observe.update(self))
         self.window.connect_after("key-release-event", self.key_released)
-        GLib.timeout_add(40, observe.update, self)
+        # 慢快照可能超过定时周期。补采须让位于重排与绘制，避免反复读取未分配的行。
+        GLib.timeout_add(40, observe.update, self, priority=GLib.PRIORITY_DEFAULT_IDLE)
 
     def key_released(self, *_):
         # 键盘焦点属于当前顶层窗口，不能等主窗口重绘后才读取独立对话框。

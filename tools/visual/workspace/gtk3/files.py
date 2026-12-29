@@ -79,6 +79,8 @@ class Files(FileListing, Page):
         self.list_button.set_active(True)
         self.choose = self.btn("choose", "选择文件", lambda: choose(app, self, "chooser", self.choose))
         self.model = Gtk.TreeStore(str, str, bool, bool)
+        self.branches = {}
+        self.tree_signature = None
         self.tree = Gtk.TreeView(model=self.model, headers_visible=False)
         toggle = Gtk.CellRendererToggle()
         toggle.connect("toggled", self.toggle_tree)
@@ -110,17 +112,31 @@ class Files(FileListing, Page):
         self.refresh()
 
     def update_checks(self):
-        self.model.clear()
+        # 保留目录行和展开状态。清空 TreeStore 后，下一次布局前取不到实际行高。
+        signature = [(r["id"], r["parent"]) for r in self.files.values() if r["kind"] in ("folder", "locked")]
         states = self.check_states()
 
-        def add(parent, key, title):
-            node = self.model.append(parent, [key, title, states[key] == 2, states[key] == 1])
+        def values(key):
+            title = "主目录" if key == "home" else self.files[key]["name"]
+            return title, states[key] == 2, states[key] == 1
+
+        def add(parent, key):
+            node = self.branches[key] = self.model.append(parent, [key, *values(key)])
             for row in self.children(key):
                 if row["kind"] in ("folder", "locked"):
-                    add(node, row["id"], row["name"])
+                    add(node, row["id"])
 
-        add(None, "home", "主目录")
-        self.tree.expand_all()
+        if self.tree_signature != signature:
+            self.model.clear()
+            self.branches.clear()
+            add(None, "home")
+            self.tree.expand_all()
+            self.tree_signature = signature
+        else:
+            for key, node in self.branches.items():
+                title, active, mixed = values(key)
+                if self.model.get(node, 1, 2, 3) != (title, active, mixed):
+                    self.model.set(node, 1, title, 2, active, 3, mixed)
 
     def collect(self, window, records):
         column = self.tree.get_column(0)
@@ -228,6 +244,8 @@ class Files(FileListing, Page):
                     for other in self.files.values()):
                 item["name"] = name
                 title.set_label(name)
+                if kind in ("folder", "locked"):
+                    self.update_checks()
             rename.set_text(item["name"])
             cell.set_visible_child_name("title")
             row.grab_focus()
