@@ -11,14 +11,15 @@ from ..replay.launch import verify_load
 from ..replay.session import ROOT, WORKSPACE
 from ..replay.worker import check_identity
 from ..spec.validate import load_manifest, read_json, require, validate_state
+from .routes import PICTURES, directory, trigger
 
 STATIC = {"normal", "disabled", "readonly", "partial", "selected", "loading"}
-TARGETED = {"hover", "press", "click", "right-click", "scroll"}
+TARGETED = {"hover", "press", "click", "right-click", "scroll", "double-click"}
 # 有意触发的应用错误，要求实际点击、反馈值及提示控件三者同时成立。
 EXPECTED = {"failure": ("load", "error", "failed"), "denied": ("file.private", "error", "denied"),
             "timeout": ("pair", "deviceStatus", "timeout"), "invalid": ("apply", "draftPath", "")}
 ACTIONS = TARGETED | {"activate", "deactivate", "key", "escape", "select-all", "tab", "wait", "small",
-                      "observe", "neutral", "outside", "drag", "release"}
+                      "observe", "leave-tooltip", "neutral", "outside", "drag", "release"}
 
 
 def visible(state, key):
@@ -47,6 +48,26 @@ def flags(state, key):
     return set(state["objects"].get(key, {}).get("states", ()))
 
 
+def activation(frames, index, source):
+    """文件夹激活序列。回车只有在已双击同一行且尚未打开时才算重试。"""
+    event = frames[index]["input"]
+    if event.get("target") != source:
+        return []
+    start = index
+    if event["action"] == "key" and event.get("key") == "Return" and index >= 2:
+        start -= 1
+        prior = frames[start]
+        if (prior["state"]["focus"] != source or not prior["state"]["active"]
+                or directory(prior["state"]) != "home" or prior["state"]["values"].get("error") == "denied"
+                or prior["xid"] != frames[index]["xid"]):
+            return []
+    first = frames[start]["input"]
+    if (first["action"] != "double-click" or first.get("target") != source
+            or directory(frames[start-1]["state"]) != "home"):
+        return []
+    return list(range(start-1, index+1))
+
+
 def expected_error(frames, key, steps):
     if not steps or key not in EXPECTED:
         return steps
@@ -55,6 +76,15 @@ def expected_error(frames, key, steps):
         return []
     for index in range(steps[-1], 0, -1):
         event = frames[index]["input"]
+        if key == "denied":
+            sequence = activation(frames, index, trigger)
+            if not sequence:
+                continue
+            if (any(visible(frames[i]["state"], key) or frames[i]["state"]["values"].get("error") == "denied"
+                    for i in sequence[:-1]) or any(directory(item["state"]) != "home" or not visible(item["state"], key)
+                    or item["state"]["values"].get("error") != "denied" for item in frames[index:steps[-1]+1])):
+                return []
+            return sorted({*sequence, *steps})
         if event["action"] == "click" and event["target"] == trigger:
             if not visible(frames[index-1]["state"], key):
                 return sorted({index-1, index, *steps})
@@ -62,7 +92,62 @@ def expected_error(frames, key, steps):
     return []
 
 
+def tip_proof(frames):
+    for index in range(1, len(frames)-1):
+        old, tip, left = frames[index-1:index+2]
+        base = old["state"]
+        event = tip["input"]
+        action, source = trigger("tooltip", base["framework"])
+        leave = left["input"]
+        if base["framework"] not in ("quick", "kirigami") and tip["xid"] == old["xid"]:
+            # 单独顶层被遮挡时，父窗口截图里只留下黑块。
+            continue
+        if (event["action"] == action and event.get("target") == source and event.get("reveals") == "tooltip"
+                and leave["action"] == "leave-tooltip" and leave["target"] == "readonly"
+                and leave["owner"] == old["xid"] == left["xid"]
+                and visible(base, source) and visible(base, "readonly") and visible(left["state"], "readonly")
+                and "tooltip" not in base["objects"] and "tooltip" not in left["state"]["objects"]
+                and visible(tip["state"], "tooltip") and "normal" in flags(tip["state"], "tooltip")
+                and type(base["values"].get("activations")) is int
+                and all(f["state"]["active"] and f["state"]["page"] == "controls" and not f["held"]
+                        and f["state"]["values"].get("activations") == base["values"]["activations"]
+                        for f in (old, tip, left))):
+            return [index-1, index, index+1]
+    return []
+
+
 def proof(frames, key, flag):
+    """按实际入口复核动态对象，展开树中原本可见的复选框可独立操作。"""
+    if key == "tooltip":
+        tip = tip_proof(frames)
+        if flag == "normal" or not tip:
+            return tip
+        inactive = state_proof(frames, key, flag)
+        if not inactive or inactive[0] <= tip[-1]:
+            return []
+        shown = frames[inactive[0]]
+        action, source = trigger(key, shown["state"]["framework"])
+        if (shown["input"].get("action") != action or shown["input"].get("target") != source
+                or shown["input"].get("reveals") != key):
+            return []
+        return sorted({*tip, inactive[0]-1, *inactive})
+    steps = state_proof(frames, key, flag)
+    if not steps or key not in PICTURES:
+        return steps
+    if key == "fileCheck.lake" and visible(frames[0]["state"], key):
+        return steps
+    last = steps[-1]
+    for i in range(last, 0, -1):
+        item = frames[i]
+        if directory(item["state"]) != "photos":
+            break
+        sequence = activation(frames, i, "file.photos")
+        if sequence and visible(item["state"], "file.lake"):
+            return sorted({*sequence, *steps})
+    return []
+
+
+def state_proof(frames, key, flag):
     """返回证据帧下标。静态状态可直接观察，连续动作不能从末帧倒推。"""
     for i, frame in enumerate(frames):
         state, event = frame["state"], frame["input"]
@@ -173,6 +258,13 @@ def inspect_frame(previous, frame, report, manifest):
         point = hit_point(obj, old["window"])
         expected = [o+math.floor(x*opts["scale"]) for o, x in zip(event["originPx"], point)]
         require(event["pointPx"] == expected, "输入点错误")
+    if action == "double-click":
+        buttons = event["buttons"]
+        require(not previous["held"] and not frame["held"] and frame["pointerPx"] == event["pointPx"]
+                and len(buttons) == 4 and all(button["held"] is down and button["pointerPx"] == event["pointPx"]
+                    for button, down in zip(buttons, (True, False, True, False))), "双击按键或位置不符")
+        times = [event["startedNs"], *(b["atNs"] for b in buttons), event["completedNs"]]
+        require(all(type(t) is int for t in times) and all(a < b for a, b in zip(times, times[1:])), "双击时序不符")
     if action in ("key", "select-all"):
         require(old["active"] and old["focus"] == target and visible(old, target), "按键前焦点不符")
     if action == "escape":
@@ -207,8 +299,16 @@ def audit(folder, request, build):
     manifest = load_manifest()
     checked = {}
     previous = None
-    for frame in report["frames"]:
+    for index, frame in enumerate(report["frames"]):
         inspect_frame(previous, frame, report, manifest)
+        event = frame["input"]
+        if event["action"] == "leave-tooltip":
+            require(index >= 2 and visible(previous["state"], "tooltip") and not previous["held"], "移出前无提示")
+            owner = report["frames"][index-2]
+            require(event["target"] == "readonly" and event["owner"] == owner["xid"]
+                    and event["originPx"] == owner["originPx"] and visible(owner["state"], "readonly")
+                    and event["pointPx"] == frame["pointerPx"] and contains(owner, "readonly", frame["pointerPx"]),
+                    "工具提示移出点不符")
         path = folder/frame["screenshot"]
         require(path.parent == folder and path.name == frame["sha256"] + ".png" and not path.is_symlink(), "非法原图路径")
         if path not in checked:

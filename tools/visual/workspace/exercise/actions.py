@@ -2,6 +2,7 @@
 """所有路径都由共享对象标识驱动。没有触发控件的动态对象保留缺项。"""
 from .capture import Recorder, Unavailable, outside
 from .evidence import flags, proof, visible
+from .routes import PICTURES, directory, trigger
 
 POPUPS = {"menu": ("click", "overflow"), "context": ("right-click", "row.t01"), "chooser": ("click", "choose"),
           "protocolMenu": ("click", "protocol"), "pathDialog": ("click", "browse"),
@@ -14,7 +15,6 @@ REVEAL = {
     "timeout": ["device.laptop", "pair"], "retry": ["device.laptop", "pair"],
     "share": ["device.phone", "expand"], "send": ["device.phone", "expand"],
     "resume": ["row.t01", "pause"], "pause": ["row.t01"], "history": ["row.t01"],
-    "denied": ["file.private"], "file.lake": ["file.photos"], "fileCheck.lake": ["file.photos"],
     "chooserCancel": ["choose"], "paper": ["document"], "body": ["text"], "find": ["text"],
     "replacement": ["text"], "replace": ["text"], "preview": ["image"],
     "notify": ["nav.network"], "protocol": ["nav.network"], "connections": ["nav.network"],
@@ -23,10 +23,47 @@ REVEAL = {
 
 
 class Exercise(Recorder):
+    def reveal_file(self, name, state):
+        action, source = trigger(name, state["framework"])
+        if directory(state) != "home":
+            # 回到主目录后，等对应入口完成布局。不能沿用上一目录的行或坐标。
+            state = self.act("click", "breadcrumb", timeout=6,
+                             predicate=lambda s: directory(s) == "home" and visible(s, source))
+        if directory(state) != "home":
+            raise Unavailable("未确认已返回主目录")
+        if not visible(state, source):
+            raise Unavailable(f"未找到目录入口 {source}")
+
+        def opened(current):
+            if name == "denied":
+                return directory(current) == "home" and current["values"].get("error") == "denied"
+            return directory(current) == "photos"
+
+        def reached(current):
+            return opened(current) and visible(current, name)
+
+        state = self.act(action, source, reveals=name, timeout=2, predicate=reached)
+        # 部分原生列表首次双击只选中行。保留双击失败帧，在同一行确实持焦点时再用回车。
+        if (not opened(state) and directory(state) == "home" and state["focus"] == source
+                and state["active"] and visible(state, source) and not visible(state, name)):
+            state = self.act("key", source, reveals=name, key="Return", timeout=2, predicate=reached)
+        return state
+
+    def tooltip(self, state):
+        action, source = trigger("tooltip", state["framework"])
+        if not visible(state, source):
+            raise Unavailable(f"未找到工具提示入口 {source}")
+        if "hover" in flags(state, source):
+            self.act("neutral", source, point=outside(state["objects"][source]["rect"], state["window"]),
+                     predicate=lambda s: not visible(s, "tooltip") and "hover" not in flags(s, source))
+        return self.act(action, source, reveals="tooltip", predicate=lambda s: visible(s, "tooltip"), timeout=3)
+
     def reveal(self, name):
         state = self.current()
         if visible(state, name):
             return state
+        if name in PICTURES or name == "denied":
+            return self.reveal_file(name, state)
         if name.startswith(("row.", "progress.")) and visible(state, "list"):
             # 用真实滚动位置和当前可见行决定方向，不从行号推算坐标。
             for _ in range(16):
@@ -45,7 +82,7 @@ class Exercise(Recorder):
               name in ("timeout", "retry") and state["values"].get("deviceStatus") == "pairing"):
             state = self.act("wait", predicate=lambda s: visible(s, name), timeout=3)
         elif name == "tooltip":
-            state = self.act("hover", "menuButton", predicate=lambda s: visible(s, name), timeout=2)
+            state = self.tooltip(state)
         elif name == "emptyResult":
             self.act("click", "search", predicate=lambda s: s["focus"] == "search")
             self.act("select-all", "search")
@@ -67,7 +104,7 @@ class Exercise(Recorder):
             state = self.act("right-click", "row.t01", predicate=lambda s: visible(s, name))
         elif name in REVEAL:
             for trigger in REVEAL[name]:
-                state = self.act("click", trigger)
+                state = self.act("click", trigger, reveals=name if trigger == REVEAL[name][-1] else None)
                 if visible(state, name):
                     break
             if not visible(state, name) and name in ("failure", "timeout", "retry"):
@@ -120,7 +157,8 @@ class Exercise(Recorder):
             win = state["window"]
             point = outside(rect, win)
             try:
-                self.act("press", name, predicate=lambda s: "pressed" in flags(s, name), timeout=.32)
+                # 这里没有指定取帧时点。等待应用报告按住，再移出，超时仍保留实际状态。
+                self.act("press", name, predicate=lambda s: "pressed" in flags(s, name), timeout=.90)
                 if "drag" in wanted:
                     x, y, width, height = rect
                     if width >= height:
@@ -153,7 +191,12 @@ class Exercise(Recorder):
             self.keyboard(keys)
         # 弹层子操作可能留在另一窗口，最后再测，避免遮住本页后续目标。
         modal_children = {"chooserCancel", "moveWork", "discard", "keep"}
-        for name in sorted(planned, key=lambda k: (k in modal_children, k in POPUPS, k in REVEAL)):
+        # 优先处理主目录，再进入子目录，最后在主目录核对权限提示。
+        def priority(key):
+            return (key in modal_children, key in POPUPS, key == "tooltip", key == "denied",
+                    key in PICTURES, key in REVEAL)
+
+        for name in sorted(planned, key=priority):
             self.report["current"] = name
             wanted = {f for f in planned[name] if not proof(self.frames, name, f)}
             if not wanted:
@@ -165,6 +208,22 @@ class Exercise(Recorder):
                 state = self.reveal(name)
                 if not visible(state, name):
                     raise Unavailable("对象未出现或有效区域被裁剪")
+                if name == "tooltip" and self.frames[-1]["input"].get("reveals") == name:
+                    owner = self.frames[-2]["state"]["window"]
+                    state = self.act("leave-tooltip", "readonly", predicate=lambda s: not visible(s, name), timeout=2)
+                    if "inactive" in wanted and state["window"] == owner and not visible(state, name):
+                        state = self.tooltip(state)
+                        if visible(state, name):
+                            self.display.tip_owner = owner
+                            try:
+                                self.inactive()
+                            finally:
+                                self.display.tip_owner = None
+                    continue
+                # 双击进入子目录后，新出现的第一行可能正好位于原指针下。
+                if "normal" in wanted and "hover" in flags(state, name) and "normal" not in flags(state, name):
+                    point = outside(state["objects"][name]["rect"], state["window"])
+                    self.act("neutral", name, point=point, predicate=lambda s: "hover" not in flags(s, name))
                 if "inactive" in wanted and not visible(ready, name):
                     self.inactive()
                 if name not in keys and wanted & {"focused", "pointer"}:

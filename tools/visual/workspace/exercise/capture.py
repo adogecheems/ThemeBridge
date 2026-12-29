@@ -16,6 +16,16 @@ class Unavailable(Exception):
 
 class Screen(Display):
     sink = None
+    buttons = None
+    tip_owner = None
+
+    def mouse(self, number, down):
+        super().mouse(number, down)
+        if self.buttons is not None:
+            pointer, held = self.position()
+            if number != 1 or held != down:
+                raise RuntimeError("双击按键回读不符")
+            self.buttons.append(dict(atNs=time.monotonic_ns(), held=held, pointerPx=pointer))
 
     def focus(self):
         focused, revert = c.c_ulong(), c.c_int()
@@ -42,7 +52,15 @@ class Screen(Display):
     def sync(self, window=None):
         if not self.sink:
             return super().sync(window)
-        frame = self.windows().get(self.xid)
+        windows = self.windows()
+        if self.tip_owner and window == self.tip_owner and self.xid != window["xid"]:
+            # 独立提示失活时可能立刻关闭。只允许回到触发它的同一实际窗口。
+            owner = windows.get(window["xid"])
+            if owner and [owner.width, owner.height] == [window[k]*self.scale for k in ("width", "height")]:
+                self.xid = window["xid"]
+                self.size = [owner.width, owner.height]
+                self.origin = [owner.x, owner.y]
+        frame = windows.get(self.xid)
         return bool(window and window["xid"] == self.xid and frame and self.focus() == self.sink
                     and self.size == [frame.width, frame.height] and self.origin == [frame.x, frame.y])
 
@@ -147,10 +165,24 @@ class Recorder(Driver):
             if "disabled" in flags(state, target):
                 raise Unavailable("目标已禁用")
             step = dict(action=action, target=target, ticks=ticks)
-            event["pointPx"] = screen.pointer(step, state)
+            if action == "double-click":
+                screen.buttons = event["buttons"] = []
+            try:
+                event["pointPx"] = screen.pointer(step, state)
+            finally:
+                screen.buttons = None
             event["originPx"] = screen.origin
             if action == "scroll":
                 event["ticks"] = ticks
+        elif action == "leave-tooltip":
+            # GTK 的提示有独立 X 窗口。先确认悬停前原窗口仍可操作。
+            source = self.frames[-2]["state"]
+            if (not visible(state, "tooltip") or not visible(source, target)
+                    or not screen.sync(source["window"])):
+                raise Unavailable("提示已消失或所属窗口不可用")
+            event["owner"] = screen.xid
+            event["pointPx"] = screen.move_to(source["objects"][target], source["window"])
+            event["originPx"] = screen.origin
         elif action in ("outside", "drag", "neutral"):
             event["pointPx"] = screen.move_local(point, state["window"])
         elif action == "release":
