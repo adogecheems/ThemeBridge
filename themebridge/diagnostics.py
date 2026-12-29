@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""用独立进程检查当前桌面请求，保留已部署资源，不重新生成导入配置。"""
+"""按入口判定实际接管，独立进程的主题探针只检查部署与引擎。"""
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+from uuid import uuid4
 
 from gi.repository import GLib
 
@@ -13,6 +15,7 @@ from .core import BUNDLE, CATALOG, STYLES, xdg
 from .engines import INSTALLED, REGISTRY, ThemeCheck
 from .integration import MARKER, deployed, read, read_state, source_bundle
 from .qt_login import session_check
+from .rules import valid_id
 
 if "gtk" in INSTALLED:
     from . import gtk_adapter
@@ -172,3 +175,169 @@ def check_theme(current, high_contrast):
 
 def diagnose(current, high_contrast):
     return check_theme(current, high_contrast).details
+
+
+# 接管证据由调用方按需采集。独立探针不读取目标窗口，也不替它作证。
+TAKEOVER_LABELS = {
+    "configured": "已配置", "pending": "待生效", "loaded": "已加载",
+    "effective": "实际生效", "conflict": "冲突", "unknown": "无法确认",
+}
+TAKEOVER_RESOURCES = {
+    "gtk3": ("gtk3-css", "gtk3-module"),
+    "gtk4": ("gtk4-css",),
+    "libadwaita": ("libadwaita-profile",),
+    "qt5": ("qt5",),
+    "qt6": ("qt6",),
+    "quick": ("quick",),
+    "kirigami": ("quick", "kirigami"),
+}
+_NORMAL_ENTRIES = ("menu", "terminal", "file", "dbus")
+_AUXILIARY = ("probe", "preview", "run")
+_MATCH = ("match", "conflict", "unknown")
+_OUTCOMES = {
+    "config": _MATCH,
+    "entry": (*_MATCH, "relogin"),
+    "instance": ("new", "resident", "restart", "unknown"),
+    "window": ("observed", "conflict", "unknown"),
+    "control": _MATCH,
+}
+_LIMIT_STEPS = {
+    "external": "保留当前选择。如需重新接管，请重新应用主题。",
+    "high-contrast": "保留系统高对比度设置，恢复普通配色后再检查。",
+    "absent": "如需使用此框架，请安装对应组件后重新应用主题。",
+    "sandbox": "请核对应用的沙箱限制和可用的主题支持。",
+    "custom": "请确认应用是否支持跟随桌面外观。",
+}
+
+
+def _timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass(frozen=True)
+class TakeoverTarget:
+    """一次检查只对应一个框架和入口。复查时新建对象，避免同主题重用旧结论。"""
+    framework: str
+    entry: str
+    theme: str
+    variant: str
+    bundle: str
+    session: str | None
+    instance: tuple[int, int] | None = None  # PID 和进程启动时钟刻度
+    request: str = field(default_factory=lambda: uuid4().hex, init=False)
+
+    def __post_init__(self):
+        if (not isinstance(self.framework, str) or self.framework not in REGISTRY
+                or self.framework not in TAKEOVER_RESOURCES):
+            raise ValueError("未知接管框架")
+        if self.entry not in (*_NORMAL_ENTRIES, *_AUXILIARY, "unknown"):
+            raise ValueError("未知启动入口")
+        if not valid_id(self.theme) or not valid_id(self.variant):
+            raise ValueError("请指定主题和变体的原始标识")
+        if not isinstance(self.bundle, str) or not self.bundle.isprintable() or not Path(self.bundle).is_absolute():
+            raise ValueError("请指定部署目录的绝对路径")
+        if self.session is not None and (not isinstance(self.session, str) or not self.session.strip()
+                                         or not self.session.isprintable()):
+            raise ValueError("会话标识不能为空")
+        if self.instance is not None and (
+                not isinstance(self.instance, tuple) or len(self.instance) != 2
+                or any(type(value) is not int or value <= 0 for value in self.instance)):
+            raise ValueError("无法识别目标实例")
+
+    def evidence(self, stage, outcome, detail, *, observed=None):
+        """供登录与进程模块调用，无需反向导入诊断模块。"""
+        return TakeoverEvidence(self, stage, outcome, detail, observed)
+
+
+@dataclass(frozen=True)
+class TakeoverEvidence:
+    target: TakeoverTarget
+    stage: str
+    outcome: str
+    detail: str
+    observed: tuple[str, str] | None = None
+    checked_at: str = field(default_factory=_timestamp, init=False)
+
+    def __post_init__(self):
+        if not isinstance(self.stage, str) or not isinstance(self.outcome, str):
+            raise ValueError("证据类型和结果应为字符串")
+        resources = TAKEOVER_RESOURCES[self.target.framework]
+        allowed = _MATCH if self.stage in (*resources, *_AUXILIARY) else _OUTCOMES.get(self.stage, ())
+        if self.stage == "limit":
+            allowed = _LIMIT_STEPS
+        if self.outcome not in allowed:
+            raise ValueError("证据类型或结果与框架不符")
+        if not isinstance(self.detail, str) or not self.detail.strip() or not self.detail.isprintable():
+            raise ValueError("请提供可显示的单行证据说明")
+        if self.stage == "window" and self.outcome == "observed":
+            if (not isinstance(self.observed, tuple) or len(self.observed) != 2
+                    or not all(valid_id(value) for value in self.observed)):
+                raise ValueError("请提供实窗的主题和变体")
+        elif self.observed is not None:
+            raise ValueError("仅实窗观察可以声明主题和变体")
+
+
+@dataclass(frozen=True)
+class TakeoverReport:
+    target: TakeoverTarget
+    status: str
+    reason: str
+    next_step: str
+    evidence: tuple[TakeoverEvidence, ...]
+    checked_at: str = field(default_factory=_timestamp, init=False)
+
+
+def assess_takeover(target, evidence):
+    """只采纳同一检查的快照。当前入口的冲突优先于局部成功和独立探针。"""
+    current = tuple(item for item in evidence if item.target == target)
+    checks = [item for item in current if item.stage not in _AUXILIARY]
+    retry = "请从原入口打开应用后重新检查。"
+
+    def report(status, reason, step=retry):
+        return TakeoverReport(target, status, reason, step, current)
+
+    if target.entry in _AUXILIARY:
+        return report("unknown", "专用启动结果不能证明日常入口生效", "请从日常入口打开应用后重新检查。")
+    if not checks:
+        return report("unknown", "缺少本次检查的日常入口证据")
+    for item in checks:
+        if item.stage in ("config", "entry") and item.outcome == "conflict":
+            return report("conflict", item.detail, "请在应用主题时处理冲突，再从原入口复查。")
+    for item in checks:
+        if item.stage == "limit":
+            return report("unknown", item.detail, _LIMIT_STEPS[item.outcome])
+    results = {(item.stage, item.outcome) for item in checks}
+    configured = ("config", "match") in results and ("config", "unknown") not in results
+    relogin = configured and ("entry", "relogin") in results
+    restart = configured and ("instance", "restart") in results
+    runtime = [item for item in checks if item.stage not in ("config", "entry")]
+    if runtime and (target.instance is None or target.session is None):
+        reason = next((item.detail for item in runtime if item.outcome == "unknown"), "无法核实目标实例或会话")
+        return report("unknown", reason)
+    # 新窗口的回退是独立证据，即便另有待重登或重启提示也须保留。
+    new = ("instance", "new") in results
+    for item in runtime:
+        if item.outcome == "conflict":
+            return report("conflict", item.detail, "请核对实际加载的主题和组件，再从原入口复查。")
+        if item.observed and item.observed != (target.theme, target.variant) and (new or not restart):
+            return report("conflict", "窗口使用了其他主题或变体，" + item.detail, "请核对已应用的主题并重新检查。")
+    if new and restart:
+        return report("unknown", "新启动与旧实例需重启的证据互相矛盾")
+    if relogin:
+        return report("pending", "当前入口尚未继承新的登录设置", "请保存工作，重新登录后从原入口复查。")
+    if restart:
+        return report("pending", "应用仍在使用旧实例", "请保存工作，完全退出应用后从原入口重开并复查。")
+    for item in checks:
+        if item.outcome in ("unknown", "relogin", "restart"):
+            return report("unknown", item.detail)
+    if not runtime:
+        if configured:
+            return report("configured", "已核对受管配置，尚未检查目标实例")
+        return report("unknown", "尚未核实受管配置")
+    if not all((key, "match") in results for key in TAKEOVER_RESOURCES[target.framework]):
+        return report("unknown", "未能核实目标实例加载的全部资源")
+    required = {("config", "match"), ("entry", "match"), ("instance", "new"),
+                ("window", "observed"), ("control", "match")}
+    if target.entry in _NORMAL_ENTRIES and required <= results and ("instance", "resident") not in results:
+        return report("effective", "新实例已从此入口加载所选变体，窗口和控件表现已核对", "切换主题或重新登录后请再次检查。")
+    return report("loaded", "已核实目标资源，尚不能确认此入口的窗口采用了所选变体")
