@@ -36,6 +36,11 @@ def destination(folder):
     return path
 
 
+def harness_path(here):
+    require(here.resolve() == ROOT / "tools/desktop_session",
+            "桌面采集脚本来自其他工作树，请先在本树合入对应提交")
+
+
 def signature():
     try:
         from tools.desktop_session.host import HERE, tree_digest
@@ -45,6 +50,7 @@ def signature():
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
+    harness_path(HERE)
     require(not git("status", "--porcelain", "--", "tools", "tests", "themebridge", "bin",
                     "builtins", "engines", "tokens.json"), "请先提交受测程序和验收工具")
     require(BUNDLE.is_dir() and not BUNDLE.is_symlink() and all(

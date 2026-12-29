@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 
 from tools.takeover.acceptance import FRAMEWORKS, GROUPS, PHASES, TESTS, application_plan, plan
-from tools.takeover.acceptance.review import (application_rows, applications, check_deployment, desktop,
-                                              faults, gnome_apps)
-from tools.takeover.acceptance.run import BUNDLE, command, destination, environment, records, run
+from tools.takeover.acceptance.review import (activation_conflicts, application_rows, applications,
+                                              check_deployment, desktop, faults, gnome_apps, private_activation)
+from tools.takeover.acceptance.run import BUNDLE, command, destination, environment, harness_path, records, run
 from tools.takeover.acceptance.summary import audit, check_manifest
 from tools.takeover.contract import write
 from tools.takeover.faults import CASES
@@ -149,9 +149,11 @@ class Acceptance(unittest.TestCase):
         log = self.root / "soft/probe.log"
         log.parent.mkdir()
         log.write_text("qml: ThemeBridge:" + json.dumps(probe))
-        step = dict(style="soft", gtkTheme="ThemeBridge-soft-pink", review=dict(issues=[]),
+        step = dict(style="soft", gtkTheme="ThemeBridge-soft-pink",
+                    review=dict(issues=[], activation="unavailable", login_changed=False),
                     config=dict(gtk="'ThemeBridge-soft-pink'", files={"third": "old"}),
-                    output=dict(configured_frameworks=list(FRAMEWORKS), issues=[], next_step="重新登录"))
+                    output=dict(configured_frameworks=list(FRAMEWORKS), issues=[], next_step="重新登录",
+                                activation="unavailable"))
         check_deployment(self.root, step, {"third": "old"})
         for update in (dict(issues=["other"]), dict(configured_frameworks=list(FRAMEWORKS[:-1])),
                        dict(next_step=" ")):
@@ -181,6 +183,33 @@ class Acceptance(unittest.TestCase):
             with self.assertRaises(ValueError):
                 application_rows("combined", [row | dict(status="effective")])
 
+    def test_foreign_harness_and_host_manager_cannot_satisfy_private_run(self):
+        with self.assertRaisesRegex(ValueError, "其他工作树"):
+            harness_path(self.root / "tools/desktop_session")
+        plan = dict(activation="unavailable", login_changed=True)
+        output = dict(activation="unavailable", next_step="请完整注销后重新登录")
+        private_activation(plan, output)
+        for update in (dict(activation="refresh"), dict(activation="unchanged"), dict(next_step="重新打开")):
+            with self.assertRaises(ValueError):
+                private_activation(plan, output | update)
+
+    def test_immediate_manager_mismatch_survives_successful_full_login(self):
+        active = dict(QT_STYLE_OVERRIDE="ThemeBridgeQt")
+        restored = dict(QT_STYLE_OVERRIDE="Fusion")
+        records = [dict(account="existing", phase="apply",
+                        apply=dict(activation="refresh", review=dict(style="soft"), userManager=active)),
+                   dict(account="existing", phase="active", userManager=active,
+                        apply=dict(activation="unchanged", review=dict(style="enhanced"), userManager=active),
+                        restore=dict(userManager=restored)),
+                   dict(account="existing", phase="restored", userManager=restored)]
+        self.assertFalse(activation_conflicts(records))
+        for index, action, update in [(0, "apply", dict(activation="unavailable")),
+                                      (0, "apply", dict(userManager=restored)),
+                                      (1, "apply", dict(review=dict(style="soft"))), (1, "restore", dict(userManager=active))]:
+            changed = deepcopy(records)
+            changed[index][action].update(update)
+            self.assertEqual(activation_conflicts(changed)[0]["source"], action + ".userManager")
+
     def test_full_and_rapid_are_not_interchangeable(self):
         write(self.root / "plan.json", self.identity | dict(mode="full", foreground=4))
         with self.assertRaisesRegex(ValueError, "桌面计划"):
@@ -190,12 +219,16 @@ class Acceptance(unittest.TestCase):
                 desktop(self.root, "full", self.identity | {key: "wrong"})
 
     def test_v5_boot_and_plan_must_share_both_build_fingerprints(self):
-        request = self.identity | dict(mode="full", foreground=5)
+        request = self.identity | dict(mode="full", foreground=5, activationReview=True)
         path = self.root / "plan.json"
         write(path, request | dict(build="e" * 64))
         with self.assertRaisesRegex(ValueError, "普通入口构建"):
             desktop(self.root, "full", self.identity)
         write(path, request)
+        with patch("tools.takeover.acceptance.review.session_verify",
+                   return_value=request | dict(activationReview=False)):
+            with self.assertRaisesRegex(ValueError, "预检确认"):
+                desktop(self.root, "full", self.identity)
         for key in ("build", "bundle", "harness"):
             with patch("tools.takeover.acceptance.review.session_verify", return_value=request | {key: "other"}):
                 with self.assertRaisesRegex(ValueError, "串口"):

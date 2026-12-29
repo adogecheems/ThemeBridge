@@ -16,8 +16,17 @@ def read(path):
     return json.loads(path.read_text())
 
 
+def private_activation(plan, output):
+    # X11 实测使用 keyfile 和私有总线，不能把宿主的用户管理器当成测试服务。
+    require(plan.get("activation") == output.get("activation") == "unavailable",
+            "私有总线不能声称已刷新用户服务管理器")
+    if plan["login_changed"]:
+        require("完整注销" in output["next_step"], "用户管理器不可用时未提示完整注销")
+
+
 def check_deployment(folder, step, existing):
     output = step["output"]
+    private_activation(step["review"], output)
     actual = output["configured_frameworks"]
     require(len(actual) == len(FRAMEWORKS) and set(actual) == set(FRAMEWORKS)
             and output["issues"] == step["review"]["issues"] and output["next_step"].strip(),
@@ -59,7 +68,13 @@ def applications(folder, profile, signature):
     require(before["gtk"] == "'Adwaita'" and not before["entries"]
             and set(existing) == ({"config/environment.d/80-existing.conf"} if third_party else set()),
             "原有 GTK 选择或第三方登录配置不符")
-    for step in result["steps"]:
+    from tools.desktop_session.host import HERE, tree_digest
+    from tools.desktop_session.protocol import review_apply
+    require(tree_digest(HERE) == signature["harness"], "预检复核脚本与采集时不同")
+    for index, step in enumerate(result["steps"]):
+        # 两类账号的 Qt 配置相同，沿用客体的逐键确认规则。私有总线不应出现 manager。
+        review_apply("existing" if third_party else "fresh", step["style"], step["gtkTheme"],
+                     index == 0, step["review"], activation=True)
         check_deployment(folder, step, existing)
     rows = application_rows(profile, result["entries"])
     return dict(rows=rows, restored=result["restored"],
@@ -73,6 +88,10 @@ def faults(folder, signature):
     summary = audit_faults(folder, require_scope=True)
     rows = []
     for case, (framework, app) in CASES.items():
+        for name in ("apply", "retry", *(["reapply"] if case in MANUAL else [])):
+            step = read(folder / case / (name + ".json"))
+            if step["result"]["code"] == 0:
+                private_activation(step["plan"]["body"], step["result"]["body"])
         failed = read(folder / case / "fault/window.json")
         recovered = read(folder / case / "recovered/window.json")
         rows.append(dict(case=case, framework=framework, app=app, entry="terminal",
@@ -84,7 +103,8 @@ def faults(folder, signature):
 
 def session_verify(folder):
     # TB-189 的复核函数会重写 results.json。临时目录只提供原始输入，防止沿用旧汇总。
-    from tools.desktop_session.host import verify
+    from tools.desktop_session.host import HERE, tree_digest, verify
+    require(tree_digest(HERE) == read(folder / "plan.json")["harness"], "本地桌面复核脚本与采集时不同")
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         for path in folder.iterdir():
@@ -133,6 +153,25 @@ def gnome_apps(result, signature):
     return rows
 
 
+def activation_conflicts(records):
+    """用完整重登核实过的管理器环境对照操作后即时读数。快速重登的结论另存。"""
+    conflicts = []
+    by_phase = {(r["account"], r["phase"]): r for r in records}
+    for (user, phase), record in by_phase.items():
+        if phase not in ("apply", "active"):
+            continue
+        first = phase == "apply"
+        action = record["apply"]
+        expected = by_phase[user, "active"]["userManager"]
+        if (action["review"]["style"] != ("soft" if first else "enhanced")
+                or action["activation"] != ("refresh" if first else "unchanged")
+                or not expected or action["userManager"] != expected):
+            conflicts.append(dict(account=user, phase=phase, source="apply.userManager"))
+        if not first and record["restore"]["userManager"] != by_phase[user, "restored"]["userManager"]:
+            conflicts.append(dict(account=user, phase=phase, source="restore.userManager"))
+    return conflicts
+
+
 def desktop(folder, mode, signature):
     request = read(folder / "plan.json")
     require(request["mode"] == mode and request["foreground"] >= 4 and all(
@@ -143,10 +182,13 @@ def desktop(folder, mode, signature):
     result = session_verify(folder)
     require(result["mode"] == mode and result["commit"] == signature["commit"], "客体记录与计划不符")
     if request["foreground"] >= 5:
+        require(request.get("activationReview") is True and result.get("activationReview") is True,
+                "客体没有核实新版本的服务管理器和预检确认范围")
         require(all(result[key] == signature[key] for key in ("build", "bundle", "harness")),
                 "串口返回的程序或构建与采集计划不同")
     require(result["status"] in ("captured", "pending", "failed"), "未知桌面复核状态")
     if mode == "apps":
+        require(request["foreground"] >= 5, "应用实窗需要新版本的接管确认记录")
         return dict(rows=gnome_apps(result, signature), conflicts=result["conflicts"], status=result["status"])
     probes, rows = [], []
     for i, record in enumerate(result["records"]):
@@ -161,7 +203,10 @@ def desktop(folder, mode, signature):
                              entry="menu", instance=[menu["pid"], menu["ticks"]],
                              status=result["colors"][image]["verdict"], image=image, role="device-page"))
     require(len(probes) == (4 if mode == "full" else 2) and rows, "缺少切换检查或目标窗口")
-    return dict(rows=rows, probes=probes, conflicts=result["conflicts"], status=result["status"])
+    immediate = activation_conflicts(result["records"]) if request["foreground"] >= 5 else []
+    return dict(rows=rows, probes=probes, activationReview=request["foreground"] >= 5,
+                conflicts=result["conflicts"] + immediate,
+                status="failed" if immediate else result["status"])
 
 
 def review(folder, group, signature):

@@ -43,6 +43,8 @@ def assess(root, group, signature):
         details = review(current / "raw", group, signature)
         result.update(details, code=code)
         if group in MODES:
+            if group in ("full", "rapid"):
+                require(details["activationReview"], "旧版桌面资料不能证明服务管理器刷新")
             require(code == 0 and details["status"] == "captured" and not details["conflicts"]
                     and all(row["status"] in ("baseline", "effective", "restored") for row in details["rows"]),
                     "桌面会话存在冲突、待确认项或采集中断")
