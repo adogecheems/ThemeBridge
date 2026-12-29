@@ -193,3 +193,62 @@ def validate_sessions(mode, records, *, processes=True):
                   "恢复后仍有受管入口或自动启动")
             check(item["manual"] == ["teal", "prefer-dark"], "恢复覆盖了用户后续选择")
     return warnings
+
+
+def review_apply(account, style, target, first, review, *, activation):
+    """只确认测试账号预设的影响，按实际计划原样记录，排除确认值。"""
+    check(account in ("fresh", "existing"), "未知隔离账号")
+    conflict = first and account == "existing"
+    common = dict(operation="apply", style=style, target=target, login_changed=first)
+    if activation:
+        check(review.get("activation") in ("refresh" if first else "unchanged", "unavailable"),
+              "本次用户服务刷新计划不符")
+        common["activation"] = review["activation"]
+    check(set(review) == {*common, "needs_confirmation", "issues"}
+          and review["login_changed"] is first and review["needs_confirmation"] is conflict
+          and all(review[key] == value for key, value in common.items()), "应用目标或确认范围超出预设")
+    fields = {
+        "qt5": ("QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH"),
+        "qt6": ("QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH"),
+        "quick": ("QT_QUICK_CONTROLS_STYLE", "QML_IMPORT_PATH"),
+        "kirigami": ("QT_QUICK_CONTROLS_STYLE", "QML_IMPORT_PATH", "QT_PLUGIN_PATH"),
+    }
+    sources = ["existing", "session"] if conflict else []
+    if conflict and review.get("activation") == "refresh":
+        sources.append("manager")
+    expected = {(src, framework, keys) for src in sources for framework, keys in fields.items()}
+    check(isinstance(review["issues"], list), "预检缺少冲突列表")
+    for issue in review["issues"]:
+        check(set(issue) == {"framework", "source", "action", "keys"} and issue["action"] == "confirm"
+              and isinstance(issue["keys"], list), "预检有未预设的操作")
+        identity = issue["source"], issue["framework"], tuple(issue["keys"])
+        check(identity in expected, "预检有未预设的冲突或重复项")
+        expected.remove(identity)
+    check(not expected, "预检没有检出全部预设冲突")
+
+
+def review_result(review, output, *, activation):
+    check("token" not in output and output["status"] == "configured"
+          and output["login_changed"] is review["login_changed"]
+          and all(output[k] == review[k] for k in ("operation", "style", "target")), "提交结果与预检目标不符")
+    if activation:
+        check(output["activation"] == review["activation"] and output["issues"] == review["issues"]
+              and sorted(output["configured_frameworks"]) == sorted(FRAMEWORKS),
+              "提交后框架或冲突与预检不符")
+
+
+def validate_actions(item, *, activation):
+    phase = item["phase"]
+    if phase not in ("apply", "active"):
+        return
+    first = phase == "apply"
+    action = item["apply"]
+    style, target = ("soft", "ThemeBridge-soft-pink") if first else ("enhanced", "ThemeBridge-teal-dark")
+    review = action["review"]
+    review_apply(item["account"], style, target, first, review, activation=activation)
+    review_result(review, action["output"], activation=activation)
+    check(action["activation"] == review.get("activation") and set(action["userManager"]) == set(KEYS),
+          "应用后未核实用户管理器")
+    if not first:
+        check(item["restore"]["output"] and set(item["restore"]["userManager"]) == set(KEYS),
+              "恢复后未核实用户管理器")

@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 
 from tools.desktop_session.host import assess_windows, choose_login, command, validate_source, verify
 from tools.desktop_session.protocol import (
-    FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, schedule, sync_running, validate_sessions, write,
+    FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, review_apply, review_result, schedule, sync_running,
+    validate_sessions, write,
 )
 
 
@@ -70,7 +71,8 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertIn(GUEST, cmd[cmd.index("-append") + 1].split())
 
     def test_boot_and_capture_must_agree_on_source_and_build(self):
-        source = dict(commit="abc", build="build-id", bundle="bundle-id", harness="harness-id", foreground=5)
+        source = dict(commit="abc", build="build-id", bundle="bundle-id", harness="harness-id",
+                      foreground=5, activationReview=True)
         plan = dict(mode="rapid", **source)
         self.assertEqual(validate_source(plan, {"source": source}), 5)
         for key in source:
@@ -80,6 +82,44 @@ class DesktopSessionTests(unittest.TestCase):
             validate_source(plan, {})
         with self.assertRaises(ValueError):
             validate_source(dict(plan, foreground=4), {"source": source})
+
+    def test_review_requires_the_exact_user_and_predefined_legacy_conflicts(self):
+        target = "ThemeBridge-soft-pink"
+        basic = dict(operation="apply", style="soft", target=target, login_changed=True)
+        issues = [dict(framework=f, source=source, action="confirm", keys=keys)
+                  for source in ("existing", "manager", "session") for f, keys in (
+                      ("qt5", ["QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH"]),
+                      ("qt6", ["QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH"]),
+                      ("quick", ["QT_QUICK_CONTROLS_STYLE", "QML_IMPORT_PATH"]),
+                      ("kirigami", ["QT_QUICK_CONTROLS_STYLE", "QML_IMPORT_PATH", "QT_PLUGIN_PATH"]))]
+        plan = dict(**basic, issues=issues, needs_confirmation=True, activation="refresh")
+
+        def examine(review, user="existing"):
+            review_apply(user, "soft", target, True, review, activation=True)
+
+        examine(plan)
+        examine(dict(plan, issues=[], needs_confirmation=False), user="fresh")
+        with self.assertRaises(ValueError):
+            examine(plan, user="fresh")
+        for change in (dict(target="other"), dict(operation="migrate"), dict(login_changed=False),
+                       dict(token="hidden"), dict(issues=issues[1:]), dict(issues=issues + issues[:1])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                examine(dict(plan, **change))
+        for change in (dict(source="desktop"), dict(framework="gtk3"), dict(keys=["QT_STYLE_OVERRIDE"]),
+                       dict(action="prepend"), dict(keys=["GTK_THEME"])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                examine(dict(plan, issues=[dict(issues[0], **change), *issues[1:]]))
+        result = dict(**basic, status="configured", activation="refresh", issues=issues,
+                      configured_frameworks=list(FRAMEWORKS))
+        review_result(plan, result, activation=True)
+        for update in (dict(issues=[]), dict(configured_frameworks=list(FRAMEWORKS[:-1])), dict(style="enhanced")):
+            with self.assertRaises(ValueError):
+                review_result(plan, dict(result, **update), activation=True)
+        old = dict(**basic, issues=[issue for issue in issues if issue["source"] != "manager"],
+                   needs_confirmation=True)
+        review_apply("existing", "soft", target, True, old, activation=False)
+        with self.assertRaises(ValueError):
+            examine(old)
 
     def test_account_of_first_boot_depends_on_plan(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -14,7 +14,7 @@ import time
 
 from .activation import NAME, service_file
 from .display import Display, device_colors, kde_target, pointed, window_sample
-from .protocol import GUEST, PREFIX, check, digest, schedule, validate_sessions, write
+from .protocol import GUEST, PREFIX, check, digest, schedule, validate_actions, validate_sessions, write
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -57,7 +57,7 @@ def pack(fixture, dest, mode):
     check((source / "init").is_file() and (source / "rootfs/opt/setup").is_file(), "未找到受信任的测试客体")
     image = dest / "guest.cpio"
     inputs = dict(commit=rev, bundle=tree_digest(BUNDLE), build=build_id(BUNDLE),
-                  foreground=5, harness=tree_digest(HERE))
+                  foreground=5, harness=tree_digest(HERE), activationReview=(ROOT / "themebridge/session.py").is_file())
     with TemporaryDirectory(dir=dest, prefix=".pack-") as folder:
         tree = Path(folder) / "initram"
         shutil.copytree(source, tree, symlinks=True)
@@ -175,7 +175,7 @@ def validate_source(plan, boot):
     check(version in (4, 5) or version in (1, 2, 3) and plan["mode"] == "smoke",
           "缺少菜单、Shell 和总线实测版本")
     if version == 5:
-        expected = {key: plan[key] for key in ("commit", "bundle", "build", "foreground", "harness")}
+        expected = {key: plan[key] for key in ("commit", "bundle", "build", "foreground", "harness", "activationReview")}
         check(boot.get("source") == expected, "串口与计划的源码、构建或工具摘要不符")
     else:
         check("source" not in boot, "串口证据版本与计划不符")
@@ -213,6 +213,8 @@ def verify(dest):
               f"第 {i + 1} 次登录记录不完整")
         check((group[0]["account"], group[0]["phase"]) == (user, phase), "账号顺序有误")
         data, logout = group[-2]["data"], group[-1]
+        if version >= 5:
+            validate_actions(data, activation=plan["activationReview"])
         records.append(data)
         check(logout["session"] == data["session"]["Id"]
               and logout["retained"] == (mode == "rapid" and phase in ("apply", "active")), "注销记录不符")

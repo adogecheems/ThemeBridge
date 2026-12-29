@@ -3,6 +3,7 @@
 import ast
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess as sp
@@ -10,7 +11,7 @@ import sys
 import time
 
 import activation
-from protocol import KEYS, check, digest, guard, sync_running, write
+from protocol import KEYS, check, digest, guard, review_apply, review_result, sync_running, write
 
 HOME = Path.home()
 ROOT = Path("/opt/tb")
@@ -28,8 +29,10 @@ def run(*cmd):
     try:
         return sp.check_output(cmd, timeout=40, text=True).strip()
     except sp.CalledProcessError as error:
-        if cmd[0] == CLI and error.stdout:
-            print("命令行错误", error.stdout[-1500:])
+        if cmd[0] == CLI:
+            if error.stdout:
+                print("命令行错误", re.sub("[0-9a-f]{64}", "[已省略]", error.stdout)[-1500:])
+            raise RuntimeError(f"主题命令 {cmd[1]} 退出码 {error.returncode}") from None
         raise
 
 
@@ -245,12 +248,16 @@ def observe(style, name):
     return dict(style=style, entry=name, frameworks=gtk | qt)
 
 
-def apply_style(style):
+def apply_style(style, target, *, first):
     plan = json.loads(run(CLI, "apply", "--style", style, "--preflight", "--json"))
-    selected = json.loads(run(CLI, "apply", "--style", style, "--confirm", plan["token"], "--json"))
-    check(selected["status"] == "configured" and selected["style"] == style, "确认后配置不符")
-    # 只保留 CLI 的激活结果和操作后即时读数。下一次登录仍单独核实各入口。
-    return plan["needs_confirmation"], dict(style=style, activation=selected.get("activation"),
+    token = plan.pop("token")
+    check(isinstance(token, str) and re.fullmatch("[0-9a-f]{64}", token), "预检确认值无效")
+    activation = (ROOT / "themebridge/session.py").is_file()
+    print("本次预检", json.dumps(plan, ensure_ascii=False))
+    review_apply(HOME.name, style, target, first, plan, activation=activation)
+    selected = json.loads(run(CLI, "apply", "--style", style, "--confirm", token, "--json"))
+    review_result(plan, selected, activation=activation)
+    return plan["needs_confirmation"], dict(review=plan, output=selected, activation=selected.get("activation"),
                                            userManager=user_environment())
 
 
@@ -278,7 +285,7 @@ def exercise(phase):
         check(not MARKER.exists() and not watching(), "登录前已有部署")
         change("accent-color", "pink")
         change("color-scheme", "default")
-        result["confirmed"], result["apply"] = apply_style("soft")
+        result["confirmed"], result["apply"] = apply_style("soft", "ThemeBridge-soft-pink", first=True)
         result["entry"] = chosen("ThemeBridge-soft-pink")
     elif phase == "active":
         result["watching"] = wait(watching, "自动同步服务未启动")
@@ -290,7 +297,7 @@ def exercise(phase):
         result["entries"].append(chosen("ThemeBridge-soft-teal"))
         change("color-scheme", "prefer-dark")
         result["entries"].append(chosen("ThemeBridge-soft-teal-dark"))
-        _, result["apply"] = apply_style("enhanced")
+        _, result["apply"] = apply_style("enhanced", "ThemeBridge-teal-dark", first=False)
         second = chosen("ThemeBridge-teal-dark")
         result["entries"].append(second)
         result["checks"].append(terminal("enhanced", second)["check"])
