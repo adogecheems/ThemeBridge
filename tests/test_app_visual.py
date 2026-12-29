@@ -7,10 +7,28 @@ import unittest
 
 from tools.visual.app_checks import check, focus_errors, transfer_actions, verify_plugins
 from tools.visual.applications import measurements
+from tools.visual.app_windows import chooser_loaded, chooser_sidebar
 from themebridge.engines import KIRIGAMI_PLUGIN
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_wait_for_sidebar_icon_and_label(self):
+        self.assertFalse(chooser_sidebar(lambda x, y: y))
+        self.assertFalse(chooser_sidebar(lambda x, y: x < 32))
+        self.assertTrue(chooser_sidebar(lambda x, y: x < 32 or 46 < x < 84))
+
+    def test_chooser_waits_for_file_rows_before_selecting(self):
+        def frame(rows):
+            def pixel(x, y):
+                background = "selected" if 88 <= y < 115 else "ordinary"
+                return "ink" if x < 170 and any(a <= y < a + 12 for a in rows) else background
+            return pixel
+
+        self.assertFalse(chooser_loaded(frame([])))
+        self.assertFalse(chooser_loaded(frame([92, 122])))
+        self.assertTrue(chooser_loaded(frame([92, 122, 152])))
+        self.assertTrue(chooser_loaded(frame([94, 132, 170, 208])))
+
     def test_full_item_focus_is_required(self):
         bounds = [30, 160, 30, 96]
         sides = [[30, 32], [158, 160]]
@@ -54,5 +72,8 @@ class ApplicationTests(unittest.TestCase):
         content, details, category = Frame(619, 730), Frame(212, 730), Frame(212, 800)
         self.assertEqual(transfer_actions(content, details, category), {"details": True, "category": True})
         self.assertFalse(transfer_actions(details, details, category)["details"])
+        hovering = Frame(212, 730)
+        hovering.at = lambda x, y: int(y == 789 and x in (212, 619))
+        self.assertFalse(transfer_actions(content, hovering, category)["details"])
         self.assertFalse(transfer_actions(content, details, details)["category"])
         self.assertFalse(transfer_actions(content, details, Frame(212, 760))["category"])
