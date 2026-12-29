@@ -9,6 +9,14 @@ class Navigation : public QListWidget {
     };
 public:
     QWidget *networkForm = nullptr;
+    QSize viewportSizeHint() const override
+    {
+        auto hint = QListWidget::viewportSizeHint();
+        // 单列导航按原生委托的内容宽度申请视口，边框和滚动条由列表自己计算。
+        if (viewMode() == QListView::ListMode && count()) hint.setWidth(sizeHintForColumn(0));
+        return hint;
+    }
+
     bool focusNextPrevChild(bool next) override
     {
         if (next && networkForm && currentItem() && currentItem()->data(Qt::UserRole).toString() == "network") {
