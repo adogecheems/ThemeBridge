@@ -139,7 +139,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 | 想检查什么 | 使用哪个命令 |
 | --- | --- |
-| 当前桌面请求了哪个主题，哪些引擎加载成功或发生回退 | `./bin/themebridge status` |
+| 当前会话的 Qt 设置是否匹配，独立探针能否加载主题 | `./bin/themebridge status` |
 | 本地引擎文件是否齐全，各框架支持哪些操作 | `./bin/themebridge frameworks` |
 | 哪些控件效果受支持，不支持时如何绘制 | `./bin/themebridge capabilities` |
 | 运行中的应用是否加载 Qt 插件 | `./bin/themebridge processes` |
@@ -147,10 +147,17 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 管理器在启动、应用主题和进入“桌面集成”时自动检查。出现“桌面主题加载异常”时，点击**查看详情**，修复后点击**重新检查**。检查不会改写主题文件或桌面设置。
 
 - **应用仍显示旧外观**时，请先保存工作，再完全退出应用并重开。只关闭窗口可能会保留后台进程，部分 GTK 4 窗口只更新颜色，仍沿用旧尺寸。重开后若仍有异常，用 `status` 检查 GTK 4 用户样式导入。自绘控件、指定其他样式的应用、部分沙箱程序和 Qt 5 Quick 可能保留自身外观。
-- **KDE Connect 的卡片没有跟随变体**时，运行 `./bin/themebridge status` 查看“Qt 6 Kirigami”。可选的 [Kirigami 扩展](tools/BUILD.md#分包与精简组合)单独提供平台配色和间距。已启用 Qt 集成时，安装扩展后重开应用即可。未安装时普通 Qt 控件仍可使用。
+- **KDE Connect 或 qBittorrent 没有跟随变体**时，先看 `status` 中的“Qt 当前环境”。独立探针会自行指定插件，即使登录脚本覆盖了样式也能加载。重新登录后仍有冲突时，检查登录脚本中设置的 `QT_STYLE_OVERRIDE`、`QT_QUICK_CONTROLS_STYLE` 和插件路径。KDE Connect 还需要 [Kirigami 扩展](tools/BUILD.md#分包与精简组合)。未安装时普通 Qt 控件仍可使用。
 - **Qt 回退到 Adwaita 标准**时，检查已应用记录是否缺少绘制参数或版本不受支持。确认主题源文件正确后重新应用。
 - **GTK 4 窗口按钮出现双层背景**时，若曾单独安装 `adw-gtk3` 或 `themebridge-gtk`，请在启用集成后运行一次 `sync` 并重开应用。应用或同步会临时注释掉 `gtk.css` 中直接指向这两种用户主题的 `accent-widgets.css` 导入。恢复时会重新启用原导入，保留手动更改。
 - **无法实测**时，查看 `status` 的原因。GTK 3/4 需要图形显示，Qt 使用离屏检查。缺少 `qml6` 只影响 Quick 检查。高对比度、检查超时或无法实测都不会触发加载异常提示。
+
+已应用主题后，也可先完全退出原应用，再用以下命令启动。窗口关闭后应用可能仍在托盘运行。`run` 只为本次启动指定 Qt 样式和插件路径，保留应用参数、平台和缩放设置。它不会写入登录脚本，也不会改变已运行的进程。
+
+```sh
+./bin/themebridge run kdeconnect-app
+./bin/themebridge run qbittorrent
+```
 
 ## 应用前检查引擎能力
 

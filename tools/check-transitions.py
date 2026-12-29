@@ -111,6 +111,17 @@ def check(home):
 
     wait(ready)
     inspect("standard")
+    # 独立检查能加载时，仍须报告启动环境被其他样式覆盖。
+    with patch.dict(os.environ, QT_STYLE_OVERRIDE="Fusion", QT_QUICK_CONTROLS_STYLE="Basic"):
+        win.update_status(recheck=True)
+        wait(ready)
+        assert win.theme_warning.get_revealed()
+        assert "QT_QUICK_CONTROLS_STYLE" in win._theme_report.problems
+        assert "themebridge run" in win._theme_report.problems
+        assert "Qt 5/6 Widgets　已加载" in win._theme_report.details
+    win.update_status(recheck=True)
+    wait(ready)
+    assert not win.theme_warning.get_revealed()
     take = theme_cache.take
     hits = []
 
@@ -177,7 +188,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         os.environ.update(HOME=tmp, GSETTINGS_BACKEND="keyfile", GTK_A11Y="none",
                           DBUS_SESSION_BUS_ADDRESS="disabled:", GSK_RENDERER="cairo")
-        for key in ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES"):
+        for key in ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES", "QT_STYLE_OVERRIDE",
+                    "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH", "QML_IMPORT_PATH"):
             os.environ.pop(key, None)
         for name in ("CONFIG", "DATA", "CACHE", "STATE"):
             os.environ[f"XDG_{name}_HOME"] = tmp + "/" + name.lower()

@@ -26,6 +26,8 @@ class SessionTest(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = dict(os.environ, HOME=str(self.home), GSETTINGS_BACKEND="keyfile",
                         DBUS_SESSION_BUS_ADDRESS="disabled:", PYTHONPATH="")
+        for key in ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH", "QML_IMPORT_PATH"):
+            self.env.pop(key, None)
         for name in ("CONFIG", "DATA", "CACHE", "STATE"):
             self.env[f"XDG_{name}_HOME"] = str(self.home / name.lower())
         self.integration = self.home / "data/themebridge"
@@ -114,6 +116,37 @@ Gio.Settings.sync()
 
     def test_staged_sync_restore_across_processes(self):
         self.check_session(*self.stage())
+
+    def test_run_uses_applied_qt_despite_a_session_override(self):
+        self.set_colors("pink", "prefer-dark")
+        self.env.update(QT_STYLE_OVERRIDE="Fusion", QT_QUICK_CONTROLS_STYLE="Basic",
+                        QT_PLUGIN_PATH="/old/plugins", QML_IMPORT_PATH="/old/qml")
+        cli, bundle, _ = self.stage()
+        cmd = [cli, "run", sys.executable, "-c",
+               "import os, sys, json; print(json.dumps([sys.argv[1:], os.environ['QT_PLUGIN_PATH'], "
+               "os.environ['QML_IMPORT_PATH'], os.environ['QT_QUICK_CONTROLS_STYLE']]))",
+               "--style", "中文 路径", "$(literal)"]
+        for phase in ("before", "applied", "restored"):
+            if phase == "applied":
+                self.assertIn("Qt 当前环境", self.command(cli, "apply", "--style", "soft"))
+                original = self.marker.read_bytes(), self.environment.read_bytes()
+                for query in (("status",), ("processes", "--pid", str(os.getpid()))):
+                    output = self.command(cli, *query)
+                    self.assertIn("QT_STYLE_OVERRIDE、QT_QUICK_CONTROLS_STYLE", output)
+                    self.assertIn("themebridge run", output)
+                self.assertEqual(json.loads(self.command(*cmd)), [
+                    cmd[-3:], f"{bundle}/qt/qt6:{bundle}/qt/qt5:/old/plugins",
+                    f"{bundle}/qt/qml:/old/qml", "ThemeBridgeQt"])
+                self.env["QT_QPA_PLATFORM"] = "offscreen"
+                loaded = json.loads(self.command(cli, "run", bundle / "samples/qt6", "--diagnose"))
+                self.assertEqual((loaded["styleId"], loaded["fallbackReason"]), ("soft", ""))
+                self.assertEqual((self.marker.read_bytes(), self.environment.read_bytes()), original)
+                self.command(cli, "restore")
+            else:
+                result = subprocess.run(cmd, cwd=self.home, env=self.env, text=True, capture_output=True, timeout=12)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("应用主题", result.stderr)
+                self.assertFalse(self.marker.exists())
 
     def test_help_explains_desktop_changes(self):
         for command, hints in (

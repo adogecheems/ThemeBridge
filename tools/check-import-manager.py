@@ -463,6 +463,7 @@ if __name__ == "__main__":
                           DBUS_SESSION_BUS_ADDRESS="disabled:", GSK_RENDERER="cairo")
         for name in ("CONFIG", "DATA", "CACHE", "STATE"):
             os.environ[f"XDG_{name}_HOME"] = home + "/" + name.lower()
-        for key in ("GTK_MODULES", "GTK_THEME"):
+        for key in ("GTK_MODULES", "GTK_THEME", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
+                    "QT_PLUGIN_PATH", "QML_IMPORT_PATH"):
             os.environ.pop(key, None)
         run()

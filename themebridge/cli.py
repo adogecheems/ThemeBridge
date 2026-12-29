@@ -6,7 +6,7 @@ import sys
 
 from gi.repository import GLib
 
-from . import __version__, capabilities
+from . import __version__, capabilities, qt_login
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
@@ -43,6 +43,10 @@ def parser():
     add = commands.add_parser("import", help="导入主题，不更改桌面外观")
     add.add_argument("file", metavar="FILE.tbtheme", help="版本 2 主题文件")
     commands.add_parser("status", help="查看桌面设置和主题加载结果")
+    run = commands.add_parser("run", help="用已应用的主题启动 Qt 应用",
+                              description="仅为本次启动设置 Qt 样式和插件路径，保留登录设置。请先退出原应用。")
+    run.add_argument("program", metavar="程序", help="例如 kdeconnect-app")
+    run.add_argument("arguments", nargs=argparse.REMAINDER, metavar="参数")
     preview = commands.add_parser("preview", help="在独立窗口预览控件",
                                   description="预览使用独立设置，不更改桌面外观。")
     preview.add_argument("framework", choices=FRAMEWORKS)
@@ -126,6 +130,15 @@ def main():
             return 0
         app = DesktopIntegration(Desktop())
         current = app.desktop.current()
+        if args.command == "run":
+            state = app.state()
+            if "qt" not in INSTALLED or "qt" not in deployed(state):
+                raise RuntimeError("请先安装 Qt 适配器并应用主题。")
+            if state["bundle"] != str(BUNDLE) or not applied_theme(state, current).style:
+                raise RuntimeError("当前安装与已应用的主题不符，请先重新应用主题。")
+            # 只用本次安装的插件，原样传递参数。无需运行 shell 或改写会话环境。
+            from .qt_adapter import launch_environment
+            os.execvpe(args.program, [args.program, *args.arguments], launch_environment(BUNDLE, os.environ))
         if args.command == "status" or (args.command == "preview" and args.style is None):
             try:
                 state = app.state() if app.integrated and not app.legacy else None
@@ -168,6 +181,10 @@ def main():
             target = app.apply(style=args.style)
             hint = "请重新登录，让应用加载新的主题设置。" if relogin else "若仍显示旧外观，请完全退出相关应用后再打开。"
             print(f"已应用 {target}。{hint}")
+            if "qt" in INSTALLED:
+                session = qt_login.session_check(BUNDLE, os.environ)
+                if session.has_problem:
+                    print("Qt 当前环境　" + session.details)
             print("用 themebridge processes 检查关窗后仍在运行的应用。")
             _start_sync(app)
         elif args.command == "migrate":
