@@ -195,6 +195,7 @@ class Workspace(Page):
         if key == "preferences":
             self.prefs.cancel.grab_focus()
         if self.modern:
+            self.show_navigation()
             self.back.hide()
         self.pages[key].resize(self.narrow)
 
@@ -215,15 +216,20 @@ class Workspace(Page):
         self.prefs.dismiss()
         return True
 
+    def show_navigation(self):
+        # 设置内页以自身导航取代工作区侧栏，取消和应用都返回工作区。
+        visible = self.current != "preferences"
+        self.drawer_button.set_visible(visible and self.narrow)
+        self.side.set_visible(visible and not self.narrow)
+        self.divider.set_visible(visible and not self.narrow)
+
     def resize(self):
         narrow = self.window.get_window().get_width() < self.data["window"]["breakpoint"]
         if narrow == self.narrow:
             return
         self.narrow = narrow
         if self.modern:
-            self.drawer_button.set_visible(narrow)
-            self.side.set_visible(not narrow)
-            self.divider.set_visible(not narrow)
+            self.show_navigation()
             self.sidebar_view.set_propagate_natural_height(narrow)
             if narrow:
                 self.side.remove(self.sidebar_view)
