@@ -33,7 +33,7 @@ Rectangle {
         visible: track.control.visualFocus && !track.trailing
         radius: height / 2
         color: "transparent"
-        border.width: 2
+        border.width: ThemeBridge.focusWidth
         border.color: ThemeBridge.focus
     }
 

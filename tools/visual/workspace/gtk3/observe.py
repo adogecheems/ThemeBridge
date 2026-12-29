@@ -142,6 +142,9 @@ def tree_rows(tree, window):
 
 def snapshot(app):
     owner, objects = app.objects()
+    # GtkStack 切页后至首次分配前，已映射的控件仍可能只有 1×1 的占位矩形。
+    if "nav.general" in objects and app.prefs.root.get_allocated_width() <= 1:
+        return
     window = owner
     combo = objects.get("protocol")
     if combo and combo.props.popup_shown:
@@ -184,9 +187,13 @@ def snapshot(app):
     grab = Gtk.grab_get_current()
     active = window.is_active() or owner.is_active() or (
         isinstance(grab, Gtk.Menu) and grab.get_toplevel() == window)
+    values = app.values()
+    if window == app.window and "sidebar" in records:
+        values["pageLinks"] = {key: item.get("clip", item["rect"]) for key, row in app.links.items()
+                               if (item := describe(row, window, frame, None))}
     return dict(version=1, status="ready", framework="gtk3", layout=app.options.layout,
                 page=app.current, active=active, focus=focused, window=info, objects=records,
-                values=app.values(), load=load, pid=os.getpid())
+                values=values, load=load, pid=os.getpid())
 
 
 def update(app):

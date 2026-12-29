@@ -67,6 +67,7 @@ struct Snapshot {
     QQuickItem *focused;
     QString dialog;
     bool active;
+    QJsonObject pageLinks{};
 
     void collect(QQuickItem *item, QRectF clip)
     {
@@ -75,6 +76,8 @@ struct Snapshot {
         auto box = frame(item);
         auto visible = box.intersected(clip);
         auto name = item->objectName();
+        if (name.startsWith("pageLink:") && !visible.isEmpty())
+            pageLinks[name.mid(9)] = rect(visible);
         name = name.startsWith("tb:") ? name.mid(3) : QString();
         // QtQuick.Dialogs 的非原生对话框在窗口的 Overlay 中，读取真正的按钮。
         if (!dialog.isEmpty() && (item->inherits("QQuickPopupItem") || !item->parentItem()))
@@ -184,9 +187,32 @@ int main(int argc, char **argv)
         if (!all) { categories.appendRow(item); all = item; }
         else all->appendRow(item);
     }
+    // 文件页的树负责目录层次。勾选和文件移动使用该页自己的记录。
+    QStandardItemModel directories;
+    directories.setItemRoleNames(categories.roleNames());
+    auto home = new QStandardItem("主目录");
+    home->setData("home", Qt::UserRole);
+    directories.appendRow(home);
+    QHash<QString, QStandardItem *> parents{{"home", home}};
+    auto appendDirectories = [&](auto &&visit, const QString &parent) -> void {
+        for (const auto &entry : data["files"].toArray()) {
+            const auto record = entry.toObject();
+            if (record["parent"] != parent ||
+                (record["kind"] != "folder" && record["kind"] != "locked")) continue;
+            const auto key = record["id"].toString();
+            if (parents.contains(key)) continue;
+            auto directory = new QStandardItem(record["name"].toString());
+            directory->setData(key, Qt::UserRole);
+            parents[parent]->appendRow(directory);
+            parents.insert(key, directory);
+            visit(visit, key);
+        }
+    };
+    appendDirectories(appendDirectories, "home");
     QQmlApplicationEngine engine;
     auto context = engine.rootContext();
     context->setContextProperty("categoryModel", &categories);
+    context->setContextProperty("directoryModel", &directories);
     context->setContextProperty("workspaceData", data.toVariantMap());
     context->setContextProperty("workspaceInitialPage", page);
     context->setContextProperty("workspaceClassic", layout == "classic");
@@ -229,11 +255,22 @@ int main(int argc, char **argv)
             {"status", "ready"}, {"framework", framework}, {"layout", layout},
             {"page", workspace->property("page").toString()},
             {"window", QJsonObject{{"title", window->title().isEmpty() ? main->title() : window->title()}, {"width", window->width()},
-                {"height", window->height()}, {"xid", qint64(window->winId())},
+                {"height", window->height()}, {"xid", QGuiApplication::platformName() == "xcb" ? qint64(window->winId()) : 0},
                 {"x", origin.x()}, {"y", origin.y()}, {"scale", window->devicePixelRatio()}}},
             {"load", load}, {"objects", snapshot.objects}, {"active", window->isActive()},
             {"focus", snapshot.focus}, {"values", object(workspace, "valuesJson")}
         };
+        if (QGuiApplication::platformName().startsWith("wayland")) {
+            auto info = state["window"].toObject();
+            const auto m = window->frameMargins();
+            info["frameMargins"] = QJsonArray{m.left(), m.top(), m.right(), m.bottom()};
+            state["window"] = info;
+        }
+        if (!snapshot.pageLinks.isEmpty()) {
+            auto values = state["values"].toObject();
+            values["pageLinks"] = snapshot.pageLinks;
+            state["values"] = values;
+        }
         if (previous == state) return;
         previous = state;
         if (!publish(state)) app.exit(error("写入状态失败"));

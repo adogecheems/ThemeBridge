@@ -8,3 +8,4 @@ isEmpty(KF6_LIB_DIR): KF6_LIB_DIR = $$[QT_INSTALL_LIBS]
 INCLUDEPATH += $$KF6_INCLUDE_DIR $$KF6_INCLUDE_DIR/Kirigami/Platform
 LIBS += -L$$KF6_LIB_DIR -lKirigamiPlatform
 SOURCES += platform.cpp
+RESOURCES += form.qrc

@@ -57,11 +57,11 @@ void Workspace::setupEditor()
     stack->addWidget(textPage);
     auto match = [=] {
         if (find->text().isEmpty()) return false;
-        if (body->find(find->text())) return true;
+        if (body->find(find->text(), QTextDocument::FindCaseSensitively)) return true;
         auto start = body->textCursor();
         start.movePosition(QTextCursor::Start);
         body->setTextCursor(start);
-        return body->find(find->text());
+        return body->find(find->text(), QTextDocument::FindCaseSensitively);
     };
     connect(find, &QLineEdit::returnPressed, this, match);
     connect(replace, &QPushButton::clicked, this, [=] {
@@ -113,11 +113,33 @@ void Workspace::setupEditor()
         if (confirmDiscard()) navigate("transfers");
     });
     record.observe([=](Frame &frame) {
+        if (frame.window == this && sidebar->isVisible()) {
+            Object bounds;
+            auto viewport = sidebar->viewport();
+            for (auto value : data["pages"].toArray()) {
+                auto id = value.toObject()["id"].toString();
+                auto rect = sidebar->visualItemRect(links[id]).intersected(viewport->rect());
+                if (rect.isEmpty()) continue;
+                auto corner = viewport->mapTo(this, rect.topLeft());
+                bounds[id] = Array{corner.x(), corner.y(), rect.width(), rect.height()};
+            }
+            frame.values["pageLinks"] = bounds;
+        }
         if (record.page != "editor") return;
         frame.values["mode"] = ids[stack->currentIndex()];
         frame.values["zoom"] = preview->property("percent").toInt();
         frame.values["dirty"] = body->document()->isModified();
-        frame.values["text"] = body->toPlainText();
-        frame.values["selection"] = Array{body->textCursor().selectionStart(), body->textCursor().selectionEnd()};
+        const QString text = body->toPlainText();
+        const auto cursor = body->textCursor();
+        const auto preedit = cursor.block().layout()->preeditAreaText();
+        frame.values["text"] = text;
+        frame.values["findText"] = find->text();
+        frame.values["replacementText"] = replacement->text();
+        frame.values["paperText"] = paper->toPlainText();
+        frame.values["composing"] = !preedit.isEmpty();
+        frame.values["preedit"] = preedit;
+        // Qt 的位置是 UTF-16 偏移，统一按 Unicode 码点报告半开区间。
+        frame.values["selection"] = Array{int(text.left(cursor.selectionStart()).toUcs4().size()),
+                                          int(text.left(cursor.selectionEnd()).toUcs4().size())};
     });
 }

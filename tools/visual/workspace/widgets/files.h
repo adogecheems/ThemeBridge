@@ -70,7 +70,7 @@ void Workspace::setupFiles()
     tools->addWidget(choose);
     column->addLayout(tools);
     auto split = new QSplitter;
-    auto tree = record.watch("tree", new QTreeWidget);
+    auto tree = new QTreeWidget;
     tree->setHeaderHidden(true);
     auto files = new FileList;
     split->addWidget(tree);
@@ -147,10 +147,15 @@ void Workspace::setupFiles()
     connect(files, &QListWidget::itemActivated, this, [=](QListWidgetItem *item) {
         open(item->data(Qt::UserRole).toString());
     });
+    connect(files, &QListWidget::itemSelectionChanged, this, [=] {
+        const auto items = files->selectedItems();
+        selected->setText(items.isEmpty() ? QString() : items.first()->text());
+    });
     connect(files, &QListWidget::itemChanged, this, [=](QListWidgetItem *item) {
         auto node = nodes[item->data(Qt::UserRole).toString()];
         if (item->text().trimmed().isEmpty()) item->setText(node->text(0));
         else node->setText(0, item->text());
+        if (item->isSelected()) selected->setText(item->text());
     });
     connect(rename, &QPushButton::clicked, this, [=] {
         if (files->currentItem()) files->editItem(files->currentItem());
@@ -196,34 +201,58 @@ void Workspace::setupFiles()
         frame.values["choosing"] = bool(qobject_cast<QFileDialog *>(frame.window));
         frame.values["error"] = message->isVisible() ? "denied" : "";
         frame.values["folder"] = files->property("folder").toString();
-        const bool partial = root->checkState(0) == Qt::PartiallyChecked;
-        frame.values["partial"] = partial;
-        if (partial) frame.add("tree", tree, {}, false, false, {"partial"});
+        frame.values["partial"] = root->checkState(0) == Qt::PartiallyChecked;
         frame.values["selectedFile"] = selected->text();
-        Object names, parents;
+        const auto selection = files->selectedItems();
+        frame.values["fileSelection"] = selection.isEmpty() ? QString() : selection.first()->data(Qt::UserRole).toString();
+        Object names, parents, checks;
         for (auto node : nodes) {
-            if (node == root) continue;
-            auto rect = tree->visualItemRect(node);
-            QString id = node->data(0, Qt::UserRole).toString();
-            names[id] = node->text(0);
-            parents[id] = node->parent()->data(0, Qt::UserRole).toString();
-            if (!rect.isEmpty()) {
-                QStyleOptionViewItem option;
-                option.initFrom(tree);
-                option.rect = rect;
-                option.features = QStyleOptionViewItem::HasCheckIndicator;
-                auto indicator = tree->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, tree);
-                frame.add("fileCheck." + id, tree->viewport(), indicator, node->checkState(0) == Qt::Checked);
+            const auto id = node->data(0, Qt::UserRole).toString();
+            const auto checked = node->checkState(0);
+            checks[id] = int(checked);
+            if (node != root) {
+                names[id] = node->text(0);
+                parents[id] = node->parent()->data(0, Qt::UserRole).toString();
             }
+            const auto rect = tree->visualItemRect(node);
+            if (rect.isEmpty()) continue;
+            QStyleOptionViewItem option;
+            option.initFrom(tree);
+            option.rect = rect;
+            option.features = QStyleOptionViewItem::HasCheckIndicator;
+            const auto indicator = tree->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, tree);
+            if (indicator.isEmpty()) continue;
+            QStringList states;
+            if (checked == Qt::PartiallyChecked) states << "partial";
+            frame.add(node == root ? "tree" : "fileCheck." + id, tree->viewport(), indicator,
+                      checked == Qt::Checked, tree->hasFocus() && tree->currentItem() == node, states);
         }
+        frame.values["fileChecks"] = checks;
+        frame.values["fileNames"] = names;
+        frame.values["fileParents"] = parents;
         frame.values["names"] = names;
         frame.values["parents"] = parents;
         for (int i = 0; i < files->count(); ++i)
             frame.item("file." + files->item(i)->data(Qt::UserRole).toString(), files, files->model()->index(i, 0));
         frame.add("rename", files->findChild<QLineEdit *>());
-        for (auto area : {static_cast<QAbstractItemView *>(files), static_cast<QAbstractItemView *>(tree)}) {
-            frame.add("scrollbar", area->horizontalScrollBar());
-            frame.add("scrollbar", area->verticalScrollBar());
+        // 文件列表和目录树各有滚动条。只记录列表本身的纵向轨道与原生滑块。
+        auto bar = files->verticalScrollBar();
+        const int span = bar->maximum() - bar->minimum();
+        frame.values["fileScroll"] = span ? double(bar->value() - bar->minimum()) / span : 0;
+        if (bar->isVisible() && span > 0) {
+            QStyleOptionSlider option;
+            option.initFrom(bar);
+            option.rect = bar->rect();
+            option.orientation = bar->orientation();
+            option.minimum = bar->minimum();
+            option.maximum = bar->maximum();
+            option.pageStep = bar->pageStep();
+            option.sliderPosition = option.sliderValue = bar->value();
+            const auto thumb = bar->style()->subControlRect(QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarSlider, bar);
+            if (!thumb.isEmpty()) {
+                frame.add("scrollbar", bar);
+                frame.values["fileThumb"] = double(thumb.center().y()) / bar->height();
+            }
         }
     });
 }
