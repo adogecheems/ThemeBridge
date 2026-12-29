@@ -4,9 +4,12 @@ from dataclasses import dataclass
 from itertools import product
 import json
 from pathlib import Path
+import shlex
+import subprocess
 import sys
 import tempfile
 
+from . import gtk_login, gtk_state
 from .engines import GTK3_MODULE, REGISTRY, plan, present
 from .gtk_state import (css_path, entry_path, index, links, name, overlay_block, overlay_path, personal,
                         stylesheet, template, theme_path, valid_entries, valid_name)
@@ -163,7 +166,7 @@ class Refresh:
 def refresh(old, current, catalog, style):
     """外部改用非受管主题时暂停。旧版多入口仅接受用户显式切换的受管变体。"""
     theme = current["gtk-theme"]
-    if theme not in old["themes"] or not targets("refresh"):
+    if gtk_state.external(old, current) or not targets("refresh"):
         return None
     if len(old["themes"]) > 1 or theme != old["last"]["gtk-theme"]:
         entry = catalog.identify(theme)
@@ -192,3 +195,213 @@ def diagnostic_command(target, theme, data, source):
         sheet = target.paths(source, theme)[0]
     probe = Path(__file__).with_name("samples") / "gtk_diagnose.py"
     return [sys.executable, probe, target.key[-1], theme, sheet]
+
+
+_GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
+
+
+@dataclass(frozen=True)
+class LoginIssue:
+    framework: str
+    source: str
+    keys: tuple[str, ...]
+    action: str
+
+
+@dataclass(frozen=True)
+class GtkLoginPlan:
+    path: Path
+    text: str
+    issues: tuple[LoginIssue, ...]
+    changes: tuple[tuple[Path, str | None, str | None], ...]
+    clear_theme: bool
+
+    @property
+    def needs_confirmation(self):
+        return any(issue.action == "confirm" or (issue.action == "late" and "GTK_THEME" in issue.keys)
+                   for issue in self.issues)
+
+    @property
+    def record(self):
+        fields = dict(gtk3_module=True, gtk_login=self.path.name)
+        if self.clear_theme:
+            fields["gtk_clear_theme"] = True
+        return fields
+
+
+def _generated(config):
+    # 登录配置只作生成器输入。不得以 shell 执行文件或生成器的输出。
+    try:
+        output = subprocess.run(
+            [_GENERATOR], env={"HOME": str(config), "XDG_CONFIG_HOME": str(config)},
+            capture_output=True, check=True, timeout=5, text=True,
+        ).stdout
+        return dict(line.split("=", 1) for line in shlex.split(output)
+                    if line.startswith(("GTK_THEME=", "GTK3_MODULES=", "GTK_MODULES=")))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise RuntimeError("无法核对 GTK 登录环境，已保留原配置") from None
+
+
+def preflight(bundle, config, env, *, previous=None, current=None):
+    """在部署锁内生成登录文件候选。样式、用户导入和公开入口另由共享事务核对。"""
+    from .integration import read
+
+    frameworks = tuple(item.key for item in targets("deploy"))
+    if not frameworks:
+        raise RuntimeError("GTK 适配器不支持桌面集成")
+    module = press_module(bundle)
+    old_path = old_text = None
+    issues = []
+    if previous is not None:
+        if previous.get("config") != str(config) or "gtk" not in previous.get("providers", ("gtk",)):
+            raise RuntimeError("原 GTK 登录配置不匹配，已保留原配置")
+        old = gtk_login.managed_login(config, previous)
+        if old:
+            old_path, old_text = old
+            if read(old_path) != old_text:
+                raise RuntimeError("原 GTK 登录文件已改动，已保留原配置")
+        if current is not None and gtk_state.external(previous, current):
+            issues.extend(LoginIssue(key, "desktop", ("gtk-theme",), "confirm") for key in frameworks)
+
+    session_keys = tuple(key for key in gtk_login.entry_mismatch(bundle, "gtk3", env)
+                         if key != "GTK_THEME" and env.get(key))
+    if session_keys:
+        issues.append(LoginIssue("gtk3", "session", session_keys, "verify"))
+    directory = config / "environment.d"
+    if directory.is_symlink():
+        raise RuntimeError("登录配置目录是符号链接，已保留原配置")
+    candidates = (gtk_login.LOGIN_FILE, gtk_login.LATE_LOGIN_FILE)
+    if old_path and old_path.name == gtk_login.LATE_LOGIN_FILE:
+        candidates = candidates[1:]
+    with tempfile.TemporaryDirectory(prefix="themebridge-gtk-") as tmp:
+        folder = Path(tmp) / "environment.d"
+        folder.mkdir()
+        for path in directory.iterdir() if directory.exists() else ():
+            if not path.name.endswith(".conf") or path == old_path:
+                continue
+            if path.is_symlink() and path.readlink() == Path("/dev/null"):
+                (folder / path.name).symlink_to("/dev/null")
+                continue
+            content = read(path)
+            if content is None:
+                raise RuntimeError("检查期间登录配置已改变，请重试")
+            (folder / path.name).write_text(content)
+
+        original = _generated(folder.parent)
+        clear = bool(original.get("GTK_THEME") or env.get("GTK_THEME"))
+        if env.get("GTK_THEME"):
+            issues.extend(LoginIssue(key, "session", ("GTK_THEME",), "confirm") for key in frameworks)
+        if original.get("GTK_THEME") and not (previous and previous.get("gtk_clear_theme")):
+            issues.extend(LoginIssue(key, "existing", ("GTK_THEME",), "confirm") for key in frameworks)
+        modules = original.get("GTK3_MODULES", "")
+        if modules:
+            issues.append(LoginIssue("gtk3", "existing", ("GTK3_MODULES",), "prepend"))
+        expected = str(module) + (":" + modules if modules else "")
+        for name in candidates:
+            fields = dict(bundle=str(bundle), gtk3_module=True, gtk_login=name)
+            if clear:
+                fields["gtk_clear_theme"] = True
+            path, text = gtk_login.managed_login(config, fields)
+            if path != old_path and read(path) is not None:
+                raise RuntimeError(f"GTK 登录文件 {name} 已被占用，已保留原配置")
+            candidate = folder / name
+            candidate.write_text(text)
+            generated = _generated(folder.parent)
+            candidate.unlink()
+            conflicts = []
+            for key in frameworks:
+                keys = gtk_login.entry_mismatch(bundle, key, generated)
+                if key == "gtk3" and generated.get("GTK3_MODULES") != expected and "GTK3_MODULES" not in keys:
+                    keys += ("GTK3_MODULES",)
+                if keys:
+                    conflicts.append(LoginIssue(key, "login", keys, "late"))
+            if not conflicts:
+                changes = [(path, old_text if path == old_path else None, text)]
+                if old_path and old_path != path:
+                    changes.append((old_path, old_text, None))
+                return GtkLoginPlan(path, text, tuple(issues), tuple(changes), clear)
+            issues.extend(conflicts)
+    keys = "、".join(dict.fromkeys(key for issue in conflicts for key in issue.keys))
+    raise RuntimeError(f"GTK 登录设置仍有覆盖或重复模块（{keys}），已保留原配置")
+
+
+def _check_named_entry(target, state, data, config, theme):
+    from .integration import check_link, read
+
+    bundle = Path(target.bundle)
+    link = data / "themes" / theme
+    check_link(link, entry_path(state, data / "themebridge", theme))
+    if target.framework == "gtk3":
+        press_module(bundle)
+        login = gtk_login.managed_login(config, state)
+        if not login or read(login[0]) != login[1]:
+            raise RuntimeError("GTK 3 事件模块登录设置缺失或已改变")
+    if state.get("gtk_entry"):
+        version = "gtk-3.0" if target.framework == "gtk3" else "gtk-4.0"
+        for relative, expected in entry_sheets(bundle, theme):
+            if relative.parts[0] == version and read(link / relative) != expected:
+                raise RuntimeError("GTK 主题入口已改变")
+        data = bundle
+    sheets = REGISTRY[target.framework].paths(data, theme)
+    if any(not present(sheet) for sheet in sheets if sheet.is_relative_to(data / "themes")):
+        raise RuntimeError("GTK 样式文件不完整")
+
+
+def _check_overlay(state, data, config):
+    from .custom_gtk import overlay_sheets, render_tokens
+    from .integration import read
+
+    sheet = gtk_state.recorded_overlay(state, data)
+    profile = state["selection"]["profile"]
+    if (read(sheet) != '@import url("tokens.css");\n'
+            or read(sheet.with_name("tokens.css")) != render_tokens(profile)
+            or not all(present(sheet.with_name(name)) for name in overlay_sheets(profile))):
+        raise RuntimeError("libadwaita 变体资源不符")
+    css = css_path(config)
+    current = read(css)
+    if stylesheet(current, css, data, state, state) != current:
+        raise RuntimeError("libadwaita 有其他未暂停的变体导入")
+
+
+def config_evidence(target, data, config, current, *, high_contrast=False):
+    """从本次部署核对该框架的配置。没有实例加载或控件证据时最多判定为已配置。"""
+    from .core import BUILTINS
+    from .integration import deployed, read_state
+
+    if target.framework not in ("gtk3", "gtk4", "libadwaita"):
+        raise ValueError("未知 GTK 框架")
+    if high_contrast:
+        return target.evidence("limit", "high-contrast", "系统高对比度优先，未检查普通 GTK 配色")
+    try:
+        state = read_state(data / "themebridge", config)
+        if not state:
+            return target.evidence("config", "unknown", "没有已应用的桌面记录")
+        if "gtk" not in deployed(state):
+            return target.evidence("limit", "absent", "本次部署未启用 GTK 适配器")
+        if not current or not current.get("gtk-theme"):
+            return target.evidence("config", "unknown", "无法核实当前桌面选择")
+        if gtk_state.external(state, current):
+            return target.evidence("limit", "external", "用户已改选其他 GTK 主题，暂停跟随")
+        theme = current["gtk-theme"]
+        selection = state.get("selection")
+        if not selection or len(state["themes"]) != 1:
+            return target.evidence("config", "unknown", "旧部署尚未核实当前变体和单一入口")
+        if (state["bundle"] != target.bundle or selection.get("theme") != target.theme
+                or selection.get("variant") != target.variant or selection.get("style") != state["style"]
+                or theme not in index((state["style"],))):
+            return target.evidence("config", "conflict", "GTK 选择或部署来源与本次检查不符")
+        if personal(theme):
+            validate_profile(selection["profile"], state["style"])
+        elif state["style"] not in BUILTINS.styles or selection != BUILTINS.selection(state["style"]):
+            return target.evidence("config", "unknown", "内置主题记录与当前版本不符，请重新应用")
+        if target.framework == "libadwaita":
+            _check_overlay(state, data, config)
+        else:
+            _check_named_entry(target, state, data, config, theme)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return target.evidence("config", "unknown", "无法读取 GTK 配置或部署记录")
+    except RuntimeError:
+        message = {"gtk3": "GTK 3 入口、事件模块或登录配置不符", "gtk4": "GTK 4 入口或样式不符",
+                   "libadwaita": "libadwaita 变体导入或资源不符"}
+        return target.evidence("config", "conflict", message[target.framework])
+    return target.evidence("config", "match", "已核对此框架的 GTK 部署记录和受管入口")

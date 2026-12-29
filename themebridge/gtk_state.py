@@ -68,22 +68,52 @@ def overlay_block(path):
     return f'/* ThemeBridge begin */\n@import url("{path.as_uri()}");\n/* ThemeBridge end */\n'
 
 
+def recorded_overlay(state, data):
+    """从原记录重建入口。主题已卸载时也不必依赖当前主题库。"""
+    family = name(state["style"], "blue", False)
+    if not valid_name(family):
+        raise RuntimeError("GTK 变体记录无效，已保留原配置")
+    folder = theme_path(Path(state["bundle"]), data / "themebridge", family)
+    return folder / "gtk-4.0/accent-widgets.css"
+
+
 def stylesheet(current, css, data, old, new):
     """保留用户样式，只替换已核对的受管导入。恢复时区分空文件与缺失文件。"""
+    if css.parent.is_symlink():
+        raise RuntimeError(f"用户样式目录是符号链接，已保留 {css}")
+    text = current or ""
+    previous = old["block"] if old else ""
     block = new["block"] if new else ""
-    if old:
-        previous = old["block"]
-        if not previous or (current or "").count(previous) != 1:
-            raise RuntimeError(f"主题导入规则已被手动修改，已保留 {css}")
-        updated = current.replace(previous, block, 1)
-    else:
-        if "/* ThemeBridge begin */" in (current or ""):
-            raise RuntimeError(f"发现已存在的主题导入规则，请检查 {css}")
-        updated = block + (current or "")
-    updated = update_standalone_imports(updated, css, data, restore=new is None)
+    markers = ("/* ThemeBridge begin */", "/* ThemeBridge end */")
+    if (any(text.count(marker) != int(bool(old)) for marker in markers)
+            or (old and (not previous or text.count(previous) != 1))):
+        raise RuntimeError(f"主题导入规则已重复或被手动修改，已保留 {css}")
+    roots = {data / "themebridge/themes"}
+    public = set()
+    for state in (old, new):
+        if state and "bundle" in state:
+            if state["block"] != overlay_block(recorded_overlay(state, data)):
+                raise RuntimeError(f"主题导入规则与部署记录不符，已保留 {css}")
+            roots.add(Path(state["bundle"]) / "themes")
+            public.update(data / "themes" / theme for theme in state.get("themes", ()))
+    updated = update_standalone_imports(text, css, data, restore=new is None, block=previous,
+                                        profile_roots=roots, public=public)
+    updated = updated.replace(previous, block, 1) if old else block + updated
     if not new and not updated and not old["css_existed"]:
         return None
     return updated
+
+
+def external(state, current):
+    """按真实受管清单判断外部改选。名称前缀和目录是否存在都不能表示已接管。"""
+    return current["gtk-theme"] not in state["themes"]
+
+
+def restore_preferences(state, current):
+    """仅恢复仍选中受管入口的 GTK 主题。调用方须在写入前复查选择。"""
+    if not state or external(state, current):
+        return {}
+    return {"gtk-theme": state["before"]["gtk-theme"]}
 
 
 def entry_path(state, runtime, theme):
