@@ -26,12 +26,17 @@ class WidgetFrameTests(unittest.TestCase):
                 subprocess.run(["c++", "-std=c++17", "-fPIC", source, "-o", binary,
                                 *shlex.split(flags.stdout)], check=True, timeout=120)
                 raw = {}
-                scope = dict(PATH=os.environ["PATH"], HOME=home, XDG_RUNTIME_DIR=home, GSETTINGS_BACKEND="memory",
+                scope = dict(PATH=os.environ["PATH"], HOME=home, LANG="C.UTF-8", XDG_RUNTIME_DIR=home,
+                             GSETTINGS_BACKEND="memory",
                              DBUS_SESSION_BUS_ADDRESS="disabled:", QT_QPA_PLATFORM="offscreen")
                 with paint.channel(scope, "widgets-update", raw) as (env, descriptors):
                     process = subprocess.Popen([binary], pass_fds=descriptors, env=env)
-                    with process:
+                    try:
                         self.assertEqual(process.wait(timeout=20), 0)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                        raise
                 frames = raw["paint"]["frames"]
                 self.assertEqual(len(frames), 3)
                 self.assertEqual({row["pid"] for row in frames}, {process.pid})
