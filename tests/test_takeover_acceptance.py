@@ -7,9 +7,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.takeover.acceptance import FRAMEWORKS, GROUPS, PHASES, TESTS, application_plan, plan
-from tools.takeover.acceptance.review import (activation_conflicts, application_rows, applications,
-                                              check_deployment, desktop, faults, gnome_apps, private_activation)
+from tools.takeover.acceptance import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, GROUPS, PHASES, TESTS,
+                                      additional_plan, application_plan, plan)
+from tools.takeover.acceptance.review import (activation_conflicts, additional, additional_rows,
+                                              application_rows, applications,
+                                              check_deployment, desktop, faults, gnome_apps, private_activation,
+                                              rapid_terminal, session_archive)
 from tools.takeover.acceptance.run import BUNDLE, command, destination, environment, harness_path, records, run
 from tools.takeover.acceptance.summary import audit, check_manifest
 from tools.takeover.contract import write
@@ -56,7 +59,7 @@ class Acceptance(unittest.TestCase):
             "kdeconnect-app": ["menu", "terminal"],
             "qbittorrent": ["menu", "terminal", "file"],
             "nautilus": ["menu", "terminal", "file", "dbus"]})
-        self.assertEqual(set(table["pendingRoutes"]), {"quick", "gtk3", "gtk4", "qt5"})
+        self.assertEqual(set(table["pendingRoutes"]), {"quick"})
         for key, rows in table["x11"].items():
             negative = key in ("override", "combined")
             self.assertEqual(len(rows), 20 if negative else 46)
@@ -249,6 +252,108 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(len(report["results"]["rapid"]["probes"]), 2)
         self.assertEqual(report["missingFrameworkWindows"], list(FRAMEWORKS))
         self.assertEqual(report["product"], "未通过")
+
+    def test_additional_profiles_require_strict_review(self):
+        for group, profile in ADDITIONAL.items():
+            argv = command(group, self.root, None, None)
+            self.assertIn("--require-activation", argv)
+            self.assertEqual(argv[argv.index("--profile") + 1], profile)
+            rows = additional_plan(profile)
+            self.assertEqual(len(rows), 36)
+            self.assertEqual({row["account"] for row in rows}, {"existing" if profile == "existing" else "fresh"})
+            self.assertEqual({row["framework"] for row in rows if row["application"] == "vlc"}, {"qt6"})
+            self.assertEqual({row["application"] for row in rows if row["framework"] == "qt5"}, {"qmleasing-qt5"})
+
+    def test_additional_source_or_subset_mismatch_stops_before_audit(self):
+        frozen = self.identity | dict(root="/frozen", additional=dict(sources={"vlc": "e" * 64}))
+        request = dict(version=1, profile="clean", entries=None, root=frozen["root"],
+                       apps=list(EXTRA_APPS), plan=additional_plan("clean"),
+                       build=frozen["build"], sources=frozen["additional"]["sources"])
+        for update in (dict(profile="existing"), dict(sources={}), dict(root="/other"),
+                       dict(entries=["file"]), dict(plan=request["plan"][:-1]), dict(build="f" * 64)):
+            with self.subTest(change=update):
+                write(self.root / "request.json", request | update)
+                with self.assertRaisesRegex(ValueError, "附加应用"):
+                    additional(self.root, "clean", frozen)
+
+    def extra_records(self):
+        return [row | dict(image=f"{n}.png", pid=n+2, ticks=n+5, manager=None,
+                           verdict=PHASES[row["phase"]][1], observed=row["style"])
+                for n, row in enumerate(additional_plan("clean"))]
+
+    def test_quick_example_is_separate_from_ordinary_apps(self):
+        self.attempt("additional-clean")
+        details = additional_rows(self.extra_records(), "clean")
+        with patch("tools.takeover.acceptance.summary.review", return_value=details):
+            report = audit(self.root)
+        self.assertEqual(len(report["exampleWindows"]), 2)
+        self.assertEqual(report["effectiveRoutes"]["quick"], [])
+        self.assertIn("quick", report["missingFrameworkWindows"])
+        self.assertEqual(len(report["effectiveRoutes"]["gtk3"]), 3)
+        self.assertEqual(len(report["effectiveRoutes"]["qt6"]), 3)
+        self.assertEqual(report["effectiveRoutes"]["qt5"], [["additional-clean", "qmleasing-qt5", "terminal"]])
+
+    def test_additional_wrong_framework_profile_style_or_verdict(self):
+        rows = self.extra_records()
+        for entry in (dict(framework="qt5"), dict(account="existing"), dict(manager="host"),
+                      dict(observed="enhanced"), dict(verdict="restored")):
+            changed = deepcopy(rows)
+            changed[9].update(entry)
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                additional_rows(changed, "clean")
+        with self.assertRaises(ValueError):
+            additional_rows(rows[:-1], "clean")
+
+    def test_additional_conflicts_and_pending_cannot_pass_with_zero_exit(self):
+        self.attempt("additional-clean")
+        rows = self.extra_records()
+        rows[9]["verdict"] = "pending"
+        rows[12]["verdict"] = "conflict"
+        details = additional_rows(rows, "clean")
+        with patch("tools.takeover.acceptance.summary.review", return_value=details):
+            report = audit(self.root)
+        self.assertEqual(report["results"]["additional-clean"]["state"], "failed")
+        self.assertEqual(len(report["conflicts"]), 1)
+        self.assertEqual(len(report["results"]["additional-clean"]["pending"]), 1)
+
+    def test_rapid_terminal_requires_all_frameworks_without_claiming_windows(self):
+        def record(phase, status):
+            frameworks = {name: dict(config=dict(status=status), entries=dict(terminal=dict(status=status)))
+                          for name in FRAMEWORKS}
+            return dict(phase=phase, status=dict(frameworks=frameworks))
+
+        records = [record("quick-apply", "configured"), record("quick-restore", "unknown")]
+        self.assertEqual(len(rapid_terminal(records)), 14)
+        self.assertTrue(all(item["matches"] for item in rapid_terminal(records)))
+        records[0]["status"]["frameworks"]["gtk3"]["entries"]["terminal"]["status"] = "conflict"
+        records[1]["status"]["frameworks"]["qt6"]["config"]["status"] = "configured"
+        self.assertEqual([item["framework"] for item in rapid_terminal(records) if not item["matches"]],
+                         ["gtk3", "qt6"])
+        del records[0]["status"]["frameworks"]["quick"]
+        with self.assertRaisesRegex(ValueError, "缺少框架"):
+            rapid_terminal(records)
+
+    def test_old_rapid_failure_stays_visible_but_is_never_joint_evidence(self):
+        from tools.desktop_session.host import HERE, tree_digest
+        request = self.identity | dict(mode="rapid", foreground=5, activationReview=False,
+                                       harness=tree_digest(HERE))
+        write(self.root / "plan.json", request)
+        with self.assertRaisesRegex(ValueError, "尚未完成"):
+            session_archive(self.root)
+        write(self.root / "results.json", dict(status="captured"))
+        checks = [dict(style=s, frameworks=dict.fromkeys(FRAMEWORKS)) for s in ("soft", "enhanced")]
+        records = [dict(account="existing", phase="quick-apply", menu=dict(exe="kdeconnect-app", pid=2, ticks=3)),
+                   dict(account="existing", phase="active", checks=checks)]
+        result = request | dict(status="failed", records=records, conflicts=[dict(source="menu")],
+                                colors={"00-window.png": dict(verdict="conflict")})
+        with patch("tools.takeover.acceptance.review.session_verify", return_value=result):
+            report = session_archive(self.root)
+            self.assertEqual(report["scope"], "standalone")
+            self.assertFalse(report["activationReview"])
+            self.assertEqual(report["status"], "failed")
+            self.assertEqual(report["conflicts"], result["conflicts"])
+            with self.assertRaisesRegex(ValueError, "预检确认"):
+                desktop(self.root, "rapid", request)
 
     def test_apps_is_a_full_matrix_of_distinct_windows(self):
         result = self.identity | dict(windows=[], images={})

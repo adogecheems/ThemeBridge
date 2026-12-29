@@ -5,7 +5,8 @@ from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import FRAMEWORKS, MODES, PHASES, TESTS, application_plan, expected_status
+from . import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, MODES, PHASES, TESTS, additional_plan,
+               application_plan, expected_status)
 from ..applications import APPS, ENTRIES, compatible
 from ..contract import PROFILES, audit
 from ..faults import CASES, MANUAL
@@ -101,10 +102,50 @@ def faults(folder, signature):
     return dict(rows=rows, summary=summary)
 
 
-def session_verify(folder):
+def additional_rows(entries, profile):
+    rows = []
+    for item, expected in zip(entries, additional_plan(profile), strict=True):
+        require(all(item[key] == value for key, value in expected.items()) and item["manager"] is None,
+                "附加应用入口、会话、账号或框架不符")
+        status = item["verdict"]
+        require(status in (PHASES[item["phase"]][1], "pending", "conflict")
+                and (status != "effective" or item["observed"] == item["style"]),
+                "附加窗口阶段或实际变体与判定不符")
+        app = item["application"]
+        rows.append(dict(account=item["account"], app=app, framework=item["framework"],
+                         entry=item["entry"], phase=item["phase"], status=status,
+                         instance=[item["pid"], item["ticks"]], image=item["image"],
+                         requested=item["style"], observed=item["observed"],
+                         role="example" if app == "checklist" else "ordinary"))
+    return dict(rows=rows, conflicts=[r for r in rows if r["status"] == "conflict"],
+                pending=[r for r in rows if r["status"] == "pending"])
+
+
+def additional(folder, profile, signature):
+    request = read(folder / "request.json")
+    extra = signature.get("additional")
+    require(extra and request == dict(version=1, profile=profile, apps=list(EXTRA_APPS), entries=None,
+            plan=additional_plan(profile), root=signature["root"], build=signature["build"], sources=extra["sources"]),
+            "附加应用、程序摘要、采集路径或完整入口计划不同")
+    from tools.desktop_session.host import tree_digest
+    from ..additional import FRAMEWORKS as frameworks, ROUTES, audit as verify
+    from ..additional import plan as protocol
+    require(tree_digest(Path(protocol.__file__).parent) == extra["harness"]
+            and {app: (frameworks[app], routes) for app, routes in ROUTES.items()} == EXTRA_APPS,
+            "附加应用复核脚本或入口定义与采集时不同")
+    entries = verify(folder, require_activation=True)
+    from tools.desktop_session.protocol import review_apply
+    for index, step in enumerate(read(folder / "result.json")["steps"]):
+        review_apply("existing" if profile == "existing" else "fresh", step["style"], step["review"]["target"],
+                     index == 0, step["review"], activation=True)
+    return additional_rows(entries, profile)
+
+
+def session_verify(folder, *, historical=False):
     # TB-189 的复核函数会重写 results.json。临时目录只提供原始输入，防止沿用旧汇总。
     from tools.desktop_session.host import HERE, tree_digest, verify
-    require(tree_digest(HERE) == read(folder / "plan.json")["harness"], "本地桌面复核脚本与采集时不同")
+    if not historical:
+        require(tree_digest(HERE) == read(folder / "plan.json")["harness"], "本地桌面复核脚本与采集时不同")
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         for path in folder.iterdir():
@@ -172,17 +213,50 @@ def activation_conflicts(records):
     return conflicts
 
 
-def desktop(folder, mode, signature):
+def rapid_terminal(records):
+    """快速重登后的 status 只能确认终端配置，不能推断真实应用窗口。"""
+    summary = []
+    for record in records:
+        phase = record["phase"]
+        if phase not in ("quick-apply", "quick-restore"):
+            continue
+        expected = "configured" if phase == "quick-apply" else "unknown"
+        checks = record["status"]["frameworks"]
+        require(set(checks) == set(FRAMEWORKS), "快速重登的终端诊断缺少框架")
+        for name, item in checks.items():
+            config = item["config"]["status"]
+            entry = item["entries"]["terminal"]["status"]
+            summary.append(dict(phase=phase, framework=name, config=config, entry=entry,
+                                matches=config == entry == expected))
+    return summary
+
+
+def session_archive(folder):
+    """只读核对独立的登录专项，不向同版采集目录写入或补充任何组。"""
+    from tools.desktop_session.host import HERE, tree_digest
+    request = read(folder / "plan.json")
+    require(request["mode"] in ("full", "rapid") and request["foreground"] >= 5,
+            "单独复核只接受第五版起的完整或快速重登计划")
+    require((folder / "results.json").is_file(), "尚未完成注销和汇总，不能计入复核")
+    local = tree_digest(HERE)
+    data = desktop(folder, request["mode"], request, historical=True)
+    return dict(scope="standalone", mode=request["mode"], commit=request["commit"],
+                harnessMatch=local == request["harness"], build=request["build"],
+                bundle=request["bundle"], **data)
+
+
+def desktop(folder, mode, signature, *, historical=False):
     request = read(folder / "plan.json")
     require(request["mode"] == mode and request["foreground"] >= 4 and all(
         request[key] == signature[key] for key in ("commit", "bundle", "harness", "kernel")),
         "桌面计划、源码、内核、采集工具或客体构建不符")
     if request["foreground"] >= 5 or "build" in request:
         require(request["build"] == signature["build"], "客体所用普通入口构建摘要不符")
-    result = session_verify(folder)
+    result = session_verify(folder, historical=historical)
     require(result["mode"] == mode and result["commit"] == signature["commit"], "客体记录与计划不符")
+    activation = request.get("activationReview") is True and request["foreground"] >= 5
     if request["foreground"] >= 5:
-        require(request.get("activationReview") is True and result.get("activationReview") is True,
+        require(result.get("activationReview") is request["activationReview"] and (activation or historical),
                 "客体没有核实新版本的服务管理器和预检确认范围")
         require(all(result[key] == signature[key] for key in ("build", "bundle", "harness")),
                 "串口返回的程序或构建与采集计划不同")
@@ -203,8 +277,14 @@ def desktop(folder, mode, signature):
                              entry="menu", instance=[menu["pid"], menu["ticks"]],
                              status=result["colors"][image]["verdict"], image=image, role="device-page"))
     require(len(probes) == (4 if mode == "full" else 2) and rows, "缺少切换检查或目标窗口")
-    immediate = activation_conflicts(result["records"]) if request["foreground"] >= 5 else []
-    return dict(rows=rows, probes=probes, activationReview=request["foreground"] >= 5,
+    immediate = activation_conflicts(result["records"]) if activation else []
+    diagnostics = rapid_terminal(result["records"]) if activation and mode == "rapid" else []
+    if activation and mode == "rapid":
+        require(len(diagnostics) == 2 * len(FRAMEWORKS), "快速重登未核实应用和恢复两次终端配置")
+        immediate.extend(dict(phase=item["phase"], source="terminal.status", framework=item["framework"])
+                         for item in diagnostics if not item["matches"])
+    return dict(rows=rows, probes=probes, activationReview=activation, logins=len(result["records"]),
+                terminalDiagnostics=diagnostics,
                 conflicts=result["conflicts"] + immediate,
                 status="failed" if immediate else result["status"])
 
@@ -212,6 +292,8 @@ def desktop(folder, mode, signature):
 def review(folder, group, signature):
     if group in PROFILES:
         return applications(folder, group, signature)
+    if group in ADDITIONAL:
+        return additional(folder, ADDITIONAL[group], signature)
     if group == "faults":
         return faults(folder, signature)
     if group in MODES:

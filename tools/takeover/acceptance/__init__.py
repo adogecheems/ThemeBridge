@@ -8,14 +8,19 @@ FRAMEWORKS = ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami")
 MODES = ("full", "rapid", "apps")
 PHASES = {"before": (None, "baseline"), "soft": ("soft", "effective"),
           "enhanced": ("enhanced", "effective"), "restored": (None, "restored")}
+ADDITIONAL = {"additional-clean": "clean", "additional-existing": "existing"}
+EXTRA_APPS = {
+    "xournalpp": ("gtk3", ["menu", "terminal", "file"]),
+    "rygel-preferences": ("gtk4", ["terminal"]),
+    "vlc": ("qt6", ["menu", "terminal", "file"]),
+    "qmleasing-qt5": ("qt5", ["terminal"]),
+    "checklist": ("quick", ["terminal"]),
+}
 PENDING_ROUTES = {
-    "gtk3": dict(app="xournalpp", entries=["menu", "terminal", "file"], sample=".xopp"),
-    "gtk4": dict(app="rygel-preferences", entries=["terminal"], reason="桌面文件排除 GNOME 菜单"),
-    "qt5": dict(app="vlc", entries=["menu", "terminal", "file"], sample="静音 .wav"),
-    "quick": dict(app=None, reason="需独立 Qt Quick Controls 真实窗口，不能用 QQuickView 或 Kirigami 代替"),
+    "quick": dict(app=None, reason="尚缺第三方普通 Qt Quick Controls 应用，独立清单只作为项目样例"),
 }
 NEGATIVE = ("override", "combined")
-GROUPS = ("checks", *PROFILES, "faults", *MODES)
+GROUPS = ("checks", *PROFILES, "faults", *ADDITIONAL, *MODES)
 TESTS = (
     "test_integration.IntegrationTests.test_takeover_cancel_confirm_reapply_and_restore_current_user_settings",
     "test_integration.IntegrationTests.test_takeover_external_selection_while_writing_is_not_overridden",
@@ -27,6 +32,13 @@ TESTS = (
     "test_split_package.SplitPackageTests.test_optional_kirigami_does_not_gate_qt",
     "test_takeover_diagnostics.TakeoverTests.test_limits_explain_what_to_do_without_claiming_success",
 )
+
+
+def additional_plan(profile):
+    return [dict(application=app, framework=framework, entry=entry, phase=phase, style=style,
+                 account="fresh" if profile == "clean" else "existing")
+            for phase, (style, _) in PHASES.items()
+            for app, (framework, routes) in EXTRA_APPS.items() for entry in routes]
 
 
 def application_plan(profile):
@@ -63,8 +75,10 @@ def plan():
             dict(phase=phase, app=app, entry=entry, mode=mode,
                  expected=expected_status(phase, entry, mode, profile))
             for phase, app, entry, mode in request["plan"]]
-    return dict(version=1, installation="七框架完整构建，缺件仅在临时副本中注入",
+    return dict(version=2, installation="七框架完整构建，缺件仅在临时副本中注入",
                 frameworks=list(FRAMEWORKS), groups=list(GROUPS), checks=list(TESTS), x11=profiles,
+                additional={key: [row | dict(expected=PHASES[row["phase"]][1]) for row in additional_plan(profile)]
+                            for key, profile in ADDITIONAL.items()},
                 faults={case: "测试台还原后重试" if case in MANUAL else "产品重试修复" for case in CASES},
                 gnome=dict(full="新用户和已有第三方设置分别应用、重登、切换、恢复、重登",
                            rapid="已有设置，应用和恢复后各快速重登再完整重登",

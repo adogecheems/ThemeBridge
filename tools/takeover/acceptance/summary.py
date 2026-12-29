@@ -4,7 +4,7 @@ import re
 
 import cairo
 
-from . import FRAMEWORKS, GROUPS, MODES, NEGATIVE, plan
+from . import ADDITIONAL, FRAMEWORKS, GROUPS, MODES, NEGATIVE, plan
 from .review import read, review
 from .run import attempts, records
 from ..faults.audit import require
@@ -21,6 +21,10 @@ def check_manifest(manifest):
             and len(binaries) == 8 and all(re.fullmatch("[0-9a-f]{64}", digest) for digest in (
                 signature["build"], signature["bundle"], signature["harness"], *binaries.values())),
             "源码、应用或构建身份不完整")
+    if extra := signature.get("additional"):
+        require(re.fullmatch("[0-9a-f]{64}", extra["harness"]) and extra["sources"]
+                and all(re.fullmatch("[0-9a-f]{64}", d) for d in extra["sources"].values()),
+                "附加程序或脚本身份不完整")
     return signature
 
 
@@ -42,6 +46,8 @@ def assess(root, group, signature):
                 "采集结束记录或原始资料已变化")
         details = review(current / "raw", group, signature)
         result.update(details, code=code)
+        if group in ADDITIONAL:
+            require(not details["conflicts"] and not details["pending"], "附加应用入口仍有冲突或待确认窗口")
         if group in MODES:
             if group in ("full", "rapid"):
                 require(details["activationReview"], "旧版桌面资料不能证明服务管理器刷新")
@@ -61,6 +67,7 @@ def audit(root):
     actual = {name: [] for name in FRAMEWORKS}
     conflicts = []
     gaps = []
+    examples = []
     for group, data in results.items():
         if data["state"] in ("failed", "missing"):
             gaps.append(group)
@@ -69,6 +76,8 @@ def audit(root):
         if data["state"] != "verified":
             continue
         for row in data.get("rows", []):
+            if row["role"] == "example" and row["status"] == "effective":
+                examples.append(dict(group=group, detail=row))
             if row["role"] == "ordinary" and row.get("status") == "effective":
                 key = row["framework"]
                 route = [group, row["app"], row["entry"]]
@@ -76,6 +85,6 @@ def audit(root):
                     actual[key].append(route)
     missing = [framework for framework, rows in actual.items() if not rows]
     return dict(signature=signature, results=results, incomplete=gaps, conflicts=conflicts,
-                pendingRoutes=plan()["pendingRoutes"],
+                pendingRoutes=plan()["pendingRoutes"], exampleWindows=examples,
                 effectiveRoutes=actual, missingFrameworkWindows=missing, limits=plan()["limits"],
                 product="未通过" if conflicts else "待验证")

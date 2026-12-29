@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from . import GROUPS, plan
+from .review import session_archive
 from .run import destination, run
 from .summary import ERRORS, audit
 from ..contract import write
@@ -17,6 +18,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", action="store_true", help="输出全部组及预期，不采集")
     mode.add_argument("--run", type=Path, help="在本树 build 下分批采集")
+    mode.add_argument("--session", type=Path, help="只读复核一组已完成的登录记录，结果不计入联合验收")
     mode.add_argument("--audit", type=Path, help="复核全部组，不启动应用或客体")
     parser.add_argument("--groups", nargs="+", choices=GROUPS, help="按给出顺序逐组采集")
     parser.add_argument("--qtadwaita", type=Path, help="仅反例使用的现有 QtAdwaita 根目录")
@@ -27,6 +29,12 @@ def main():
     if args.plan:
         print(json.dumps(plan(), ensure_ascii=False, indent=2))
         return 0
+    if args.session:
+        report = session_archive(args.session.resolve())
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report["status"] != "captured" or report["conflicts"]:
+            return 1
+        return 0 if report["activationReview"] and report["harnessMatch"] else 2
     root = destination(args.run or args.audit)
     if args.run:
         legacy = args.qtadwaita or Path.home() / ".local/share/QtAdwaita"

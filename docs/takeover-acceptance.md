@@ -4,7 +4,7 @@
 
 ## 准备
 
-1. 提交本轮受测程序与工具，固定 Git 提交。合入 TB-189 的会话工具、TB-200 的部署改动和待测引擎后，按[构建说明](../tools/BUILD.md)在联合工作树构建完整七端，保留原目录。正式复测还需支持 `apps` 模式的 TB-201 和 TB-202，以及其他框架的独立应用实测。尚未合入的模式不能计为通过。
+1. 提交本轮受测程序与工具，固定 Git 提交。合入 TB-189 的会话工具、TB-200 的部署改动和待测引擎后，按[构建说明](../tools/BUILD.md)在联合工作树构建完整七端，保留原目录。正式复测还需支持 `apps` 模式的 TB-201 和 TB-202，以及 TB-203 的附加应用工具。尚未合入的模式不能计为通过。
 2. 准备[普通入口工具](../tools/takeover/README.md)的 Xvfb、bwrap、私有总线、QtAdwaita 只读目录和系统应用。先在离线环境保存应用和系统版本。每次采集使用临时用户，禁止在真实桌面切换主题、改写登录脚本或强制结束应用。
 3. 由维护者安排可信的一次性 KVM 夹具。使用 TB-189 的本地专用模板和断网的 GDM 账号。宿主只运行下列顶层命令，不直接执行客体程序。不可运行未知来源的镜像。
 4. 在项目根目录执行。第一次 `--run` 传入 `build/` 下尚未创建的目录。后续组和原场景复测使用同一路径。只有明确给出的组会执行。下例中的 `--fixture` 是预先准备好的本地夹具目录。
@@ -16,6 +16,7 @@ python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups checks
 python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups clean existing
 python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups override combined --qtadwaita "$HOME/.local/share/QtAdwaita"
 python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups faults
+python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups additional-clean additional-existing
 python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups full rapid --fixture build/TB-189/fixture
 python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups apps --fixture build/TB-189/fixture
 python3 -m tools.takeover.acceptance --audit build/TB-185/joint
@@ -31,8 +32,9 @@ python3 -m tools.takeover.acceptance --audit build/TB-185/joint
 | clean、existing | 分别使用干净配置和已有 Fusion、Basic、含空格的插件路径。接管前、柔和、染色、标准、恢复后各 9 个入口 | 每组 46 次。切换时额外从总线复用 Nautilus，核对关窗前后进程相同且窗口不同。等待自然退出后从原入口复测新实例。接管时需保留第三方原文件，恢复后实窗和配置与初始一致 |
 | override、combined | 在临时 Qt 终端最后加载旧 QtAdwaita，后者叠加已有配置。桌面文件和终端对照，柔和后切换染色 | 每组 20 次，含 4 次排障。独立探针正常、桌面文件生效、终端仍用旧样式。每组 4 个终端冲突均是普通入口未通过，专用启动不抵扣 |
 | faults | 完整构建的独立副本，`--require-scope` 强制核对成功体。使用柔和、普通终端与独立撤销 | 5 个故障共 26 个窗口。路径抢先及 GTK 4 追加导入应由产品重试修复。Kirigami 缺件、GTK 3 模块缺失及 GTK 4 受管块被替换须保护原配置。测试台还原后才能重试，不计产品自行修复 |
+| additional-clean、additional-existing | 临时 X11 账号分别使用干净与已有配置。初始、柔和、染色、恢复四阶段 | 每组 9 个入口共 36 窗。调用 TB-203 的严格复核，检查原始程序、插件和脚本摘要、窗口与操作、自然退出、原用户设置和服务管理器提示。每组含 4 个项目清单窗口 |
 | full | fresh、existing 各首次应用、完整重登、改色与切换、撤销、再完整重登 | 6 次 GDM Wayland 登录，逐次更换 Shell 和用户管理器。验证旧配置、服务、单一 GTK 入口与后改的明暗和强调色。核实 KDE Connect 菜单实例、前台、设备页颜色和插件 |
-| rapid | existing 应用和恢复后各快速重登，再完整重登 | 5 次登录。快速重登须保留同一用户管理器并更换 Shell。分开核对菜单、Console、服务激活、Shell、自动启动及用户管理器。随后完整重登成功仍保留快速登录偏差 |
+| rapid | existing 应用和恢复后各快速重登，再完整重登 | 5 次登录。快速重登须保留同一用户管理器并更换 Shell。分开核对菜单、Console、服务激活、Shell、自动启动及用户管理器。两次终端诊断均需核对七端，应用后只确认已配置，恢复后应为无法确认。随后完整重登成功仍保留快速登录偏差 |
 | apps | 两账号的 GNOME 实窗。初始、柔和、染色、恢复四阶段 | 每阶段 9 个入口，共 72 个新实例。逐窗核对目标、前台、原图、控制反馈与恢复。接口按 TB-201 和 TB-202 联调。现有 full、rapid 或 X11 结果均不能代替此组 |
 
 ### 应用与入口
@@ -47,13 +49,27 @@ python3 -m tools.takeover.acceptance --audit build/TB-185/joint
 
 X11 的菜单指系统桌面文件经 `gtk-launch` 打开。GNOME 菜单单独检查 Shell 搜索和点击。私有总线的 Nautilus 实例和 GNOME 的独立激活测试服务分开判断。full 和 rapid 中的七框架终端探针仅证明探针进程本身的表现。设备页单次菜单取色单独列出，不延伸至其他页面和入口。
 
-**待补的普通应用**　GTK 3 的 Xournal++ 与 Qt 5 Widgets 的 VLC 应核对菜单、终端和文件关联，分别使用独立的 .xopp 和静音 .wav 样本。普通 GTK 4 的 rygel-preferences 桌面文件排除 GNOME 菜单，只安排终端。Qt 6 Quick 需另选真实使用 Quick Controls 的应用。QQuickView 预览、Widgets 或 Kirigami 不能代替。实窗采集及复核工具接入前，这些框架保留在 `pendingRoutes`。GTK 3 开关故障夹具也不算普通应用。
+**附加应用**　下表限 TB-203 的隔离 X11。按实际加载的控件库和插件核对框架，文件关联使用临时样本。GNOME 入口另测。
+
+| 程序 | 框架 | 适用入口与操作 |
+|---|---|---|
+| Xournal++ | GTK 3 | 桌面文件、终端、文件关联。检查笔记纸面和工具栏，打开 notes.xopp |
+| rygel-preferences | 普通 GTK 4 | 仅终端。桌面文件排除 GNOME 菜单，核对 GTK 4 样式和按钮 |
+| VLC | Qt 6 Widgets | 桌面文件、终端、文件关联。本机界面库加载 Qt 6，关联静音 silence.wav |
+| qmleasing-qt5 | Qt 5 Widgets | 仅终端。编辑时长为 730，排除 Quick 预览区域 |
+| 每日清单 | 普通 Qt 6 Quick Controls | 仅终端。通过 qml6 打开项目 Checklist.qml，验证写入、勾选和重置。只列作项目样例 |
+
+`exampleWindows` 单列清单实窗，不写入普通应用的 `effectiveRoutes`。第三方普通 Quick 应用保留在 `pendingRoutes`。GTK 3 开关故障夹具、QQuickView 预览和 Kirigami 都不补计为其他应用。
 
 **已知限制**　沙箱与应用自定样式只核实提示逻辑，高对比度和组件增减在此处仅验证配置策略。另行保存实窗和受影响范围。专用排障、联网配对、外部索引、真实传输及应用自绘区域均不可用于推断普通入口已接管。窗口变体正确但焦点、边距或命中区不符时，另记视觉失败。迭代 12 在最终构建重新执行本计划，另扩展个人主题、连续操作和底层样式干预，结合 TB-165 的盲测及性能验收。
 
+## 单独复核已完成的登录记录
+
+运行 `python3 -m tools.takeover.acceptance --session build/TB-189/rapid-05` 可只读复核指定的 full 或 rapid 记录。只接收已写出完整汇总的第五版及以后记录，仍要由原始串口、镜像与原图重算。输出为独立记录，`scope=standalone`，不会补入联合目录。旧版快速重登对照允许复核工具与采集时不同，并明确列出 `harnessMatch` 和 `activationReview`。冲突或未完成返回 1，采集时未核实用户管理器或脚本摘要不符返回 2。只有本专项核对通过才返回 0。独立记录不能证明 TB-201 多应用或第三方实窗覆盖。
+
 ## 记录与复核
 
-- `manifest.json` 在开始前冻结预期。普通入口的 `build_id` 与客体的 `tree_digest` 采用不同算法，在同一个 `build/bundle` 计算后按各自字段比对。客体第 5 版起还要比对开机串口回传的两份构建摘要、提交和桌面工具。每组前后核对源码、完整构建、桌面工具、内核及三款应用、桌面文件、服务和生成器摘要。提交或构建变化时用新目录重新采集。
+- `manifest.json` 在开始前冻结预期。普通入口的 `build_id` 与客体的 `tree_digest` 采用不同算法，在同一个 `build/bundle` 计算后按各自字段比对。客体第 5 版起还要比对开机串口回传的两份构建摘要、提交和桌面工具。每组前后核对源码、完整构建、桌面工具、内核及三款应用、桌面文件、服务和生成器摘要。合入 TB-203 后还要固定附加程序、控件插件、桌面文件、清单及采集脚本摘要。提交或构建变化时用新目录重新采集。
 - 每组按 `组名/0001/` 递增，保留 `start.json`、`run.log`、`raw/` 和 `end.json`。结束记录绑定当次原始 JSON 和串口摘要。重跑不覆盖上次，复核用最新一次。中断或最后一次失败不会回退到旧成功。原图、启动镜像及探针由对应工具重读。正式采集拒绝引入其他工作树的桌面脚本。桌面复核要求本地脚本摘要与采集时相同，在临时目录重算，忽略旧的 `results.json`。
 - `review.json` 的 `results` 保留各组逐窗结果和历史目录。缺项看 `incomplete`，实际入口看 `effectiveRoutes`，冲突看 `conflicts`。未取得普通应用实窗的框架单列在 `missingFrameworkWindows`。`verified` 仅说明该组预设检查成立，`reproduced` 仅表示复现了预置的终端覆盖。后续操作仍需用户修改登录设置或专用启动的入口判为未通过。
 - `--run` 返回 0 只说明所选采集程序按计划结束。`--audit` 返回 1 表示缺组、证据损坏或采集复核失败，返回 2 表示记录齐备但仍有产品冲突或待核范围。本阶段保留旧样式覆盖和未接入的实窗，不提供整体通过结论。

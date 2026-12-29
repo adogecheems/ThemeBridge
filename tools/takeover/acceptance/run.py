@@ -8,7 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from . import GROUPS, MODES, NEGATIVE, application_plan, plan
+from . import ADDITIONAL, EXTRA_APPS, GROUPS, MODES, NEGATIVE, application_plan, plan
 from .review import read
 from ..applications import APPS
 from ..contract import PROFILES, ROOT, SYSTEM, build_id, write
@@ -41,6 +41,16 @@ def harness_path(here):
             "桌面采集脚本来自其他工作树，请先在本树合入对应提交")
 
 
+def additional_signature():
+    directory = ROOT / "tools/takeover/additional"
+    if not directory.exists():
+        return None
+    from tools.desktop_session.host import tree_digest
+    from ..additional import plan as extra
+    require(Path(extra.__file__).resolve().parent == directory, "附加入口脚本来自其他工作树")
+    return dict(harness=tree_digest(directory), sources=extra.sources(list(EXTRA_APPS)))
+
+
 def signature():
     try:
         from tools.desktop_session.host import HERE, tree_digest
@@ -64,6 +74,7 @@ def signature():
         paths.extend((Path(program).resolve(), Path("/usr/share/applications") / (app.desktop + ".desktop")))
     return dict(commit=git("rev-parse", "HEAD"), build=build_id(BUNDLE), bundle=tree_digest(BUNDLE),
                 harness=tree_digest(HERE), kernel=os.uname().release,
+                additional=additional_signature(), root=str(ROOT),
                 binaries={str(p): checksum(p) for p in paths})
 
 
@@ -74,6 +85,9 @@ def command(group, dest, legacy, fixture):
         extra = ["--qtadwaita", legacy] if group in NEGATIVE else []
         return [*python, "tools.takeover", "--profile", group, "--apps", *request["apps"],
                 "--styles", *request["styles"], "--entries", *request["entries"], *extra, "--output", dest]
+    if group in ADDITIONAL:
+        return [*python, "tools.takeover.additional", "--profile", ADDITIONAL[group],
+                "--require-activation", "--output", dest]
     if group == "faults":
         return [*python, "tools.takeover.faults", "--require-scope", "--output", dest]
     if group in MODES:
@@ -105,6 +119,11 @@ def run(root, groups, legacy, fixture):
     require(groups and len(set(groups)) == len(groups) and set(groups) <= set(GROUPS), "场景未知或重复")
     require(fixture or not set(groups).intersection(MODES), "桌面实测需要 --fixture")
     frozen = signature()
+    if set(groups).intersection(ADDITIONAL):
+        require(frozen.get("additional"), "附加应用采集需先合入 TB-203")
+    if "apps" in groups:
+        from tools.desktop_session.protocol import MODES as available
+        require("apps" in available, "GNOME 多应用实测需先合入 TB-201 与 TB-202")
     manifest = dict(signature=frozen, plan=plan())
     if not root.exists():
         root.mkdir(parents=True)
