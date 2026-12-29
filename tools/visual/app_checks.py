@@ -86,17 +86,21 @@ def button(frame):
     return dict(height=bottom - top, margins=[890 - end, 685 - bottom], padding=[left - start, end - right])
 
 
+def transfer_tabs(at):
+    """两个页签和空白处取样。鼠标已移入新页签时，原选区也必须退回。"""
+    return tuple(at(x, 789) != at(730, 789) for x in (212, 619))
+
+
+def transfer_category(at):
+    selected = at(138, 140)
+    return tuple(at(138, y) == selected for y in (730, 800))
+
+
 def transfer_actions(content, details, category):
     """用选区互换验证详情页和分类，排除鼠标经过或只改了焦点的情况。"""
-    def tabs(frame):
-        return tuple(frame.at(x, 789) != frame.at(730, 789) for x in (212, 619))
-
-    def rows(frame):
-        selected = frame.at(138, 140)
-        return tuple(frame.at(138, y) == selected for y in (730, 800))
-
-    return dict(details=tabs(content) == (False, True) and tabs(details) == (True, False),
-                category=rows(details) == (True, False) and rows(category) == (False, True))
+    return dict(details=transfer_tabs(content.at) == (False, True) and transfer_tabs(details.at) == (True, False),
+                category=transfer_category(details.at) == (True, False)
+                and transfer_category(category.at) == (False, True))
 
 
 def qbittorrent(shot):

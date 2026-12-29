@@ -18,6 +18,7 @@ import wave
 from themebridge import core, qt_login
 from themebridge.engines import GTK3_MODULE, REGISTRY
 from .applications import GENERATOR, HOME
+from .app_checks import transfer_category, transfer_tabs
 from .cases import Case
 from .check import deployment, settings, FONT
 from .files import key, sample_folder, take
@@ -189,13 +190,13 @@ def qbittorrent(conn, dest, scale):
             if scale == 2:
                 win.show(1240, 840)
         select_tab(632)
-        win.shot("content")
+        win.shot("content", ready=lambda at: transfer_tabs(at) == (False, True))
         select_tab(240)
-        win.shot("details")
+        win.shot("details", ready=lambda at: transfer_tabs(at) == (True, False))
         # 分类的“全部”是第二组首项，位置随行高变化。键盘导航允许末项滚入视口。
         win.click(85, categories(initial, scale))
         key(win, "End")
-        win.shot("category")
+        win.shot("category", ready=lambda at: transfer_category(at) == (False, True))
         win.show(825, 590)
         win.shot("narrow")
         win.show(1240, 840)
@@ -252,6 +253,13 @@ def loupe(conn, dest, scale):
         choose_file(win)
 
 
+def chooser_sidebar(at):
+    # 文件选择器先映射空窗口，再创建左侧目录。等待主目录图标和文字均出现。
+    def ink(left, right):
+        return sum(at(x, y) != at(110, y) for x in range(left, right, 2) for y in range(54, 71, 2))
+    return ink(15, 39) >= 4 and ink(42, 98) >= 4
+
+
 def chooser_loaded(at):
     # GTK 的目录枚举异步完成。至少三行出现图标或文件名后才发送选择操作。
     # 按本行空白处取背景，不依靠选区、图标配色或某个固定的行高。
@@ -266,6 +274,7 @@ def chooser_loaded(at):
 def choose_file(win):
     key(win, "Control_L", "o")
     win.show(940, 620, dialog=True)
+    win.shot("opening", ready=chooser_sidebar)
     win.click(52, 62)
     win.show(940, 620)
     win.shot("chooser", ready=chooser_loaded)
