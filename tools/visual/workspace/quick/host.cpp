@@ -184,9 +184,32 @@ int main(int argc, char **argv)
         if (!all) { categories.appendRow(item); all = item; }
         else all->appendRow(item);
     }
+    // 文件页的树负责目录层次。勾选和文件移动使用该页自己的记录。
+    QStandardItemModel directories;
+    directories.setItemRoleNames(categories.roleNames());
+    auto home = new QStandardItem("主目录");
+    home->setData("home", Qt::UserRole);
+    directories.appendRow(home);
+    QHash<QString, QStandardItem *> parents{{"home", home}};
+    auto appendDirectories = [&](auto &&visit, const QString &parent) -> void {
+        for (const auto &entry : data["files"].toArray()) {
+            const auto record = entry.toObject();
+            if (record["parent"] != parent ||
+                (record["kind"] != "folder" && record["kind"] != "locked")) continue;
+            const auto key = record["id"].toString();
+            if (parents.contains(key)) continue;
+            auto directory = new QStandardItem(record["name"].toString());
+            directory->setData(key, Qt::UserRole);
+            parents[parent]->appendRow(directory);
+            parents.insert(key, directory);
+            visit(visit, key);
+        }
+    };
+    appendDirectories(appendDirectories, "home");
     QQmlApplicationEngine engine;
     auto context = engine.rootContext();
     context->setContextProperty("categoryModel", &categories);
+    context->setContextProperty("directoryModel", &directories);
     context->setContextProperty("workspaceData", data.toVariantMap());
     context->setContextProperty("workspaceInitialPage", page);
     context->setContextProperty("workspaceClassic", layout == "classic");
