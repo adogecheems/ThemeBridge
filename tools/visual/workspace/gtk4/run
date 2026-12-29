@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""独立进程启动 GTK 4 或 libadwaita，仅读取业务数据。"""
+import argparse
+import os
+from pathlib import Path
+import sys
+import tempfile
+import traceback
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from tools.visual.workspace.spec import validate
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--framework", choices=("gtk4", "libadwaita"), required=True)
+    parser.add_argument("--layout", choices=sorted(validate.LAYOUTS), required=True)
+    parser.add_argument("--page", choices=sorted(validate.PAGES), required=True)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--state", type=Path, required=True)
+    options = parser.parse_args()
+    if options.state.exists() or options.state.is_symlink():
+        parser.error("请使用新的状态路径")
+    app = None
+    failed = False
+
+    def error(kind, value, tb):
+        nonlocal failed
+        failed = True
+        traceback.print_exception(kind, value, tb)
+        if app:
+            app.loop.quit()
+        validate.write_state(options.state, dict(version=1, status="error", seq=app.seq + 1 if app else 1,
+                             code="runtime" if app else "startup", message=str(value) or kind.__name__))
+
+    sys.excepthook = error
+    data = validate.read_json(options.data)
+    validate.validate_data(data)
+    from ui import Gtk
+    if not Gtk.init_check() or not Gtk.Settings.get_default():
+        raise RuntimeError("无法访问图形显示")
+    adw = None
+    if options.framework == "libadwaita":
+        import gi
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw
+        Adw.init()
+        adw = Adw
+    if os.environ.get("THEMEBRIDGE_WORKSPACE_RTL") == "1":
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
+    from workspace import Workspace
+    with tempfile.TemporaryDirectory(prefix="workspace-files-") as tmp:
+        app = Workspace(options, data, adw, Path(tmp))
+        app.start()
+        if not failed:
+            app.loop.run()
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
