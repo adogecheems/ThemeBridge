@@ -8,6 +8,18 @@ import time
 from .protocol import check, digest
 
 
+def overview_shown(path):
+    """测试桌面底部在概览中才会出现收藏栏。排除壁纸与铺满背景的浅色窗口。"""
+    import cairo
+    frame = cairo.ImageSurface.create_from_png(str(path))
+    check((frame.get_width(), frame.get_height()) == (1280, 800), "客体显示尺寸已改变")
+    pixels = frame.get_data().cast("I")
+    stride = frame.get_stride() // 4
+    bright = sum(min((pixels[y * stride + x] >> shift) & 255 for shift in (0, 8, 16)) > 200
+                 for y in range(700, 799, 2) for x in range(440, 840, 2))
+    return 100 < bright < 6000
+
+
 def kde_target(path):
     """限定在当前 1280×800 英文 GNOME 测试镜像内，区分主程序和两个带后缀的搜索结果。"""
     import cairo
@@ -171,26 +183,49 @@ class Display:
             time.sleep(.24)
         return point
 
-    def act(self, index, action):
-        check(type(index) is int and 0 <= index < 6, "显示请求序号无效")
-        if action == "menu":
-            time.sleep(3)
-            self.key("esc")
-            time.sleep(.5)
-            self.key("meta_l")
-            time.sleep(1)
+    def search(self, index):
+        # 元键在登录动画后有时未触发，在确认概览可见之前不要发送搜索词。
+        time.sleep(3)
+        for attempt in range(3):
+            if attempt:
+                self.key("esc")
+                time.sleep(1)
+            view = self.shot(index, f"overview-{attempt}")
+            if not overview_shown(self.dest / view["name"]):
+                if attempt == 1:
+                    self.move(120, 410)
+                    time.sleep(.6)
+                    self.move(26, 16)
+                    time.sleep(.8)
+                    for pressed in (True, False):
+                        self.send("input-send-event", events=[
+                            dict(type="btn", data=dict(button="left", down=pressed))])
+                        time.sleep(.24)
+                else:
+                    self.key("meta_l")
+            for _ in range(6):
+                time.sleep(1)
+                view = self.shot(index, f"overview-{attempt}")
+                if overview_shown(self.dest / view["name"]):
+                    break
+            else:
+                continue
             for code in "kde connect":
                 self.key("spc" if code == " " else code)
-            deadline = time.monotonic() + 18
-            while True:
+            for frame in range(12):
                 time.sleep(1.2)
                 menu = self.shot(index, "menu")
                 try:
-                    target = kde_target(self.dest / menu["name"])
-                    break
+                    return menu, kde_target(self.dest / menu["name"])
                 except ValueError:
-                    if time.monotonic() >= deadline:
+                    if attempt == 2 and frame == 11:
                         raise
+        raise ValueError("未能打开 GNOME 概览并识别应用")
+
+    def act(self, index, action):
+        check(type(index) is int and 0 <= index < 6, "显示请求序号无效")
+        if action == "menu":
+            menu, target = self.search(index)
             point = self.click_app(index, *target)
             time.sleep(1.6)
             self.shot(index, "launch")

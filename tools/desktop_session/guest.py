@@ -105,7 +105,7 @@ def request(action):
     ack = HOME / ("captured-" + action)
     check(not ack.exists(), "本次桌面动作重复")
     write(HOME / "input.json", {"action": action})
-    wait(ack.exists, "未收到虚拟显示确认 " + action, timeout=75)
+    wait(ack.exists, "未收到虚拟显示确认 " + action, timeout=140)
 
 
 def kdeconnect():

@@ -181,6 +181,24 @@ class DesktopSessionTests(unittest.TestCase):
             Display.click_app(fake, 2, 816, 160)
         fake.send.assert_not_called()
 
+    @patch("tools.desktop_session.display.time.sleep")
+    def test_search_waits_for_overview_and_retries_activities(self, _sleep):
+        from tools.desktop_session.display import Display
+        fake = Mock(dest=Path("/test"))
+        fake.shot.return_value = dict(name="menu.png")
+        with patch("tools.desktop_session.display.overview_shown", side_effect=[False] * 8 + [True]), \
+                patch("tools.desktop_session.display.kde_target", return_value=(640, 160)):
+            self.assertEqual(Display.search(fake, 2)[1], (640, 160))
+        fake.move.assert_called_with(26, 16)
+        self.assertEqual(fake.send.call_count, 2)
+        self.assertEqual([item.args[0] for item in fake.key.call_args_list],
+                         ["meta_l", "esc", "k", "d", "e", "spc", "c", "o", "n", "n", "e", "c", "t"])
+        fake.reset_mock()
+        with patch("tools.desktop_session.display.overview_shown", return_value=False), self.assertRaises(ValueError):
+            Display.search(fake, 2)
+        self.assertFalse(any(item.args[0] not in ("meta_l", "esc") for item in fake.key.call_args_list))
+        fake.click_app.assert_not_called()
+
     def test_match_highlight_on_each_target_after_search(self):
         import cairo
         from tools.desktop_session.display import kde_target, pointed
