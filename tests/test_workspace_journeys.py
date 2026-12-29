@@ -165,3 +165,14 @@ class JourneyTests(TestCase):
         state["focus"] = "cancel"
         with self.assertRaises(ValueError):
             journeys.check_action(step, event, frame, {}, {})
+
+    def test_nested_menu_dismiss_requires_both_surfaces_to_close(self):
+        for framework in matrix.FRONTENDS:
+            steps = journeys.scenario("menus", "classic", framework)["steps"]
+            names = [s["id"] for s in steps]
+            self.assertEqual("parent" in names, framework != "gtk3")
+            step = steps[names.index("dismiss")]
+            self.assertEqual(step["key"], "Escape")
+            self.assertCountEqual(step["expect"]["absent"], ["menuPopup", "submenu"])
+            if framework == "gtk3":
+                self.assertEqual(step["expect"]["focus"], "menuButton")

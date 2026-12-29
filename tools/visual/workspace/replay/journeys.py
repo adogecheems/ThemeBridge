@@ -37,7 +37,7 @@ def scenario(name, layout, framework):
     if name == "columns":
         add("select", "row.t01", values=dict(selected=["t01"]), sample=["columnGrip", "sortName"])
         add("drag", "columnGrip", "drag", vector=[-52, 0], sample=["columnGrip", "sortName"],
-            observe="narrower", values=dict(selected=["t01"]))
+            settleMs=550, observe="narrower", values=dict(selected=["t01"]))
         # 两次独立按表头，避开系统双击间隔。
         add("sort", "sortName", observe="reordered", values=dict(selected=["t01"]), settleMs=650)
         add("reverse", "sortName", observe="reversed", values=dict(selected=["t01"]))
@@ -62,7 +62,7 @@ def scenario(name, layout, framework):
         add("select", "row.t01", values=dict(selected=["t01"]))
         add("history", "history", values=dict(detail="history"), sample=["splitter", "details", "sidebar"])
         add("drag", "splitter", "drag", vector=[0, -48], sample=["splitter", "list", "details"],
-            observe="lower-panel", values=dict(detail="history", selected=["t01"]))
+            settleMs=550, observe="lower-panel", values=dict(detail="history", selected=["t01"]))
         add("collapse", "collapse", absent=["sidebar"], values=dict(detail="history", selected=["t01"]))
         add("expand", "collapse", sample=["sidebar"], values=dict(detail="history", selected=["t01"]))
         resize("small", sample=["toolbar", "statusbar", "overflow"], values=dict(narrow=True))
@@ -92,8 +92,12 @@ def scenario(name, layout, framework):
     elif name == "menus":
         add("menu", "menuButton", sample=["menuPopup", "submenuTrigger"])
         add("child", "submenuTrigger", sample=["submenu"])
-        key("parent", "Escape", sample=["menuPopup"], absent=["submenu"])
-        key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"])
+        # GTK 3 的原生菜单收到 Escape 时会关闭整条菜单链。
+        if framework == "gtk3":
+            key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"], focus="menuButton")
+        else:
+            key("parent", "Escape", sample=["menuPopup"], absent=["submenu"])
+            key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"])
         if framework not in ("gtk4", "libadwaita"):
             add("reopen", "menuButton", sample=["menuPopup", "infoTrigger"])
         add("info", "infoTrigger", sample=["popover"])
