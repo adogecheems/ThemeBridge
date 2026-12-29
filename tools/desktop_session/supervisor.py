@@ -71,7 +71,7 @@ def capture(tty, account, phase, index, keep):
         return (home / "signed-in").exists()
 
     try:
-        wait(ready, "桌面证据采集超时", timeout=240)
+        wait(ready, "桌面证据采集超时", timeout=540 if phase == "active" else 300)
     except Exception:
         for filename in ("entry.json", "session.log"):
             if (home / filename).is_file():
@@ -85,6 +85,10 @@ def capture(tty, account, phase, index, keep):
     record = json.loads((home / "result.json").read_text())
     check(record["account"] == account and record["phase"] == phase and session["User"] == str(uid),
           "当前账号与实测记录不符")
+    if (home / "session.log").is_file():
+        log = (home / "session.log").read_text(errors="replace")[-2500:]
+        if log:
+            print("桌面日志", index, log, flush=True)
     emit("session", index=index, data=dict(record, session=session, manager=manager))
     if keep:
         run("loginctl", "enable-linger", account)

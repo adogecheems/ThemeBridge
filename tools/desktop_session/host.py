@@ -141,7 +141,7 @@ def execute(fixture, dest, mode):
                       stdout=sp.PIPE, stderr=sp.STDOUT) as process:
             try:
                 with closing(Display(address, dest)) as display:
-                    serial(process, dest, display, 260 * len(schedule(mode)) + 120)
+                    serial(process, dest, display, 470 * len(schedule(mode)) + 180)
             finally:
                 if process.poll() is None:
                     process.terminate()

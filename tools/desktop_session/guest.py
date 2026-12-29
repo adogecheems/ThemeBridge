@@ -81,6 +81,7 @@ def terminal(*flags):
     target.unlink(missing_ok=True)
     # 最后一个标签关闭后 Console 进程仍可驻留。等实际终端子进程回报，不能等服务退出。
     cmd = shlex.join(["python3", "/opt/session/guest.py", "terminal", *flags])
+    started = time.monotonic()
     proc = sp.Popen(["kgx", "--", "bash", "-ic", cmd + ' 2>"$HOME/terminal-error"'])
     try:
         def complete():
@@ -88,11 +89,16 @@ def terminal(*flags):
             if failure.exists():
                 raise RuntimeError((HOME / "terminal-error").read_text()[-2000:])
             return target.is_file()
-        wait(complete, "GNOME Console 未启动终端进程", timeout=130 if flags else 65)
+        # 冷启动桌面服务可能触发多次 25 秒的门户等待，留存原始耗时和警告。
+        wait(complete, "GNOME Console 未启动终端进程", timeout=200 if flags else 145)
     except TimeoutError as error:
+        sp.run(["systemctl", "--user", "--no-pager", "--full", "status", "xdg-desktop-portal.service",
+                "xdg-desktop-portal-gnome.service", "xdg-desktop-portal-gtk.service"], timeout=15)
         details = HOME / "terminal-error"
         raise RuntimeError(f"Console 返回 {proc.poll()}，{details.read_text() if details.is_file() else error}") from error
-    return json.loads(target.read_text())
+    result = json.loads(target.read_text())
+    result["elapsed"] = round(time.monotonic() - started, 3)
+    return result
 
 
 def request(action):
@@ -200,6 +206,7 @@ def exercise(phase):
     result = dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
                   shell=int(run(*service, "-p", "MainPID")), launcher=inherited(),
                   userManager=user_environment(), terminal=terminal_data["env"],
+                  consoleSeconds=terminal_data["elapsed"],
                   original=digest(existing) if existing.is_file() else None)
     write(HOME / "entry.json", result)
     if phase == "apply":
