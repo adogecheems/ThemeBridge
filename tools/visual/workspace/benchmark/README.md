@@ -4,11 +4,9 @@
 
 ## 命令
 
-在已有 `build/bundle` 的仓库根目录构建两个 Widgets 宿主和 Quick 宿主。改动宿主源码后重新构建。不要并行执行以下命令。
+在已有 `build/bundle` 的仓库根目录依次执行。新采集先按统一回放矩阵的规则检查所选 Qt 宿主，按需串行构建，完成后才开始计时。手工执行样例的构建脚本不会生成矩阵的 `.build.json` 记录，首次采集会重新构建缺少记录的宿主。两个 Widgets 版本各自核对，Quick 和 Kirigami 共用一个宿主。
 
 ```sh
-tools/visual/workspace/widgets/build
-tools/visual/workspace/quick/build
 python3 -m unittest discover -s tests -p test_workspace_benchmark.py -v
 b=tools.visual.workspace.benchmark
 python3 -m "$b" --output build/bench-trial --smoke
@@ -19,7 +17,7 @@ python3 -m "$b" --output build/bench-old --report
 
 - 默认采集七端、现代与传统两种布局，各两批每批五次，共 140 个首次和预热后启动配对。按批次、轮次、框架、布局排序。框架和布局可用 `--framework gtk3 --layout modern` 筛选，两个选项均可重复。`--smoke` 只采一批一次，用于检查入口和实窗，不用于正式判断。
 - 默认柔和、蓝色、系统默认明暗、关闭动画、1×、Adwaita Sans 11。可选 `--style standard|soft|enhanced`、`--scale 1|2`、`--actions 6|12|18|24`（默认 12）、`--runs N`（每批次数）、`--batches 1|2`。修改选项应使用新目录。不得混合不同机器、静态环境、动作长度和构建。
-- 新目录必须位于当前项目 build/ 下。`--resume` 只需原目录，检查计划及已封存记录，沿用原选项，在新尝试目录里补采未成功退出的配对。失败记录保留，不挑选成绩。已变更的机器、工具、主题产物、宿主或历史数据会阻止续跑。`--report` 不启动桌面，离线校验和重算。退出码 0 表示请求的配对均已完成。缺失或异常返回非零，性能能否通过需另判。
+- 新目录必须位于当前项目 build/ 下。`--resume` 只需原目录，检查计划及已封存记录，沿用原选项，在新尝试目录里补采未成功退出的配对。失败记录保留，不挑选成绩。续跑和收尾不重建宿主，逐个核对构建记录中的源码指纹、编译器命令（`CXX` 默认 `c++`）和可执行文件哈希。缺少记录、与当前文件不符或机器、工具、主题产物、宿主及历史数据有变化时停止。请保留原始目录并另开一轮。`--report` 不启动桌面，离线校验和重算。退出码 0 表示请求的配对均已完成。缺失或异常返回非零，性能能否通过需另判。
 
 ## 规程与证据
 

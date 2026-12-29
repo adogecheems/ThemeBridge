@@ -7,8 +7,9 @@ from pathlib import Path
 import platform
 import time
 
+from ..matrix import build_samples
 from ..replay.session import ROOT, FRONTENDS, WORKSPACE, fingerprint
-from ..spec.validate import LAYOUTS
+from ..spec.validate import LAYOUTS, read_json
 
 
 def digest(obj):
@@ -41,10 +42,13 @@ def check(config):
         raise ValueError("倍率无效")
 
 
-def builds(config):
+def builds(config, *, prepare=False):
+    """只有首次采集可在计时前重建。续跑和收尾只读核对矩阵构建记录。"""
     bundle = ROOT / "build/bundle"
     if not bundle.is_dir():
         raise ValueError("请先构建 build/bundle")
+    if prepare:
+        build_samples(config["frameworks"])
     common = dict(bundle=fingerprint(bundle), spec=fingerprint(WORKSPACE / "spec"))
     result = {}
     for key in config["frameworks"]:
@@ -54,19 +58,25 @@ def builds(config):
         entry = dict(common, frontend=fingerprint(WORKSPACE / folder))
         if folder in ("widgets", "quick"):
             host = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else key)
-            if not os.access(host, os.X_OK):
-                raise ValueError(f"缺少 {key} 宿主，请先执行 tools/visual/workspace/{folder}/build")
+            record = host.with_suffix(".build.json")
+            if not os.access(host, os.X_OK) or not record.is_file():
+                raise ValueError(f"缺少 {key} 宿主或构建记录 {record}，请另开一轮采集")
             entry["executable"] = sha256(host.read_bytes()).hexdigest()
+            expected = dict(source=entry["frontend"], compiler=os.environ.get("CXX", "c++"),
+                            executable=entry["executable"])
+            if read_json(record) != expected:
+                raise ValueError(f"{key} 源码、编译器或可执行文件与 {record} 不符，请另开一轮采集")
         result[key] = entry
     return result
 
 
-def plan(config):
+def plan(config, *, prepare=False):
     check(config)
     protocol = {name: fingerprint(WORKSPACE / name) for name in ("benchmark", "measure", "replay")}
     protocol["x11"] = sha256((WORKSPACE.parent / "x11.py").read_bytes()).hexdigest()
     protocol["adapter"] = fingerprint(ROOT / "themebridge")
-    return dict(schema=1, config=config, machine=machine(), builds=builds(config), protocol=protocol)
+    return dict(schema=1, config=config, machine=machine(), builds=builds(config, prepare=prepare),
+                protocol=protocol)
 
 
 def slots(config):
