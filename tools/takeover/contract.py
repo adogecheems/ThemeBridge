@@ -75,6 +75,9 @@ def plan(profile, styles):
 def audit(folder):
     report = json.loads((folder / "result.json").read_text())
     request = json.loads((folder / "request.json").read_text())
+    if request.get("version") == 2:
+        from .verify import audit_matrix
+        return audit_matrix(folder, request, report)
     if (request.get("version") != 1 or not request.get("build") or report.get("request") != request
             or report.get("restored") is not True or report.get("error")):
         raise ValueError("计划不符、运行失败或恢复不完整")
