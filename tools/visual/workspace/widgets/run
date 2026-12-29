@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+args=("$@")
+framework=
+while (( $# )); do
+  if [[ $1 == --framework ]]; then framework=${2:-}; fi
+  shift
+done
+case "$framework" in
+  qt5|qt6) ;;
+  *) echo '需要 --framework qt5 或 qt6' >&2; exit 2;;
+esac
+program="$(dirname "$0")/../../../../build/workspace/widgets/$framework"
+[[ -x $program ]] || { echo "请先运行 $(dirname "$0")/build $framework" >&2; exit 1; }
+exec "$program" "${args[@]}"
