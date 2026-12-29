@@ -6,7 +6,7 @@ import shutil
 
 from .capabilities import NATIVE_DRAWINGS, drawing_style
 from .catalog import METRICS, MIX
-from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, NATIVE_METRICS, NATIVE_STATES,
+from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, LAYOUT, NATIVE_METRICS, NATIVE_STATES,
                      PRIMARY_LIMIT, SIDEBARS, native_colors, press_weight, pressed_weight,
                      suggested_color, surface_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
@@ -178,6 +178,9 @@ def render_tokens(profile: dict) -> str:
         css_name = re.sub("[A-Z]", lambda m: "-" + m[0].lower(), name)
         group, unit = ("metrics", "px") if name in METRICS else ("mix", "%")
         tokens.append(f"  --themebridge-gtk-token-{css_name}: {profile[group][name]}{unit};")
+    for name, value in LAYOUT.items():
+        css_name = re.sub("[A-Z]", lambda m: "-" + m[0].lower(), name)
+        tokens.append(f"  --tb-{css_name}: {value}px;")
     drawing = drawing_style(profile)
     if drawing in ("relaxed", "tinted"):
         mix = profile["mix"]
