@@ -176,3 +176,22 @@ class JourneyTests(TestCase):
             self.assertCountEqual(step["expect"]["absent"], ["menuPopup", "submenu"])
             if framework == "gtk3":
                 self.assertEqual(step["expect"]["focus"], "menuButton")
+
+    def test_column_does_not_accept_incomplete_motion_or_auto_expand(self):
+        def table(width):
+            return dict(values={}, objects={"sortName": dict(rect=[120, 55, width, 30])})
+        history = {"select": table(571)}
+        self.assertTrue(journeys.observed("narrower", table(519), history, [-52, 0]))
+        for width in (565, 571, 645):
+            self.assertFalse(journeys.observed("narrower", table(width), history, [-52, 0]))
+
+    def test_nested_expander_must_hit_header(self):
+        obj = dict(rect=[10, 10, 600, 120], headerRect=[10, 10, 600, 54], hit=[310, 37], states=[])
+        state = dict(window=dict(width=800, height=600, scale=1), framework="libadwaita", objects={"expand": obj})
+        step = dict(action="click", target="expand")
+        previous = dict(state=state, xid=7, originPx=[0, 0])
+        event = dict(beforeXid=7, pointPx=[310, 37])
+        journeys.check_action(step, event, previous, {}, {})
+        obj["hit"] = event["pointPx"] = [310, 70]
+        with self.assertRaises(ValueError):
+            journeys.check_action(step, event, previous, {}, {})

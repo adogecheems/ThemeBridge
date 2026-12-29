@@ -56,7 +56,7 @@ def reached(step, state, history, sizes):
         actual = [state["window"][k] for k in ("width", "height")]
         if actual != sizes[step["size"]]:
             return False
-    if "observe" in step and not journeys.observed(step["observe"], state, history):
+    if "observe" in step and not journeys.observed(step["observe"], state, history, step.get("vector")):
         return False
     for name in step["sample"]:
         hit_point(state["objects"][name], state["window"])

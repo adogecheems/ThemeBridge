@@ -108,6 +108,16 @@ def snapshot(app):
     records = {}
     for name, widget in objects.items():
         if record := describe(widget, native, frame, focus):
+            if name == "expand" and app.adw and isinstance(widget, app.adw.ExpanderRow):
+                # 展开后整行还包含嵌套的发送与开关。只在实际标题行内点击。
+                row = next((child for child in descend(widget) if isinstance(child, app.adw.ActionRow)
+                            and child.has_css_class("header") and child.get_mapped()), None)
+                header = describe(row, native, frame, None) if row else None
+                if not header:
+                    continue
+                x, y, width, height = header.get("clip", header["rect"])
+                record["hit"] = [x + width / 2, y + height / 2]
+                record["headerRect"] = header["rect"]
             if name == "columnGrip":
                 # GTK 将列宽拖拽交给标题末端。保留标题实际分配，单独给出边缘命中点。
                 x, y, width, height = record["rect"]

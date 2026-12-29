@@ -181,11 +181,13 @@ def visible_rows(state):
     return [k for _, k in sorted(rows)]
 
 
-def observed(condition, state, history):
+def observed(condition, state, history, vector=None):
     """比较动作前后相同业务对象，不能仅凭坐标变化、已发事件或颜色相似判断成功。"""
     values = state["values"]
     if condition == "narrower":
-        return state["objects"]["sortName"]["rect"][2] < history["select"]["objects"]["sortName"]["rect"][2]
+        start = history["select"]["objects"]["sortName"]["rect"][2]
+        end = state["objects"]["sortName"]["rect"][2]
+        return bool(vector and vector[0] < 0 and math.isclose(end - start, vector[0], abs_tol=1e-6))
     if condition in ("reordered", "reversed"):
         previous = history["drag" if condition == "reordered" else "sort"]
         a, b = visible_rows(previous), visible_rows(state)
@@ -257,6 +259,8 @@ def check_action(step, event, previous, frames, sizes):
         if "disabled" in obj["states"]:
             raise ValueError("目标控件已禁用")
         point = hit_point(obj, state["window"])
+        if key == "expand" and state["framework"] == "libadwaita":
+            hit_point(dict(rect=obj["headerRect"], hit=point), state["window"])
     if action == "drag":
         if event.get("originPx") != previous["originPx"]:
             raise ValueError("拖动起点不属于上一步窗口")
