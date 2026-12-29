@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// 宿主负责原子发布实测快照。样例没有设置状态、模拟点击或读取预期的通道。
+#include <QGuiApplication>
+#include <QInputEvent>
+#include <functional>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSaveFile>
+#include <QStandardItemModel>
+#include <QTemporaryDir>
+#include <QTimer>
+
+// 高负载时不能只靠下一次轮询观察短暂的按住状态。事件由 Qt 正常分发后立即读取。
+class Application : public QGuiApplication
+{
+public:
+    using QGuiApplication::QGuiApplication;
+    std::function<void()> observed;
+    bool notify(QObject *receiver, QEvent *event) override
+    {
+        const bool input = event->isInputEvent() && receiver->isWindowType()
+            && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
+                || event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease);
+        const bool result = QGuiApplication::notify(receiver, event);
+        if (input && observed)
+            observed();
+        return result;
+    }
+};
+
+static QJsonArray rect(const QRectF &r)
+{
+    return {r.x(), r.y(), r.width(), r.height()};
+}
+
+static QRectF frame(QQuickItem *item)
+{
+    return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+}
+
+static void labelBoxes(QQuickItem *item, QJsonObject &entry)
+{
+    for (auto child : item->childItems()) {
+        if (!child->isVisible() || child->opacity() == 0 || child->objectName().startsWith("tb:"))
+            continue;
+        if (!frame(child).isEmpty()) {
+            if (child->inherits("QQuickImage"))
+                entry["icon"] = rect(frame(child));
+            if (child->inherits("QQuickText")) {
+                entry["text"] = rect(frame(child));
+                entry["baseline"] = child->mapToScene({0, child->baselineOffset()}).y();
+            }
+        }
+        labelBoxes(child, entry);
+    }
+}
+
+struct Snapshot {
+    QJsonObject objects;
+    QJsonValue focus = QJsonValue::Null;
+    QQuickItem *focused;
+    QString dialog;
+    bool active;
+
+    void collect(QQuickItem *item, QRectF clip)
+    {
+        if (!item->isVisible() || item->opacity() == 0)
+            return;
+        auto box = frame(item);
+        auto visible = box.intersected(clip);
+        auto name = item->objectName();
+        name = name.startsWith("tb:") ? name.mid(3) : QString();
+        // QtQuick.Dialogs 的非原生对话框在窗口的 Overlay 中，读取真正的按钮。
+        if (!dialog.isEmpty() && (item->inherits("QQuickPopupItem") || !item->parentItem()))
+            name = dialog;
+        if (dialog == "chooser" && item->inherits("QQuickAbstractButton")) {
+            auto text = item->property("text").toString().remove('&');
+            if (text == QCoreApplication::translate("QPlatformTheme", "Cancel") ||
+                text == "Cancel" || text == "取消")
+                name = "chooserCancel";
+        }
+        if (item->parentItem() && item->parentItem()->objectName() == "transferSplit"
+                && item->containmentMask())
+            name = "splitter";
+        if (!name.isEmpty() && !box.isEmpty() && !visible.isEmpty()) {
+            QJsonArray states;
+            if (!active) states.append("inactive");
+            if (!item->isEnabled()) states.append("disabled");
+            if (item->property("readOnly").toBool()) states.append("readonly");
+            if (item->property("running").toBool()) states.append("loading");
+            if (item->property("checkState").toInt() == Qt::PartiallyChecked)
+                states.append("partial");
+            else if (item->property("checked").toBool() || item->property("rowSelected").toBool())
+                states.append("selected");
+            if (item->property("hovered").toBool() || item->property("containsMouse").toBool())
+                states.append("hover");
+            if (item->property("pressed").toBool()) states.append("pressed");
+            if (!item->property("selectedText").toString().isEmpty()) states.append("selection");
+            if (focused && (item == focused || item->isAncestorOf(focused))) {
+                focus = name;
+                states.append("focused");
+            }
+            if (states.isEmpty()) states.append("normal");
+            auto hit = visible.center();
+            QJsonObject entry{{"rect", rect(box)}, {"clip", rect(visible)},
+                              {"hit", QJsonArray{hit.x(), hit.y()}}, {"states", states}};
+            if (item->inherits("QQuickAbstractButton"))
+                labelBoxes(item, entry);
+            objects[name] = entry;
+        }
+        if (item->clip()) {
+            if (visible.isEmpty()) return;
+            clip = visible;
+        }
+        for (auto child : item->childItems())
+            collect(child, clip);
+    }
+};
+
+static QJsonObject object(QObject *obj, const char *property)
+{
+    return QJsonDocument::fromJson(obj->property(property).toByteArray()).object();
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 7) return 2;
+    const QString dir = argv[1], framework = argv[2], layout = argv[3], page = argv[4];
+    QFile file(argv[5]);
+    const QString statePath = argv[6];
+    int seq = 0;
+    auto publish = [&](QJsonObject state) {
+        state["version"] = 1;
+        state["seq"] = ++seq;
+        QSaveFile out(statePath);
+        auto json = QJsonDocument(state).toJson(QJsonDocument::Compact);
+        return out.open(QIODevice::WriteOnly) && out.write(json) == json.size() && out.commit();
+    };
+    auto error = [&](const QString &message) {
+        qCritical().noquote() << message;
+        publish({{"status", "error"}, {"code", "quick"}, {"message", message}});
+        return 1;
+    };
+    Application app(argc, argv);
+    if (qEnvironmentVariableIntValue("THEMEBRIDGE_WORKSPACE_RTL") == 1)
+        QGuiApplication::setLayoutDirection(Qt::RightToLeft);
+    QGuiApplication::setApplicationDisplayName("传输与设备管理中心");
+    if (!file.open(QIODevice::ReadOnly)) return error(file.errorString());
+    auto data = QJsonDocument::fromJson(file.readAll()).object();
+    QTemporaryDir samples;
+    if (!samples.isValid()) return error(samples.errorString());
+    for (auto entry : data["files"].toArray()) {
+        auto record = entry.toObject();
+        QString name = QFileInfo(record["name"].toString()).fileName();
+        if (name == "." || name == ".." || name.isEmpty()) return error("样本名称无效");
+        if (record["kind"] == "folder" || record["kind"] == "locked") {
+            QDir(samples.path()).mkdir(name);
+        } else {
+            QFile sample(samples.filePath(name));
+            if (!sample.open(QIODevice::WriteOnly)) return error(sample.errorString());
+            sample.write(data["editor"].toObject()["text"].toString().toUtf8());
+        }
+    }
+    // 保留样本中图片的原始颜色，由 Image 控件缩放。
+    auto rows = data["editor"].toObject()["image"].toArray();
+    QImage image(rows.first().toArray().size(), rows.size(), QImage::Format_RGB32);
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            image.setPixelColor(x, y, QColor(rows[y].toArray().at(x).toString()));
+    if (!image.save(samples.filePath("preview.png"))) return error("无法准备图像");
+
+    QStandardItemModel categories;
+    categories.setItemRoleNames({{Qt::DisplayRole, "display"}, {Qt::UserRole, "key"}});
+    QStandardItem *all = nullptr;
+    for (auto category : data["categories"].toArray()) {
+        auto item = new QStandardItem(category.toObject()["name"].toString());
+        item->setData(category.toObject()["id"].toString(), Qt::UserRole);
+        if (!all) { categories.appendRow(item); all = item; }
+        else all->appendRow(item);
+    }
+    QQmlApplicationEngine engine;
+    auto context = engine.rootContext();
+    context->setContextProperty("categoryModel", &categories);
+    context->setContextProperty("workspaceData", data.toVariantMap());
+    context->setContextProperty("workspaceInitialPage", page);
+    context->setContextProperty("workspaceClassic", layout == "classic");
+    context->setContextProperty("workspaceKirigami", framework == "kirigami");
+    context->setContextProperty("workspaceFiles", QUrl::fromLocalFile(samples.path() + "/"));
+    engine.load(QUrl::fromLocalFile(dir + (framework == "kirigami" ? "/KShell.qml" : "/QuickShell.qml")));
+    if (engine.rootObjects().isEmpty()) return error("无法启动 QML 工作区，请核对导入路径和插件");
+    auto main = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    auto workspace = main ? main->findChild<QQuickItem *>("workspace") : nullptr;
+    if (!workspace) return error("找不到工作区");
+    QTimer timer;
+    QJsonObject previous;
+    auto sample = [&] {
+        auto window = main;
+        for (auto other : QGuiApplication::topLevelWindows()) {
+            if (other->isVisible() && other->objectName() == "settingsWindow")
+                window = qobject_cast<QQuickWindow *>(other);
+        }
+        auto dialog = workspace->property("dialog").toString();
+        if (!dialog.isEmpty()) {
+            for (auto other : QGuiApplication::topLevelWindows()) {
+                if (other->isVisible() && other->transientParent() == window &&
+                    qobject_cast<QQuickWindow *>(other)) {
+                    window = qobject_cast<QQuickWindow *>(other);
+                    break;
+                }
+            }
+        }
+        if (!window || !window->isExposed()) return;
+        Snapshot snapshot{{}, QJsonValue::Null, window->activeFocusItem(),
+                          dialog, window->isActive()};
+        snapshot.collect(window->contentItem(), QRectF(QPointF(), window->size()));
+        if (snapshot.objects.isEmpty()) return;
+        auto load = object(main, "loadJson");
+        load["style"] = QQuickStyle::name();
+        load["qtVersion"] = QString::fromLatin1(qVersion());
+        auto origin = window->mapToGlobal(QPoint(0, 0));
+        QJsonObject state {
+            {"pid", QCoreApplication::applicationPid()},
+            {"status", "ready"}, {"framework", framework}, {"layout", layout},
+            {"page", workspace->property("page").toString()},
+            {"window", QJsonObject{{"title", window->title().isEmpty() ? main->title() : window->title()}, {"width", window->width()},
+                {"height", window->height()}, {"xid", qint64(window->winId())},
+                {"x", origin.x()}, {"y", origin.y()}, {"scale", window->devicePixelRatio()}}},
+            {"load", load}, {"objects", snapshot.objects}, {"active", window->isActive()},
+            {"focus", snapshot.focus}, {"values", object(workspace, "valuesJson")}
+        };
+        if (previous == state) return;
+        previous = state;
+        if (!publish(state)) app.exit(error("写入状态失败"));
+    };
+    QObject::connect(&timer, &QTimer::timeout, sample);
+    QObject::connect(main, &QQuickWindow::frameSwapped, &timer, [&] {
+        if (!timer.isActive()) {
+            app.observed = sample;
+            timer.start(16);
+        }
+    }, Qt::QueuedConnection);
+    main->requestActivate();
+    const auto result = app.exec();
+    app.observed = {};
+    return result;
+}
