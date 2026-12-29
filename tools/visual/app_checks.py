@@ -4,6 +4,7 @@ from itertools import groupby
 import json
 
 from themebridge import core
+from themebridge.engines import GTK3_MODULE, REGISTRY
 from . import files
 from .compare import read_image
 from .consistency import delta
@@ -85,6 +86,19 @@ def button(frame):
     return dict(height=bottom - top, margins=[890 - end, 685 - bottom], padding=[left - start, end - right])
 
 
+def transfer_actions(content, details, category):
+    """用选区互换验证详情页和分类，排除鼠标经过或只改了焦点的情况。"""
+    def tabs(frame):
+        return tuple(frame.at(x, 789) != frame.at(730, 789) for x in (212, 619))
+
+    def rows(frame):
+        selected = frame.at(138, 140)
+        return tuple(frame.at(138, y) == selected for y in (730, 800))
+
+    return dict(details=tabs(content) == (False, True) and tabs(details) == (True, False),
+                category=rows(details) == (True, False) and rows(category) == (False, True))
+
+
 def qbittorrent(shot):
     main, rows, content, details, category = [shot(name, (1240, 840))
                                              for name in ("list", "rows", "content", "details", "category")]
@@ -109,7 +123,7 @@ def qbittorrent(shot):
                               pointer=focus_outline(tab, pointer, bounds),
                               settled=focus_outline(tab, settled, bounds)),
                 moved=second.at(47, 46) != keyboard.at(47, 46),
-                category=any(details.at(138, y) != category.at(138, y) for y in range(520, 810)))
+                **transfer_actions(content, details, category))
 
 
 def chooser(shot, app):
@@ -133,7 +147,7 @@ def chooser(shot, app):
     else:
         inside = selected.row(530, 133)
     # 统计左侧实际留白。导航栏右边有一条 1px 分隔线。
-    data = dict(colors=colors, geometry=dict(sideInset=left, sideRight=edge - right, sideTop=top,
+    data = dict(colors=colors, geometry=dict(sideWidth=edge, sideInset=left, sideRight=edge - right, sideTop=top,
                 sideHeight=bottom - top, iconInset=icon - left, labelInset=label - left,
                 rowInside=list(inside), rightGap=940 - x, bottomGap=620 - y))
     if app == "xournalpp":
@@ -168,7 +182,8 @@ def kdeconnect(shot):
 def vlc(shot):
     initial = shot("list", (960, 630))
     rows, narrow = shot("rows", (960, 630)), shot("narrow", (600, 390))
-    return dict(colors=dict(bar=initial.at(725, 14), narrowBar=narrow.at(585, 14),
+    # 窄窗右端是菜单溢出图标，在末项文字与图标间的空白取色。
+    return dict(colors=dict(bar=initial.at(725, 14), narrowBar=narrow.at(535, 14),
                             browse=initial.at(624, 503), sidebar=initial.at(122, 359),
                             selected=rows.at(624, 157), next=rows.at(624, 185),
                             last=rows.at(624, 213), hover=rows.at(624, 269)))
@@ -177,9 +192,23 @@ def vlc(shot):
 def curve(shot):
     editor, duration, tab = [shot(name, (1500, 800)) for name in ("editor", "duration", "tab")]
     top, bottom = duration.row(1310, 47)
-    return dict(colors=dict(window=editor.at(42, 24), canvas=editor.at(123, 98), code=editor.at(1284, 145)),
+    # 取代码区左侧留白，避开会随字号和变体换行的数字。
+    return dict(colors=dict(window=editor.at(42, 24), canvas=editor.at(123, 98), code=editor.at(1166, 137)),
                 fieldHeight=bottom - top + 4,
                 tab=any(duration.at(x, 48) != tab.at(x, 48) for x in range(1140, 1170)))
+
+
+def verify_plugins(app, plugins):
+    """离线复核也要求对应的可执行模块，普通 Quick 不能代替 Kirigami。"""
+    def modules(*keys):
+        return {path for key in keys for path in REGISTRY[key].files if path.endswith(".so")}
+
+    allowed = {"qbittorrent": [modules("qt6")], "qmleasing-qt5": [modules("qt5")],
+               "vlc": [modules("qt5"), modules("qt6")], "kdeconnect-app": [modules("qt6", "kirigami")],
+               "xournalpp": [{GTK3_MODULE}], "loupe": [{"libadwaita-1.so"}]}
+    if (not isinstance(plugins, list) or not all(isinstance(p, str) for p in plugins)
+            or set(plugins) not in allowed[app] or len(plugins) != len(set(plugins))):
+        raise ValueError(f"{app} 实际加载记录缺失或模块不符，实测 {plugins}")
 
 
 def measure(path, scale):
@@ -188,8 +217,7 @@ def measure(path, scale):
 
     app = path.name
     plugins = json.loads((path / "plugins.json").read_text())
-    if not plugins:
-        raise ValueError("缺少实际加载记录")
+    verify_plugins(app, plugins)
     if app in ("loupe", "xournalpp"):
         data = chooser(shot, app)
     else:
@@ -260,7 +288,9 @@ def check(reference, apps, style, accent, dark, contrast):
             nav, settings = result["navigation"], result["settings"]
             button_data = settings["button"]
             require(nav == {"height": 36, "inset": 6}, f"导航选区 {nav}，预期高度 36、外距 6")
-            require(result["category"] and result["moved"], "分类或设置页未切换")
+            require(result["details"], "未从内容切回普通详情页")
+            require(result["category"], "分类没有从全部切到资料")
+            require(result["moved"], "设置页未切换")
             require(settings["bounds"][0] == settings["bounds"][2] == 30,
                     f"设置选区应距窗口左上各 24 + 6，实测 {settings['bounds']}")
             require(button_data["margins"] == [24, 24], f"按钮外距 {button_data['margins']}，预期右下各 24")
@@ -292,7 +322,7 @@ def check(reference, apps, style, accent, dark, contrast):
                 errors.append("缺少 libadwaita 文件选择器")
                 continue
             target = info["loupe"]["geometry"]
-            for key in ("sideInset", "sideRight", "sideTop", "sideHeight", "rightGap", "bottomGap", "rowInside"):
+            for key in ("sideWidth", "sideInset", "sideRight", "sideTop", "sideHeight", "rightGap", "bottomGap", "rowInside"):
                 require(geo[key] == target[key], f"文件选择器 {key} 实测 {geo[key]}，Loupe 为 {target[key]}")
             for key in ("iconInset", "labelInset"):
                 require(abs(geo[key] - target[key]) <= 1, f"{key} 实测 {geo[key]}，Loupe 为 {target[key]}")

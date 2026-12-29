@@ -18,6 +18,8 @@ from themebridge.engines import REGISTRY
 from .app_checks import check, measure
 from .cases import VARIANTS
 from .check import prepare_output
+from .compare import read_image
+from .files import WIDE, NARROW
 
 APPS = ("qbittorrent", "loupe", "xournalpp", "kdeconnect-app", "vlc", "qmleasing-qt5")
 HOME = Path("/tmp/ThemeBridge")
@@ -82,6 +84,12 @@ def collect(dest, apps, style, accent, scheme, scale, contrast):
 
 def measurements(dest, apps, scale):
     data = json.loads((dest / "measurements.json").read_text())
+    try:
+        for name, canvas in (("list", WIDE), ("multi", WIDE), ("search", NARROW)):
+            read_image(dest / "nautilus" / f"{name}.png", scale, canvas)
+    except (OSError, ValueError, cairo.Error) as exc:
+        data["errors"].append(f"Nautilus 参照图不完整，{exc}")
+        data.pop("nautilus", None)
     for app in apps:
         try:
             data[app] = measure(dest / app, scale)
