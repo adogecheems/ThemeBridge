@@ -1,0 +1,14 @@
+{
+  "version": 1, "status": "ready", "seq": 9,
+  "framework": "gtk3", "layout": "modern", "page": "transfers",
+  "active": true, "focus": "list",
+  "window": {"title": "传输与设备管理中心", "width": 1120, "height": 760, "scale": 1},
+  "objects": {
+    "search": {"rect": [240, 16, 320, 38], "states": ["normal"]},
+    "list": {"rect": [240, 68, 460, 640], "states": ["focused"]},
+    "row.t01": {"rect": [240, 68, 460, 42], "states": ["selected"]},
+    "row.t03": {"rect": [240, 110, 460, 42], "states": ["selected", "hover"]},
+    "preferences": {"rect": [999, 16, 96, 38], "states": ["normal"]}
+  },
+  "values": {"filter": "sync", "selected": ["t01", "t03"], "scroll": 0, "notify": true, "draftNotify": true, "narrow": false}
+}
