@@ -121,7 +121,8 @@ class Workspace(Page):
             side.set_show_title_buttons(False)
             self.side = column(side, self.sidebar_view)
             content = column(header, self.stack)
-        return box(self.side, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), content)
+        self.divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        return box(self.side, self.divider, content)
 
     def go_back(self):
         self.transfers.narrow_detail = False
@@ -178,7 +179,10 @@ class Workspace(Page):
         if key not in self.pages:
             raise ValueError(f"无法打开页面 {key}")
         if self.settings_window and key != "preferences":
-            self.settings_window.hide()
+            # 保留业务表单。再次打开时创建新的模态窗口，避免复用隐藏后失去活动状态的表面。
+            self.content(self.settings_window, None)
+            self.settings_window.destroy()
+            self.settings_window = None
         self.current = key
         self.sidebar.select_row(self.links[key])
         self.title.set_label(self.titles[key]["name"])
@@ -194,7 +198,7 @@ class Workspace(Page):
         if key == "preferences" and not self.modern:
             if not self.settings_window:
                 self.settings_window = self.new_window(self.titles[key]["name"], transient_for=self.window,
-                                                        modal=True, hide_on_close=True)
+                                                        modal=True)
                 self.settings_window.set_default_size(*self.data["window"]["small"])
                 self.settings_window.connect("close-request", self.close_settings)
                 self.content(self.settings_window, self.prefs.root)
@@ -206,6 +210,7 @@ class Workspace(Page):
         elif key == "transfers":
             self.transfers.changed()
         if self.modern:
+            self.show_navigation()
             self.back.set_visible(False)
         self.pages[key].resize(self.narrow)
 
@@ -232,14 +237,20 @@ class Workspace(Page):
         self.prefs.dismiss()
         return True
 
+    def show_navigation(self):
+        # 设置内页以自身导航取代工作区侧栏，取消和应用都返回工作区。
+        visible = self.current != "preferences"
+        self.drawer_button.set_visible(visible and self.narrow)
+        self.side.set_visible(visible and not self.narrow)
+        self.divider.set_visible(visible and not self.narrow)
+
     def resize(self):
         narrow = self.window.get_surface().get_width() < self.data["window"]["breakpoint"]
         if narrow == self.narrow:
             return
         self.narrow = narrow
         if self.modern:
-            self.drawer_button.set_visible(narrow)
-            self.side.set_visible(not narrow)
+            self.show_navigation()
             self.sidebar_view.set_propagate_natural_height(narrow)
             if narrow:
                 if self.adw:

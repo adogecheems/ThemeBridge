@@ -5,8 +5,58 @@ from hashlib import sha256
 import cairo
 
 from ..spec import validate
+from .display import FRAME_NS
+from .journeys import PAGES, check_action, check_drag
 from .launch import verify_load
 from .session import ROOT
+
+
+def verify_input(step, item, previous, timed):
+    event = item["input"]
+    state = item["state"]
+    name = step["id"]
+    if (event.get("dispatched") is not True or event.get("action") != step["action"]
+            or event.get("target") != step.get("target")
+            or not previous["seq"] <= event["beforeSeq"] <= state["seq"]):
+        raise ValueError(f"{name} 输入记录不符")
+    if step["action"] == "drag":
+        check_drag(step, event, previous)
+    if step["action"] == "select-all" and (previous["focus"] != step["target"]
+                                           or event.get("keys") != ["Ctrl+a"]):
+        raise ValueError(f"{name} 缺少全选事件")
+    if step["action"] == "clear" and (previous["focus"] != step["target"]
+                                      or event.get("keys") != ["Ctrl+a", "BackSpace"]):
+        raise ValueError(f"{name} 清空前焦点或键序不符")
+    if step["action"] == "activate" and event.get("gesture") not in ("click", "double-click"):
+        raise ValueError(f"{name} 缺少行激活事件")
+    if step["action"] == "tab-to":
+        tabs = event.get("tabs")
+        if not isinstance(tabs, list) or not tabs or tabs[-1] != step["target"]:
+            raise ValueError(f"{name} 键盘焦点路径不符")
+    if event.get("alreadyReached") and (step["action"] != "wait" or event["beforeSeq"] <= previous["seq"]):
+        raise ValueError(f"{name} 不能替代真实输入")
+    if step["action"] == "wait" and (state["page"] != previous["page"] or state["window"] != previous["window"]
+                                      or state["seq"] <= previous["seq"]):
+        raise ValueError(f"{name} 等待期间页面或窗口改变，或没有更新")
+    if "atMs" not in step:
+        return
+    if timed or "completedNs" in event or "requestNs" in item:
+        start, request = event.get("completedNs"), item.get("requestNs")
+        if type(start) is not int or type(request) is not int or start <= 0:
+            raise ValueError(f"{name} 缺少原始时点")
+        if step["action"] == "click":
+            marks = [event.get(k) for k in ("pressSentNs", "pressCompletedNs", "pressObservedNs", "releaseSentNs")]
+            if (not all(type(t) is int and t > 0 for t in marks) or sorted(marks) != marks
+                    or marks[-1] > start or marks[-1] - marks[1] < 40_000_000
+                    or not event["beforeSeq"] < event.get("pressSeq", -1) <= state["seq"]):
+                raise ValueError(f"{name} 按下或释放时点不符")
+        delta = request - start
+        if (not 0 <= delta - step["atMs"] * 1_000_000 <= FRAME_NS
+                or item["responseMs"] != round(delta / 1e6, 3)):
+            raise ValueError(f"{name} 错过采样时点或计时不符")
+    elif not step["atMs"] <= item["responseMs"] <= round(step["atMs"] + 1000/60, 3):
+        # 旧版仅保存三位小数的毫秒值。
+        raise ValueError(f"{name} 错过采样时点")
 
 
 def audit(output, report=None):
@@ -16,6 +66,8 @@ def audit(output, report=None):
         report = validate.read_json(output / "result.json")
         if report.get("complete") is not True:
             raise ValueError("此轮没有完整结束")
+    if report.get("timingVersion", 1) != 1:
+        raise ValueError("不支持的计时版本")
     options = validate.read_json(output / "request.json")
     if report["options"] != options or report.get("error"):
         raise ValueError("请求和实际结果不一致")
@@ -26,7 +78,7 @@ def audit(output, report=None):
     steps = [{"id": "ready", "expect": scenario["before"], "sample": []}, *scenario["steps"]]
     if len(steps) != len(report["steps"]):
         raise ValueError("缺少步骤或多出步骤")
-    history = {}
+    history, frames = {}, {}
     for index, (step, item) in enumerate(zip(steps, report["steps"])):
         name = step["id"]
         if not set(manifest["evidence"]) <= item.keys():
@@ -40,12 +92,9 @@ def audit(output, report=None):
                 or not reached(step, state, history, data["window"])):
             raise ValueError(f"{name} 状态或身份不符")
         if index:
-            event = item["input"]
-            if (event.get("dispatched") is not True or event.get("action") != step["action"] or event.get("target") != step.get("target")
-                    or not history[steps[index-1]["id"]]["seq"] <= event["beforeSeq"] <= state["seq"]):
-                raise ValueError(f"{name} 输入记录不符")
-            if "atMs" in step and not -.01 <= item["responseMs"] - step["atMs"] <= 1000/60 + .01:
-                raise ValueError(f"{name} 错过采样时点")
+            verify_input(step, item, history[steps[index-1]["id"]], "timingVersion" in report)
+            if options["scenario"] in PAGES:
+                check_action(step, item["input"], report["steps"][index-1], frames, data["window"])
         load = verify_load(options, report["environment"]["theme"], state, {ROOT / p for p in item["load"]["mapped"]})
         if load != item["load"]:
             raise ValueError(f"{name} 加载证据不符")
@@ -57,5 +106,6 @@ def audit(output, report=None):
         size = [round(window[k]*options["scale"]) for k in ("width", "height")]
         if window["scale"] != options["scale"] or item["sizePx"] != size or size != [image.get_width(), image.get_height()]:
             raise ValueError(f"{name} 图像尺寸不符")
+        frames[name] = item
         history[name] = state
     return report
