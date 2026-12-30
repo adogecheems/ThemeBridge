@@ -272,6 +272,22 @@ class Rows(unittest.TestCase):
         state["objects"]["row.t13"].update(rect=[1, 36, 120, 3], clip=[0, 0, 0, 0])
         self.assertEqual(follow.adjacent(state, "row.t10"), [22, 41])
 
+    def test_neutral_can_move_to_real_progress_on_the_other_row(self):
+        state = sample("row.t10", "row.t11", "progress.t11", "progress.t10")
+        state["objects"]["row.t11"].update(rect=[1, 43, 130, 30], clip=[1, 43, 100, 25])
+        state["objects"]["progress.t11"].update(rect=[60, 45, 40, 16], hit=[87, 51])
+        before = deepcopy(state)
+        self.assertEqual(follow.adjacent(state, "row.t10"), [87, 51])
+        self.assertEqual(state, before)
+
+    def test_progress_outside_other_row_is_not_a_neutral_target(self):
+        for box in ([4, 5, 100, 5], [115, 44, 12, 9], [0, 0, 0, 0]):
+            state = sample("row.t10", "row.t11", "progress.t11")
+            state["objects"]["row.t11"].update(rect=[1, 43, 130, 30], clip=[1, 43, 100, 25], hit=[35, 50])
+            state["objects"]["progress.t11"].update(rect=box)
+            with self.subTest(box=box):
+                self.assertEqual(follow.adjacent(state, "row.t10"), [35, 50])
+
     def test_overlapping_target_requires_exit(self):
         state = sample("row.t01", "row.t02")
         self.assertEqual(follow.adjacent(state, "row.t01"), [72, 41])

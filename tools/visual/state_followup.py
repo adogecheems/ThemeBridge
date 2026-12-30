@@ -58,6 +58,13 @@ def adjacent(state, name):
     for key, obj in state["objects"].items():
         if key != name and key.startswith("row.") and visible(state, key):
             px, py = hit_point(obj, window)
+            # 相邻行的名称可能弹出提示并遮住待测行。只改变移开位置，目标命中仍用原始坐标。
+            progress = "progress." + key.removeprefix("row.")
+            if visible(state, progress):
+                proposed = hit_point(state["objects"][progress], window)
+                if all(a <= int(proposed[0]) < a+width and b <= int(proposed[1]) < b+height
+                       for a, b, width, height in (obj["rect"], obj.get("clip", obj["rect"]))):
+                    px, py = proposed
             if not (x <= int(px) < x+w and y <= int(py) < y+h):
                 nearby.append((abs(py-y-h/2), key, px, py))
     if nearby:
