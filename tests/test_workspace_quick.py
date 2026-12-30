@@ -63,7 +63,7 @@ class WindowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as temp:
             dest = Path(temp)
             result = subprocess.run([QUICK / "check", "--framework", framework, "--layout", layout,
-                                     "--output", dest], capture_output=True, text=True, cwd=ROOT, timeout=120)
+                                     "--extra", "--output", dest], capture_output=True, text=True, cwd=ROOT, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             first = validate.read_json(dest / "start.json")
             self.assertEqual(first["framework"], framework)
@@ -82,6 +82,10 @@ class WindowTests(unittest.TestCase):
                 previous = current["seq"]
             self.assertEqual(first["window"]["xid"] != history["open"]["window"]["xid"], layout == "classic")
             self.assertEqual(first["window"]["xid"], history["cancel"]["window"]["xid"])
+            self.assertEqual(history["first"]["focus"], "row.t01")
+            self.assertEqual(history["multi"]["focus"], "row.t03")
+            if "row.t03" not in history["scroll"]["objects"]:
+                self.assertFalse((history["scroll"]["focus"] or "").startswith("row."))
             for key in ("icon", "text", "baseline", "clip", "hit"):
                 self.assertIn(key, history["keyboard"]["objects"]["nav.general"])
 

@@ -17,7 +17,7 @@ q=tools/visual/workspace/quick
 python3 -m unittest discover -s tests -p test_workspace_quick.py -v
 ```
 
-`build` 可从任意目录执行，每次单独编译宿主并原子替换 `build/workspace/quick/host`。UI 按启动目录下的 QML 源码加载，无需重新编译宿主。独立检查的 `--style` 默认 standard，另可传 soft、enhanced。`--high-contrast` 核对高对比度标志和预期的 `high-contrast` 回退原因。清单内七条场景都可传给 `--scenario`。在 handoff 之外，`--extra` 会继续操作该页的手动检查项。复测两端两种布局时可使用以下循环。
+`build` 可从任意目录执行，每次单独编译宿主并原子替换 `build/workspace/quick/host`。UI 按启动目录下的 QML 源码加载，无需重新编译宿主。独立检查的 `--style` 默认 standard，另可传 soft、enhanced。`--high-contrast` 核对高对比度标志和预期的 `high-contrast` 回退原因。清单内七条场景都可传给 `--scenario`。`--extra` 会继续操作该页的手动检查项。复测两端两种布局时可使用以下循环。
 
 ```sh
 for framework in quick kirigami; do
@@ -48,6 +48,7 @@ tools/visual/workspace/quick/run --framework kirigami --layout classic --page tr
 
 | 场景 | 清单以外的操作 |
 |---|---|
+| handoff | 在筛选和排序后用上下方向键移动到相邻可见行，检查焦点和选区。按住 Ctrl 点击添加选区，用 Ctrl 加方向键只移动焦点 |
 | transfer-actions | 拖表头竖线调整列宽，点名称排序。现代布局收窄后用抽屉切分类和 Esc 回焦，再点任务往返详情。传统布局拖上下分隔条、折叠再显示侧栏、从菜单或溢出按钮切页 |
 | file-chooser | 点击目录总复选框检查半选，列表和网格间切换。选中文件按 F2 或右击重命名，拖到照片目录后双击进入，用面包屑返回。向上拖底部文件详情分隔条，缩小文件区域后拖滚动条 |
 | device-pair | 切回手机，展开共享行，打开共享并点发送，核对行仍展开。复核卡片、侧栏顶部与末项以外的空白区 |
