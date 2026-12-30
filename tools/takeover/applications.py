@@ -20,7 +20,7 @@ class Application:
 APPS = {
     "kdeconnect-app": Application("kirigami", "org.kde.kdeconnect.app", (945, 685), POINTS),
     "qbittorrent": Application("qt6", "org.qbittorrent.qBittorrent", (1240, 840),
-                               dict(sidebar=(138, 375), menu=(535, 17), bar=(568, 57),
+                               dict(sidebar=(18, 375), menu=(535, 17), bar=(568, 57),
                                     browse=(540, 461), button=(12, 54)), "application/x-bittorrent"),
     "nautilus": Application("libadwaita", "org.gnome.Nautilus", (1090, 738),
                             dict(sidebar=(38, 466), browse=(450, 570), first=(450, 120),
@@ -123,7 +123,15 @@ def read_frame(path, app):
 
     if app == "nautilus" and not files_ready(at):
         raise ValueError(f"{path.parent.name}/{path.name} 未显示完整七行文件")
-    return {name: at(x, y) for name, (x, y) in spec.points.items()}
+    samples = {name: at(x, y) for name, (x, y) in spec.points.items()}
+    if app == "qbittorrent":
+        # 固定夹具的原生分栏为 120，旧引擎曾强制撑宽。只在两者共有的侧栏内取样。
+        side = samples["sidebar"]
+        anchors = ((18, 178), (18, 565), (20, 659))
+        matches = sum(color_delta(side, at(x, y)) <= 1 for y in range(210, 610, 5) for x in range(14, 94, 5))
+        if any(color_delta(side, at(x, y)) > 1 for x, y in anchors) or matches < 16 * 80 * .45:
+            raise ValueError(f"{path.parent.name}/{path.name} 传输侧栏底色不连续或被遮挡")
+    return samples
 
 
 def identify_app(app, main):
