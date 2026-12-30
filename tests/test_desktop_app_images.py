@@ -1,0 +1,276 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在手工构造的整屏 PNG 上核对判据。真正的应用身份另查客体串口。"""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import cairo
+
+from tools.desktop_session.app_images import measure, ready_for_input
+from tools.desktop_session.protocol import digest
+
+
+def window(app="kdeconnect-app", phase="soft", entry="menu"):
+    index = dict(before=0, soft=1, enhanced=1, restored=2)[phase]
+    name = f"{index:02}-{phase}-{app}-{entry}-"
+    bounds = {"kdeconnect-app": [144, 36, 992, 760], "nautilus": [195, 141, 890, 550],
+              "qbittorrent": [182, 115, 916, 603]}
+    return dict(account="fresh", application=app, phase=phase, entry=entry, frame=bounds[app],
+                style=phase if index == 1 else None, image=name + "main.png", active=name + "active.png")
+
+
+class Sample:
+    def __init__(self, bounds):
+        self.screen = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+        self.cr = cairo.Context(self.screen)
+        self.cr.translate(*bounds[:2])
+
+    def fill(self, x, y, width, height, rgb):
+        self.cr.set_source_rgb(*[(rgb >> shift & 255) / 255 for shift in (16, 8, 0)])
+        self.cr.rectangle(x, y, width, height)
+        self.cr.fill()
+
+    def text(self, x, y, width, text):
+        cr = self.cr
+        cr.save()
+        cr.set_source_rgb(.15, .15, .15)
+        cr.set_font_size(15)
+        cr.move_to(0, 0)
+        cr.text_path(text)
+        outline = cr.copy_path()
+        x1, _, x2, _ = cr.path_extents()
+        cr.new_path()
+        cr.translate(x, y)
+        cr.scale(width / (x2 - x1), 1)
+        cr.translate(-x1, 0)
+        cr.append_path(outline)
+        cr.fill()
+        cr.restore()
+
+    def devices(self, style, hover):
+        side, bar, background, card, over = {
+            "soft": (0xeae4e9, 0xf9f4f7, 0xfaf7fa, 0xfffefe, 0xf0eff0),
+            "enhanced": (0xe7d2de, 0xf5e5ed, 0xf8f1f6, 0xfef9fb, 0xf8e4ee),
+            None: (0xeff0f1, 0xdee0e2, 0xf7f7f8, 0xffffff, 0xeff0f0),
+        }[style]
+        self.fill(0, 0, 992, 760, background)
+        self.fill(0, 39, 289, 721, side)
+        self.fill(289, 39, 703, 45, bar)
+        self.fill(370, 280, 536, 44, over if hover else card)
+        self.fill(370, 324, 536, 44, card)
+        self.text(453, 24, 108, "KDE Connect")
+        self.text(62, 300, 166, "No devices found")
+        self.text(549, 193, 181, "No Device Selected")
+        self.text(376, 274, 192, "KDE Connect Android App")
+        self.text(386, 307, 51, "F-Droid")
+        self.text(386, 351, 69, "Play Store")
+
+    def transfers(self, hover):
+        self.fill(0, 0, 916, 603, 0xfffcfd)
+        self.fill(8, 130, 180, 437, 0xeae4e9)
+        self.fill(1, 39, 914, 83, 0xf9f4f7)
+        self.text(308, 26, 321, "qBittorrent Enhanced Edition v5.3.1.10")
+        self.text(14, 64, 324, "File    Edit    View    Tools    Plugins    Help")
+        if hover:
+            self.fill(7, 83, 34, 34, 0xeae6ea)
+        self.fill(16, 93, 14, 14, 0x2e2e32)
+        self.text(220, 157, 626, "Name       Size      Progress      Status      Seeds      Peers      Download")
+        self.text(223, 557, 514, "General       Trackers      Peers      HTTP Sources      Content")
+
+    def files(self, hover):
+        self.fill(0, 0, 890, 550, 0xfffcfd)
+        self.fill(0, 0, 180, 550, 0xeae4e9)
+        self.text(74, 28, 32, "Files")
+        self.text(377, 28, 53, "archive")
+        for i in range(7):
+            if i < 3 and hover:
+                self.fill(204, 92 + i * 52, 661, 44, 0xf8e2ec if i < 2 else 0xf1eeef)
+            self.text(249, 120 + i * 52, 83, f"{i} sample.txt")
+
+
+class ImageTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name)
+
+    def images(self, row, edit=None):
+        for key in ("image", "active"):
+            sample = Sample(row["frame"])
+            if row["application"] == "qbittorrent":
+                sample.transfers(key == "active")
+            elif row["application"] == "nautilus":
+                sample.files(key == "active")
+            else:
+                sample.devices(row["style"], key == "active")
+            if edit:
+                edit(sample, key)
+            sample.screen.write_to_png(str(self.dest / row[key]))
+
+    def expect(self, row, verdict, baseline=None):
+        result = measure(self.dest, row, baseline)
+        self.assertEqual(result["verdict"], verdict, result["measured"].get("reason"))
+        if verdict in ("conflict", "pending"):
+            self.assertTrue(result["measured"]["reason"])
+        return result["measured"]
+
+    def test_both_device_variants_and_native(self):
+        for phase in ("before", "soft", "enhanced"):
+            row = window(phase=phase)
+            self.images(row)
+            result = self.expect(row, "baseline" if phase == "before" else "effective")
+            self.assertEqual(result["observed"], row["style"] or "native")
+
+    def test_restore_requires_valid_matching_baseline(self):
+        row = window(phase="before")
+        self.images(row)
+        initial = self.expect(row, "baseline")
+        row = window(phase="restored")
+        self.images(row)
+        self.expect(row, "restored", initial)
+        for bad in (None, {}, dict(initial, entry="terminal"), dict(initial, account="existing"),
+                    dict(initial, feedback=False), dict(initial, reason="遮挡"), dict(initial, phase="restored")):
+            with self.subTest(bad=bad):
+                self.expect(row, "pending", bad)
+        self.expect(row, "conflict", dict(initial, active=dict(initial["active"], card=0xffffff)))
+        moved = initial["labels"]["store"].copy()
+        moved[0] += 12
+        self.expect(row, "conflict", dict(initial, labels=dict(initial["labels"], store=moved)))
+
+    def test_variant_substituted_and_hash_list_rewritten(self):
+        row = window()
+        self.images(dict(row, style="enhanced"))
+        hashes = {row[k]: digest(self.dest / row[k]) for k in ("image", "active")}
+        (self.dest / "images.json").write_text(json.dumps(hashes))
+        self.assertEqual(self.expect(dict(row, verdict="effective", measured={"observed": "soft"}),
+                                     "conflict")["observed"], "enhanced")
+
+    def test_wrong_application_even_with_expected_filenames(self):
+        row = window()
+        self.images(dict(window("nautilus"), image=row["image"], active=row["active"]))
+        self.expect(row, "pending")
+
+    def test_desktop_blank_or_obscured_in_either_image(self):
+        for rect in ((0, 0, 992, 760, 0xffffff), (0, 0, 992, 760, 0x1a2074),
+                     (395, 0, 231, 34, 0xffffff), (361, 280, 212, 48, 0xffffff),
+                     (643, 420, 187, 74, 0x262626)):
+            with self.subTest(rect=rect):
+                row = window()
+                self.images(row, lambda sample, key: sample.fill(*rect) if key == "active" else None)
+                self.expect(row, "pending")
+
+    def test_no_hover_or_hover_in_unrelated_area(self):
+        row = window()
+        self.images(row)
+        (self.dest / row["active"]).write_bytes((self.dest / row["image"]).read_bytes())
+        self.expect(row, "pending")
+        self.images(row, lambda s, key: s.fill(15, 180, 190, 40, 0xffffff) if key == "active" else None)
+        self.expect(row, "pending")
+
+    def test_sidebar_must_also_match_below_content(self):
+        row = window()
+        self.images(row, lambda s, _: s.fill(0, 330, 289, 406, 0xebebed))
+        self.expect(row, "conflict")
+
+    def test_selection_and_hover_in_archive(self):
+        row = window("nautilus", entry="dbus")
+        self.images(row)
+        self.expect(row, "effective")
+        for i in range(3):
+            with self.subTest(row=i):
+                self.images(row, lambda s, _: s.fill(348, 96 + i * 52, 274, 41, 0xfffcfd))
+                self.expect(row, "pending")
+
+    def test_light_overlay_in_both_images_outside_sampling_points(self):
+        row = window()
+        self.images(row, lambda s, _: s.fill(641, 104, 56, 65, 0xf4f4f4))
+        self.expect(row, "pending")
+
+    def test_downloads_toolbar_and_feedback(self):
+        row = window("qbittorrent")
+        self.images(row)
+        self.expect(row, "effective")
+        self.images(row, lambda s, _: s.fill(7, 88, 28, 25, 0xf9f4f7))
+        self.expect(row, "pending")
+
+    def test_file_dialog_cannot_be_main_or_similar_width_title(self):
+        row = window("qbittorrent", entry="file")
+        self.images(row)
+        self.expect(row, "pending")
+        row.update(dialog=row["image"].replace("-main.", "-dialog."), dialogFrame=[189, 56, 902, 720])
+        path = self.dest / row["dialog"]
+        path.write_bytes((self.dest / row["image"]).read_bytes())
+        self.expect(row, "pending")
+        dialog = Sample(row["dialogFrame"])
+        dialog.fill(0, 0, 902, 720, 0xfffcfd)
+        dialog.text(426, 25, 72, "Text.pdf")
+        dialog.screen.write_to_png(str(path))
+        result = self.expect(row, "pending")
+        self.assertIn("标题字形", result["reason"])
+
+    def test_foreground_metadata_must_match_all_views(self):
+        row = window()
+        self.images(row)
+        view = dict(appId="org.kde.kdeconnect.app.desktop", title="KDE Connect", frame=row["frame"])
+        row.update(before=view, middle=view, after=view)
+        self.expect(row, "effective")
+        for key in ("before", "middle", "after"):
+            with self.subTest(key=key):
+                self.expect(dict(row, **{key: dict(view, title="Another app")}), "pending")
+
+    def test_seven_files_and_correct_directory_required(self):
+        row = window("nautilus", entry="file")
+        for rect in ((365, 1, 121, 35), (241, 405, 137, 48)):
+            with self.subTest(rect=rect):
+                self.images(row, lambda s, _: s.fill(*rect, 0xffffff))
+                self.expect(row, "pending")
+
+    def test_input_is_bound_to_phase_entry_and_bounds(self):
+        row = window()
+        self.images(row)
+        for change in (dict(active=row["image"]), dict(phase="enhanced"), dict(style=None),
+                       dict(entry="file"), dict(account="existing"), dict(frame=[1, 2, 3, 4]),
+                       dict(frame=[144, 36, 992, 767]), dict(frame=[144.5, 36, 992, 760]),
+                       dict(dialog=row["image"]), dict(image="../missing.png")):
+            with self.subTest(change=change):
+                self.expect(dict(row, **change), "pending")
+
+    def test_wait_for_content_is_independent_of_theme_and_feedback(self):
+        row = window("nautilus")
+        path = self.dest / row["image"]
+        self.assertFalse(ready_for_input(path, "nautilus", row["frame"]))
+        self.images(row)
+        self.assertTrue(ready_for_input(path, "nautilus", row["frame"]))
+        self.assertFalse(ready_for_input(path, "unknown", row["frame"]))
+        self.images(row, lambda s, _: s.fill(201, 93, 544, 410, 0xffffff))
+        self.assertFalse(ready_for_input(path, "nautilus", row["frame"]))
+        row = window()
+        self.images(row, lambda s, _: s.fill(0, 330, 289, 406, 0xffffff))
+        self.assertTrue(ready_for_input(self.dest / row["image"], row["application"], row["frame"]))
+        self.expect(row, "conflict")
+
+    def test_symbolic_link_and_truncated_png_rejected(self):
+        row = window()
+        self.images(row)
+        path = self.dest / row["active"]
+        source = path.rename(self.dest / "source.png")
+        path.symlink_to(source)
+        self.expect(row, "pending")
+        path.unlink()
+        path.write_bytes(source.read_bytes()[:-5])
+        self.expect(row, "pending")
+        raw = source.read_bytes()
+        path.write_bytes(raw[:33] + b"corrupt" + raw[-12:])
+        self.expect(row, "pending")
+
+    def test_missing_broken_and_wrong_size_are_inconclusive(self):
+        row = window()
+        self.images(row)
+        active = self.dest / row["active"]
+        active.unlink()
+        self.expect(row, "pending")
+        active.write_bytes(b"broken")
+        self.expect(row, "pending")
+        cairo.ImageSurface(cairo.FORMAT_RGB24, 640, 400).write_to_png(str(active))
+        self.expect(row, "pending")
