@@ -168,7 +168,7 @@ def main():
         env = dict(PATH=os.environ["PATH"], LANG="C.UTF-8", HOME=home, XDG_RUNTIME_DIR=home,
                    GSETTINGS_BACKEND="memory", GIO_USE_VFS="local", DBUS_SESSION_BUS_ADDRESS="disabled:",
                    GTK_A11Y="none", GDK_BACKEND="x11", GSK_RENDERER="cairo", GDK_DISABLE="gl,vulkan",
-                   ADW_DEBUG_ACCENT_COLOR="blue")
+                   ADW_DEBUG_ACCENT_COLOR="blue", MESA_SHADER_CACHE_DISABLE="true")
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1024x768x24 -nolisten tcp",
                         sys.executable, "-B", "-m", "tools.visual.navigation_native", "--child",
                         str(target)], env=env, check=True)
