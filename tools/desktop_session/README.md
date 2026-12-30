@@ -59,7 +59,9 @@ python3 -m tools.desktop_session --audit build/apps
 | qBittorrent | GNOME 搜索点击、Console、种子文件关联 | 传输列表和添加按钮悬停。关联打开无 Tracker 的本地私有样本，核实 Test.pdf 和同一进程的主窗，按 Esc 取消并确认回到主窗 |
 | Nautilus | GNOME 搜索点击、Console、目录关联、D-Bus 打开目录 | 在 archive 检查七份样本文件，前两行选中、第三行悬停。核对 libadwaita 与 GTK 4、总线归属、样式读取和实窗色阶 |
 
-只在临时账号中关闭 Nautilus 的文件搜索提供者，避免输入应用名称时提前激活文件管理器。应用搜索和实际桌面文件仍由 Shell 处理。终端由 Console 打开交互式 Bash，保留伪终端、Shell 身份及应用父进程。文件关联使用 `gio open`，核对内容类型、默认处理程序及返回码。总线调用 `org.freedesktop.Application.Open`，核对调用前无所有者及调用后名称归属。仅在客体内读取实际实例的主题环境，除五项登录键另查 `GTK_THEME` 和 `QML2_IMPORT_PATH`。Nautilus 启动期间通过 inotify 记录受管 CSS 的打开事件。事件本身不报告进程身份，需要结合唯一新实例、总线归属及图像一起判断。
+只在临时账号中关闭 Nautilus 的文件搜索提供者，避免输入应用名称时提前激活文件管理器。应用搜索和实际桌面文件仍由 Shell 处理。终端由 Console 打开交互式 Bash，保留伪终端、Shell 身份及应用父进程。文件关联使用 `gio open`，核对内容类型、默认处理程序及返回码。总线调用 `org.freedesktop.Application.Open`，核对调用前无所有者及调用后名称归属。
+
+仅在客体内读取实际实例的主题环境，除五项登录键另查 `GTK_THEME` 和 `QML2_IMPORT_PATH`。两个账号都未预置旧版 QML 路径。受管登录时，`environment.d` 的条件展开将 `QML2_IMPORT_PATH` 设为空字符串。初始和恢复后应当没有这个变量，任何阶段都不应设置 `GTK_THEME`。Nautilus 启动期间通过 inotify 记录受管 CSS 的打开事件。事件本身不报告进程身份，需要结合唯一新实例、总线归属及图像一起判断。
 
 每次启动前确认旧进程已退出。等待前台稳定，必要时用桌面快捷键切回目标。Nautilus 菜单先打开主目录，再通过地址栏进入 archive。首次操作未能进入目录时保留现场，在同一窗口按 Esc 后重试。主图等待内容绘出，控件尚未重绘时保留等待帧再取样。最终判定独立核对常态和交互原图。使用正常关闭或退出快捷键，等待程序自行结束。
 

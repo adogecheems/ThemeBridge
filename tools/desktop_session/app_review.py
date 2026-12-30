@@ -84,7 +84,8 @@ def review_instance(row, account):
     active = phase in ("soft", "enhanced")
     env = expected_env(account, active)
     issues = []
-    if row["env"] != dict(env, GTK_THEME=None, QML2_IMPORT_PATH=None):
+    # 两个测试账号都没有旧版导入路径。受管登录模板会把条件展开为空串，撤下模板后才缺省。
+    if row["env"] != dict(env, GTK_THEME=None, QML2_IMPORT_PATH="" if active else None):
         issues.append("environment")
     if entry == "terminal" and row["terminal"]["env"] != env:
         issues.append("terminal")

@@ -2,14 +2,20 @@
 """只检验多入口判据，手工记录不能充当实窗证据。"""
 from copy import deepcopy
 from pathlib import Path
+import shlex
+import subprocess
 import tempfile
 import unittest
 
+from themebridge import qt_login
 from tools.desktop_session.app_display import hover_position
 from tools.desktop_session.app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
 from tools.desktop_session.app_review import raw_windows, review_instance, review_requests
 from tools.desktop_session.protocol import digest, expected_env, schedule, write
 from tools.takeover.applications import APPS, ENTRIES, compatible, expected_css
+
+
+GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 
 
 def example(app="nautilus", entry="terminal", phase="soft"):
@@ -20,7 +26,8 @@ def example(app="nautilus", entry="terminal", phase="soft"):
         "qbittorrent": (["libQt6Widgets.so"], ["widgets"], "qBittorrent"),
         "kdeconnect-app": (["libQt6Widgets.so", "libQt6Quick.so"], ["kirigami", "quick", "widgets"], "KDE Connect"),
     }[app]
-    proc = dict(pid=31, ticks=143, parent=30, exe=app, env=dict(env, GTK_THEME=None, QML2_IMPORT_PATH=None),
+    proc = dict(pid=31, ticks=143, parent=30, exe=app,
+                env=dict(env, GTK_THEME=None, QML2_IMPORT_PATH="" if active else None),
                 libraries=libraries, plugins=plugins if active else [])
     if app == "nautilus":
         proc["owner"] = proc["pid"]
@@ -152,6 +159,51 @@ class AppSessions(unittest.TestCase):
         row = example("qbittorrent", "terminal")
         row["env"]["QT_STYLE_OVERRIDE"] = row["last"]["env"]["QT_STYLE_OVERRIDE"] = "Fusion"
         self.assertEqual(review_instance(row, "fresh"), ["environment"])
+
+    def test_legacy_import_key_follows_login_template_and_is_removed_on_restore(self):
+        for user in ("fresh", "existing"):
+            for phase, value in (("before", None), ("soft", ""), ("enhanced", ""), ("restored", None)):
+                with self.subTest(user=user, phase=phase):
+                    row = example("kdeconnect-app", "menu", phase)
+                    env = expected_env(user, phase in ("soft", "enhanced"))
+                    actual = dict(env, GTK_THEME=None, QML2_IMPORT_PATH=value)
+                    row["env"] = row["last"]["env"] = actual
+                    self.assertEqual(review_instance(row, user), [])
+                    for wrong in ("/home/existing/other", None if value == "" else ""):
+                        actual["QML2_IMPORT_PATH"] = wrong
+                        self.assertEqual(review_instance(row, user), ["environment"])
+                    actual["QML2_IMPORT_PATH"] = value
+                    actual["GTK_THEME"] = ""
+                    self.assertEqual(review_instance(row, user), ["environment"])
+                    del actual["QML2_IMPORT_PATH"]
+                    actual["GTK_THEME"] = None
+                    self.assertEqual(review_instance(row, user), ["environment"])
+
+    @unittest.skipUnless(GENERATOR.is_file(), "需要 systemd 登录环境生成器")
+    def test_login_generator_expands_the_conditional_import_for_both_accounts(self):
+        for user in ("fresh", "existing"):
+            with self.subTest(user=user), tempfile.TemporaryDirectory() as directory:
+                config = Path(directory) / "config"
+                files = config / "environment.d"
+                files.mkdir(parents=True)
+                original = expected_env(user, False)
+                if user == "existing":
+                    (files / "80-user.conf").write_text("".join(
+                        f'{k}="{v}"\n' for k, v in original.items() if v is not None))
+                path, text = qt_login.managed_login(
+                    config, dict(qt_login=qt_login.LOGIN_FILE, bundle="/opt/tb/build/bundle"))
+                env = dict(HOME=directory, XDG_CONFIG_HOME=str(config), DBUS_SESSION_BUS_ADDRESS="disabled:",
+                           GSETTINGS_BACKEND="memory")
+                for phase in ("before", "active", "restored"):
+                    if phase == "active":
+                        path.write_text(text)
+                    if phase == "restored":
+                        path.unlink()
+                    output = subprocess.check_output([GENERATOR], text=True, env=env, timeout=5)
+                    actual = dict(line.split("=", 1) for line in shlex.split(output) if line.startswith("QML"))
+                    self.assertEqual(actual.get("QML2_IMPORT_PATH"), "" if phase == "active" else None)
+                    self.assertEqual(actual.get("QML_IMPORT_PATH"),
+                                     expected_env(user, phase == "active")["QML_IMPORT_PATH"])
 
     def test_trace_requires_both_frames_and_actual_exit(self):
         with tempfile.TemporaryDirectory() as folder:
