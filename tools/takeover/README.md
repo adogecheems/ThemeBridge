@@ -80,3 +80,15 @@ python3 -m tools.takeover.faults --audit build/faults --require-scope
 | `gtk4-replaced` | 直接改写受管块内的导入，实测同样的染色覆盖 | 预检、应用和撤销都应拒绝改写。测试台还原受管块后再应用并撤销 |
 
 查看 `request.json` 的构建摘要和场景计划。场景目录中有 `apply.json`、`retry.json`、`restore.json` 和各阶段的 `diagnosis.json`、`window.json`、原图与日志。涉及人工修复的场景另留 `repair.json` 和 `reapply.json`，不得计作产品自愈。拒绝撤销的记录保存在 `refused.json`。离线复核重读原图、实测目标和各步配置。成功只表示预设故障、处置边界与恢复结果全部复现。GTK 4 两例的实窗使用 libadwaita，普通 GTK 4 只核实其配置状态。完整桌面登录、其他入口和框架覆盖仍须联合验收。
+
+## 附加应用的悬停证据
+
+Xournal++、Rygel 首选项和 VLC 使用固定窗口大小、同一个普通入口的真实新进程。每次只移动一次指针。等待首个稳定画面后，若目标区少于 25 个像素发生变化，则继续观察同一窗口，最多 8 帧，限时 5 秒。即使末图有反馈，超过时限也不算通过。该检查用于判断控件最终是否响应，不能作为延迟性能结论。
+
+```sh
+python3 -m tools.takeover.additional --output build/entry/hover --profile clean \
+    --apps xournalpp rygel-preferences vlc --require-activation
+python3 -m tools.takeover.additional --audit build/entry/hover --require-activation
+```
+
+每个窗口目录下保留 `main.png`、从 `hover-00.png` 起的连续稳定画面、`active.png` 和 `hover.json`。记录输入前、真实移动后、每次截屏前后的指针和按键、根窗口下的命中窗口、进程、窗口原点、大小与时序。复核程序重新核对每张图片的摘要和目标区变化数量，检查第一张有反馈的采样是否与末图相同。未命中、按键未松开、进程或窗口变化、超时和无反馈分别失败。原版没有指针记录的归档应在原提交复核，不能据其推断命中或延迟。第三方普通 Quick 的主动单选操作见[单独说明](additional/mediawriter.md)。
