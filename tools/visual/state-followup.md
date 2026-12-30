@@ -1,0 +1,25 @@
+# 独立输入程序复测
+
+补测器在按下后换窗、移入圆角或键盘滚动后丢失目标时，保留原始失败，在同一冻结样例和构建上补发真实操作。此入口只选用另一组输入路径。每批沿用受测树的隔离目录、会话、窗口、加载校验、截图、原始动作记录和[原判据](workspace/exercise/README.md)。不会更改样例、伪造状态或放宽超时标准。
+
+在受测仓库根目录执行。先从原图和原始操作复算缺项，再重测。驱动可以来自独立工作树，脚本用绝对路径指定，所有样例模块取自当前受测工作树。每个目录只能用于一份计划。不要用常规运行入口续跑独立输入程序的目录。
+
+```sh
+driver="$PWD/tools/visual/state_followup.py"
+python3 -m tools.visual.workspace.exercise retry build/state-original build/state-dialogs --errors-only --batch-size 4
+python3 -I -B "$driver" build/state-dialogs --min-memory-mib 1600
+python3 -I -B "$driver" build/state-dialogs --audit
+```
+
+逐行重测悬停时同时检查选中态，避免 Tab 将已滚到的行带离视口。需要键盘证据时另跑焦点计划。裁剪、失焦、按下未反馈、控件无响应等都单列，不能从行被选中推断鼠标悬停。
+
+```sh
+python3 -m tools.visual.workspace.exercise plan build/state-rows --framework gtk3 --page transfers \
+    --object 'row.*' --state hover --state selected-hover --batch-size 12
+python3 -I -B "$driver" build/state-rows
+```
+
+- 按下和实际移出前各核对一次活动窗口。触发登记的弹层时原位释放。仅在弹层仍可见时用 Escape 关闭，核对原窗口、原页面和原控件。原控件没有完成移出释放时保留缺项。未登记的窗口或错误的返回目标按失败处理。
+- 优先使用窗口边缘中点避开透明圆角。行间移动取其他可见行的实际命中点。重新滚动后仍找不到目标时停止该项。所有指针移动都由 X 服务器回读位置和目标窗口。
+- 菜单项先测操作，后通过另一个真实窗口取走焦点。若菜单随之关闭，必须回到原窗口。不能据此判定菜单内对象的失活样式已出现。
+- 首次执行在计划旁保存输入脚本原文与 `controller.json`，记录脚本和计划的 SHA-256。每个完成批次都保留该身份。续跑需同一驱动、计划和受测版本，已有批次不覆盖。离线复查使用可信来源且摘要一致的原驱动，切勿直接执行未知来源的归档脚本。结果码 0 表示全部状态有证据，2 表示仍有缺项，1 表示执行或复核错误。控制器归档补充了原始来源信息，不能作为第三方签名使用。

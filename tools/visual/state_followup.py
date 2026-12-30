@@ -1,0 +1,300 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""用独立输入程序复测弹层和临时对象。样例、取证、判据均由受测工作树提供。"""
+import argparse
+from hashlib import sha256
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+# 从另一棵树调用时，明确从当前受测仓库加载完整的原采集环境。
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path.cwd()))
+
+from tools.visual.workspace import matrix
+from tools.visual.workspace.exercise import report
+from tools.visual.workspace.exercise.__main__ import load_plan
+from tools.visual.workspace.exercise.actions import Exercise, POPUPS
+from tools.visual.workspace.exercise.capture import Unavailable, outside
+from tools.visual.workspace.exercise.evidence import flags, visible
+from tools.visual.workspace.replay.display import hit_point
+from tools.visual.workspace.replay.session import ROOT, private_desktop, write
+from tools.visual.workspace.spec.validate import read_json, require
+
+SCRIPT = Path(__file__).resolve()
+TRIGGERS = {name: popup for popup, (_, name) in POPUPS.items()}
+TRIGGERS.update(submenuTrigger="submenu", infoTrigger="popover")
+
+
+def exit_point(rect, window):
+    """在原窗边缘寻找移出点。圆角附近可能直接命中后面的窗口。"""
+    x, y, w, h = rect
+    width, height = window["width"], window["height"]
+    cx, cy = width // 2, height // 2
+    for px, py in ((cx, 2), (cx, height - 3), (2, cy), (width - 3, cy)):
+        if (0 <= px < width and 0 <= py < height and not (x <= px < x+w and y <= py < y+h)):
+            return [px, py]
+    return outside(rect, window)
+
+
+def adjacent(state, name):
+    """先移至同一列表的另一行，跨入列表和行间移动均有独立的真实坐标。"""
+    window = state["window"]
+    target = state["objects"][name]
+    x, y, w, h = target["rect"]
+    nearby = []
+    for key, obj in state["objects"].items():
+        if key != name and key.startswith("row.") and visible(state, key):
+            px, py = hit_point(obj, window)
+            if not (x <= int(px) < x+w and y <= int(py) < y+h):
+                nearby.append((abs(py-y-h/2), key, px, py))
+    if nearby:
+        return list(min(nearby)[2:])
+    return exit_point(target["rect"], window)
+
+
+def opened(before, after, name):
+    popup = TRIGGERS.get(name)
+    if (popup and visible(before, name) and not visible(before, popup)
+            and after["active"] and visible(after, popup)):
+        return popup
+
+
+def owner_restored(current, owner, name, popup):
+    return (current["active"] and current["window"]["xid"] == owner["window"]["xid"]
+            and current["page"] == owner["page"] and visible(current, name)
+            and popup not in current["objects"])
+
+
+class Followup(Exercise):
+    """对真实按下动作作出响应，不向已变化的顶层发送原窗口坐标。"""
+
+    down = None
+    moving = False
+
+    def check_press(self, state):
+        owner, target = self.down
+        popup = opened(owner, state, target)
+        if popup:
+            self.moving = False
+            # 保持真实指针位置释放。关闭弹层后必须回到原页、原窗口和原触发控件。
+            def restored(current):
+                return owner_restored(current, owner, target, popup)
+
+            state = super().act("release", target, timeout=3, predicate=lambda s:
+                                restored(s) or (s["active"] and visible(s, popup)))
+            if state["active"] and visible(state, popup):
+                state = super().act("escape", popup, timeout=3, predicate=restored)
+            require(restored(state), "弹层关闭后未回到原窗口和控件", target)
+            raise Unavailable("按下即打开弹层，原位释放并核实关闭，未向弹层发送原控件移出操作")
+        require(state["window"]["xid"] == owner["window"]["xid"] and state["page"] == owner["page"],
+                "按下后出现未登记的窗口或页面", target)
+        require(visible(state, target), "移出操作前目标消失", target)
+
+    def current(self):
+        state = super().current()
+        # 嵌套菜单会在按下帧和实际移出之间延迟弹出。只检查即将使用的最后一次快照。
+        if self.moving:
+            self.check_press(state)
+        return state
+
+    def act(self, action, target=None, **kwargs):
+        if action == "press":
+            owner = self.current()
+            self.down = owner, target
+            expected = kwargs.pop("predicate", None)
+            result = super().act(action, target, **kwargs, predicate=lambda s:
+                                 opened(owner, s, target) or (expected(s) if expected else s["seq"] > owner["seq"]))
+            self.check_press(result)
+            return result
+        if action in ("outside", "drag"):
+            require(self.down and self.down[1] == target and self.display.held, "未按下对应控件", target)
+            owner = self.down[0]
+            if action == "outside":
+                kwargs["point"] = exit_point(owner["objects"][target]["rect"], owner["window"])
+            self.moving = True
+            try:
+                return super().act(action, target, **kwargs)
+            finally:
+                self.moving = False
+        if action == "neutral":
+            state = self.current()
+            if not visible(state, target):
+                raise Unavailable("移开前原控件已不可见")
+            kwargs["point"] = (adjacent(state, target) if target.startswith("row.")
+                               else exit_point(state["objects"][target]["rect"], state["window"]))
+        return super().act(action, target, **kwargs)
+
+    def pointer(self, name, wanted):
+        # Tab 遍历可能将长表滚回开头。必须重新定位目标，禁止沿用滚动前的行坐标。
+        if name.startswith("row."):
+            state = self.reveal(name)
+            if not visible(state, name):
+                raise Unavailable("键盘遍历后重新滚动仍未找到原行")
+            if wanted & {"hover", "selected-hover"} and "hover" not in flags(state, name):
+                self.act("neutral", name, predicate=lambda s: "hover" not in flags(s, name))
+        return super().pointer(name, wanted)
+
+    def inactive(self):
+        # 临时菜单失活即可能销毁。只允许在前一帧确认过所属窗口后观察该行为。
+        state = self.frames[-1]["state"]
+        popup = next((key for key in POPUPS if visible(state, key)), None)
+        if not popup or self.display.tip_owner:
+            return super().inactive()
+        source = POPUPS[popup][1]
+        owner = next((frame["state"] for frame in reversed(self.frames[:-1])
+                      if frame["state"]["window"]["xid"] != state["window"]["xid"]
+                      and visible(frame["state"], source) and not visible(frame["state"], popup)), None)
+        if not owner:
+            return super().inactive()
+        self.display.tip_owner = owner["window"]
+        try:
+            super().inactive()
+        finally:
+            self.display.tip_owner = None
+        if not visible(self.frames[-1]["state"], popup):
+            require(owner_restored(self.frames[-1]["state"], owner, source, popup), "失活后弹层丢失原窗口")
+            raise Unavailable("移交焦点后弹层关闭，未观察到弹层内控件的失活状态")
+
+    def reveal(self, name):
+        state = self.current()
+        if visible(state, name):
+            return state
+        if name in ("submenuTrigger", "infoTrigger", "submenu", "popover"):
+            if visible(state, "menuButton") and not visible(state, "menuPopup"):
+                state = self.act("click", "menuButton", reveals="menuPopup", timeout=3,
+                                 predicate=lambda s: visible(s, "menuPopup"))
+            source = {"submenu": "submenuTrigger", "popover": "infoTrigger"}.get(name)
+            if source and visible(state, source) and not visible(state, name):
+                state = self.act("hover" if name == "submenu" else "click", source, reveals=name, timeout=2,
+                                 predicate=lambda s: visible(s, name))
+            return state
+        if name == "undo" and visible(state, "row.t01"):
+            opened_menu = self.reveal("moveWork")
+            if visible(opened_menu, "moveWork"):
+                return self.act("click", "moveWork", reveals=name, predicate=lambda s: visible(s, name), timeout=3)
+            return opened_menu
+        return super().reveal(name)
+
+    def run_batch(self, targets):
+        self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
+        # 菜单出现后先测子操作，避免先移交焦点导致菜单关闭。单独失活另保留真实记录。
+        menu_items = {"moveWork", "infoTrigger", "submenuTrigger"}
+        first = [dict(item, states=[f for f in item["states"] if f != "inactive"])
+                 if item["object"] in menu_items else item for item in targets]
+        super().run_batch([item for item in first if item["states"]])
+        for item in targets:
+            name = item["object"]
+            if name in menu_items and "inactive" in item["states"]:
+                try:
+                    state = self.reveal(name)
+                    if visible(state, name):
+                        self.inactive()
+                except Unavailable as error:
+                    self.report["issues"][name] = str(error)
+                    self.report.pop("pending", None)
+
+
+def controller(plan_digest):
+    return dict(version=1, script=SCRIPT.name, sha256=sha256(SCRIPT.read_bytes()).hexdigest(),
+                planSha256=plan_digest)
+
+
+def child(folder):
+    # 仅在本批子进程选择输入驱动。沿用受测版本的启动器、采集器、状态审核和失败清理。
+    from tools.visual.workspace.exercise import worker
+    require(os.environ.get("GSETTINGS_BACKEND") == "keyfile"
+            and os.environ.get("DBUS_SYSTEM_BUS_ADDRESS") == "disabled:"
+            and Path(os.environ["HOME"]).name.startswith("tb-workspace-"), "需要隔离显示")
+    root = folder.parent.parent
+    spec, digest = load_plan(root)
+    require(read_json(root/"controller.json") == controller(digest), "输入驱动变化")
+    index = int(folder.name)
+    require(folder == root/f"batches/{index:04d}" and 0 <= index < len(spec["batches"]), "批号错误")
+    request = report.batch_request(spec["batches"][index], spec, read_json(root/"build.json"))
+    require(request == read_json(folder/"request.json"), "批次与计划不符")
+    worker.Exercise = Followup
+    return worker.main(folder)
+
+
+def execute(folder, request):
+    folder.mkdir(parents=True)
+    write(folder/"request.json", request)
+    with private_desktop() as (env, prefix), (folder/"session.log").open("wb") as log:
+        cmd = [*prefix, sys.executable, "-I", "-B", SCRIPT, "--child", folder]
+        with subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+                              start_new_session=True) as proc:
+            try:
+                return proc.wait(timeout=120+30*len(request["batch"]["targets"]))
+            except subprocess.TimeoutExpired:
+                return -1
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    try:
+                        proc.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.wait()
+
+
+def run(root, audit, minimum):
+    spec, digest = load_plan(root)
+    marker = root/"controller.json"
+    stamp = root/"build.json"
+    identity = controller(digest)
+    if not marker.exists() and not audit:
+        require(not stamp.exists() and not (root/"batches").exists(), "须使用未运行的新计划")
+        with (root/SCRIPT.name).open("xb") as archive:
+            archive.write(SCRIPT.read_bytes())
+        write(marker, identity)
+        write(stamp, matrix.identity(spec["batches"]))
+    require(read_json(marker) == identity, "计划或输入程序已变，请用原输入程序复查")
+    archived = root/SCRIPT.name
+    require(not archived.is_symlink() and sha256(archived.read_bytes()).hexdigest() == identity["sha256"],
+            "归档输入程序与采集记录不符")
+    original = read_json(stamp)
+    if not audit:
+        require(matrix.identity(spec["batches"]) == original, "续跑时受测构建变化")
+    for i, batch in enumerate(spec["batches"]):
+        folder = root/f"batches/{i:04d}"
+        if not folder.exists() and not audit:
+            available = next(int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()
+                             if line.startswith("MemAvailable:"))
+            if available < minimum*1024:
+                print("内存不足，保留下次继续的计划")
+                break
+            print(f'第 {i+1}/{len(spec["batches"])} 批', batch["framework"], batch["layout"], batch["page"], flush=True)
+            status = execute(folder, report.batch_request(batch, spec, original))
+            if status:
+                print("采集未完成，保留现场", folder, status, flush=True)
+        if (folder/"result.json").exists():
+            data = read_json(folder/"result.json")
+            if data.get("complete"):
+                require(data.get("controller") == identity, "批次与输入程序不符", folder.name)
+    if not audit:
+        require(matrix.identity(spec["batches"]) == original and controller(digest) == identity,
+                "采集中受测构建或输入程序变化")
+    summary = report.summarize(root, spec, original)
+    print("复查", summary["audited"], "总计", summary["batches"], summary["counts"])
+    if summary["errors"]:
+        return 1
+    return 0 if summary["counts"].get("observed", 0) == summary["states"] else 2
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plan", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--audit", action="store_true")
+    group.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--min-memory-mib", type=int, default=0)
+    args = parser.parse_args()
+    root = args.plan.resolve()
+    require((ROOT/"build").resolve() in root.parents and args.min_memory_mib >= 0, "目录或内存门槛无效")
+    return child(root) if args.child else run(root, args.audit, args.min_memory_mib)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

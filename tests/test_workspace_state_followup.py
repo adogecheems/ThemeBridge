@@ -1,0 +1,147 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""补测输入边界。人工记录只用于测试，不加入真实窗口统计。"""
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from tools.visual import state_followup as follow
+from tools.visual.workspace.exercise import plan
+from tools.visual.workspace.exercise.capture import Unavailable
+from tools.visual.workspace.replay.session import write
+
+
+def sample(*names, xid=23, active=True, page="controls"):
+    return dict(window=dict(xid=xid, width=145, height=78, scale=1), active=active, page=page,
+                objects={key: dict(rect=[6, 6, 133, 33], states=["normal"]) for key in names})
+
+
+class WindowCheck(unittest.TestCase):
+    def setUp(self):
+        self.owner = sample("menuButton")
+        self.menu = sample("menuPopup", xid=38)
+        self.driver = follow.Followup.__new__(follow.Followup)
+        self.driver.display = SimpleNamespace(held=True)
+        self.driver.down = self.owner, "menuButton"
+
+    def test_press_opens_menu(self):
+        with patch.object(follow.Exercise, "act", side_effect=[self.menu, self.owner]) as send:
+            with self.assertRaises(Unavailable):
+                self.driver.check_press(self.menu)
+            self.assertEqual([c.args for c in send.call_args_list], [("release", "menuButton"), ("escape", "menuPopup")])
+
+    def test_release_may_close(self):
+        with patch.object(follow.Exercise, "act", return_value=self.owner) as send:
+            with self.assertRaises(Unavailable):
+                self.driver.check_press(self.menu)
+            self.assertEqual([c.args for c in send.call_args_list], [("release", "menuButton")])
+
+    def test_popup_may_reuse_window(self):
+        self.menu["window"]["xid"] = 23
+        self.assertEqual(follow.opened(self.owner, self.menu, "menuButton"), "menuPopup")
+
+    def test_unexpected_change_is_error(self):
+        for state in (sample("action", xid=98), sample("menuButton", page="editor"),
+                      sample("menuButton", xid=53), sample("menuPopup", xid=16, active=False)):
+            with self.subTest(state=state), self.assertRaises(ValueError):
+                self.driver.check_press(state)
+
+    def test_wrong_owner_never_counts_as_return(self):
+        for state in (sample("menuButton", "menuPopup"), sample("menuButton", page="files"),
+                      sample("menuButton", active=False), sample("menuButton", xid=53), sample("action")):
+            with self.subTest(state=state), patch.object(follow.Exercise, "act", side_effect=[self.menu, state]):
+                with self.assertRaises(ValueError):
+                    self.driver.check_press(self.menu)
+
+    def test_nested_popup_can_arrive_after_press_frame(self):
+        owner = sample("menuPopup", "submenuTrigger", xid=62)
+        self.driver.down = owner, "submenuTrigger"
+        self.driver.check_press(owner)
+        self.driver.moving = True
+        sub = sample("submenu", xid=95)
+        with patch.object(follow.Exercise, "current", return_value=sub), \
+                patch.object(follow.Exercise, "act", side_effect=[sub, owner]) as send:
+            with self.assertRaises(Unavailable):
+                self.driver.current()
+        self.assertFalse(self.driver.moving)
+        self.assertEqual([c.args for c in send.call_args_list], [("release", "submenuTrigger"), ("escape", "submenu")])
+
+    def test_previous_popup_is_not_a_new_trigger(self):
+        original = sample("menuButton", "menuPopup")
+        self.assertIsNone(follow.opened(original, self.menu, "menuButton"))
+        self.assertIsNone(follow.opened(sample("action"), self.menu, "menuButton"))
+
+    def test_clipped_popup_is_not_a_trigger(self):
+        hidden = deepcopy(self.menu)
+        hidden["objects"]["menuPopup"]["clip"] = [0, 0, 0, 0]
+        self.assertIsNone(follow.opened(self.owner, hidden, "menuButton"))
+
+    def test_action_requires_same_held_target(self):
+        with self.assertRaises(ValueError):
+            self.driver.act("outside", "infoTrigger")
+        self.driver.display.held = False
+        with self.assertRaises(ValueError):
+            self.driver.act("outside", "menuButton")
+
+
+class Points(unittest.TestCase):
+    def test_stay_clear_of_corner_and_action(self):
+        for rect in ([6, 6, 133, 33], [6, 39, 133, 33], [0, 0, 145, 60], [0, 0, 101, 78]):
+            x, y, w, h = rect
+            px, py = follow.exit_point(rect, sample()["window"])
+            self.assertTrue(0 <= px < 145 and 0 <= py < 78 and (px == 72 or py == 39))
+            self.assertFalse(x <= px < x+w and y <= py < y+h)
+
+    def test_entire_window_has_no_exit(self):
+        with self.assertRaises(Unavailable):
+            follow.exit_point([0, 0, 145, 78], sample()["window"])
+
+
+class Provenance(unittest.TestCase):
+    def test_wrong_driver_or_plan_fails_before_launch(self):
+        spec = plan.make(framework="qt5", layout="classic", objects=["menuButton"])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root/"plan.json", spec)
+            digest = follow.sha256((root/"plan.json").read_bytes()).hexdigest()
+            (root/"plan.sha256").write_text(digest)
+            for key in ("planSha256", "sha256"):
+                write(root/"controller.json", dict(follow.controller(digest), **{key: "0"*64}))
+                with self.assertRaises(ValueError):
+                    follow.run(root, True, 0)
+
+    def test_cannot_mix_original_batches(self):
+        spec = plan.make(framework="qt5", layout="classic", objects=["menuButton"])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root/"plan.json", spec)
+            digest = follow.sha256((root/"plan.json").read_bytes()).hexdigest()
+            (root/"plan.sha256").write_text(digest)
+            (root/"batches").mkdir()
+            with self.assertRaises(ValueError):
+                follow.run(root, False, 0)
+            self.assertFalse((root/"controller.json").exists())
+
+
+class Rows(unittest.TestCase):
+    def test_visible_neighbour_uses_real_hit(self):
+        state = sample("row.t10", "row.t11", "row.t12", "row.t13")
+        state["objects"]["row.t11"].update(rect=[1, 39, 120, 10], clip=[20, 39, 80, 10], hit=[22, 41])
+        state["objects"]["row.t12"].update(rect=[1, 56, 120, 12])
+        state["objects"]["row.t13"].update(rect=[1, 36, 120, 3], clip=[0, 0, 0, 0])
+        self.assertEqual(follow.adjacent(state, "row.t10"), [22, 41])
+
+    def test_overlapping_target_requires_exit(self):
+        state = sample("row.t01", "row.t02")
+        self.assertEqual(follow.adjacent(state, "row.t01"), [72, 2])
+
+    def test_target_not_reached_after_tab(self):
+        driver = follow.Followup.__new__(follow.Followup)
+        with patch.object(follow.Followup, "reveal", return_value=sample("row.t06")) as locate, \
+                patch.object(follow.Exercise, "pointer") as send:
+            with self.assertRaises(Unavailable):
+                driver.pointer("row.t31", {"pressed"})
+        locate.assert_called_once_with("row.t31")
+        send.assert_not_called()
