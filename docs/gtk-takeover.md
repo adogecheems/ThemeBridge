@@ -4,8 +4,8 @@
 
 ## 部署事务接线
 
-1. 在锁内核对旧记录、程序来源和本次构建。仅安装 GTK 适配器时也能单独执行。旧部署含 GTK 时传完整记录给 `previous`，首次接管或从仅 Qt 改为含 GTK 时传 `None`。调用 `gtk_adapter.preflight(bundle, config, env, previous=previous, current=desktop.current())`。前两项是主题包和 XDG 配置目录的绝对路径，`env` 是调用方当前环境。
-2. `plan.issues` 列出框架、来源、键和动作。来源为当前环境 `session`、原登录配置 `existing`、候选登录顺序 `login` 或外部改选 `desktop`。动作包括确认 `confirm`、前置模块 `prepend`、延后加载 `late` 和复查 `verify`。当 `plan.needs_confirmation` 为真时，向用户说明影响，用户确认后重新预检，超出确认范围则保留原配置。自动同步不得代为确认。
+1. 在锁内核对旧记录、程序来源和本次构建。仅安装 GTK 适配器时也能单独执行。旧部署含 GTK 时传完整记录给 `previous`，首次接管或从仅 Qt 改为含 GTK 时传 `None`。调用 `gtk_adapter.preflight(bundle, config, env, previous=previous, current=desktop.current(), manager=manager_env)`。前两项是主题包和 XDG 配置目录的绝对路径，`env` 是调用方当前环境，`manager_env` 是核实过的用户服务环境，无法核实时传 `None`。
+2. `plan.issues` 列出框架、来源、键和动作。来源为当前环境 `session`、用户服务管理器 `manager`、原登录配置 `existing`、候选登录顺序 `login` 或外部改选 `desktop`。动作包括确认 `confirm`、前置模块 `prepend`、延后加载 `late` 和复查 `verify`。当 `plan.needs_confirmation` 为真时，向用户说明影响，用户确认后重新预检，超出确认范围则保留原配置。自动同步不得代为确认。
 3. 新建记录时用 `data.update(plan.record)` 写入 `gtk3_module=True`、受限文件名 `gtk_login` 和按需出现的 `gtk_clear_theme=True`。由统一文件计划对旧、新 GTK 记录分别调用 `gtk_login.managed_login(config, state)`，核对和更新返回的 `(path, text)`。也可以将 `plan.changes` 里的 `(path, before, after)` 逐项交给 `change_file`。两种方式只执行一种。
 4. 沿用 `gtk_adapter.deployment`、`plan_entry`、`gtk_state.links` 和 `gtk_state.stylesheet`。准备新资源后复核入口，再改 GTK 主题名和撤下旧链接。切换后只留一个登记过的公开链接。迁移 54 或 72 个旧入口仍须逐个核对原来源。首次接管时保留原先的显式 GTK 选择、用户样式是否存在和文件权限。切换或重新应用沿用原恢复点。
 5. 恢复或移除 GTK 适配器时从旧记录重建受管文件，无需导入 GTK 适配器或要求原程序仍在。旧记录有 `gtk3_module` 而无 `gtk_login` 时使用原模板。两者都没有时 `managed_login` 返回 `None`，不动同名文件。没有模块归属却带新版登录字段的记录应拒绝。仅 Qt 的新记录不保留 GTK 字段。只删除内容逐字节匹配的文件和登记过的链接。写入失败由统一事务撤回，遇到用户后续改动保留现场。
@@ -14,7 +14,7 @@
 
 预检把用户的 `environment.d` 配置复制到临时目录，运行系统自带的环境生成器，不执行用户脚本。GTK 3 事件模块必须存在且为非空普通文件。生成器必须保留第三方模块，且只加载一个来源正确的 ThemeBridge 事件模块。优先使用 `99-themebridge-gtk3.conf`，需要时改用 `zz-themebridge-gtk3.conf` 再核对。已有的同名文件、同一事件模块的旧来源、重复加载和候选顺序都无法解决的覆盖会停止计划，保留原配置。
 
-非空的 `GTK_THEME` 会绕过桌面主题选择，连报告的 GTK 主题名也可能与实际绘制不一致。遇到这类设置，计划要求用户确认。仅在受管文件用 `GTK_THEME="${GTK_THEME:+}"` 使生成器的展开结果为空。简单的空赋值在实测版本会被忽略。第三方配置保留，撤销受管文件后恢复其现有设置。没有强制主题时不会添加该键。后续登录脚本仍可能重新强制主题，必须从原入口复查。预检不会修改脚本、已运行的桌面会话或后台应用。
+非空的 `GTK_THEME` 会绕过桌面主题选择，连报告的 GTK 主题名也可能与实际绘制不一致。遇到这类设置，计划要求用户确认。仅在受管文件用 `GTK_THEME="${GTK_THEME:+}"` 使生成器的展开结果为空。简单的空赋值在实测版本会被忽略。第三方配置保留，撤销受管文件后恢复其现有设置。同一用户服务管理器中先前确认过的临时强制主题，随[会话恢复记录](takeover-transaction.md#快速重新登录)保留。没有强制主题时不会添加该键。后续登录脚本仍可能重新强制主题，必须从原入口复查。预检不会修改脚本、已运行的桌面会话或后台应用。
 
 ## 外部改选和 GTK 4 导入
 

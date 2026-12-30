@@ -203,7 +203,11 @@ def main():
             return _configure(app, args)
         elif args.command == "restore":
             if app.restore():
-                print("已恢复。请重新登录，让应用读取原有设置。")
+                if app.activation == "unavailable":
+                    from .session import notice
+                    print("已恢复桌面配置。" + notice(app.activation))
+                else:
+                    print("已恢复。请重新登录，让应用读取原有设置。")
                 print("用 themebridge processes 检查关窗后仍在运行的应用。")
             else:
                 print("没有需要恢复的桌面集成。")
@@ -285,7 +289,7 @@ def _configure(app, args):
     frameworks, hint = configured_scope(plan)
     if args.json:
         _json(dict(operation=args.command, style=plan.style, target=plan.target, login_changed=plan.login_changed,
-                   status="configured", next_step=hint, configured_frameworks=frameworks,
+                   status="configured", activation=plan.activation, next_step=hint, configured_frameworks=frameworks,
                    issues=[asdict(issue) for issue in plan.issues]))
     else:
         if migrate:
