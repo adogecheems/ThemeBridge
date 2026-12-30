@@ -8,7 +8,7 @@ import re
 import shutil
 from tempfile import TemporaryDirectory
 
-from . import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, MODES, PHASES, TESTS, additional_plan,
+from . import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, MEDIAWRITER, MEDIA_APPS, MODES, PHASES, TESTS, additional_plan,
                application_plan, expected_status)
 from .login import check_login, private_restore
 from ..applications import APPS, ENTRIES, compatible
@@ -108,9 +108,9 @@ def faults(folder, signature):
     return dict(rows=rows, summary=summary)
 
 
-def additional_rows(entries, profile):
+def additional_rows(entries, profile, apps=EXTRA_APPS):
     rows = []
-    for item, expected in zip(entries, additional_plan(profile), strict=True):
+    for item, expected in zip(entries, additional_plan(profile, apps), strict=True):
         require(all(item[key] == value for key, value in expected.items()) and item["manager"] is None,
                 "附加应用入口、会话、账号或框架不符")
         status = item["verdict"]
@@ -127,18 +127,21 @@ def additional_rows(entries, profile):
                 pending=[r for r in rows if r["status"] == "pending"])
 
 
-def additional(folder, profile, signature):
+def additional(folder, profile, signature, *, mediawriter=False):
     request = read(folder / "request.json")
     extra = signature.get("additional")
-    require(extra and request == dict(version=1, profile=profile, apps=list(EXTRA_APPS), entries=None,
-            plan=additional_plan(profile), root=signature["root"], build=signature["build"], sources=extra["sources"]),
+    apps = MEDIA_APPS if mediawriter else EXTRA_APPS
+    routes = MEDIA_APPS["mediawriter"][1] if mediawriter else None
+    key = "mediawriter" if mediawriter else "sources"
+    require(extra and extra.get(key) and request == dict(version=1, profile=profile, apps=list(apps), entries=routes,
+            plan=additional_plan(profile, apps), root=signature["root"], build=signature["build"], sources=extra[key]),
             "附加应用、程序摘要、采集路径或完整入口计划不同")
     from tools.desktop_session.host import HERE, tree_digest
     from ..additional import FRAMEWORKS as frameworks, ROUTES, audit as verify
     from ..additional import plan as protocol
     require(tree_digest(HERE) == signature["harness"], "预检复核脚本与采集时不同")
     require(tree_digest(Path(protocol.__file__).parent) == extra["harness"]
-            and {app: (frameworks[app], routes) for app, routes in ROUTES.items()} == EXTRA_APPS,
+            and {app: (frameworks[app], ROUTES[app]) for app in apps} == apps,
             "附加应用复核脚本或入口定义与采集时不同")
     entries = verify(folder, require_activation=True)
     from tools.desktop_session.protocol import review_apply
@@ -147,7 +150,7 @@ def additional(folder, profile, signature):
     for index, step in enumerate(result["steps"]):
         review_apply("existing" if profile == "existing" else "fresh", step["style"], step["review"]["target"],
                      index == 0, step["review"], activation=True)
-    return additional_rows(entries, profile)
+    return additional_rows(entries, profile, apps)
 
 
 def session_verify(folder, *, historical=False, apps=False):
@@ -336,6 +339,8 @@ def desktop(folder, mode, signature, *, historical=False):
 def review(folder, group, signature):
     if group in PROFILES:
         return applications(folder, group, signature)
+    if group in MEDIAWRITER:
+        return additional(folder, MEDIAWRITER[group], signature, mediawriter=True)
     if group in ADDITIONAL:
         return additional(folder, ADDITIONAL[group], signature)
     if group == "faults":

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import GROUPS, plan
+from . import GROUPS, MEDIAWRITER, plan
 from .review import session_archive
 from .run import destination, run
 from .summary import ERRORS, audit
@@ -20,14 +20,17 @@ def main():
     mode.add_argument("--run", type=Path, help="在本树 build 下分批采集")
     mode.add_argument("--session", type=Path, help="只读复核一组已完成的登录记录，结果不计入联合验收")
     mode.add_argument("--audit", type=Path, help="复核全部组，不启动应用或客体")
-    parser.add_argument("--groups", nargs="+", choices=GROUPS, help="按给出顺序逐组采集")
+    parser.add_argument("--groups", nargs="+", choices=(*GROUPS, *MEDIAWRITER), help="按给出顺序逐组采集")
     parser.add_argument("--qtadwaita", type=Path, help="仅反例使用的现有 QtAdwaita 根目录")
     parser.add_argument("--fixture", type=Path, help="仅限本地可信 KVM 夹具")
+    parser.add_argument("--mediawriter-root", type=Path, help="加入普通 Quick 第三方实窗，指定含 usr 的只读程序目录")
     args = parser.parse_args()
+    if args.mediawriter_root and not (args.plan or args.run):
+        parser.error("复核沿用原计划，无需指定 Media Writer 目录")
     if bool(args.groups) != bool(args.run) or not args.run and (args.fixture or args.qtadwaita):
         parser.error("采集时同时提供 --run 和 --groups，复核及列计划不可携带采集参数")
     if args.plan:
-        print(json.dumps(plan(), ensure_ascii=False, indent=2))
+        print(json.dumps(plan(mediawriter=bool(args.mediawriter_root)), ensure_ascii=False, indent=2))
         return 0
     if args.session:
         report = session_archive(args.session.resolve())
@@ -39,7 +42,8 @@ def main():
     if args.run:
         legacy = args.qtadwaita or Path.home() / ".local/share/QtAdwaita"
         fixture = args.fixture.resolve() if args.fixture else None
-        ok = run(root, args.groups, legacy.resolve(), fixture)
+        writer = args.mediawriter_root.resolve() if args.mediawriter_root else None
+        ok = run(root, args.groups, legacy.resolve(), fixture, writer)
         print("本次仅采集指定组。请用 --audit 复核全部组和实际冲突。")
         return 0 if ok else 1
     report = audit(root)

@@ -4,7 +4,7 @@ import re
 
 import cairo
 
-from . import ADDITIONAL, FRAMEWORKS, GROUPS, MODES, NEGATIVE, plan
+from . import ADDITIONAL, FRAMEWORKS, MEDIAWRITER, MODES, NEGATIVE, plan
 from .review import read, review
 from .run import attempts, records
 from ..faults.audit import require
@@ -14,8 +14,9 @@ ERRORS = (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError
 
 
 def check_manifest(manifest):
-    require(manifest["plan"] == plan(), "联合计划不同，请用原版本复核")
     signature = manifest["signature"]
+    writer = "mediawriter" in (signature.get("additional") or {})
+    require(manifest["plan"] == plan(mediawriter=writer), "联合计划不同，请用原版本复核")
     binaries = signature["binaries"]
     require(re.fullmatch("[0-9a-f]{40}", signature["commit"]) and signature["kernel"]
             and len(binaries) == 8 and all(re.fullmatch("[0-9a-f]{64}", digest) for digest in (
@@ -25,6 +26,10 @@ def check_manifest(manifest):
         require(re.fullmatch("[0-9a-f]{64}", extra["harness"]) and extra["sources"]
                 and all(re.fullmatch("[0-9a-f]{64}", d) for d in extra["sources"].values()),
                 "附加程序或脚本身份不完整")
+        if writer:
+            sources = extra["mediawriter"]
+            require("mediawriter" in sources and all(re.fullmatch("[0-9a-f]{64}", d) for d in sources.values()),
+                    "普通 Quick 应用程序身份不完整")
     return signature
 
 
@@ -46,7 +51,7 @@ def assess(root, group, signature):
                 "采集结束记录或原始资料已变化")
         details = review(current / "raw", group, signature)
         result.update(details, code=code)
-        if group in ADDITIONAL:
+        if group in ADDITIONAL or group in MEDIAWRITER:
             require(not details["conflicts"] and not details["pending"], "附加应用入口仍有冲突或待确认窗口")
         if group in MODES:
             if group in ("full", "rapid"):
@@ -62,8 +67,9 @@ def assess(root, group, signature):
 
 
 def audit(root):
-    signature = check_manifest(read(root / "manifest.json"))
-    results = {group: assess(root, group, signature) for group in GROUPS}
+    manifest = read(root / "manifest.json")
+    signature = check_manifest(manifest)
+    results = {group: assess(root, group, signature) for group in manifest["plan"]["groups"]}
     actual = {name: [] for name in FRAMEWORKS}
     conflicts = []
     gaps = []
@@ -84,7 +90,10 @@ def audit(root):
                 if route not in actual[key]:
                     actual[key].append(route)
     missing = [framework for framework, rows in actual.items() if not rows]
+    pending = manifest["plan"]["pendingRoutes"]
+    if set(gaps).intersection(MEDIAWRITER):
+        pending = dict(quick=dict(app="mediawriter", reason="两组 Media Writer 尚未全部复核通过"))
     return dict(signature=signature, results=results, incomplete=gaps, conflicts=conflicts,
-                pendingRoutes=plan()["pendingRoutes"], exampleWindows=examples,
-                effectiveRoutes=actual, missingFrameworkWindows=missing, limits=plan()["limits"],
+                pendingRoutes=pending, exampleWindows=examples,
+                effectiveRoutes=actual, missingFrameworkWindows=missing, limits=manifest["plan"]["limits"],
                 product="未通过" if conflicts else "待验证")

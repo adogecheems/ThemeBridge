@@ -8,7 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from . import ADDITIONAL, EXTRA_APPS, GROUPS, MODES, NEGATIVE, application_plan, plan
+from . import ADDITIONAL, EXTRA_APPS, GROUPS, MEDIAWRITER, MEDIA_APPS, MODES, NEGATIVE, application_plan, plan
 from .review import read
 from ..applications import APPS
 from ..contract import PROFILES, ROOT, SYSTEM, build_id, write
@@ -41,17 +41,21 @@ def harness_path(here):
             "桌面采集脚本来自其他工作树，请先在本树合入对应提交")
 
 
-def additional_signature():
+def additional_signature(mediawriter_root=None):
     directory = ROOT / "tools/takeover/additional"
     if not directory.exists():
         return None
     from tools.desktop_session.host import tree_digest
     from ..additional import plan as extra
     require(Path(extra.__file__).resolve().parent == directory, "附加入口脚本来自其他工作树")
-    return dict(harness=tree_digest(directory), sources=extra.sources(list(EXTRA_APPS)))
+    frozen = dict(harness=tree_digest(directory), sources=extra.sources(list(EXTRA_APPS)))
+    if mediawriter_root:
+        require("mediawriter" in extra.ROUTES, "普通 Quick 实窗需要先合入 TB-206")
+        frozen["mediawriter"] = extra.sources(list(MEDIA_APPS), mediawriter_root=mediawriter_root)
+    return frozen
 
 
-def signature():
+def signature(mediawriter_root=None):
     try:
         from tools.desktop_session.host import HERE, tree_digest
     except ModuleNotFoundError as exc:
@@ -74,17 +78,22 @@ def signature():
         paths.extend((Path(program).resolve(), Path("/usr/share/applications") / (app.desktop + ".desktop")))
     return dict(commit=git("rev-parse", "HEAD"), build=build_id(BUNDLE), bundle=tree_digest(BUNDLE),
                 harness=tree_digest(HERE), kernel=os.uname().release,
-                additional=additional_signature(), root=str(ROOT),
+                additional=additional_signature(mediawriter_root), root=str(ROOT),
                 binaries={str(p): checksum(p) for p in paths})
 
 
-def command(group, dest, legacy, fixture):
+def command(group, dest, legacy, fixture, mediawriter_root=None):
     python = [sys.executable, "-m"]
     if group in PROFILES:
         request = application_plan(group)
         extra = ["--qtadwaita", legacy] if group in NEGATIVE else []
         return [*python, "tools.takeover", "--profile", group, "--apps", *request["apps"],
                 "--styles", *request["styles"], "--entries", *request["entries"], *extra, "--output", dest]
+    if group in MEDIAWRITER:
+        require(mediawriter_root, "普通 Quick 实窗需要 --mediawriter-root")
+        return [*python, "tools.takeover.additional", "--profile", MEDIAWRITER[group],
+                "--require-activation", "--apps", "mediawriter", "--entries", "menu", "terminal",
+                "--mediawriter-root", mediawriter_root, "--output", dest]
     if group in ADDITIONAL:
         return [*python, "tools.takeover.additional", "--profile", ADDITIONAL[group],
                 "--require-activation", "--output", dest]
@@ -115,16 +124,18 @@ def attempts(root, group):
     return paths
 
 
-def run(root, groups, legacy, fixture):
-    require(groups and len(set(groups)) == len(groups) and set(groups) <= set(GROUPS), "场景未知或重复")
+def run(root, groups, legacy, fixture, mediawriter_root=None):
+    require(mediawriter_root or not set(groups).intersection(MEDIAWRITER), "普通 Quick 实窗需要 --mediawriter-root")
+    expected = plan(mediawriter=bool(mediawriter_root))
+    require(groups and len(set(groups)) == len(groups) and set(groups) <= set(expected["groups"]), "场景未知或重复")
     require(fixture or not set(groups).intersection(MODES), "桌面实测需要 --fixture")
-    frozen = signature()
-    if set(groups).intersection(ADDITIONAL):
+    frozen = signature(mediawriter_root)
+    if mediawriter_root or set(groups).intersection(ADDITIONAL):
         require(frozen.get("additional"), "附加应用采集需先合入 TB-203")
     if "apps" in groups:
         from tools.desktop_session.protocol import MODES as available
         require("apps" in available, "GNOME 多应用实测需先合入 TB-201 与 TB-202")
-    manifest = dict(signature=frozen, plan=plan())
+    manifest = dict(signature=frozen, plan=expected)
     if not root.exists():
         root.mkdir(parents=True)
         write(root / "manifest.json", manifest)
@@ -139,11 +150,11 @@ def run(root, groups, legacy, fixture):
         if group == "checks":
             dest.mkdir()
         write(attempt / "start.json", dict(group=group, signature=frozen))
-        args = command(group, dest, legacy, fixture)
+        args = command(group, dest, legacy, fixture, mediawriter_root)
         with TemporaryDirectory(prefix=".acceptance-", dir=BUILD) as home, (attempt / "run.log").open("xb") as log:
             result = subprocess.run(args, cwd=ROOT, env=environment(Path(home)), stdout=log, stderr=subprocess.STDOUT)
         sealed = records(dest)
-        after = signature()
+        after = signature(mediawriter_root)
         changed = [key for key, value in frozen.items() if after[key] != value]
         require(not changed, "采集结束时以下项目已变化，" + "、".join(changed))
         write(attempt / "end.json", dict(group=group, signature=frozen, code=result.returncode, records=sealed))

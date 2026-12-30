@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.takeover.acceptance import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, GROUPS, PHASES, TESTS,
+from tools.takeover.acceptance import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, GROUPS, MEDIAWRITER, MEDIA_APPS,
+                                      PHASES, TESTS,
                                       additional_plan, application_plan, plan)
 from tools.takeover.acceptance.login import check_entry, check_login, private_restore
 from tools.takeover.acceptance.review import (activation_conflicts, additional, additional_rows,
@@ -321,6 +322,103 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(report["missingFrameworkWindows"], list(FRAMEWORKS))
         self.assertEqual(report["product"], "未通过")
 
+    def test_mediawriter_groups_are_opt_in_and_use_two_ordinary_entries(self):
+        default, expanded = plan(), plan(mediawriter=True)
+        self.assertEqual(expanded["groups"], [*default["groups"], *MEDIAWRITER])
+        self.assertFalse(expanded["pendingRoutes"])
+        self.assertIn("quick", default["pendingRoutes"])
+        for key, profile in MEDIAWRITER.items():
+            self.assertNotIn(key, default["additional"])
+            rows = expanded["additional"][key]
+            self.assertEqual(len(rows), 8)
+            self.assertEqual([(r["phase"], r["entry"]) for r in rows],
+                             [(phase, route) for phase in PHASES for route in ("menu", "terminal")])
+            self.assertEqual({r["application"] for r in rows}, {"mediawriter"})
+            with self.assertRaisesRegex(ValueError, "mediawriter-root"):
+                run(self.root, [key], None, None)
+            argv = command(key, self.root, None, None, self.root / "program")
+            self.assertIn("--require-activation", argv)
+            self.assertEqual(argv[argv.index("--profile") + 1], profile)
+            self.assertEqual(argv[argv.index("--apps") + 1:argv.index("--output")],
+                             ["mediawriter", "--entries", "menu", "terminal",
+                              "--mediawriter-root", self.root / "program"])
+        for key in ADDITIONAL:
+            self.assertNotIn("--mediawriter-root", command(key, self.root, None, None, self.root / "program"))
+            self.assertEqual(default["additional"][key], expanded["additional"][key])
+
+    def test_mediawriter_signature_is_bound_without_recording_local_path(self):
+        from tools.takeover.additional import plan as protocol
+        from tools.takeover.acceptance.run import additional_signature
+        source = self.root / "read-only"
+        writer = dict(mediawriter="1" * 64)
+        with patch.dict(protocol.ROUTES, mediawriter=["menu", "terminal"]), \
+                patch.object(protocol, "sources", side_effect=[{"vlc": "a"*64}, writer]) as sources:
+            extra = additional_signature(source)
+        sources.assert_called_with(["mediawriter"], mediawriter_root=source)
+        self.assertNotIn(str(source), json.dumps(extra))
+        frozen = self.identity | dict(additional=extra)
+        check_manifest(dict(signature=frozen, plan=plan(mediawriter=True)))
+        with self.assertRaisesRegex(ValueError, "联合计划"):
+            check_manifest(dict(signature=frozen, plan=plan()))
+        for change in ({}, dict(mediawriter="bad")):
+            with self.assertRaisesRegex(ValueError, "普通 Quick"):
+                check_manifest(dict(signature=frozen | dict(additional=extra | dict(mediawriter=change)),
+                                    plan=plan(mediawriter=True)))
+
+    def test_quick_coverage_requires_both_accounts_and_excludes_checklist(self):
+        self.identity.update(additional=dict(harness="a" * 64, sources=dict(vlc="b" * 64),
+                                             mediawriter=dict(mediawriter="c" * 64)))
+        write(self.root / "manifest.json", dict(plan=plan(mediawriter=True), signature=self.identity))
+        self.assertIn("quick", audit(self.root)["pendingRoutes"])
+        reports = {}
+        for key, profile in MEDIAWRITER.items():
+            self.attempt(key)
+            rows = [row | dict(pid=n+1, ticks=n+2, image=f"image-{n}.png", manager=None,
+                               verdict=PHASES[row["phase"]][1], observed=row["style"])
+                    for n, row in enumerate(additional_plan(profile, MEDIA_APPS))]
+            reports[key] = additional_rows(rows, profile, MEDIA_APPS)
+            with patch("tools.takeover.acceptance.summary.review", side_effect=lambda f, k, s: reports[k]):
+                result = audit(self.root)
+            self.assertEqual(bool(result["pendingRoutes"]), key == "mediawriter-clean")
+            self.assertFalse(result["exampleWindows"])
+        self.assertEqual(result["effectiveRoutes"]["quick"],
+                         [[group, "mediawriter", entry] for group in MEDIAWRITER for entry in ("menu", "terminal")])
+        reports["mediawriter-existing"]["pending"] = [rows[0]]
+        with patch("tools.takeover.acceptance.summary.review", side_effect=lambda f, k, s: reports[k]):
+            failed = audit(self.root)
+        self.assertIn("mediawriter-existing", failed["incomplete"])
+        self.assertIn("quick", failed["pendingRoutes"])
+        for change in (dict(application="checklist"), dict(framework="kirigami"), dict(entry="file")):
+            with self.assertRaises(ValueError):
+                additional_rows([rows[0] | change, *rows[1:]], "existing", MEDIA_APPS)
+
+    def test_mediawriter_uses_frozen_sources_without_local_program_at_audit(self):
+        from tools.desktop_session.host import HERE, tree_digest
+        from tools.takeover.additional import FRAMEWORKS as frameworks, ROUTES, plan as protocol
+        sources = {"mediawriter": "a" * 64}
+        frozen = self.identity | dict(root="/frozen", harness=tree_digest(HERE),
+                                      additional=dict(sources={"other": "b" * 64}, mediawriter=sources,
+                                                      harness=tree_digest(Path(protocol.__file__).parent)))
+        request = dict(version=1, profile="clean", apps=["mediawriter"], entries=["menu", "terminal"],
+                       plan=additional_plan("clean", MEDIA_APPS), root=frozen["root"], build=frozen["build"],
+                       sources=sources)
+        rows = [row | dict(pid=n+1, ticks=n+2, image=f"{n}.png", manager=None,
+                           verdict=PHASES[row["phase"]][1], observed=row["style"])
+                for n, row in enumerate(request["plan"])]
+        write(self.root / "result.json", dict(steps=[], restore="已恢复。完整注销并重新登录。"))
+        with patch.dict(frameworks, mediawriter="quick"), patch.dict(ROUTES, mediawriter=["menu", "terminal"]), \
+                patch("tools.takeover.additional.audit", return_value=rows) as verify:
+            for bad in (dict(entries=None), dict(apps=["checklist"]), dict(sources=frozen["additional"]["sources"])):
+                write(self.root / "request.json", request | bad)
+                with self.assertRaisesRegex(ValueError, "附加应用"):
+                    additional(self.root, "clean", frozen, mediawriter=True)
+            verify.assert_not_called()
+            write(self.root / "request.json", request)
+            result = additional(self.root, "clean", frozen, mediawriter=True)
+            self.assertEqual(len(result["rows"]), 8)
+            self.assertEqual({row["role"] for row in result["rows"]}, {"ordinary"})
+            verify.assert_called_once_with(self.root, require_activation=True)
+
     def test_additional_profiles_require_strict_review(self):
         for group, profile in ADDITIONAL.items():
             argv = command(group, self.root, None, None)
@@ -341,7 +439,7 @@ class Acceptance(unittest.TestCase):
             frozen = self.identity | dict(root="/frozen", additional=additional_signature(),
                                           harness=tree_digest(HERE))
         for profile in ADDITIONAL.values():
-            matrix = protocol.plan(profile, list(protocol.ROUTES), None)
+            matrix = protocol.plan(profile, list(EXTRA_APPS), None)
             self.assertEqual(matrix, additional_plan(profile))
         request = dict(version=1, profile="clean", entries=None, root=frozen["root"],
                        apps=list(EXTRA_APPS), plan=additional_plan("clean"),

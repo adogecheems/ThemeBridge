@@ -9,6 +9,8 @@ MODES = ("full", "rapid", "apps")
 PHASES = {"before": (None, "baseline"), "soft": ("soft", "effective"),
           "enhanced": ("enhanced", "effective"), "restored": (None, "restored")}
 ADDITIONAL = {"additional-clean": "clean", "additional-existing": "existing"}
+MEDIAWRITER = {"mediawriter-clean": "clean", "mediawriter-existing": "existing"}
+MEDIA_APPS = {"mediawriter": ("quick", ["menu", "terminal"])}
 EXTRA_APPS = {
     "xournalpp": ("gtk3", ["menu", "terminal", "file"]),
     "rygel-preferences": ("gtk4", ["terminal"]),
@@ -34,11 +36,11 @@ TESTS = (
 )
 
 
-def additional_plan(profile):
+def additional_plan(profile, apps=EXTRA_APPS):
     return [dict(application=app, framework=framework, entry=entry, phase=phase, style=style,
                  account="fresh" if profile == "clean" else "existing")
             for phase, (style, _) in PHASES.items()
-            for app, (framework, routes) in EXTRA_APPS.items() for entry in routes]
+            for app, (framework, routes) in apps.items() for entry in routes]
 
 
 def application_plan(profile):
@@ -67,7 +69,7 @@ def expected_status(phase, entry, mode, profile):
     return ["effective"]
 
 
-def plan():
+def plan(*, mediawriter=False):
     profiles = {}
     for profile in PROFILES:
         request = application_plan(profile)
@@ -75,17 +77,20 @@ def plan():
             dict(phase=phase, app=app, entry=entry, mode=mode,
                  expected=expected_status(phase, entry, mode, profile))
             for phase, app, entry, mode in request["plan"]]
+    groups = [*GROUPS, *MEDIAWRITER] if mediawriter else list(GROUPS)
+    extra = ADDITIONAL | MEDIAWRITER if mediawriter else ADDITIONAL
     return dict(version=2, installation="七框架完整构建，缺件仅在临时副本中注入",
-                frameworks=list(FRAMEWORKS), groups=list(GROUPS), checks=list(TESTS), x11=profiles,
-                additional={key: [row | dict(expected=PHASES[row["phase"]][1]) for row in additional_plan(profile)]
-                            for key, profile in ADDITIONAL.items()},
+                frameworks=list(FRAMEWORKS), groups=groups, checks=list(TESTS), x11=profiles,
+                additional={key: [row | dict(expected=PHASES[row["phase"]][1])
+                                  for row in additional_plan(profile, MEDIA_APPS if key in MEDIAWRITER else EXTRA_APPS)]
+                            for key, profile in extra.items()},
                 faults={case: "测试台还原后重试" if case in MANUAL else "产品重试修复" for case in CASES},
                 gnome=dict(full="新用户和已有第三方设置分别应用、重登、切换、恢复、重登",
                            rapid="已有设置，应用和恢复后各快速重登再完整重登",
                            apps=dict(accounts=["fresh", "existing"],
                                      phases={k: list(v) for k, v in PHASES.items()}),
                            routes={app: [e for e in ENTRIES if compatible(app, e)] for app in APPS}),
-                pendingRoutes=PENDING_ROUTES,
+                pendingRoutes={} if mediawriter else PENDING_ROUTES,
                 limits=["沙箱限制和应用自定样式仅有判定测试，真实应用另验",
                         "系统高对比度和组件增减的配置测试不代替实窗",
                         "迭代 12 还需个人主题和连续操作对照"])

@@ -22,6 +22,15 @@ python3 -m tools.takeover.acceptance --run build/TB-185/joint --groups apps --fi
 python3 -m tools.takeover.acceptance --audit build/TB-185/joint
 ```
 
+要验证第三方普通 Qt Quick Controls，运行前准备已验证来源的 Fedora Media Writer 程序副本。`$MEDIAWRITER_ROOT` 指向包含 `usr` 的父目录。显式加上 `--mediawriter-root` 后，计划从 11 组扩展至 13 组。必须从第一次采集起在同一目录的每次 `--run` 中传入该参数，包括其他 X11 组和 GNOME 组。不能把两组新结果追加到未冻结 Media Writer 的旧计划。示例中的程序副本仅供隔离沙箱只读使用，无需安装。
+
+```sh
+python3 -m tools.takeover.acceptance --plan --mediawriter-root "$MEDIAWRITER_ROOT"
+python3 -m tools.takeover.acceptance --run build/TB-185/extended --mediawriter-root "$MEDIAWRITER_ROOT" --groups checks
+python3 -m tools.takeover.acceptance --run build/TB-185/extended --mediawriter-root "$MEDIAWRITER_ROOT" --groups mediawriter-clean mediawriter-existing
+python3 -m tools.takeover.acceptance --audit build/TB-185/extended
+```
+
 只想查看计划或做离线反例时无需构建和虚拟机。在隔离的测试用户环境中运行 `python3 -m unittest discover -s tests -p 'test_takeover_acceptance*.py' -v`。原始复核仍需相应版本的采集工具和 Python cairo。
 
 ## 预期和适用范围
@@ -33,6 +42,7 @@ python3 -m tools.takeover.acceptance --audit build/TB-185/joint
 | override、combined | 在临时 Qt 终端最后加载旧 QtAdwaita，后者叠加已有配置。桌面文件和终端对照，柔和后切换染色 | 每组 20 次，含 4 次排障。独立探针正常、桌面文件生效、终端仍用旧样式。每组 4 个终端冲突均是普通入口未通过，专用启动不抵扣 |
 | faults | 完整构建的独立副本，`--require-scope` 强制核对成功体。使用柔和、普通终端与独立撤销 | 5 个故障共 26 个窗口。路径抢先及 GTK 4 追加导入应由产品重试修复。Kirigami 缺件、GTK 3 模块缺失及 GTK 4 受管块被替换须保护原配置。测试台还原后才能重试，不计产品自行修复 |
 | additional-clean、additional-existing | 临时 X11 账号分别使用干净与已有配置。初始、柔和、染色、恢复四阶段 | 每组 9 个入口共 36 窗。调用 TB-203 的严格复核，检查原始程序、插件和脚本摘要、窗口与操作、自然退出、原用户设置和服务管理器提示。每组含 4 个项目清单窗口 |
+| mediawriter-clean、mediawriter-existing | 仅在明确传入程序副本时启用。临时 X11 账号，分别使用干净和已有设置 | 每组四阶段，每阶段从桌面文件和普通终端各开一个 Fedora Media Writer 新窗口。核对实际程序、Qt 6 与普通 Quick 控件和反馈、自然退出与恢复，排除 Kirigami |
 | full | fresh、existing 各首次应用、完整重登、改色与切换、撤销、再完整重登 | 6 次 GDM Wayland 登录，逐次更换 Shell 和用户管理器。验证旧配置、服务、单一 GTK 入口与后改的明暗和强调色。核实 KDE Connect 菜单实例、前台、设备页颜色和插件 |
 | rapid | existing 应用和恢复后各快速重登，再完整重登 | 5 次登录。快速重登须保留同一用户管理器并更换 Shell。分开核对菜单、Console、服务激活、Shell、自动启动及用户管理器。两次终端诊断均需核对七端，应用后只确认已配置，恢复后应为无法确认。随后完整重登成功仍保留快速登录偏差 |
 | apps | 两账号的 GNOME 实窗。初始、柔和、染色、恢复四阶段 | 每阶段 9 个入口，共 72 个新实例。逐窗核对目标、前台、原图、控制反馈与恢复。接口按 TB-201 和 TB-202 联调。现有 full、rapid 或 X11 结果均不能代替此组 |
@@ -63,7 +73,7 @@ X11 的菜单指系统桌面文件经 `gtk-launch` 打开。GNOME 菜单单独�
 | qmleasing-qt5 | Qt 5 Widgets | 仅终端。编辑时长为 730，排除 Quick 预览区域 |
 | 每日清单 | 普通 Qt 6 Quick Controls | 仅终端。通过 qml6 打开项目 Checklist.qml，验证写入、勾选和重置。只列作项目样例 |
 
-`exampleWindows` 单列清单实窗，不写入普通应用的 `effectiveRoutes`。第三方普通 Quick 应用保留在 `pendingRoutes`。GTK 3 开关故障夹具、QQuickView 预览和 Kirigami 都不补计为其他应用。
+`exampleWindows` 单列清单实窗，不写入普通应用的 `effectiveRoutes`。默认计划保持第三方普通 Quick 待验。扩展计划仅在两组 Media Writer 均复核通过后，才从 `pendingRoutes` 清除此缺项。记录绑定二进制、桌面文件和插件摘要，离线复核不再读取原程序目录。GTK 3 开关故障夹具、QQuickView 预览和 Kirigami 都不补计为其他应用。
 
 **已知限制**　沙箱与应用自定样式只核实提示逻辑，高对比度和组件增减在此处仅验证配置策略。另行保存实窗和受影响范围。专用排障、联网配对、外部索引、真实传输及应用自绘区域均不可用于推断普通入口已接管。窗口变体正确但焦点、边距或命中区不符时，另记视觉失败。迭代 12 在最终构建重新执行本计划，另扩展个人主题、连续操作和底层样式干预，结合 TB-165 的盲测及性能验收。
 
