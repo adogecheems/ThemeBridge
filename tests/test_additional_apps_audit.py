@@ -10,17 +10,18 @@ import cairo
 from tools.takeover.additional.review import check_action, check_runtime, frames
 from tools.takeover.additional.images import PALETTE, measure
 from tools.takeover.additional.plan import PLUGINS, command, plan
-from tools.takeover.additional.routes import CASES, ROUTES
+from tools.takeover.additional.routes import CASES, DEFAULT_APPS
 from tools.takeover.contract import digest
 
 
 class AdditionalPlan(unittest.TestCase):
     def test_every_app_and_every_phase(self):
         for profile in ("clean", "existing"):
-            rows = plan(profile, list(ROUTES), None)
+            rows = plan(profile, list(DEFAULT_APPS), None)
             self.assertEqual(len(rows), 36)
             for phase in ("before", "soft", "enhanced", "restored"):
-                self.assertEqual([(r["application"], r["entry"]) for r in rows if r["phase"] == phase], list(CASES))
+                self.assertEqual([(r["application"], r["entry"]) for r in rows if r["phase"] == phase],
+                                 [item for item in CASES if item[0] in DEFAULT_APPS])
 
     def test_reject_invalid_input(self):
         for args in (("override", ["vlc"], None), ("clean", ["vlc", "vlc"], None),

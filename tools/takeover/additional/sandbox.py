@@ -11,7 +11,7 @@ from ..__main__ import BUS
 from ..contract import HOME, ROOT
 
 
-def execute(directory, count):
+def execute(directory, count, *, mediawriter_root=None):
     with tempfile.TemporaryDirectory(prefix=".additional-", dir=ROOT / "build") as tmp:
         home = Path(tmp)
         env = dict(HOME=str(HOME), TMPDIR="/tmp", PATH=os.environ["PATH"], LANG="C.UTF-8",
@@ -37,6 +37,9 @@ def execute(directory, count):
                 mounts.extend(("--ro-bind", path, path))
         help_text = subprocess.run(["xvfb-run", "--help"], capture_output=True, text=True)
         display = ["-d", "-w", "0.2"] if "--auto-display" in help_text.stdout + help_text.stderr else ["-a"]
+        if mediawriter_root is not None:
+            from .mediawriter import mounts_for
+            mounts.extend(mounts_for(mediawriter_root))
         command = ["bwrap", "--unshare-pid", "--unshare-net", "--unshare-uts", "--hostname", "ThemeBridge",
                    "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
                    "--tmpfs", "/home", "--tmpfs", "/tmp", "--tmpfs", "/run", "--perms", "0700", "--dir",

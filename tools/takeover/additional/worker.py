@@ -109,7 +109,14 @@ def interact(win, dest, row):
         action["tasks"] = saved_tasks(False)
     capture_main(win, dest, row, size)
     action["before"] = properties(win)
-    if app == "qmleasing-qt5":
+    if app == "mediawriter":
+        from .mediawriter import option_point
+        point = option_point(dest / "main.png")
+        # 只切换来源单选项，不进入下一页或触发下载、文件选择和写盘。
+        win.click(*point)
+        win.move(1, 1)
+        action["option"] = point
+    elif app == "qmleasing-qt5":
         win.click(1210, 50)
         key(win, "Control_L", "a")
         for digit in "730":
@@ -203,6 +210,9 @@ def main(root):
     if (rows != request["plan"] or build_id(BUNDLE) != request["build"]
             or sources(request["apps"]) != request["sources"]):
         raise ValueError("构建或采集计划已改变")
+    if "mediawriter" in request["apps"]:
+        from .mediawriter import check_isolation
+        check_isolation()
     prepare(request["profile"])
     _fixtures(HOME, HOME / "config")
     report = dict(request=request, session=uuid4().hex, before=config(), steps=[], rows=[])
