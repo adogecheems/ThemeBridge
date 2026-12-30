@@ -34,6 +34,48 @@ def colors(style):
     return main, dict(main, first=selected, second=selected, third=hover)
 
 
+class TransferPanel(unittest.TestCase):
+    def render(self, width, *, covered=False, mark_only=False, style="soft"):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, *APPS["qbittorrent"].size)
+        ctx = cairo.Context(image)
+
+        def paint(x, y, w, h, rgb):
+            ctx.set_source_rgb(*(((rgb >> shift) & 255) / 255 for shift in (16, 8, 0)))
+            ctx.rectangle(x, y, w, h)
+            ctx.fill()
+
+        side = EXPECTED[style]["sidebar"]
+        paint(0, 0, 1240, 840, BROWSE[style])
+        paint(0, 0, 1240, 84, EXPECTED[style]["bar"])
+        if mark_only:
+            for x, y in ((18, 178), (18, 375), (18, 565), (20, 659)):
+                paint(x, y, 1, 1, side)
+        else:
+            paint(9, 90, width, 718, side)
+        if covered:
+            paint(10, 550, 95, 25, 0x123456)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"frame.png"
+            image.write_to_png(str(path))
+            return read_frame(path, "qbittorrent")
+
+    def test_narrow_and_wide_panels_have_the_same_theme(self):
+        for style in EXPECTED:
+            with self.subTest(style=style):
+                narrow = self.render(120, style=style)
+                self.assertEqual(narrow, self.render(190, style=style))
+                self.assertEqual(identify_app("qbittorrent", narrow), style)
+
+    def test_missing_and_wrong_variant_stay_distinct(self):
+        self.assertIsNone(identify_app("qbittorrent", self.render(0)))
+        self.assertNotEqual(identify_app("qbittorrent", self.render(120, style="enhanced")), "soft")
+
+    def test_one_sample_or_a_covered_anchor_is_not_enough(self):
+        for option in ("mark_only", "covered"):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "传输侧栏"):
+                self.render(120, **{option: True})
+
+
 class EntryMatrix(unittest.TestCase):
     def test_routes_and_reuse_are_explicit(self):
         rows = list(matrix("combined", ["soft", "enhanced"], list(APPS)))
