@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 
+from . import hover
 from .images import Region, measure, require
 from .plan import PLUGINS, SIZES, command, folder, plan
 from .routes import DESKTOP, describe
@@ -12,10 +13,8 @@ from ..contract import HOME, digest
 from ..review import validate_plan
 
 # X11 校验的是固定尺寸下的实际控件，Qt 5 只量时长编辑框。
-CONTROLS = {
-    "xournalpp": (39, 29, 76, 66), "rygel-preferences": (512, 6, 572, 43),
-    "vlc": (1, 584, 42, 619), "qmleasing-qt5": (1105, 22, 1249, 80), "checklist": (15, 85, 84, 149),
-}
+CONTROLS = {app: area for app, (_, area) in hover.TARGETS.items()}
+CONTROLS.update({"qmleasing-qt5": (1105, 22, 1249, 80), "checklist": (15, 85, 84, 149)})
 LIBS = {"gtk3": "libgtk-3.so.", "gtk4": "libgtk-4.so.", "qt5": "libQt5Widgets.so.",
         "qt6": "libQt6Widgets.so.", "quick": "libQt6QuickControls2.so."}
 TITLES = {"xournalpp": "Unsaved Document - Xournal++", "rygel-preferences": "Rygel Preferences",
@@ -127,7 +126,7 @@ def frames(root, row):
         return dict(main, changedPixels=pixels)
     area = CONTROLS[app]
     pixels = sum(a != b for a, b in zip(*(image.area(*area, 1) for image in images)))
-    require(pixels >= 25, "目标控件没有可辨认的反馈")
+    require(pixels >= hover.MIN_CHANGED, "目标控件没有可辨认的反馈")
     return dict(main, changedPixels=pixels)
 
 
@@ -165,6 +164,8 @@ def audit(root, *, require_activation=False):
         seen.add(identity)
         check_action(app, entry, row["action"])
         check_runtime(row, request, environments[phase])
+        if app in hover.TARGETS:
+            row["hoverReview"] = hover.audit(root, row)
         observed = frames(root, row)
         measured = observed["measured"]
         row.update(measured=measured, observed=observed["style"], changedPixels=observed["changedPixels"])
