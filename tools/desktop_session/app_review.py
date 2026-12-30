@@ -134,12 +134,12 @@ def review_requests(index, row, requests, dest, images):
         process = {key: row[key] for key in ("pid", "ticks", "exe")}
         switched = row["switch"]
         verify_switch(source, switched, process, DESKTOP[app], row["start"])
-        target = switched["view"]
-        check(any(target["sequence"] == other["sequence"] and target["stamp"] <= other["stamp"]
+        switched_view = switched["view"]
+        check(any(switched_view["sequence"] == other["sequence"] and switched_view["stamp"] <= other["stamp"]
                   for other in (row["before"], row.get("dialog", row["before"]))),
               "切窗后未对原窗口取样")
         if (app, entry) not in (("nautilus", "menu"), ("qbittorrent", "file")):
-            check(target == row["before"], "切窗后主窗与实际取样窗口不符")
+            check(switched_view == row["before"], "切窗后主窗与实际取样窗口不符")
     else:
         check("switch" not in row, "缺少对应的切窗操作和原图")
     if app == "nautilus" and entry == "menu":

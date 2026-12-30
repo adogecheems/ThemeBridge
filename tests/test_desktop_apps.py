@@ -205,6 +205,42 @@ class AppSessions(unittest.TestCase):
                     self.assertEqual(actual.get("QML_IMPORT_PATH"),
                                      expected_env(user, phase == "active")["QML_IMPORT_PATH"])
 
+    def test_menu_locates_the_same_highlighted_result_before_the_window(self):
+        import cairo
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder)
+            row = example("qbittorrent", "menu")
+            row["before"]["pointer"] = [640, 160]
+            requests = []
+            prefix = "soft-qbittorrent-menu-"
+            for op, key in (("menu", None), ("main", "before"), ("active", "middle"), ("exit", "after")):
+                data = dict(application="qbittorrent", entry="menu", phase="soft", operation=op)
+                if key:
+                    data["view"] = row[key]
+                requests.append(dict(kind="request", index=1, action=prefix + op, app=data))
+            for op in ("main", "active"):
+                (dest / f"01-{prefix}{op}.png").write_bytes(op.encode())
+            frame = cairo.ImageSurface(cairo.FORMAT_RGB24, 1280, 800)
+            cr = cairo.Context(frame)
+            cr.set_source_rgb(1, 1, 1)
+            cr.rectangle(604, 216, 73, 8)
+            cr.fill()
+            frame.write_to_png(str(dest / f"01-{prefix}menu.png"))
+            point = dest / f"01-{prefix}point.png"
+            frame.write_to_png(str(point))
+            with self.assertRaisesRegex(ValueError, "搜索高亮"):
+                review_requests(1, row, requests.copy(), dest, {})
+            cr.set_source_rgb(.12, .12, .12)
+            cr.rectangle(565, 136, 150, 48)
+            cr.fill()
+            frame.write_to_png(str(point))
+            images = {}
+            review_requests(1, row, requests.copy(), dest, images)
+            self.assertEqual(len(images), 4)
+            row["before"]["pointer"] = [644, 160]
+            with self.assertRaisesRegex(ValueError, "实际指针"):
+                review_requests(1, row, requests.copy(), dest, {})
+
     def test_trace_requires_both_frames_and_actual_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             dest = Path(folder)
