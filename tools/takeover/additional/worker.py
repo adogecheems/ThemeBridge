@@ -12,6 +12,7 @@ from gi.repository import Gio
 from tools.visual.files import key
 from tools.visual.x11 import connect
 
+from . import hover
 from .images import item_center, measure
 from .plan import PHASES, PLUGINS, SIZES, command, folder, plan, sources
 from .routes import _fixtures, describe
@@ -132,9 +133,10 @@ def interact(win, dest, row):
         win.click(*point)
         action["checked"] = saved_tasks(True)
     else:
-        win.move(*{"rygel-preferences": (536, 25), "vlc": (19, 603), "xournalpp": (57, 47)}[app])
-    time.sleep(.24)
-    win.capture(dest / "active.png", size)
+        action["hover"] = hover.capture(win, dest, app)
+    if app not in hover.TARGETS:
+        time.sleep(.24)
+        win.capture(dest / "active.png", size)
     action["after"] = properties(win)
     if app == "checklist":
         win.click(*point)
