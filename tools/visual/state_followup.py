@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """用独立输入程序复测弹层和临时对象。样例、取证、判据均由受测工作树提供。"""
 import argparse
+import ctypes as c
 from hashlib import sha256
-from math import ceil, floor
+from math import ceil, floor, isfinite
 import os
 import re
 from pathlib import Path
@@ -19,7 +20,7 @@ from tools.visual.workspace import matrix
 from tools.visual.workspace.exercise import report
 from tools.visual.workspace.exercise.__main__ import load_plan
 from tools.visual.workspace.exercise.actions import Exercise, POPUPS
-from tools.visual.workspace.exercise.capture import Unavailable, outside
+from tools.visual.workspace.exercise.capture import Screen, Unavailable, outside
 from tools.visual.workspace.exercise.evidence import flags, visible
 from tools.visual.workspace.replay.display import hit_point
 from tools.visual.workspace.replay.session import ROOT, private_desktop, write
@@ -607,7 +608,422 @@ def controller(plan_digest):
                 planSha256=plan_digest)
 
 
-def child(folder):
+WM_PREFS = "ShowTaskBar=0\n"
+
+
+def check_wm_batches(batches):
+    require(batches and all(batch["framework"] in ("gtk3", "gtk4", "libadwaita") and batch["targets"]
+                            and all(t["framework"] == batch["framework"] and t["states"] == ["inactive"]
+                                    for t in batch["targets"]) for batch in batches),
+            "IceWM 仅用于 GTK 三端的独立失活计划")
+
+
+def check_wm_config(config, plan_digest, controller_digest):
+    """仅核对归档内容，不从计划中寻找或运行程序。"""
+    require(type(config) is dict and set(config) == {
+        "version", "name", "path", "sha256", "planSha256", "controllerSha256", "preferences"
+    }, "窗口管理器配置字段不符")
+    path = config["path"]
+    require(type(path) is str and path.startswith("/") and not path.startswith("//") and path.isprintable()
+            and str(Path(path)) == path and ".." not in Path(path).parts and Path(path).name == "icewm",
+            "需要 IceWM 的绝对路径")
+    require(type(config["version"]) is int and config["version"] == 1 and config["name"] == "IceWM"
+            and config["preferences"] == WM_PREFS and config["planSha256"] == plan_digest
+            and config["controllerSha256"] == controller_digest
+            and all(type(s) is str and re.fullmatch("[0-9a-f]{64}", s)
+                    for s in (plan_digest, controller_digest, config["sha256"])), "窗口管理器身份或参数不符")
+
+
+def positive(number):
+    return type(number) is int and number > 0
+
+
+def wheel_targets(batch):
+    """只补测同一行或相邻两行，保留其余批次原有的一次失活路径。"""
+    targets = [t["object"] for t in batch["targets"]]
+    if (batch.get("page") != "transfers" or not 1 <= len(targets) <= 4
+            or not all(re.fullmatch(r"(?:row|progress)[.]t[0-9]{2}", key) for key in targets)):
+        return []
+    numbers = [int(key[-2:]) for key in targets]
+    return targets if max(numbers)-min(numbers) <= 1 else []
+
+
+def in_view(state, key):
+    if not visible(state, "list") or not visible(state, key):
+        return False
+    point = hit_point(state["objects"][key], state["window"])
+    try:
+        hit_point(dict(state["objects"]["list"], hit=point), state["window"])
+    except ValueError:
+        return False
+    return True
+
+
+def list_ticks(state, targets):
+    missing = [key for key in targets if not in_view(state, key)]
+    if not missing:
+        return 0
+    require(state["active"] and state["page"] == "transfers" and enabled(state, "list"), "传输列表不可操作")
+    # 若边缘只露出一部分行，进度条可能还在视口外。只在可见编号的上下边缘继续一格。
+    numbers = [int(key[-2:]) for key in state["objects"]
+               if re.fullmatch(r"row[.]t[0-9]{2}", key) and in_view(state, key)]
+    require(numbers, "没有可见行可判断滚动方向")
+    key = min(missing, key=lambda name: int(name[-2:]))
+    number = int(key[-2:])
+    if number == min(numbers) or number == max(numbers):
+        return -1 if number == min(numbers) else 1
+    return wheel_steps(state, key)
+
+
+def check_wheel(data, index):
+    frames = data["frames"]
+    targets = wheel_targets(data["request"]["batch"])
+    require(targets and any(not in_view(frames[0]["state"], k) for k in targets), "滚动目标应在初始视口外")
+    offset = None
+    for i, (frame, record) in enumerate(zip(frames, data["windowManager"]["frames"])):
+        state, event = frame["state"], frame["input"]
+        raw = state["values"]["scrollRaw"]
+        require(type(raw) in (int, float) and isfinite(raw) and raw >= 0 and not state["values"].get("scrollMoving")
+                and state["page"] == "transfers" and visible(state, "list"), "列表位置不明")
+        if event["action"] == "scroll":
+            previous = frames[i-1]
+            before = previous["state"]
+            ticks = event["ticks"]
+            require(type(ticks) is int and ticks and ticks == list_ticks(before, targets)
+                    and ticks*(raw-offset) > 0 and event["dispatched"] is True and event["target"] == "list"
+                    and event["beforeSeq"] == before["seq"] < state["seq"], "滚动方向、偏移或目标不符")
+            point = hit_point(before["objects"]["list"], before["window"])
+            expected = [o+floor(p*before["window"]["scale"]) for o, p in zip(previous["originPx"], point)]
+            wheel = record["wheel"]
+            require(previous["originPx"] == event["originPx"] == frame["originPx"]
+                    and expected == event["pointPx"] == frame["pointerPx"] and not previous["held"] and not frame["held"]
+                    and type(wheel) is list and len(wheel) == abs(ticks)*2, "滚轮坐标或次数不符")
+            instant = event["startedNs"]
+            for j, hit in enumerate(wheel):
+                chain = hit["chain"]
+                require(type(chain) is list and len(chain) <= 32 and all(positive(x) for x in chain)
+                        and len(set(chain)) == len(chain) and chain[-len(record["clientChain"]):] == record["clientChain"]
+                        and hit["pointPx"] == expected and hit["focusXid"] == record["focusXid"]
+                        and hit["button"] == (5 if ticks > 0 else 4) and hit["down"] is (j % 2 == 0)
+                        and positive(hit["atNs"]) and instant < hit["atNs"] < event["completedNs"],
+                        "滚轮未命中原客户窗或按键顺序不符")
+                instant = hit["atNs"]
+        elif i:
+            require(raw == offset, "未发送滚轮时列表位置改变")
+        offset = raw
+        if i >= index-1:
+            require(all(in_view(state, key) for key in targets), "失活前后目标未同时在列表中可见")
+
+
+def check_wm_result(data, config):
+    """交叉核对真实 X 焦点、父链、活动客户窗和原采集帧。控件状态仍由原审核判定。"""
+    try:
+        require(data["complete"] is True and not data.get("error"), "窗口管理器采集未完成")
+        _check_wm_result(data, config)
+    except (KeyError, TypeError, AttributeError, IndexError) as error:
+        raise ValueError("窗口管理器记录缺失或格式错误") from error
+
+
+def _check_wm_result(data, config):
+    wm = data["windowManager"]
+    driver = data["controller"]
+    require(type(driver["version"]) is int and driver["version"] == 1
+            and driver["script"] == "state_followup.py", "窗口管理器输入驱动不符")
+    check_wm_config(config, driver["planSha256"], driver["sha256"])
+    check_wm_config(wm["config"], driver["planSha256"], driver["sha256"])
+    check_wm_batches([data["request"]["batch"]])
+    require(set(wm) == {"config", "pid", "checkXid", "wmName", "display", "frames"}
+            and wm["config"] == config and positive(wm["pid"]) and wm["pid"] != data["pid"]
+            and positive(wm["checkXid"]) and re.fullmatch(r"IceWM [^\n]+", wm["wmName"])
+            and re.fullmatch(r":[0-9]+(?:\.0)?", wm["display"]), "窗口管理器运行身份不符")
+    frames, records = data["frames"], wm["frames"]
+    require(type(frames) is list and type(records) is list and len(frames) == len(records) >= 3,
+            "窗口管理器记录与原帧数不一致")
+    actions = [f["input"]["action"] for f in frames]
+    scrolls = actions.count("scroll")
+    require(actions[0] == "ready" and actions[-1] == "activate" and scrolls <= 24
+            and [a for a in actions if a != "observe"] == ["ready"] + ["scroll"]*scrolls + ["deactivate", "activate"],
+            "缺少完整的失活和恢复动作")
+    index = actions.index("deactivate")
+    sink = frames[index]["input"]["focusXid"]
+    client = records[0]["xid"]
+    require(positive(sink) and len({client, sink, wm["checkXid"]}) == 3, "接收焦点的窗口身份不符")
+    previous = 0
+    for i, (frame, record) in enumerate(zip(frames, records)):
+        event, state = frame["input"], frame["state"]
+        active = i < index or i == len(frames)-1
+        extra = {"wheel"} if actions[i] == "scroll" else set()
+        require(set(record) == extra | {"xid", "clientPid", "focusXid", "focusChain", "clientChain",
+                                "netActive", "netFocused", "requestNs"}
+                and all(positive(record[k]) for k in ("xid", "clientPid", "focusXid", "netActive", "requestNs"))
+                and record["clientPid"] == data["pid"] == state["pid"]
+                and state["window"].get("pid", state["pid"]) == state["pid"]
+                and record["xid"] == client == frame["xid"] == state["window"]["xid"]
+                and record["focusXid"] == frame["focusXid"]
+                and record["requestNs"] == frame["requestNs"] > previous,
+                "窗口管理器记录和原始取图不一致", str(i))
+        previous = record["requestNs"]
+        chain, owner = record["focusChain"], record["clientChain"]
+        require(all(type(ids) is list and 1 <= len(ids) <= 32 and all(positive(x) for x in ids)
+                    and len(ids) == len(set(ids)) and wm["checkXid"] not in ids for ids in (chain, owner))
+                and owner[0] == client and len(owner) > 1 and owner == records[0]["clientChain"]
+                and chain[0] == frame["focusXid"] and sink not in owner, "窗口父链错误", str(i))
+        require(state["active"] is active and record["netFocused"] is active
+                and record["netActive"] == (client if active else sink), "激活状态与窗口管理器不符", str(i))
+        if active:
+            require(chain == records[0]["focusChain"] and chain[-len(owner):] == owner and sink not in chain,
+                    "首末焦点或客户窗归属不符", str(i))
+        else:
+            require(chain[0] == sink and len(chain) > 1 and set(chain).isdisjoint(owner)
+                    and chain == records[index]["focusChain"], "焦点未转交至独立窗口", str(i))
+        if actions[i] in ("deactivate", "activate"):
+            require(event["dispatched"] is True, "未实际执行焦点操作", str(i))
+    if scrolls:
+        check_wheel(data, index)
+
+
+def wm_config(path, identity):
+    require(path.is_absolute() and path.name == "icewm" and path.is_file() and os.access(path, os.X_OK),
+            "需要可执行的 IceWM 绝对路径")
+    config = dict(version=1, name="IceWM", path=str(path), sha256=sha256(path.read_bytes()).hexdigest(),
+                  planSha256=identity["planSha256"], controllerSha256=identity["sha256"], preferences=WM_PREFS)
+    check_wm_config(config, identity["planSha256"], identity["sha256"])
+    return config
+
+
+def load_wm(root, spec, identity, path, audit=False):
+    marker = root/"wm.json"
+    require(not marker.is_symlink(), "窗口管理器配置不能为符号链接")
+    if not marker.exists():
+        require(path is None, "已有计划未启用窗口管理器")
+        return None
+    check_wm_batches(spec["batches"])
+    config = read_json(marker)
+    check_wm_config(config, identity["planSha256"], identity["sha256"])
+    if not audit:
+        require(path is not None and wm_config(path, identity) == config, "须显式指定原 IceWM 可执行文件")
+    return config
+
+
+class IceWMScreen(Screen):
+    """只读 WM 提供的客户窗、根坐标和真实焦点。绝不替换 XGetInputFocus 的结果。"""
+
+    def ancestry(self, xid):
+        chain = []
+        while xid != self.root:
+            require(xid > 1 and xid not in chain and len(chain) < 32, "无法核实 X 窗口父链")
+            chain.append(xid)
+            root, parent = c.c_ulong(), c.c_ulong()
+            children, count = c.POINTER(c.c_ulong)(), c.c_uint()
+            ok = self.x.XQueryTree(self.display, xid, c.byref(root), c.byref(parent),
+                                   c.byref(children), c.byref(count))
+            if children:
+                self.x.XFree(children)
+            require(ok and root.value == self.root, "窗口未连接至原根窗")
+            xid = parent.value
+        return chain
+
+    def origin_of(self, xid):
+        x, y, child = c.c_int(), c.c_int(), c.c_ulong()
+        require(self.x.XTranslateCoordinates(self.display, xid, self.root, 0, 0,
+                                             c.byref(x), c.byref(y), c.byref(child)), "无法核实客户区原点")
+        return [x.value, y.value]
+
+    def sync(self, window=None):
+        if not window:
+            return False
+        xid = window["xid"]
+        if (xid not in self.property(self.root, b"_NET_CLIENT_LIST_STACKING")
+                or self.property(xid, b"_NET_WM_PID") != [self.process.pid]):
+            return False
+        attrs = self.attributes(xid)
+        size = [round(window[k]*self.scale) for k in ("width", "height")]
+        if (attrs.map_state != 2 or attrs.redirect or size != [attrs.width, attrs.height]
+                or window["scale"] != self.scale or self.property(self.root, b"_NET_ACTIVE_WINDOW") != [self.sink or xid]):
+            return False
+        self.xid, self.origin, self.size = xid, self.origin_of(xid), size
+        return True
+
+    def pointer_hit(self):
+        # IceWM 将客户窗重新挂在外框下。沿实际指针逐层查询，不能只看根窗的直接子节点。
+        root, child, mask = c.c_ulong(), c.c_ulong(), c.c_uint()
+        rx, ry, x, y = (c.c_int() for _ in range(4))
+        node = self.root
+        for _ in range(32):
+            require(self.x.XQueryPointer(self.display, node, c.byref(root), c.byref(child),
+                                         c.byref(rx), c.byref(ry), c.byref(x), c.byref(y), c.byref(mask)),
+                    "无法回读滚轮命中窗")
+            if not child.value:
+                break
+            node = child.value
+        chain = self.ancestry(node)
+        require(self.xid in chain and [rx.value, ry.value] == self.wheel_point,
+                "滚轮被遮挡或未命中原客户区")
+        return dict(chain=chain, pointPx=[rx.value, ry.value], focusXid=self.focus())
+
+    def move_to(self, obj, window):
+        self.wheel = []
+        self.wheel_point = [o+floor(p*self.scale) for o, p in zip(self.origin, hit_point(obj, window))]
+        require(self.input.XTestFakeMotionEvent(self.display, 0, *self.wheel_point, 0), "无法移动滚轮指针")
+        self.x.XSync(self.display, False)
+        return self.pointer_hit()["pointPx"]
+
+    def mouse(self, number, down):
+        require(number in (4, 5) and not self.sink, "失活计划只允许向活动列表发送滚轮")
+        hit = self.pointer_hit()
+        super().mouse(number, down)
+        self.wheel.append(dict(hit, button=number, down=down, atNs=time.monotonic_ns()))
+
+    def park(self):
+        x, d = self.x, self.display
+        x.XCreateSimpleWindow.restype = c.c_ulong
+        self.sink = x.XCreateSimpleWindow(d, self.root, self.screen.width-160, self.screen.height-140,
+                                          100, 80, 0, 0, 0)
+        x.XStoreName(d, self.sink, b"ThemeBridge focus")
+        x.XMapWindow(d, self.sink)
+        x.XSync(d, False)
+        end = time.monotonic()+2
+        while time.monotonic() < end:
+            if (self.attributes(self.sink).map_state == 2 and self.focus() == self.sink
+                    and self.property(self.root, b"_NET_ACTIVE_WINDOW") == [self.sink]):
+                return self.sink
+            time.sleep(.016)
+        raise RuntimeError("IceWM 未将焦点转交给接收窗")
+
+    def restore(self):
+        # 销毁接收窗后等待 WM 自然还原。父类的同步不得向客户窗强发 XSetInputFocus。
+        self.x.XDestroyWindow(self.display, self.sink)
+        self.x.XSync(self.display, False)
+        self.sink = None
+
+    def snapshot(self):
+        xid = self.xid
+        focus = self.focus()
+        info = self.wm
+        require(self.manager.poll() is None and self.property(self.root, b"_NET_SUPPORTING_WM_CHECK") == [info["checkXid"]]
+                and self.property(info["checkXid"], b"_NET_WM_PID") == [info["pid"]], "窗口管理器身份发生变化")
+        active, = self.property(self.root, b"_NET_ACTIVE_WINDOW")
+        pid, = self.property(xid, b"_NET_WM_PID")
+        atom = self.x.XInternAtom(self.display, b"_NET_WM_STATE_FOCUSED", False)
+        chain = self.ancestry(focus)
+        require(self.origin_of(xid) == self.origin, "客户区原点变化")
+        if self.sink:
+            # 接收窗外框也不能遮挡被测客户区。
+            left, top = self.origin_of(chain[-1])
+            attrs = self.attributes(chain[-1])
+            x, y = self.origin
+            w, h = self.size
+            require(left >= x+w or top >= y+h or left+attrs.width <= x or top+attrs.height <= y,
+                    "接收焦点的窗口遮挡被测客户区")
+        return dict(xid=xid, clientPid=pid, focusXid=focus, focusChain=chain, clientChain=self.ancestry(xid),
+                    netActive=active, netFocused=atom in self.property(xid, b"_NET_WM_STATE"))
+
+    def capture_frame(self, **kwargs):
+        before = self.snapshot()
+        surface = super().capture_frame(**kwargs)
+        require(before == self.snapshot(), "取图时焦点或窗口归属发生变化")
+        self.record = dict(before, requestNs=self.request_ns)
+        return surface
+
+
+class IceWMFollowup(Exercise):
+    def capture(self, event, state):
+        state = super().capture(event, state)
+        if event["action"] == "scroll":
+            self.display.record["wheel"] = self.display.wheel
+        self.display.wm["frames"].append(self.display.record)
+        return state
+
+    def reveal_rows(self, targets):
+        state = self.current()
+        seen = set()
+        for _ in range(24):
+            if all(in_view(state, key) for key in targets):
+                return
+            ticks = list_ticks(state, targets)
+            raw = state["values"]["scrollRaw"]
+            if not ticks or raw in seen:
+                break
+            seen.add(raw)
+            state = self.act("scroll", "list", ticks=ticks, minimum=.5, timeout=3,
+                             predicate=stopped(scroll_position(state)))
+            require(ticks*(state["values"]["scrollRaw"]-raw) > 0, "滚动后没有同向的列表偏移")
+        for key in targets:
+            if not in_view(state, key):
+                self.report["issues"][key] = "滚动后目标尚未出现在列表可见区域"
+        raise ValueError("未能使本批目标同时可见，保留滚动记录")
+
+    def run_batch(self, targets):
+        self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
+        self.report["windowManager"] = self.display.wm
+        self.ready()
+        rows = wheel_targets(self.report["request"]["batch"])
+        if rows and any(not in_view(self.frames[0]["state"], key) for key in rows):
+            self.reveal_rows(rows)
+        self.inactive()
+        _check_wm_result(self.report, self.display.wm["config"])
+
+
+def wm_ready(screen, manager, config):
+    end = time.monotonic()+5
+    while time.monotonic() < end and manager.poll() is None:
+        owner = screen.property(screen.root, b"_NET_SUPPORTING_WM_CHECK")
+        if (len(owner) == 1 and screen.property(owner[0], b"_NET_SUPPORTING_WM_CHECK") == owner
+                and screen.property(owner[0], b"_NET_WM_PID") == [manager.pid]):
+            break
+        time.sleep(.03)
+    else:
+        raise RuntimeError("未确认 IceWM 的 EWMH 支持窗和 PID")
+    name = subprocess.check_output(["xprop", "-id", str(owner[0]), "-notype", "_NET_WM_NAME"],
+                                   text=True, timeout=2)
+    match = re.fullmatch(r'_NET_WM_NAME = "(IceWM [^"\n]+)"', name.strip())
+    supported = subprocess.check_output(["xprop", "-root", "_NET_SUPPORTED"], text=True, timeout=2)
+    executable = Path(f"/proc/{manager.pid}/exe")
+    require(match and "_NET_WM_STATE_FOCUSED" in re.findall(r"_NET_[A-Z_]+", supported)
+            and sha256(executable.read_bytes()).hexdigest() == config["sha256"], "未核实 IceWM 程序或焦点能力")
+    return dict(config=config, pid=manager.pid, checkXid=owner[0], wmName=match[1],
+                display=os.environ["DISPLAY"], frames=[])
+
+
+def managed_child(worker, folder, path, config):
+    home = Path.home()
+    require(home.parent == Path("/tmp") and os.environ.get("XAUTHORITY") == str(home/"Xauthority")
+            and os.environ.get("XDG_CONFIG_HOME") == str(home/"config") and (home/"session.conf").is_file()
+            and os.environ.get("DBUS_SESSION_BUS_ADDRESS") and not os.environ.get("WAYLAND_DISPLAY"),
+            "需要私有 Xvfb 会话和总线")
+    # Screen 在连接时用 SO_PEERCRED 核对本用户的 Xvfb。只有命令行路径可用于启动。
+    probe = Screen(None, 1)
+    manager = None
+    try:
+        try:
+            require(not probe.property(probe.root, b"_NET_SUPPORTING_WM_CHECK"), "已有窗口管理器")
+            prefs = home/".icewm"
+            prefs.mkdir(mode=0o700)
+            (prefs/"preferences").write_text(WM_PREFS)
+            # 不从调用者的搜索路径启动背景、面板等附属程序。
+            manager = subprocess.Popen([path], env=dict(os.environ, ICEWM_PRIVCFG=str(prefs), PATH=str(prefs)))
+            info = wm_ready(probe, manager, config)
+        finally:
+            probe.close()
+
+        def screen_for(process, scale):
+            screen = IceWMScreen(process, scale)
+            screen.manager, screen.wm = manager, info
+            return screen
+
+        worker.Screen, worker.Exercise = screen_for, IceWMFollowup
+        return worker.main(folder)
+    finally:
+        if manager is not None and manager.poll() is None:
+            manager.terminate()
+            try:
+                manager.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                manager.kill()
+                manager.wait()
+
+
+def child(folder, icewm=None):
     # 仅在本批子进程选择输入驱动。沿用受测版本的启动器、采集器、状态审核和失败清理。
     from tools.visual.workspace.exercise import worker
     require(os.environ.get("GSETTINGS_BACKEND") == "keyfile"
@@ -620,15 +1036,20 @@ def child(folder):
     require(folder == root/f"batches/{index:04d}" and 0 <= index < len(spec["batches"]), "批号错误")
     request = report.batch_request(spec["batches"][index], spec, read_json(root/"build.json"))
     require(request == read_json(folder/"request.json"), "批次与计划不符")
+    config = load_wm(root, spec, controller(digest), icewm)
+    if config:
+        return managed_child(worker, folder, icewm, config)
     worker.Exercise = Followup
     return worker.main(folder)
 
 
-def execute(folder, request):
+def execute(folder, request, icewm=None):
     folder.mkdir(parents=True)
     write(folder/"request.json", request)
     with private_desktop() as (env, prefix), (folder/"session.log").open("wb") as log:
         cmd = [*prefix, sys.executable, "-I", "-B", SCRIPT, "--child", folder]
+        if icewm is not None:
+            cmd.extend(["--icewm", icewm])
         with subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
                               start_new_session=True) as proc:
             try:
@@ -645,13 +1066,19 @@ def execute(folder, request):
                         proc.wait()
 
 
-def run(root, audit, minimum):
+def run(root, audit, minimum, icewm=None):
     spec, digest = load_plan(root)
+    if icewm is not None:
+        require(not audit, "离线复核不接受可执行文件")
+        check_wm_batches(spec["batches"])
     marker = root/"controller.json"
     stamp = root/"build.json"
     identity = controller(digest)
     if not marker.exists() and not audit:
         require(not stamp.exists() and not (root/"batches").exists(), "须使用未运行的新计划")
+        require(not (root/"wm.json").exists() and not (root/"wm.json").is_symlink(), "新计划已有窗口管理器配置")
+        if icewm is not None:
+            write(root/"wm.json", wm_config(icewm, identity))
         with (root/SCRIPT.name).open("xb") as archive:
             archive.write(SCRIPT.read_bytes())
         write(marker, identity)
@@ -660,6 +1087,7 @@ def run(root, audit, minimum):
     archived = root/SCRIPT.name
     require(not archived.is_symlink() and sha256(archived.read_bytes()).hexdigest() == identity["sha256"],
             "归档输入程序与采集记录不符")
+    config = load_wm(root, spec, identity, icewm, audit)
     original = read_json(stamp)
     if not audit:
         require(matrix.identity(spec["batches"]) == original, "续跑时受测构建变化")
@@ -672,16 +1100,20 @@ def run(root, audit, minimum):
                 print("内存不足，保留下次继续的计划")
                 break
             print(f'第 {i+1}/{len(spec["batches"])} 批', batch["framework"], batch["layout"], batch["page"], flush=True)
-            status = execute(folder, report.batch_request(batch, spec, original))
+            status = execute(folder, report.batch_request(batch, spec, original), icewm)
             if status:
                 print("采集未完成，保留现场", folder, status, flush=True)
         if (folder/"result.json").exists():
             data = read_json(folder/"result.json")
+            require("windowManager" not in data or config is not None, "批次缺少窗口管理器配置", folder.name)
             if data.get("complete"):
+                if config:
+                    check_wm_result(data, config)
                 require(data.get("controller") == identity, "批次与输入程序不符", folder.name)
     if not audit:
         require(matrix.identity(spec["batches"]) == original and controller(digest) == identity,
                 "采集中受测构建或输入程序变化")
+    require(load_wm(root, spec, identity, icewm, audit) == config, "窗口管理器配置变化")
     summary = report.summarize(root, spec, original)
     print("复查", summary["audited"], "总计", summary["batches"], summary["counts"])
     if summary["errors"]:
@@ -695,11 +1127,12 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--audit", action="store_true")
     group.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--icewm", type=Path, help="仅用于 GTK 失活计划，指定可信 IceWM 的绝对路径")
     parser.add_argument("--min-memory-mib", type=int, default=0)
     args = parser.parse_args()
     root = args.plan.resolve()
     require((ROOT/"build").resolve() in root.parents and args.min_memory_mib >= 0, "目录或内存门槛无效")
-    return child(root) if args.child else run(root, args.audit, args.min_memory_mib)
+    return child(root, args.icewm) if args.child else run(root, args.audit, args.min_memory_mib, args.icewm)
 
 
 if __name__ == "__main__":
