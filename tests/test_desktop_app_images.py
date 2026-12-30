@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cairo
 
+from tools.desktop_session.app_display import interact
 from tools.desktop_session.app_images import measure, ready_for_input
 from tools.desktop_session.app_review import verify_apps
 from tools.desktop_session.protocol import digest
@@ -362,6 +363,69 @@ class ImageTests(unittest.TestCase):
         self.images(row, lambda s, _: s.fill(0, 330, 289, 406, 0xffffff))
         self.assertTrue(ready_for_input(self.dest / row["image"], row["application"], row["frame"]))
         self.expect(row, "conflict")
+
+    def test_notification_covering_only_the_title_delays_both_shots(self):
+        row = window("qbittorrent", entry="terminal")
+        display = Mock(dest=self.dest)
+        data = dict(application=row["application"], entry=row["entry"], phase=row["phase"],
+                    view=dict(frame=row["frame"]))
+        for operation, key in (("main", "image"), ("active", "active")):
+            with self.subTest(operation=operation):
+                path = self.dest / row[key]
+                calls = []
+
+                def shot(index, action):
+                    self.assertFalse(path.exists())
+                    sample = Sample(row["frame"])
+                    sample.transfers(operation == "active")
+                    if not calls:
+                        sample.fill(201, 0, 513, 23, 0x54545b)
+                    sample.screen.write_to_png(str(path))
+                    calls.append(digest(path))
+                    return dict(name=path.name, sha256=calls[-1])
+
+                display.shot.side_effect = shot
+                action = path.stem.removeprefix("01-")
+                with patch("tools.desktop_session.app_display.time.sleep"):
+                    captured, = interact(display, 1, action, dict(data, operation=operation))
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(captured["sha256"], digest(path))
+                suffix = "loading" if operation == "main" else "wait"
+                rejected = path.with_name(f"{path.stem}-{suffix}-0.png")
+                self.assertEqual(digest(rejected), calls[0])
+                self.assertFalse(ready_for_input(rejected, row["application"], row["frame"]))
+                self.assertTrue(ready_for_input(path, row["application"], row["frame"]))
+        self.expect(row, "effective")
+
+    def test_title_strokes_at_five_pixel_intervals_are_not_a_banner(self):
+        row = window("qbittorrent", entry="terminal")
+
+        def strokes(sample, key):
+            for x in range(400, 460, 5):
+                sample.fill(x, 18, 1, 1, 0x212121)
+
+        self.images(row, strokes)
+        self.assertTrue(ready_for_input(self.dest / row["image"], row["application"], row["frame"]))
+
+    def test_persistent_banner_keeps_the_last_hover_unverified(self):
+        row = window("qbittorrent", entry="terminal")
+        self.images(row, lambda s, key: s.fill(201, 0, 513, 23, 0x54545b) if key == "active" else None)
+        path = self.dest / row["active"]
+        raw = path.read_bytes()
+        path.unlink()
+
+        def shot(index, action):
+            path.write_bytes(raw)
+            return dict(name=path.name, sha256=digest(path))
+
+        display = Mock(dest=self.dest)
+        display.shot.side_effect = shot
+        with patch("tools.desktop_session.app_display.time.sleep"):
+            interact(display, 1, path.stem.removeprefix("01-"), dict(application="qbittorrent",
+                     phase="soft", entry="terminal", operation="active", view=dict(frame=row["frame"])))
+        self.assertEqual(display.shot.call_count, 5)
+        self.assertEqual(len(list(self.dest.glob("*-wait-*.png"))), 4)
+        self.expect(row, "pending")
 
     def test_symbolic_link_and_truncated_png_rejected(self):
         row = window()

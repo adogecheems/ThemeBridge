@@ -103,6 +103,7 @@ def hover_position(app, frame):
 def feedback_frame(display, index, action, app, frame):
     """等待控件重绘。未见变化仍提交末帧，交由独立判据复核。"""
     import cairo
+    from .app_images import ready_for_input
     x, y = hover_position(app, frame)
 
     def area(path):
@@ -117,6 +118,7 @@ def feedback_frame(display, index, action, app, frame):
         time.sleep(.55)
         image = display.shot(index, action)
         path = display.dest / image["name"]
-        if sum(a != b for a, b in zip(area(path), before)) > 32 or attempt == 4:
+        if attempt == 4 or (ready_for_input(path, app, frame)
+                            and sum(a != b for a, b in zip(area(path), before)) > 32):
             return image
         path.rename(path.with_name(f"{path.stem}-wait-{attempt}.png"))
