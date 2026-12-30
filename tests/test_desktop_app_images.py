@@ -51,7 +51,7 @@ class Sample:
     def devices(self, style, hover):
         side, bar, background, card, over = {
             "soft": (0xeae4e9, 0xf9f4f7, 0xfaf7fa, 0xfffefe, 0xf0eff0),
-            "enhanced": (0xe7d2de, 0xf5e5ed, 0xf8f1f6, 0xfef9fb, 0xf8e4ee),
+            "enhanced": (0xe7d2de, 0xf5e5ed, 0xf8f1f6, 0xfef9fb, 0xf9e7ee),
             None: (0xeff0f1, 0xdee0e2, 0xf7f7f8, 0xffffff, 0xeff0f0),
         }[style]
         self.fill(0, 0, 992, 760, background)
@@ -168,6 +168,13 @@ class ImageTests(unittest.TestCase):
         self.images(row, lambda s, key: s.fill(15, 180, 190, 40, 0xffffff) if key == "active" else None)
         self.expect(row, "pending")
 
+    def test_pressed_or_wrong_variant_color_cannot_replace_hover(self):
+        row = window()
+        for color in (0xfaebf1, 0xf9e7ee):
+            with self.subTest(rgb=color):
+                self.images(row, lambda s, key: s.fill(470, 280, 435, 44, color) if key == "active" else None)
+                self.assertFalse(self.expect(row, "pending")["feedback"])
+
     def test_sidebar_must_also_match_below_content(self):
         row = window()
         self.images(row, lambda s, _: s.fill(0, 330, 289, 406, 0xebebed))
@@ -229,7 +236,7 @@ class ImageTests(unittest.TestCase):
     def test_input_is_bound_to_phase_entry_and_bounds(self):
         row = window()
         self.images(row)
-        for change in (dict(active=row["image"]), dict(phase="enhanced"), dict(style=None),
+        for change in (dict(active=row["image"]), dict(phase="enhanced"), dict(style=None), dict(application=[]),
                        dict(entry="file"), dict(account="existing"), dict(frame=[1, 2, 3, 4]),
                        dict(frame=[144, 36, 992, 767]), dict(frame=[144.5, 36, 992, 760]),
                        dict(dialog=row["image"]), dict(image="../missing.png")):
