@@ -11,12 +11,13 @@ import sys
 import cairo
 
 from .replay.audit import audit
+from .replay.journeys import PAGES as JOURNEYS
 from .replay.session import FRONTENDS, ROOT, WORKSPACE, fingerprint, private_desktop, run_case, write
 from .spec import validate
 
 CONDITIONS = ("native", "high_contrast", "large_text", "rtl", "animations", "sizes")
 TRIAD = ("handoff", "file-chooser", "device-pair")
-SCOPES = ("all", "core", "variants", "native", "accessibility")
+SCOPES = ("all", "core", "variants", "native", "accessibility", "journeys")
 
 
 def case_key(case):
@@ -47,6 +48,10 @@ def cases_for(manifest, filters):
 
     def matrix_cases():
         for framework, layout in product(frameworks, layouts):
+            if matrix == "journeys":
+                for name in JOURNEYS:
+                    yield dict(base, framework=framework, layout=layout, scenario=name)
+                continue
             common = dict(base, framework=framework, layout=layout, sizes=True)
             for scheme, scale in product(manifest["environment"]["schemes"], manifest["environment"]["scales"]):
                 env = dict(common, scheme=scheme, scale=scale)
@@ -122,13 +127,15 @@ def prepare(cases):
 def get_plan(filters):
     manifest = validate.load_manifest()
     allowed = dict(matrix=SCOPES, layout=manifest["layouts"], framework=FRONTENDS, page=manifest["pages"],
-                   scenario=manifest["scenarios"])
+                   scenario=manifest["scenarios"] | JOURNEYS)
     allowed.update({key: manifest["environment"][key + "s"] for key in ("style", "scheme", "accent", "scale")})
     for key, value in filters.items():
         if (key in CONDITIONS and type(value) is bool or
                 key in allowed and type(value) is (int if key == "scale" else str) and value in allowed[key]):
             continue
         raise ValueError(f"未知筛选条件 {key}")
+    if filters.get("sizes") and (filters.get("matrix") == "journeys" or filters.get("scenario") in JOURNEYS):
+        raise ValueError("连续操作场景在指定步骤调整窗口，不另加尺寸预演")
     cases = cases_for(manifest, filters)
     keys = [case_key(case) for case in cases]
     if len(keys) != len(set(keys)):
@@ -145,6 +152,9 @@ def read_plan(root):
 
 
 def verify_case(path, case, stamp):
+    marker = path.with_name(path.name + "-error.json")
+    if marker.is_symlink() or marker.exists():
+        raise ValueError("本轮有失败标记，不能使用已写出的部分结果")
     report = audit(path)
     if report["options"] != case:
         raise ValueError("实际参数与计划不符")
@@ -157,10 +167,20 @@ def attempt_paths(root, key):
     folder = root / "cases" / key
     if folder.resolve() != folder.absolute():
         raise ValueError("不跟随外部场景目录链接")
-    paths = sorted((p for p in folder.glob("run-[0-9]*") if p.name[4:].isdigit()), key=lambda p: int(p.name[4:]))
-    if any(p.is_symlink() or not p.is_dir() for p in paths):
-        raise ValueError("原始采集目录无效")
-    return paths
+    # 若创建采集目录前就已失败，单独的错误记录仍占用该轮编号。
+    paths = set()
+    for entry in folder.glob("run-[0-9]*"):
+        name = entry.name.removesuffix("-error.json")
+        number = name[4:]
+        if not number.isdigit():
+            continue
+        if not number.isascii() or number.startswith("0"):
+            raise ValueError("原始采集编号无效")
+        marker = entry.name != name
+        if entry.is_symlink() or not (entry.is_file() if marker else entry.is_dir()):
+            raise ValueError("原始采集目录或失败标记无效")
+        paths.add(folder / name)
+    return sorted(paths, key=lambda path: int(path.name[4:]))
 
 
 def run_batch(root, plan, stamp, jobs):

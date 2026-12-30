@@ -13,7 +13,7 @@ from .replay.worker import scenario_for
 from .review import Coverage, review
 from .spec import validate
 
-STATUS = {"difference": "有偏差", "missing": "缺测", "pass": "符合", "explained": "已说明"}
+STATUS = {"difference": "有偏差", "missing": "缺测", "pass": "符合", "explained": "已说明", "observed": "仅实测"}
 CSS = """html{color-scheme:light dark;font:15px/1.6 system-ui,sans-serif;background:light-dark(#f3f5f8,#151921);
 color:light-dark(#19253a,#e3eaf5)}body{margin:0 auto;padding:3vw;max-width:1360px}
 h1{font-size:clamp(22px,3vw,34px);line-height:1.24;margin:.55em 0}h2{font-size:19px}
@@ -66,9 +66,10 @@ def detail(root, path, key, report, records, manifest):
                        '<th>结论</th></tr></thead><tbody>')
         for name, rec in records.items():
             for part, check in rec.get("checks", {"": rec}).items():
-                cls = "ok" if check["status"] == "pass" else "bad"
-                cells = "".join(f'<td>{show(check.get(k))}</td>' for k in ("expected", "actual", "delta"))
-                summary.append(f'<tr><td>{name} {part}</td>{cells}<td class="{cls}">{STATUS[check["status"]]} '
+                cls = {"pass": "ok", "missing": "bad", "difference": "bad"}.get(check["status"], "")
+                values = check.get("expected"), check.get("actual", check.get("metrics")), check.get("delta")
+                cells = "".join(f'<td>{show(value)}</td>' for value in values)
+                summary.append(f'<tr><td>{escape(name)} {escape(part)}</td>{cells}<td class="{cls}">{STATUS[check["status"]]} '
                                f'{escape(check.get("reason",""))}</td></tr>')
         summary.append("</tbody></table></article>")
     for step, expect in zip(report["steps"], expected):
@@ -105,9 +106,12 @@ def index(root, result):
     body = [f"""<nav><a href="plan.json">原计划</a><a href="build.json">构建</a><a href="coverage.html">逐控件清单</a>
 <a href="results.json">原始汇总</a></nav><h1>传输与设备管理中心</h1>
 <section><strong class="numeric">采集 {result['passed']} / {result['total']} 组</strong>
+<p>最新一次失败 {len(result.get("failed", []))} 组，未执行 {len(result.get("unattempted", []))} 组，
+有重试记录 {len(result.get("retried", []))} 组。</p>
 <p>受管起始页 {len(result['pages'])} / {len(result['plannedPages'])}，另有 {result['native']} 组独立原生参照。
 筛选结果只覆盖所列计划。下表中的差异对照首轮设计值，每项保留原图和数字。</p>
-<p>视觉检查有 {counts.get('difference', 0)} 项偏差，{counts.get('missing', 0)} 项缺测。
+<p>视觉检查有 {counts.get('difference', 0)} 项偏差，{counts.get('missing', 0)} 项缺测，
+{counts.get('observed', 0)} 项只记录实测值。
 控件清单中尚有 {result['unseenStates']} 个状态未观察到。操作通过不代表外观、人工盲测或性能达标。</p>
 <p>分数倍率、真实触摸与输入法须在支持的会话另测。重绘与内存计量由独立的无截图运行提供。</p></section>""",
             FILTERS, '<article><table><thead><tr><th>框架与布局</th><th>场景</th><th>外观与条件</th>'
@@ -122,7 +126,7 @@ def index(root, result):
             label = f'通过 {row["frames"]} 帧'
         else:
             title = scene
-            label = '失败 ' + escape(row["error"])
+            label = '失败 ' + escape(row["error"]) if row["attempts"] else '未执行'
             if (root / loc / "result.json").exists():
                 label += f' <a href="{loc}/result.json">末状态</a>'
             if (root / loc / "failed.png").exists():
@@ -169,6 +173,9 @@ def publish(root, plan, stamp):
                 except (ValueError, OSError, AttributeError):
                     pass
     result.update(checklist(root, coverage))
+    result["unattempted"] = [k for k, row in result["cases"].items() if not row["attempts"]]
+    result["failed"] = [k for k, row in result["cases"].items() if row["attempts"] and not row["passed"]]
+    result["retried"] = [k for k, row in result["cases"].items() if len(row["attempts"]) > 1]
     result.update(complete=result["passed"] == result["total"], pages=sorted(coverage.pages & coverage.planned),
                   plannedPages=sorted(coverage.planned))
     write(root / "results.json", result)

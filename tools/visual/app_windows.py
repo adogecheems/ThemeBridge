@@ -18,7 +18,7 @@ import wave
 from themebridge import core, qt_login
 from themebridge.engines import GTK3_MODULE, REGISTRY
 from .applications import GENERATOR, HOME
-from .app_checks import transfer_category, transfer_tabs
+from .app_checks import settings_selection, transfer_category, transfer_tabs
 from .cases import Case
 from .check import deployment, settings, FONT
 from .files import key, sample_folder, take
@@ -70,19 +70,30 @@ def login():
 
 class Application(Window):
     def windows(self):
+        # 选择器关闭时窗口随时可能销毁。只在本次独立 Xvfb 上同步读取顶层和属性，
+        # 释放服务器后才返回快照，等待、取图和事件分发都在保护范围之外。
         children, count = c.POINTER(c.c_ulong)(), c.c_uint()
         root, parent = c.c_ulong(), c.c_ulong()
-        self.x.XQueryTree(self.display, self.root, c.byref(root), c.byref(parent),
-                          c.byref(children), c.byref(count))
+        result = {}
+        self.x.XGrabServer(self.display)
         try:
+            if not self.x.XQueryTree(self.display, self.root, c.byref(root), c.byref(parent),
+                                     c.byref(children), c.byref(count)):
+                raise RuntimeError("无法枚举测试显示内的窗口")
             for xid in children[:count.value]:
                 a = self.attributes(xid)
                 if (a.map_state == 2 and min(a.width, a.height) > 100 * self.scale
                         and self.property(xid, b"_NET_WM_PID") == [self.process.pid]):
-                    yield xid
+                    result[xid] = (a.width, a.height)
         finally:
+            self.x.XUngrabServer(self.display)
+            self.x.XSync(self.display, False)
             if children:
                 self.x.XFree(children)
+        return result
+
+    def find(self):
+        return next(iter(self.windows()), None)
 
     def show(self, width, height, *, dialog=False):
         if dialog:
@@ -93,6 +104,19 @@ class Application(Window):
         self.x.XSetInputFocus(self.display, self.xid, 1, 0)
         self.move(2, 2)
         time.sleep(.25)
+
+    def return_from_dialog(self, parent):
+        # Xvfb 没有窗口管理器，销毁对话框后焦点可能停在根窗口。
+        # 先确认原进程确实只剩主窗，再由测试端执行通常的回焦。
+        def dialog_closed():
+            return parent if list(self.windows()) == [parent] else None
+
+        self.xid = self.wait(dialog_closed)
+        self.x.XSetInputFocus(self.display, self.xid, 1, 0)
+        current, revert = c.c_ulong(), c.c_int()
+        self.x.XGetInputFocus(self.display, c.byref(current), c.byref(revert))
+        if current.value != parent:
+            raise RuntimeError("关闭文件选择器后主窗没有取得退出按键的焦点")
 
     def shot(self, name, *, ready=None):
         # 加载文件列表或恢复窗口状态后，应用可能延迟回写初始尺寸。
@@ -170,6 +194,60 @@ def tasks(home):
     return result
 
 
+def transfer_pointer(win):
+    root, child, mask = c.c_ulong(), c.c_ulong(), c.c_uint()
+    rx, ry, x, y = (c.c_int() for _ in range(4))
+    if not win.x.XQueryPointer(win.display, win.root, c.byref(root), c.byref(child), c.byref(rx), c.byref(ry),
+                               c.byref(x), c.byref(y), c.byref(mask)):
+        raise RuntimeError("无法读取任务列表指针")
+    return [child.value, rx.value, ry.value]
+
+
+def transfer_rows(win, initial):
+    # 第三行隔行底色可能和悬停相同。先在第四行观察真实悬停，再核对它随指针移到第三行。
+    ys = (170, 199, 225, 251)
+    data = initial.get_data()
+    offsets = [(y * initial.get_stride() + 623 * 4) * win.scale for y in ys]
+    base = [bytes(data[i:i+3]) for i in offsets]
+    trace = dict(x=623, ys=ys, scale=win.scale, initial=[v[::-1].hex() for v in base])
+
+    def sample(name, y, previous=None):
+        target = [win.xid, 470 * win.scale, y * win.scale]
+        record = trace[name] = dict(target=target, frames=0, complete=False)
+        win.move(470, y)
+
+        def ready(at):
+            nonlocal current
+            current = [at(623, row) for row in ys]
+            record["frames"] += 1
+            record.update(actual=transfer_pointer(win), colors=[v[::-1].hex() for v in current])
+            if record["actual"] != target:
+                return False
+            if previous is None:
+                first, second, third, fourth = current
+                return (first == second and first not in base[:2] and third == base[2]
+                        and fourth not in (first, base[3]))
+            return current == [*previous[:2], previous[3], base[3]]
+
+        current = None
+        try:
+            win.shot(name, ready=ready)
+            record["complete"] = True
+            return current
+        except RuntimeError:
+            # 最后一次取样值留在日志。另存超时后的实窗，不用迟到的帧补交。
+            try:
+                win.shot(name + "-failed")
+            except RuntimeError as error:
+                record["diagnosticError"] = str(error)
+            raise
+        finally:
+            (win.dest / "hover.json").write_text(json.dumps(trace, indent=2, ensure_ascii=False))
+
+    fourth = sample("fourth", 251)
+    sample("rows", 216, fourth)
+
+
 def qbittorrent(conn, dest, scale):
     home = Path.home()
     cmd = ["qbittorrent", "--no-splash", "--confirm-legal-notice", "--skip-dialog=true", "--add-stopped=true",
@@ -180,8 +258,7 @@ def qbittorrent(conn, dest, scale):
         initial = win.shot("list")
         win.click(278, 162)
         key(win, "Shift_L", "Down")
-        win.move(470, 216)
-        win.shot("rows")
+        transfer_rows(win, initial)
         win.click(278, 162)
         def select_tab(x):
             if scale == 2:
@@ -203,9 +280,9 @@ def qbittorrent(conn, dest, scale):
         key(win, "Alt_L", "o")
         win.show(890, 685, dialog=True)
         key(win, "Down")
-        win.shot("download")
+        win.shot("download", ready=lambda at: settings_selection(at) == (False, True))
         key(win, "Up")
-        win.shot("keyboard")
+        win.shot("keyboard", ready=lambda at: settings_selection(at) == (True, False))
         win.click(52, 134)
         win.click(52, 50)
         win.shot("pointer")
@@ -243,7 +320,7 @@ def xournal(conn, dest, scale):
         win.show(1240, 840)
         choose_file(win)
         key(win, "Escape")
-        win.xid = parent
+        win.return_from_dialog(parent)
         key(win, "Control_L", "q")
         # 正常退出时再发 SIGTERM 会触发紧急保存，甚至让两个退出流程相互等待。
         code = win.process.wait(timeout=10)
@@ -288,13 +365,31 @@ def choose_file(win):
     win.shot("selected", ready=chooser_loaded)
 
 
+def editor_window(win):
+    # Qt 5 切换启动窗口时会短暂没有已映射顶层。排除先出现的小工具窗和仍在重排的窗口。
+    previous = None
+    trace = []
+
+    def main_editor():
+        nonlocal previous
+        candidates = [(xid, width, height) for xid, (width, height) in win.windows().items()]
+        current = max(candidates, default=None, key=lambda row: row[1]*row[2])
+        if not trace or trace[-1] != candidates:
+            trace.append(candidates)
+        stable = previous == current
+        previous = current
+        if stable and current and current[1] >= 500 * win.scale and current[2] >= 250 * win.scale:
+            return current[0]
+
+    try:
+        return win.wait(main_editor)
+    finally:
+        (win.dest / "windows.json").write_text(json.dumps(trace, indent=2))
+
+
 def curve(conn, dest, scale):
     with launch(conn, dest, scale, ["qmleasing-qt5"], "qt5") as win:
-        # 编辑器同时有两个顶层窗口，按面积定位承载表单的主窗。
-        def area(xid):
-            attrs = win.attributes(xid)
-            return attrs.width * attrs.height
-        win.xid = max(win.windows(), key=area)
+        win.xid = editor_window(win)
         win.show(1500, 800)
         win.shot("editor")
         win.click(1210, 50)

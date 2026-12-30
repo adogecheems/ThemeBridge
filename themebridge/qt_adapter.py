@@ -181,7 +181,7 @@ def _issues(bundle, frameworks, source, env):
             yield LoginIssue(framework, source, keys, "confirm" if _selects_style(keys) else "prepend")
 
 
-def preflight(bundle, config, env, *, previous=None):
+def preflight(bundle, config, env, *, previous=None, manager=None):
     """在部署锁内检查原文件和候选登录顺序。只生成变更，交给共享事务写入和回滚。"""
     from .integration import read
 
@@ -209,6 +209,8 @@ def preflight(bundle, config, env, *, previous=None):
     if old_path and old_path.name == qt_login.LATE_LOGIN_FILE:
         candidates = candidates[1:]
     issues.extend(_issues(bundle, frameworks, "session", env))
+    if manager:
+        issues.extend(_issues(bundle, frameworks, "manager", manager))
     with tempfile.TemporaryDirectory(prefix="themebridge-qt-") as tmp:
         folder = Path(tmp) / "environment.d"
         folder.mkdir()

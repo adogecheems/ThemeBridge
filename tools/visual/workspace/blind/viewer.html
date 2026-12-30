@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:">
+<title>界面判断记录</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#17293a;background:#f0f3f5;font:16px/1.6 system-ui,sans-serif}
+header,main,footer{max-width:1530px;margin:auto;padding:16px 24px}
+header,.bar,footer{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+header{padding-bottom:0}strong{font-size:21px}#status{margin-right:auto}
+main{display:grid;grid-template-columns:minmax(0,1fr) 314px;gap:20px}
+section,aside{padding:18px;border:1px solid #d8dfe5;border-radius:12px;background:white;min-width:0}
+button,select,input,textarea{font:inherit;padding:7px 10px;border-radius:6px;border:1px solid #98a5b1;background:white;color:inherit}
+button{cursor:pointer}button:hover{background:#eef3f6}
+button[aria-pressed=true],button.primary{color:white;background:#124a66;border-color:#124a66}
+button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #efac33;outline-offset:2px}
+aside :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;margin-top:3px}
+label{display:block;margin:10px 0}h1{font-size:20px;margin:0}p{margin:8px 0;color:#435362}
+small{color:#516274}.bar{gap:8px}#stage{overflow:auto;background:#dce2e6;padding:10px;margin:16px 0;min-height:290px}
+#viewport{position:relative;overflow:hidden;margin:auto}#image{position:absolute;left:0;top:0}
+#warning{color:#962b11}
+footer{padding-top:0}footer p{margin-right:auto}input[type=checkbox]{accent-color:#124a66}
+@media(max-width:960px){main{grid-template-columns:1fr}header,main,footer{padding:12px}}
+</style>
+<header>
+  <strong>界面判断记录</strong><span id="status"></span>
+  <button id="prev">上一份</button><button id="next">下一份</button>
+</header>
+<main>
+<section>
+  <div class="bar">
+    <button id="whole">整窗</button><button id="detail">局部</button><button id="clip">操作片段</button>
+    <button id="play">播放</button><button id="step">下一帧</button>
+    <span id="frame"></span>
+  </div>
+  <div id="stage"><div id="viewport"><img id="image" alt="待观察的画面"></div></div>
+  <div class="bar"><span id="seen"></span><span id="warning" role="alert"></span></div>
+  <p>请逐一查看整窗、局部和每帧操作。片段按动作顺序逐帧展示，每帧停留 900 毫秒，不能用来判断动画速度。灰色遮挡区隐去标题。</p>
+  <small>请使用浏览器原始缩放。超出窗口的画面可滚动查看。请独立判断，不查看图片源文件。</small>
+</section>
+<aside>
+  <h1>本份判断</h1>
+  <label>判断范围<select id="kind"><option value="">请选择</option><option value="unknown">无法判断</option>
+    <option value="family">框架族</option><option value="framework">具体框架</option></select></label>
+  <label id="answerBox" hidden>名称<input id="guess" placeholder="填写你判断的名称"></label>
+  <label>依据来自<select id="view"><option value="">请选择</option><option>整窗</option><option>局部</option><option>操作片段</option></select></label>
+  <label>控件或区域<input id="control"></label>
+  <label>操作和状态<input id="state"></label>
+  <label>具体线索或无法判断的原因<textarea id="reason" rows="4"></textarea></label>
+  <label><input type="checkbox" id="leak"> 画面泄露身份提示</label>
+  <small>如发现名称、标识或文件名等提示，请在依据中注明。</small>
+</aside>
+</main>
+<footer>
+  <label>评审代号 <input id="reviewer" size="10" autocomplete="off"></label>
+  <label><input type="checkbox" id="independent"> 本人独立作答，未见答案，未看过本轮素材</label>
+  <button id="export" class="primary">导出本轮记录</button>
+  <p>两轮请使用同一代号。本页仅在内存中保留记录，离开前请完成并导出。</p>
+</footer>
+<script>
+"use strict";
+const deck = __DECK__;
+const el = id => document.getElementById(id);
+const fields = ["kind","guess","view","control","state","reason"];
+const rows = deck.cards.map(c => ({id:c.id, seen:[], leak:false}));
+let current = 0, frame = 0, timer, playing = false;
+function save() {
+  const row = rows[current];
+  for (const name of fields) row[name] = el(name).value.trim();
+  if (row.kind === "unknown") row.guess = "";
+  row.leak = el("leak").checked;
+}
+function stop() {
+  playing = false;
+  clearTimeout(timer);
+  el("play").textContent = "播放";
+}
+function show(index) {
+  const card = deck.cards[current], row = rows[current];
+  frame = index;
+  ["whole","detail","clip"].forEach((name,i) => el(name).setAttribute("aria-pressed", Math.min(index,2) === i));
+  el("frame").textContent = index < 2 ? "" : "第 " + (index-1) + " / " + (card.images.length-2) + " 帧";
+  const img = new Image();
+  img.id = "image";
+  img.alt = "待观察的画面";
+  el("warning").textContent = "";
+  el("image").replaceWith(img);
+  img.onerror = () => {
+    if (img !== el("image")) return;
+    stop();
+    el("warning").textContent = "缺少画面，请停止评审并通知组织者。";
+  };
+  img.onload = () => {
+    if (img !== el("image")) return;
+    const [x,y,w,h] = index === 1 ? card.crop : [0,0,img.naturalWidth,img.naturalHeight];
+    const px = v => v + "px";
+    Object.assign(el("viewport").style, {width:px(w),height:px(h)});
+    Object.assign(img.style, {left:px(-x),top:px(-y)});
+    el("stage").scrollTo(0,0);
+    if (!row.seen.includes(index)) row.seen.push(index);
+    el("seen").textContent = "已查看 " + row.seen.length + " / " + card.images.length + " 帧";
+    if (playing) timer = setTimeout(() => index+1 < card.images.length ? show(index+1) : stop(),900);
+  };
+  img.src = card.images[index];
+}
+function visit(n) {
+  stop();
+  save();
+  current = n;
+  el("prev").disabled = n === 0;
+  el("next").disabled = n === rows.length-1;
+  const group = deck.cards[n].group;
+  el("status").textContent = (group ? "传统专业" : "现代自适应") + "   " + (n%7+1) + " / 7";
+  for (const name of fields) el(name).value = rows[n][name] || "";
+  el("leak").checked = rows[n].leak;
+  el("kind").onchange();
+  show(0);
+}
+el("kind").onchange = () => {el("answerBox").hidden = !["framework","family"].includes(el("kind").value);};
+el("prev").onclick = () => visit(current-1);
+el("next").onclick = () => visit(current+1);
+["whole","detail","clip"].forEach((id,i) => el(id).onclick = () => {stop();show(i);});
+el("step").onclick = () => {stop();show(frame<2 || frame+1>=deck.cards[current].images.length ? 2 : frame+1);};
+el("play").onclick = () => {
+  if (playing) return stop();
+  playing = true;
+  el("play").textContent = "暂停";
+  show(2);
+};
+el("export").onclick = () => {
+  save();
+  const missing = rows.findIndex((r,i) => r.seen.length !== deck.cards[i].images.length ||
+    fields.some(f => !r[f] && !(f === "guess" && r.kind === "unknown")));
+  if (missing >= 0) {
+    visit(missing);
+    el("warning").textContent = "请看完本份所有画面并填全判断依据。";
+    return;
+  }
+  const reviewer = el("reviewer").value.trim();
+  if (!reviewer || !el("independent").checked) {
+    el("warning").textContent = "请填评审代号并确认独立作答。";
+    return;
+  }
+  const data = {pack:deck.pack, reviewer, independent:true, demo:false, rows};
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  link.download = deck.pack + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),30000);
+};
+visit(0);
+</script>
+</html>

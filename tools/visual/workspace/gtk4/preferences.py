@@ -10,7 +10,7 @@ class Preferences(Page):
         self.section = "general"
         self.nav = {}
         horizontal = column(style="navigation-sidebar")
-        vertical = box(style="linked")
+        vertical = box(style="linked", halign=Gtk.Align.START)
         for prefix, group in (("nav", horizontal), ("stacked", vertical)):
             for entry in self.data["navigation"]:
                 key = entry["id"]
@@ -18,7 +18,7 @@ class Preferences(Page):
                                    icon=entry["icon"], toggle=True, vertical=prefix == "stacked")
                 group.append(control)
                 self.nav[prefix, key] = control
-        self.notify = self.add("notify", Gtk.CheckButton(label="完成时通知"))
+        self.notify = self.add("notify", Gtk.CheckButton(label="传输完成后通知"))
         self.auto = self.add("auto", Gtk.CheckButton(label="自动"))
         self.manual = self.add("manual", Gtk.CheckButton(label="手动", group=self.auto))
         self.protocol = self.add("protocol", Gtk.DropDown.new_from_strings(self.saved["protocols"]))
@@ -28,7 +28,10 @@ class Preferences(Page):
         self.connections = self.add("connections", Gtk.SpinButton.new_with_range(1, 64, 1))
         self.volume = self.add("volume", Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1))
         self.volume.set_hexpand(True)
-        self.volume.set_draw_value(True)
+        self.volume.set_draw_value(False)
+        percent = Gtk.Label()
+        self.volume.connect("value-changed", lambda scale: percent.set_label(f"{scale.get_value():.0f}%"))
+        percent.set_label(f"{self.volume.get_value():.0f}%")
         self.path = self.add("path", Gtk.Entry(hexpand=True))
         self.browse = self.btn("browse", "浏览", lambda: app.choose(self, "pathDialog", self.browse))
         self.invalid = self.add("invalid", Gtk.Label(label=self.data["errors"]["invalid"], visible=False))
@@ -39,20 +42,24 @@ class Preferences(Page):
         self.heading = label()
         self.heading.add_css_class("heading")
         self.group.append(self.notify)
-        self.group.append(box(self.auto, self.manual))
-        for title, child in (("传输协议", self.protocol), ("并行连接", self.connections),
-                             ("通知音量", self.volume), ("保存路径", box(self.path, self.browse))):
+        for title, child, stretch in (("传输模式", box(self.auto, self.manual), False),
+                                      ("传输协议", self.protocol, False), ("并发连接", self.connections, False),
+                                      ("通知音量", box(self.volume, percent), True),
+                                      ("保存路径", box(self.path, self.browse), True)):
+            child.set_hexpand(stretch)
             if app.adw:
                 row = app.adw.ActionRow(title=title)
                 child.set_valign(Gtk.Align.CENTER)
                 row.add_suffix(child)
             else:
-                row = box(label(title, hexpand=True), child)
+                row = box(Gtk.Label(label=title, xalign=0, hexpand=not stretch), child)
             self.group.append(row)
         self.cancel = self.btn("cancel", "取消", self.dismiss)
         self.apply = self.btn("apply", "应用", self.commit)
         self.apply.add_css_class("suggested-action")
-        footer = self.add("footer", box(self.cancel, self.apply, style="toolbar", halign=Gtk.Align.END))
+        footer = self.add("footer", Gtk.ActionBar())
+        footer.pack_end(self.apply)
+        footer.pack_end(self.cancel)
         self.form = column(vertical, self.heading, self.group, self.invalid)
         self.root = column(box(horizontal, scroll(self.form), vexpand=True), footer)
         key_handler(self.root, self.keys)
@@ -64,11 +71,26 @@ class Preferences(Page):
             return True
         if key == Gdk.KEY_Tab and not state & Gdk.ModifierType.SHIFT_MASK:
             if self.apply.has_focus():
-                return self.nav["nav", "general"].grab_focus()
-            if self.nav["nav", "network"].has_focus():
-                # 两种文字方向都先经过导航，再进入实际表单。
-                target = self.notify if self.section == "network" else self.nav["stacked", "general"]
-                return target.grab_focus()
+                self.nav["nav", self.section].grab_focus()
+                return True
+            if self.nav["nav", self.section].has_focus():
+                target = self.notify if self.section == "network" else self.nav["stacked", self.section]
+                target.grab_focus()
+                return True
+            if self.nav["stacked", self.section].has_focus():
+                self.notify.grab_focus()
+                return True
+        # 和列表的方向键操作一致。上下切换左列，左右切换上方图标。
+        rtl = self.root.get_direction() == Gtk.TextDirection.RTL
+        for prefix, previous, following in (
+                ("nav", Gdk.KEY_Up, Gdk.KEY_Down),
+                ("stacked", Gdk.KEY_Right if rtl else Gdk.KEY_Left, Gdk.KEY_Left if rtl else Gdk.KEY_Right)):
+            if key in (previous, following) and any(
+                    control.has_focus() for (kind, _), control in self.nav.items() if kind == prefix):
+                name = "general" if key == previous else "network"
+                self.select(name)
+                self.nav[prefix, name].grab_focus()
+                return True
         return False
 
     def reset(self):
@@ -85,7 +107,8 @@ class Preferences(Page):
         self.section = name
         for (_, key), widget in self.nav.items():
             widget.set_active(key == name)
-        self.heading.set_label("常规设置" if name == "general" else "网络设置")
+        title = next(entry["name"] for entry in self.data["navigation"] if entry["id"] == name)
+        self.heading.set_label(title + "设置")
 
     def commit(self):
         path = self.path.get_text().strip()
@@ -105,5 +128,8 @@ class Preferences(Page):
 
     def values(self):
         return dict(section=self.section, notify=self.saved["notify"], draftNotify=self.notify.get_active(),
+                    draftPath=self.path.get_text(), draftProtocol=self.protocol.get_selected_item().get_string(),
+                    draftMode="auto" if self.auto.get_active() else "manual",
+                    draftConnections=self.connections.get_value_as_int(), draftVolume=self.volume.get_value(),
                     path=self.path.get_text(), protocol=self.protocol.get_selected_item().get_string(),
                     connections=self.connections.get_value_as_int(), volume=self.volume.get_value())

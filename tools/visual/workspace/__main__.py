@@ -24,7 +24,7 @@ def parse():
     filters.add_argument("--layout", choices=manifest["layouts"])
     entry = filters.add_mutually_exclusive_group()
     entry.add_argument("--page", choices=manifest["pages"], help="只取指定页面首帧")
-    entry.add_argument("--scenario", choices=manifest["scenarios"])
+    entry.add_argument("--scenario", choices=manifest["scenarios"] | matrix.JOURNEYS)
     filters.add_argument("--matrix", nargs="?", const="all", choices=matrix.SCOPES,
                          help="全量矩阵或指定子集，筛选后只验收所选范围")
     for key in ("style", "scheme", "accent", "scale"):

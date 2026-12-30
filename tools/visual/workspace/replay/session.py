@@ -44,7 +44,7 @@ def fingerprint(folder):
 
 
 @contextmanager
-def private_desktop():
+def private_desktop(*, x11=True):
     # 短路径可容纳本地 IPC 套接字。不给隔离总线注册宿主自启动服务。
     with TemporaryDirectory(prefix="tb-workspace-", dir="/tmp") as tmp:
         home = Path(tmp)
@@ -62,6 +62,9 @@ def private_desktop():
                    QT_FORCE_STDERR_LOGGING="1", QML_DISABLE_DISK_CACHE="1")
         for name in ("data", "config", "cache", "state"):
             env[f"XDG_{name.upper()}_HOME"] = str(home / name)
+        if not x11:
+            yield env, None
+            return
         help_text = subprocess.run(["xvfb-run", "--help"], capture_output=True, env=env, text=True)
         display = ["-d", "-w", "0.1"] if "--auto-display" in help_text.stdout + help_text.stderr else ["-a"]
         prefix = ["xvfb-run", *display, "-f", home / "Xauthority", "-s", "-screen 0 2880x2048x24 -dpi 96 -noreset",

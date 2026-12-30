@@ -37,9 +37,9 @@ class SessionTest(unittest.TestCase):
         self.autostart = self.home / "config/autostart/themebridge-sync.desktop"
         self.environment = self.home / "config/environment.d/99-themebridge.conf"
 
-    def stage(self):
+    def stage(self, components=None):
         dest = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / "build")))
-        return (dest / "usr/bin/themebridge", stage_package(dest),
+        return (dest / "usr/bin/themebridge", stage_package(dest, components),
                 dest / f"usr/share/applications/{APP_ID}.desktop")
 
     def command(self, *args):
@@ -116,6 +116,110 @@ Gio.Settings.sync()
 
     def test_staged_sync_restore_across_processes(self):
         self.check_session(*self.stage())
+
+    def test_explicit_review_drift_cancel_and_restore(self):
+        self.env.update(QT_STYLE_OVERRIDE="Fusion", GTK_THEME="Adwaita")
+        request = [CLI, "apply", "--style", "soft"]
+
+        def reject(*args):
+            result = subprocess.run([*request, *args, "--json"], cwd=self.home, env=self.env,
+                                    text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 1, result)
+            self.assertFalse(self.marker.exists())
+            self.assertFalse(self.environment.exists())
+            return json.loads(result.stdout)
+
+        preview = self.command(*request, "--preflight")
+        for item in ("清空强制主题", "QT_STYLE_OVERRIDE", "确认", "取消", "--confirm"):
+            self.assertIn(item, preview)
+        plan = json.loads(self.command(*request, "--preflight", "--json"))
+        self.assertTrue(plan["needs_confirmation"])
+        self.assertEqual((plan["operation"], plan["style"]), ("apply", "soft"))
+        self.assertEqual({i["source"] for i in plan["issues"]}, {"session"})
+        self.assertNotIn("Fusion", str(plan))
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(reject(), dict(status="confirmation_required", changed=False, plan=plan))
+        self.env.update(QT_STYLE_OVERRIDE="other")
+        stale = reject("--confirm", plan["token"])
+        self.assertTrue(stale["changed"])
+        self.assertNotEqual(stale["plan"]["token"], plan["token"])
+        plan = json.loads(self.command(*request, "--preflight", "--json"))
+        result = json.loads(self.command(*request, "--confirm", plan["token"], "--json"))
+        self.assertEqual((result["status"], result["target"]), ("configured", plan["target"]))
+        self.assertTrue(result["login_changed"])
+        self.assertEqual(result["issues"], plan["issues"])
+        self.assertNotIn(plan["token"], str(result))
+        self.assertNotIn("other", str(result))
+        self.assertEqual(result["configured_frameworks"], list(available_frameworks(BUNDLE)))
+        self.assertNotIn(plan["token"], self.marker.read_text())
+        self.assertIn("已恢复", self.command(CLI, "restore"))
+        self.assertEqual(json.loads(self.command(CLI, "migrate", "--preflight", "--json")),
+                         dict(operation="migrate", status="unchanged"))
+
+    def test_installed_scope_without_kirigami(self):
+        cli, _, _ = self.stage(["core", "gtk", "qt"])
+        request = [cli, "apply", "--style", "soft"]
+        plan = json.loads(self.command(*request, "--preflight", "--json"))
+        self.assertFalse(plan["needs_confirmation"])
+        preview = self.command(*request, "--preflight")
+        result = json.loads(self.command(*request, "--json"))
+        self.assertEqual(result["status"], "configured")
+        self.assertEqual(result["issues"], plan["issues"])
+        self.assertIn(dict(framework="kirigami", source="component", action="absent", keys=[]), result["issues"])
+        self.assertEqual(result["configured_frameworks"], ["gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"])
+        for notice in (preview, result["next_step"], self.command(*request)):
+            self.assertIn("Qt 6 Kirigami", notice)
+            self.assertIn("安装对应组件后重新应用主题", notice)
+        self.command(cli, "restore")
+        self.assertFalse(self.marker.exists())
+
+    def test_reduced_packages_only_report_installed_frameworks(self):
+        for provider, expected in (("gtk", ["gtk3", "gtk4", "libadwaita"]),
+                                   ("qt", ["qt5", "qt6", "quick"])):
+            with self.subTest(provider=provider):
+                cli, _, _ = self.stage(["core", provider])
+                data = json.loads(self.command(cli, "apply", "--json"))
+                self.assertEqual(data["configured_frameworks"], expected)
+                self.assertIn("仅应用于 " + ("Qt" if provider == "qt" else "GTK"), data["next_step"])
+                self.assertEqual("Kirigami" in data["next_step"], provider == "qt")
+                self.command(cli, "restore")
+                self.assertFalse(self.marker.exists())
+
+    def test_per_entry_status_distinguishes_environment_probe_and_configuration(self):
+        self.command(CLI, "apply", "--style", "soft")
+
+        def inspect(*args):
+            report = json.loads(self.command(CLI, "status", "--json", *args))
+            self.assertEqual(report["style"], "soft")
+            self.assertEqual(len(report["frameworks"]), 7)
+            self.assertIn("尚未核实应用窗口", report["summary"])
+            return report["frameworks"]
+
+        initial = inspect()
+        for name in ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"):
+            self.assertEqual(initial[name]["config"]["status"], "configured", initial[name])
+            self.assertTrue(all(entry["status"] == "unknown" for entry in initial[name]["entries"].values()))
+        self.assertEqual(initial["qt6"]["environment"]["status"], "pending")
+        self.assertEqual(inspect("--terminal")["gtk3"]["entries"]["terminal"]["status"], "pending")
+        self.env["QT_STYLE_OVERRIDE"] = "Fusion"
+        override = inspect("--terminal", "--after-login")
+        self.assertEqual(override["qt6"]["entries"]["terminal"]["status"], "conflict")
+        self.assertEqual(override["qt6"]["entries"]["menu"]["status"], "unknown")
+        self.assertEqual(override["qt6"]["config"]["status"], "configured")
+        self.assertEqual(override["gtk3"]["entries"]["terminal"]["status"], "conflict")
+        # 终端继承的设置符合部署，也没有目标应用窗口证据。
+        from themebridge.qt_login import application_environment
+        self.env = application_environment(BUNDLE, self.env)
+        checked = inspect("--terminal", "--after-login")
+        for name in ("qt5", "qt6", "quick"):
+            self.assertEqual(checked[name]["entries"]["terminal"]["status"], "configured")
+            self.assertEqual(checked[name]["entries"]["menu"]["status"], "unknown")
+        self.setting("set", "gtk-theme", "Other")
+        self.environment.write_text("# changed")
+        changed = inspect()
+        self.assertIn("改选", changed["gtk4"]["config"]["reason"])
+        self.assertEqual(changed["qt5"]["config"]["status"], "conflict")
+        self.assertIsNone(changed["qt5"]["environment"])
 
     def test_run_uses_applied_qt_despite_a_session_override(self):
         self.set_colors("pink", "prefer-dark")

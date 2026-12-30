@@ -12,9 +12,10 @@ ScrollView {
     property string pending: ""
     readonly property var device: records.find(d => d.id === selected)
     readonly property var values: ({device: selected, deviceStatus: device.status,
-                                    share: device.share, expanded: expanded})
+                                    share: device.share, expanded: expanded, sent: !!device.sent})
     contentWidth: availableWidth
     function choose(key) {
+        sent.stop()
         selected = key
         expanded = false
     }
@@ -102,7 +103,10 @@ ScrollView {
                         text: "发送"
                         icon.name: "mail-send-symbolic"
                         enabled: root.device.share
-                        onClicked: sent.restart()
+                        onClicked: {
+                            root.update(root.selected, {sent: true})
+                            sent.restart()
+                        }
                     }
                 }
                 Label { text: "已加入传输队列"; visible: sent.running }

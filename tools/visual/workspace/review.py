@@ -3,8 +3,9 @@
 from collections import defaultdict
 from fnmatch import fnmatchcase
 
-from . import measure
+from . import chooser, measure
 from .replay.session import ROOT
+from .replay.journeys import PAGES
 from .spec import validate
 
 
@@ -32,12 +33,37 @@ def geometry(obj, container, direction, expected):
     return dict(measure.check_geometry(expected, actual), metrics=actual)
 
 
+def focus_pair(path, before, after, key, case):
+    """仅在同窗、同选区和同一排列内取差，另一项失焦不应触发当前项的反馈。"""
+    old, new = before["state"], after["state"]
+    a, b = old["objects"].get(key), new["objects"].get(key)
+    if not a or not b:
+        return dict(status="missing", reason="焦点切换前后未观察到同一对象")
+    ignored = {"normal", "focused", "pointer"}
+    if (case["animations"] or before["sizePx"] != after["sizePx"] or old["window"] != new["window"]
+            or before.get("xid") != after.get("xid") or old["page"] != new["page"]
+            or old["focus"] == key or new["focus"] != key
+            or any(a.get(k) != b.get(k) for k in ("rect", "clip", "icon", "text"))
+            or set(a["states"]) - ignored != set(b["states"]) - ignored):
+        return dict(status="missing", reason="两帧的窗口、选区、位置或动画条件无法固定")
+    x, y, w, h = a["rect"]
+    canvas = [old["window"][k] for k in ("width", "height")]
+    if (min(x, y) < 0 or x+w > canvas[0] or y+h > canvas[1] or a.get("clip", a["rect"]) != a["rect"]):
+        return dict(status="missing", reason="导航项已裁剪，四边无法完整取样")
+    result = measure.check_focus(path / before["screenshot"], path / after["screenshot"],
+                                 canvas, case["scale"], a["rect"], 2)
+    return dict(result, before=before["step"], after=after["step"], target=key)
+
+
 def review(path, result):
     """记录观察值。原生对照、非标准字体和高对比度不套用默认主题尺寸断言。"""
     case = result["options"]
     steps = {s["step"]: s for s in result["steps"]}
     scale = case["scale"]
     records = {}
+    if "choose" in steps:
+        dialog = steps["choose"]["state"]
+        records.update(chooser.review(dialog))
     if case["native"] or case["high_contrast"] or case["large_text"]:
         return records
     snapshot = steps.get("open") or steps["ready"]
@@ -60,17 +86,13 @@ def review(path, result):
                 expected = {"rect.height": 40 if case["style"] == "soft" else 34}
             records[key] = geometry(objects[key], area, "vertical" if key == "stacked.general" else direction,
                                     expected)
-    if "keyboard" in steps and "nav.general" in objects:
-        after = steps["keyboard"]
-        obj = objects["nav.general"]
-        moved = after["state"]["objects"]["nav.general"]
-        if (case["animations"] or snapshot["sizePx"] != after["sizePx"]
-                or obj["rect"] != moved["rect"] or state["focus"] == "nav.general"
-                or set(obj["states"]) - {"focused", "pointer"} != set(moved["states"]) - {"focused", "pointer"}):
-            records["focus"] = dict(status="missing", reason="两帧的选区、位置或动画条件无法固定")
-        else:
-            records["focus"] = measure.check_focus(path / snapshot["screenshot"], path / after["screenshot"],
-                                                   canvas, scale, obj["rect"], 2)
+    if "keyboard" in steps:
+        records["focus"] = focus_pair(path, snapshot, steps["keyboard"], "nav.general", case)
+    if "horizontal" in steps and "vertical" in steps:
+        records["focus.horizontal"] = focus_pair(path, steps.get("window-wide", snapshot),
+                                                 steps["horizontal"], "nav.general", case)
+        records["focus.vertical"] = focus_pair(path, steps["horizontal"], steps["vertical"],
+                                               "stacked.general", case)
     first = steps["ready"]
     side = first["state"]["objects"].get("sidebar")
     if side and first["page"] in ("transfers", "devices"):
@@ -80,8 +102,8 @@ def review(path, result):
             records["sidebar"] = measure.check_colors(path / first["screenshot"], size, scale, samples)
         else:
             records["sidebar"] = dict(status="missing", reason="侧栏没有足够的可见取样区域")
-    if "choose" in steps:
-        dialog = steps["choose"]["state"]
+    # 只有底部横排按钮适用页脚检查。顶部和侧边操作保留真实方位与各边距离。
+    if records.get("chooserButtons", {}).get("position") == "bottom":
         cancel = dialog["objects"]["chooserCancel"]
         bounds = dialog["objects"]["chooser"]["rect"]
         records["chooserCancel"] = geometry(cancel, bounds, direction, {"outer.bottom": 24})
@@ -102,7 +124,7 @@ class Coverage:
         if case["native"]:
             return
         group = (case["framework"], case["layout"])
-        page = case["page"] or self.manifest["scenarios"][case["scenario"]]["start"]
+        page = case["page"] or PAGES.get(case["scenario"]) or self.manifest["scenarios"][case["scenario"]]["start"]
         self.planned.add((*group, page))
         self.expected.update([(*group, page), (*group, "layout")])
 

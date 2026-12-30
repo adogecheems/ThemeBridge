@@ -51,6 +51,12 @@ class WorkspaceGtk3Tests(unittest.TestCase):
             self.assertEqual(path.read_text(), "保留")
 
     def test_native_controls(self):
+        self.run_isolated("controls")
+
+    def test_directory_refresh(self):
+        self.run_isolated("refresh")
+
+    def run_isolated(self, scenario):
         if not all(shutil.which(cmd) for cmd in ("xvfb-run", "xauth", "Xvfb", "dbus-run-session")):
             self.skipTest("缺少隔离显示或会话总线")
         with tempfile.TemporaryDirectory() as tmp:
@@ -70,13 +76,84 @@ class WorkspaceGtk3Tests(unittest.TestCase):
             auto = ["-d", "-w", "0.1"] if "--auto-display" in help_text.stdout + help_text.stderr else ["-a"]
             result = subprocess.run(["xvfb-run", *auto, "-s", "-screen 0 1280x1024x24 -noreset",
                                      "dbus-run-session", "--config-file", bus, "--", sys.executable,
-                                     __file__, "--isolated"], env=env, text=True, timeout=90, capture_output=True)
+                                     __file__, "--isolated", scenario], env=env, text=True, timeout=90,
+                                    capture_output=True)
             if result.returncode == 77:
                 self.skipTest("需要 GTK 3 类型库和 PyCairo")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-def exercise():
+def directory_refresh(home):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    sys.path.insert(0, str(FRONTEND.parent))
+    import observe
+    from ui import GLib, Gtk
+    from workspace import Workspace
+
+    folder = home / "sample"
+    folder.mkdir()
+    options = SimpleNamespace(page="files", layout="modern", state=home / "refresh.json")
+    app = Workspace(options, validate.read_json(DATA), folder)
+    update = observe.update
+    painted = []
+    samples = 0
+
+    def slow_sample(workspace):
+        nonlocal samples
+        if not samples:
+            clock = workspace.window.get_frame_clock()
+            clock.connect_after("after-paint", lambda *_: painted.append(workspace.seq))
+            workspace.window.queue_draw()
+        samples += 1
+        update(workspace)
+        # 每轮耗时超过补采周期，仍须能执行已请求的下一帧绘制。
+        time.sleep(.060)
+        if painted or samples == 5:
+            workspace.loop.quit()
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    # 仅让定时回调变慢，主窗绘制后的即时快照保持原样。
+    with patch.object(observe, "update", slow_sample):
+        app.start()
+    try:
+        app.loop.run()
+        if not painted:
+            raise RuntimeError("定时采样阻塞了 GTK 绘制")
+        page = app.pages["files"]
+        root = Gtk.TreePath.new_from_string("0")
+        row = Gtk.TreeRowReference.new(page.model, root)
+        page.tree.collapse_row(root)
+        page.widgets["fileCheck.notes"].set_active(False)
+        if not row.valid() or page.tree.row_expanded(root) or tuple(page.model[root])[2:] != (False, False):
+            raise RuntimeError("取消文件勾选后目录行丢失、重新展开或根节点状态错误")
+        page.toggle_tree(None, "0")
+        if not row.valid() or tuple(page.model[root])[2:] != (True, False):
+            raise RuntimeError("全选没有原位更新根节点")
+        page.tree.expand_row(root, False)
+        photos = Gtk.TreePath.new_from_string("0:0")
+        selection = page.tree.get_selection()
+        page.tree.grab_focus()
+        selection.select_path(photos)
+        page.open("photos")
+        if not selection.path_is_selected(photos) or not page.tree.has_focus():
+            raise RuntimeError("从目录树进入时失去键盘焦点或选区")
+        page.home.grab_focus()
+        page.open("home")
+        if selection.path_is_selected(photos) or not page.home.has_focus():
+            raise RuntimeError("面包屑返回后遗留上次目录行高亮或焦点错误")
+        page.files["private"]["parent"] = "photos"
+        page.update_checks()
+        if page.model["0:0:0"][0] != "private":
+            raise RuntimeError("目录移动后没有重建层级")
+    finally:
+        app.window.destroy()
+    return 0
+
+
+def exercise(scenario):
     home = Path.home()
     if (os.getenv("GSETTINGS_BACKEND") != "memory" or os.getenv("TMPDIR") != str(home)
             or not (home / "session.conf").is_file()):
@@ -87,6 +164,8 @@ def exercise():
         from tools.visual import x11
     except (ValueError, ImportError):
         return 77
+    if scenario == "refresh":
+        return directory_refresh(home)
     spec = validate.load_manifest()
     connection = x11.connect()
     for page, layout in (("transfers", "classic"), ("files", "modern")):
@@ -192,6 +271,6 @@ def exercise():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--isolated"]:
-        sys.exit(exercise())
+    if sys.argv[1:2] == ["--isolated"]:
+        sys.exit(exercise(sys.argv[2]))
     unittest.main()

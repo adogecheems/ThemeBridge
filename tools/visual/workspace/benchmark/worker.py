@@ -15,6 +15,7 @@ from ..replay.session import FRONTENDS, WORKSPACE, write
 from ..replay.worker import Driver
 from ..spec import validate
 from .damage import Monitor
+from .paint import SWITCH_HOLD_NS, channel, check
 from .stats import derive, touched
 
 
@@ -95,7 +96,9 @@ class Sample:
                 "--page", "transfers", "--data", self.data, "--state", folder / "state.json"]
         monitor = self.monitor
         monitor.begin()
-        with subprocess.Popen(args, env=self.env) as process:
+        method = self.request.get("paint") if name == "warm" else None
+        with (channel(self.env, method, self.raw) as (env, fds),
+              subprocess.Popen(args, env=env, pass_fds=fds) as process):
             self.proc = process
             display = None
             try:
@@ -144,7 +147,8 @@ class Sample:
                     event["pointPx"] = d.move_to(self.state["objects"][operation["target"]], self.state["window"])
                 d.mouse(1, True)
                 if name in ("switch", "cancel"):
-                    monitor.until(event["sentNs"] + 20_000_000)
+                    monitor.until(event["sentNs"] + SWITCH_HOLD_NS)
+                    event["releaseSentNs"] = monitor.now()
                 d.mouse(1, False)
             event["releasedNs"] = monitor.now()
             events.append(event)
@@ -204,6 +208,9 @@ class Sample:
                            toolkit={k: self.raw["phases"]["warm"]["load"][k]
                                     for k in ("gtkVersion", "adwVersion", "qtVersion")
                                     if k in self.raw["phases"]["warm"]["load"]})
+        check(self.raw, self.request.get("paint"))
+        if "paint" in self.request:
+            environment["paint"] = self.request["paint"]
         return dict(id=self.request["id"], version=self.request["version"], environment=environment,
                     load=self.raw["loadStart"][0], raw=self.raw, **derive(self.raw))
 

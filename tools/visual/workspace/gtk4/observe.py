@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """由当前窗口、弹出层及其控件的实际分配与状态生成只读快照。"""
 import os
+import time
 
+from tools.visual.workspace.chooser import gtk_parts
 from tools.visual.workspace.spec.validate import write_state
 from ui import GdkX11, Gtk, Pango, descend
 
@@ -106,6 +108,16 @@ def snapshot(app):
     records = {}
     for name, widget in objects.items():
         if record := describe(widget, native, frame, focus):
+            if name == "expand" and app.adw and isinstance(widget, app.adw.ExpanderRow):
+                # 展开后整行还包含嵌套的发送与开关。只在实际标题行内点击。
+                row = next((child for child in descend(widget) if isinstance(child, app.adw.ActionRow)
+                            and child.has_css_class("header") and child.get_mapped()), None)
+                header = describe(row, native, frame, None) if row else None
+                if not header:
+                    continue
+                x, y, width, height = header.get("clip", header["rect"])
+                record["hit"] = [x + width / 2, y + height / 2]
+                record["headerRect"] = header["rect"]
             if name == "columnGrip":
                 # GTK 将列宽拖拽交给标题末端。保留标题实际分配，单独给出边缘命中点。
                 x, y, width, height = record["rect"]
@@ -134,9 +146,24 @@ def snapshot(app):
     load = dict(gtkVersion=version(Gtk), adwVersion=version(app.adw) if app.adw else None,
                 theme=window.get_settings().get_property("gtk-theme-name"), marker=marker,
                 windowType=window.__gtype__.name, direction=window.get_direction().value_nick)
+    values = app.values()
+    if objects.get("chooser") == native and "chooser" in records:
+        parts = gtk_parts(window, Gtk, descend, lambda w: describe(w, native, frame, None))
+        # GTK 可能先映射 1×1 的占位行，再分配目录项。持续缺项仍需上报。
+        if parts.get("firstRow", {}).get("pending"):
+            if not hasattr(app, "chooser_deadline"):
+                app.chooser_deadline = time.monotonic() + 1
+            if time.monotonic() < app.chooser_deadline:
+                return
+        values["chooserParts"] = parts
+    elif hasattr(app, "chooser_deadline"):
+        del app.chooser_deadline
+    if native == app.window and "sidebar" in records:
+        values["pageLinks"] = {key: item.get("clip", item["rect"]) for key, row in app.links.items()
+                               if (item := describe(row, native, frame, None))}
     return dict(version=1, status="ready", framework=app.options.framework, layout=app.options.layout,
                 page=app.current, active=window.is_active(), focus=focused, window=info, objects=records,
-                values=app.values(), load=load, pid=os.getpid())
+                values=values, load=load, pid=os.getpid())
 
 
 def update(app):

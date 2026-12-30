@@ -1,0 +1,6 @@
+{
+  "uuid": "foreground@themebridge.test",
+  "name": "ThemeBridge test window observer",
+  "description": "只记录一次性测试客体的前台窗口身份和边界",
+  "shell-version": ["51"]
+}

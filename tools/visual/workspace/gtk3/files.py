@@ -2,6 +2,8 @@
 """文件树和拖放只操作数据副本。文件对话框指向本轮临时样本。"""
 from pathlib import Path
 
+from tools.visual.workspace.filemodel import FileListing
+
 from observe import tree_rows
 from ui import Gdk, Gio, Gtk, Page, V, box, column, icon_image, key_handler, label, once, scroll
 
@@ -60,7 +62,7 @@ def choose(app, page, key, trigger):
     app.open_dialog(dialog, widgets)
 
 
-class Files(Page):
+class Files(FileListing, Page):
     def __init__(self, app):
         super().__init__(app)
         populate_sample(app.files, self.data["files"])
@@ -77,6 +79,8 @@ class Files(Page):
         self.list_button.set_active(True)
         self.choose = self.btn("choose", "选择文件", lambda: choose(app, self, "chooser", self.choose))
         self.model = Gtk.TreeStore(str, str, bool, bool)
+        self.branches = {}
+        self.tree_signature = None
         self.tree = Gtk.TreeView(model=self.model, headers_visible=False)
         toggle = Gtk.CellRendererToggle()
         toggle.connect("toggled", self.toggle_tree)
@@ -91,6 +95,7 @@ class Files(Page):
         self.tree.connect("row-activated", lambda _, path, col: self.open(self.model[path][0]))
         self.drop_target(self.home, "home")
         self.browser = Gtk.ScrolledWindow(hexpand=True, vexpand=True)
+        self.browser.set_overlay_scrolling(False)
         self.add("scrollbar", self.browser.get_vscrollbar())
         self.denied = self.add("denied", label(self.data["errors"]["denied"], no_show_all=True))
         self.denied.get_style_context().add_class("error")
@@ -102,48 +107,47 @@ class Files(Page):
                                self.choose, style="toolbar"), box(self.tree, panels), self.denied)
         self.refresh()
 
-    def descendants(self, folder):
-        for row in self.files.values():
-            if row["parent"] == folder:
-                yield row
-                yield from self.descendants(row["id"])
-
     def toggle_tree(self, renderer, path):
-        key, _, checked, _ = self.model[path]
-        for row in self.descendants(key):
-            row["checked"] = not checked
-        if key != "home":
-            self.files[key]["checked"] = not checked
+        self.toggle_branch(self.model[path][0])
         self.refresh()
 
     def update_checks(self):
-        self.model.clear()
+        # 保留目录行和展开状态。清空 TreeStore 后，下一次布局前取不到实际行高。
+        signature = [(r["id"], r["parent"]) for r in self.files.values() if r["kind"] in ("folder", "locked")]
+        states = self.check_states()
 
-        def add(parent, key, title):
-            rows = list(self.descendants(key))
-            checked = sum(row["checked"] for row in rows)
-            selected = checked == len(rows) if rows else key != "home" and self.files[key]["checked"]
-            node = self.model.append(parent, [key, title, selected, 0 < checked < len(rows)])
-            for row in rows:
-                if row["parent"] == key and row["kind"] in ("folder", "locked"):
-                    add(node, row["id"], row["name"])
+        def values(key):
+            title = "主目录" if key == "home" else self.files[key]["name"]
+            return title, states[key] == 2, states[key] == 1
 
-        add(None, "home", "主目录")
-        self.tree.expand_all()
+        def add(parent, key):
+            node = self.branches[key] = self.model.append(parent, [key, *values(key)])
+            for row in self.children(key):
+                if row["kind"] in ("folder", "locked"):
+                    add(node, row["id"])
+
+        if self.tree_signature != signature:
+            self.model.clear()
+            self.branches.clear()
+            add(None, "home")
+            self.tree.expand_all()
+            self.tree_signature = signature
+        else:
+            for key, node in self.branches.items():
+                title, active, mixed = values(key)
+                if self.model.get(node, 1, 2, 3) != (title, active, mixed):
+                    self.model.set(node, 1, title, 2, active, 3, mixed)
 
     def collect(self, window, records):
+        column = self.tree.get_column(0)
+        renderer = column.get_cells()[0]
         for path, item, view in tree_rows(self.tree, window):
-            if self.model[path][0] == "home":
-                if self.model[path][3]:
-                    item["states"] = ["partial"]
-                elif self.model[path][2]:
-                    item["states"] = ["selected"]
-                rect = self.tree.get_cell_area(path, self.tree.get_column(0))
-                renderer = self.tree.get_column(0).get_cells()[0]
-                offset, width = self.tree.get_column(0).cell_get_position(renderer)
-                item["hit"][0] = view[0] + rect.x + offset + width / 2
-                records["tree"] = item
-                break
+            key, _, checked, mixed = self.model[path]
+            item["states"] = ["partial" if mixed else "selected" if checked else "normal"]
+            rect = self.tree.get_cell_area(path, column)
+            offset, width = column.cell_get_position(renderer)
+            item["hit"][0] = view[0] + rect.x + offset + width / 2
+            records["tree" if key == "home" else "fileCheck." + key] = item
 
     def set_view(self, mode):
         if self.refreshing:
@@ -170,6 +174,9 @@ class Files(Page):
         if key != "home" and self.files[key]["kind"] == "locked":
             self.denied.set_visible(True)
             return
+        # 从列表或面包屑进入其他目录时，不保留上次点击目录勾选框的行高亮。
+        if key != self.folder and not self.tree.has_focus():
+            self.tree.get_selection().unselect_all()
         self.folder = key
         self.refresh()
 
@@ -207,20 +214,23 @@ class Files(Page):
                 "text": "text-x-generic", "image": "image-x-generic"}[kind]
         grid = self.view == "grid"
         image = icon_image(icon + "-symbolic", Gtk.IconSize.DIALOG if grid else Gtk.IconSize.BUTTON)
-        check = self.add("fileCheck." + key, Gtk.CheckButton(active=item["checked"]))
+        checks = []
+        if kind not in ("folder", "locked"):
+            check = self.add("fileCheck." + key, Gtk.CheckButton(active=item["checked"]))
 
-        def toggle(widget):
-            item["checked"] = widget.get_active()
-            self.update_checks()
+            def toggle(widget):
+                item["checked"] = widget.get_active()
+                self.update_checks()
 
-        check.connect("toggled", toggle)
+            check.connect("toggled", toggle)
+            checks.append(check)
         title = label(item["name"], hexpand=True)
         rename = Gtk.Entry(text=item["name"], hexpand=True)
         cell = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
         cell.add_named(title, "title")
         cell.add_named(rename, "rename")
         row = Gtk.FlowBoxChild() if grid else Gtk.ListBoxRow()
-        row.add(column(image, box(check, cell)) if grid else box(check, image, cell))
+        row.add(column(image, box(*checks, cell)) if grid else box(*checks, image, cell))
         self.add("file." + key, row)
         row.file_id = key
 
@@ -237,6 +247,8 @@ class Files(Page):
                     for other in self.files.values()):
                 item["name"] = name
                 title.set_label(name)
+                if kind in ("folder", "locked"):
+                    self.update_checks()
             rename.set_text(item["name"])
             cell.set_visible_child_name("title")
             row.grab_focus()
@@ -248,12 +260,14 @@ class Files(Page):
         row.set_tooltip_text("按 F2 重命名")
         row.connect("button-press-event", lambda _, event: event.button == 3 and (edit() or True))
         row.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, self.targets(), Gdk.DragAction.MOVE)
+        self.observe_drag(row, key)
         row.connect("drag-data-get", lambda _, ctx, data, info, when: data.set_text(key, -1))
         if kind in ("folder", "locked"):
             self.drop_target(row, key)
         return row
 
     def refresh(self):
+        previous = self.selected_file()
         self.denied.set_visible(False)
         self.location.set_label("" if self.folder == "home" else self.files[self.folder]["name"])
         for key in tuple(self.widgets):
@@ -279,10 +293,11 @@ class Files(Page):
             self.browser.remove(self.browser.get_child())
         self.browser.add(browser)
         self.browser.show_all()
+        self.restore_selection(browser, previous)
         self.update_checks()
 
     def values(self):
         return dict(view=self.view, choosing=self.app.dialog is not None, directory=self.folder,
-                    checked=[row["id"] for row in self.files.values() if row["checked"]],
+                    **self.file_values(),
                     files={key: [row["name"], row["parent"]] for key, row in self.files.items()},
                     error="denied" if self.denied.get_visible() else "", chosen=self.chosen)

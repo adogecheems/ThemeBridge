@@ -137,11 +137,13 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.SplitHCursor
                         hoverEnabled: true
-                        property real start
-                        onPressed: event => start = event.x
+                        // 把起点和当前位置都换到静止的表头坐标，避免手柄重排时重复累计位移。
+                        property real anchor
+                        onPressed: event => anchor = columns.first - mapToItem(columns, event.x, event.y).x
                         onPositionChanged: event => {
                             if (pressed)
-                                root.nameWidth = Math.max(columns.width * 0.25, columns.first + event.x - start)
+                                root.nameWidth = Math.max(columns.width * 0.25,
+                                                          anchor + mapToItem(columns, event.x, event.y).x)
                         }
                     }
                 }

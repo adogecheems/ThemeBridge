@@ -89,7 +89,8 @@ class Workspace(Page):
         clock = self.window.get_frame_clock()
         clock.connect_after("after-paint", lambda *_: observe.update(self))
         self.window.connect_after("key-release-event", self.key_released)
-        GLib.timeout_add(40, observe.update, self)
+        # 慢快照可能超过定时周期。补采须让位于重排与绘制，避免反复读取未分配的行。
+        GLib.timeout_add(40, observe.update, self, priority=GLib.PRIORITY_DEFAULT_IDLE)
 
     def key_released(self, *_):
         # 键盘焦点属于当前顶层窗口，不能等主窗口重绘后才读取独立对话框。
@@ -190,11 +191,14 @@ class Workspace(Page):
                 dialog.get_content_area().add(self.prefs.root)
                 dialog.get_content_area().show_all()
             self.settings_window.present()
+            if measure := getattr(self, "measure_settings", None):
+                measure(self.settings_window)
         else:
             self.stack.set_visible_child_name(key)
         if key == "preferences":
             self.prefs.cancel.grab_focus()
         if self.modern:
+            self.show_navigation()
             self.back.hide()
         self.pages[key].resize(self.narrow)
 
@@ -215,15 +219,20 @@ class Workspace(Page):
         self.prefs.dismiss()
         return True
 
+    def show_navigation(self):
+        # 设置内页以自身导航取代工作区侧栏，取消和应用都返回工作区。
+        visible = self.current != "preferences"
+        self.drawer_button.set_visible(visible and self.narrow)
+        self.side.set_visible(visible and not self.narrow)
+        self.divider.set_visible(visible and not self.narrow)
+
     def resize(self):
         narrow = self.window.get_window().get_width() < self.data["window"]["breakpoint"]
         if narrow == self.narrow:
             return
         self.narrow = narrow
         if self.modern:
-            self.drawer_button.set_visible(narrow)
-            self.side.set_visible(not narrow)
-            self.divider.set_visible(not narrow)
+            self.show_navigation()
             self.sidebar_view.set_propagate_natural_height(narrow)
             if narrow:
                 self.side.remove(self.sidebar_view)
