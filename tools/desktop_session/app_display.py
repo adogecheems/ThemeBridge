@@ -44,9 +44,9 @@ def interact(display, index, action, data):
         chord(display, "alt", "grave_accent")
         return ()
     if op == "focus":
-        display.shot(index, action)
+        source = display.shot(index, action)
         chord(display, "alt", "tab")
-        return ()
+        return (source,)
     if op in ("folder", "retry"):
         display.shot(index, action)
         if op == "retry":
