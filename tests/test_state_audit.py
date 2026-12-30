@@ -122,6 +122,47 @@ class Audit(unittest.TestCase):
         (self.folder/"00-ready.png").unlink()
         self.assertEqual(self.replay()["status"], "error")
 
+    def special_replay(self, section="files"):
+        accepted = []
+        rows = sources.replay(self.root, {"key": self.options}, self.stamp, set(),
+                              lambda p, d, c: accepted.append((d["run"], c)), section=section)
+        return rows["key"]["status"], accepted
+
+    def test_special_requires_own_audit_and_exit_not_regular_timing(self):
+        self.data.pop("timingVersion")
+        write(self.folder/"result.json", self.data)
+        with patch.object(sources.joint.editor, "audit") as audit:
+            self.assertEqual(self.special_replay("editor"), ("error", []))
+            audit.assert_not_called()
+            write(self.folder/"joint-exit.json", dict(ok=True))
+            self.assertEqual(self.special_replay("editor"), ("audited", [("base", {})]))
+            audit.assert_called_once_with(self.folder, self.options, self.data["build"])
+            audit.side_effect = ValueError("编辑区原图或输入法记录不符")
+            self.assertEqual(self.special_replay("editor"), ("error", []))
+        self.assertEqual(self.replay()["status"], "error")
+
+    def test_special_rejects_mixed_build_changed_evidence_and_failure_marker(self):
+        write(self.folder/"joint-exit.json", dict(ok=True))
+        build = dict(self.data["build"], **sources.joint.inputs())
+        with patch.object(sources.joint.files, "audit", return_value=build) as audit:
+            self.assertEqual(self.special_replay(), ("audited", [("base", {})]))
+            audit.return_value = dict(build, bundle="other")
+            self.assertEqual(self.special_replay(), ("error", []))
+
+            def replace_result(folder, options):
+                write(folder/"result.json", dict(self.data, run="changed"))
+                return build
+
+            audit.side_effect = replace_result
+            self.assertEqual(self.special_replay(), ("error", []))
+            audit.side_effect = None
+            audit.return_value = build
+            write(self.folder/"result.json", self.data)
+            write(self.folder.parent/"run-1-error.json", {})
+            self.assertEqual(self.special_replay(), ("error", []))
+            with self.assertRaises(ValueError):
+                self.special_replay("other")
+
     def test_missing_supplemental_image_rejects_entire_batch(self):
         root = self.root/"states"
         folder = self.supplemental(root)
@@ -362,6 +403,60 @@ class JourneyInteractions(unittest.TestCase):
             self.assertTrue(proof["image"].endswith("/close.png"))
             self.assertTrue(proof["openedImage"].endswith("/browse.png"))
         self.assertEqual(result["focused"]["journeys"]["status"], "unconfirmed")
+
+    def test_button_dismissal_requires_correct_window_control_and_hit(self):
+        from tools.visual.state_audit.interactions import popup
+        frames = self.dialog()
+        for item, step in zip(frames, ("last", "choose", "cancel")):
+            item.update(scenario="file-interactions", step=step)
+            item["state"]["page"] = "files"
+        before, opened, closed = frames
+        for item in (before, closed):
+            objects = item["state"]["objects"]
+            objects["choose"] = objects.pop("browse")
+        closed["state"]["focus"] = "choose"
+        opened["input"]["target"] = "choose"
+        opened["state"].update(focus="chooser", objects={
+            "chooser": dict(rect=[0, 0, 10, 10], states=["focused"]),
+            "chooserCancel": dict(rect=[1, 1, 4, 4], states=["normal"])})
+        closed["input"].update(action="click", pointPx=[3, 3], target="chooserCancel")
+        closed["input"].pop("keys")
+        self.assertEqual(popup(frames, 2), ("chooser", ["dismiss", "refocus"]))
+        for changed in (dict(target="choose"), dict(beforeXid=1), dict(dispatched=False),
+                        dict(pointPx=[7, 7]), dict(action="key", keys="Escape")):
+            case = deepcopy(frames)
+            case[2]["input"].update(changed)
+            self.assertIsNone(popup(case, 2), changed)
+        opened["state"]["objects"]["chooserCancel"]["states"] = ["disabled"]
+        self.assertIsNone(popup(frames, 2))
+
+    def test_keep_draft_returns_to_body_without_claiming_trigger_focus(self):
+        from tools.visual.state_audit.interactions import popup
+        before = self.step(0, "editorcheck", "replace", 1, "body", {"close": ["normal"]}, action="click")
+        opened = self.step(1, "editorcheck", "prompt", 2, "keep", {"unsaved": ["normal"], "keep": ["focused"]},
+                           action="click", target="close", pointPx=[4, 4])
+        closed = self.step(2, "editorcheck", "keep", 1, "body", {"close": ["normal"], "body": ["focused"]},
+                           action="click", target="keep", pointPx=[4, 4])
+        closed["input"]["beforeXid"] = 2
+        for item in (before, opened, closed):
+            item["state"]["page"] = "editor"
+        self.assertEqual(popup([before, opened, closed], 2), ("unsaved", ["dismiss"]))
+        closed["input"]["target"] = "discard"
+        self.assertIsNone(popup([before, opened, closed], 2))
+
+    def test_editor_selection_requires_same_draft_chord_range_and_focus(self):
+        frames = [self.step(0, "editorcheck", "draft", 1, "body", {"body": ["focused"]}, action="type"),
+                  self.step(1, "editorcheck", "select", 1, "body", {"body": ["focused", "selection"]},
+                            action="chord", keys=["Shift_L", "Home"], target="body")]
+        for item, start in zip(frames, (5, 0)):
+            item["state"].update(page="editor", values=dict(selection=[start, 5], text="draft全文", dirty=True))
+        self.assertEqual(replay_proof(frames, 1, "body", "selection"), [0, 1])
+        for part, field, value in (("input", "target", "find"), ("input", "keys", ["Home"]),
+                                   ("input", "beforeXid", 2), ("state", "focus", "find"),
+                                   ("values", "selection", [5, 5]), ("values", "text", "draft其他正文")):
+            case = deepcopy(frames)
+            (case[1]["state"]["values"] if part == "values" else case[1][part])[field] = value
+            self.assertFalse(replay_proof(case, 1, "body", "selection"), (part, field))
 
     def test_dialog_closed_without_refocus(self):
         from tools.visual.state_audit.interactions import popup

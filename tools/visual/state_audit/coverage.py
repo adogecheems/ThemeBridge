@@ -43,10 +43,11 @@ def replay_proof(frames, index, name, flag):
             return [index-1, index]
     if target != name:
         return []
-    if flag == "selection" and action == "select-all" and old["focus"] == state["focus"] == name and flag not in prior:
-        return [index-1, index]
+    if flag == "selection" and old["focus"] == state["focus"] == name and flag not in prior:
+        if action == "select-all" or interactions.draft_selection(previous, item, name):
+            return [index-1, index]
     if flag == "drag" and action == "drag":
-        # 连续操作已复核九点路径和列宽或分栏的变化。
+        # 连续操作和文件专项各自已复核拖动路径、对象与业务变化。
         return [index-1, index]
     base = flag.removeprefix("selected-")
     if action in ("hover", "press") and base == ("hover" if action == "hover" else "pressed"):
@@ -82,7 +83,8 @@ class Coverage:
         case = data["options"]
         path = os.path.relpath(folder, self.output)
         group = case["framework"], case["layout"]
-        common_case = case_key(case).split("/", 1)[1]
+        # 文件和编辑专项各自执行固定的宽窄切换，没有常规矩阵的 sizes 开关。
+        common_case = case_key({"sizes": False, **case}).split("/", 1)[1]
         hits = []
         for i, item in enumerate(data["steps"]):
             state = item["state"]

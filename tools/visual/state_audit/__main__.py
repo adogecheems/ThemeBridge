@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""离线复核同一构建的常规矩阵、连续操作及按序提交的状态补测。"""
+"""离线复核同一构建的常规矩阵、连续操作、文件、编辑及按序提交的状态补测。"""
 import argparse
 from collections import Counter
 import os
@@ -26,10 +26,10 @@ def audit(root, output, exercises, artifacts):
                    joint=os.path.relpath(root, output), artifacts=os.path.relpath(artifacts, output),
                    replays={}, exercises=[])
     cases = {}
-    for key in joint.MATRICES:
+    for key in (*joint.MATRICES, *sources.SPECIAL):
         print("复核" + joint.SECTIONS[key], flush=True)
         rows = sources.replay(root/key, expected["sections"][key], stamp, runs,
-                              lambda *args: coverage.replay(key, *args))
+                              lambda *args: coverage.replay(key, *args), section=key)
         cases[key] = rows
         counts = Counter(audited=0, error=0, **{"not-run": 0})
         counts.update(row["status"] for row in rows.values())

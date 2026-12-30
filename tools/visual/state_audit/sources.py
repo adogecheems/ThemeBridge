@@ -49,8 +49,25 @@ def plain_files(folder):
             if p.suffix in (".json", ".png")), str(folder), "不能以链接替换本轮证据")
 
 
-def replay(root, cases, stamp, runs, consume):
+SPECIAL = ("files", "editor")
+
+
+def special_case(section, folder, case, stamp):
+    """专项有各自的输入协议，复用原图、会话、实际输入与结果的全套复核。"""
+    marker = folder.with_name(folder.name + "-error.json")
+    require(not marker.exists() and not marker.is_symlink(), "专项有失败标记")
+    path = folder/"result.json"
+    original = digest(path)
+    joint.inspect(section, folder, case, stamp)
+    data = read_json(path)
+    require(digest(path) == original and data["options"] == case, "专项复核期间结果或入参改变")
+    return data
+
+
+def replay(root, cases, stamp, runs, consume, *, section="matrix"):
     """仅末轮完整并通过逐帧复核的案可提供状态。失败记录保留，绝不回退。"""
+    require(section in (*joint.MATRICES, *SPECIAL), "未知回放专项")
+    special = section in SPECIAL
     rows = {}
     for key, case in cases.items():
         row = rows[key] = dict(attempts=[], status="not-run")
@@ -62,17 +79,19 @@ def replay(root, cases, stamp, runs, consume):
             folder = attempts[-1]
             if folder.is_dir():
                 plain_files(folder)
-            data = matrix.verify_case(folder, case, stamp)
+            data = (special_case(section, folder, case, stamp) if special
+                    else matrix.verify_case(folder, case, stamp))
             expected = "Default" if case["native"] else theme_name(case["accent"], case["scheme"] == "prefer-dark",
                                                                   case["style"])
-            require(data["environment"]["theme"] == expected and data.get("timingVersion") == 1,
-                    key, "主题或计时版本不符")
+            require(data["environment"]["theme"] == expected, key, "主题不符")
+            if not special:
+                require(data.get("timingVersion") == 1, key, "计时版本不符")
             register(runs, data["run"])
             # 原生窗口和系统高对比度单独复核，不能为受管变体补足状态。
             eligible = not (case["native"] or case["high_contrast"])
             if eligible:
                 require(all(step["load"]["managed"] for step in data["steps"]), key, "窗口未受管")
-                checks = review.review(folder, data)
+                checks = {} if special else review.review(folder, data)
                 consume(folder, data, checks)
             row.update(status="audited", frames=len(data["steps"]), run=data["run"], eligible=eligible)
         except joint.FAILURES as exc:

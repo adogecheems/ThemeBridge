@@ -16,6 +16,12 @@ POPUPS = {
     ("panels", "menu", "close"): ("transfers", "overflow", "menu"),
 }
 
+# 专项用真实的取消或继续编辑按钮。只接受该窗口内指定目标的点击。
+CANCEL_BUTTONS = {
+    ("file-interactions", "choose", "cancel"): ("files", "choose", "chooser", "chooserCancel"),
+    ("editorcheck", "prompt", "keep"): ("editor", "close", "unsaved", "keep"),
+}
+
 NAVIGATION = {
     "down": ("Down", "nav.general", "nav.network"),
     "left": ("Left", "stacked.network", "stacked.general"),
@@ -54,20 +60,43 @@ def navigation(before, after, name):
     return True
 
 
+def draft_selection(before, after, name):
+    """编辑专项从插入点用 Shift+Home 选中刚输入的草稿，拒绝只带选区标记的快照。"""
+    old, new, event = before["state"], after["state"], after["input"]
+    if not (after.get("scenario") == "editorcheck" and name == "body" and event["action"] == "chord"
+            and before["step"] == "draft" and after["step"] == "select"
+            and old["page"] == new["page"] == "editor" and event.get("keys") == ["Shift_L", "Home"]
+            and transition(before, after)):
+        return False
+    initial, final = old["values"], new["values"]
+    return (initial.get("selection") == [5, 5] and final.get("selection") == [0, 5]
+            and initial.get("text") == final.get("text") and final.get("text", "").startswith("draft")
+            and initial.get("dirty") is final.get("dirty") is True)
+
+
 def popup(frames, index):
-    """只采用连续的点击、可见弹层、Escape 及返回原窗口。回焦另查原触发控件。"""
+    """核对连续的点击、弹层、取消方式及返回原窗口。回焦另查原触发控件。"""
     if index < 2:
         return None
     base, opened, closed = frames[index-2:index+1]
-    route = POPUPS.get((closed["scenario"], opened["step"], closed["step"]))
-    if not route:
-        return None
-    page, source, name = route
+    route = (closed["scenario"], opened["step"], closed["step"])
     old, shown, new = base["state"], opened["state"], closed["state"]
     click, key = opened["input"], closed["input"]
+    if route in CANCEL_BUTTONS:
+        page, source, name, target = CANCEL_BUTTONS[route]
+        cancel = key.get("pointPx", [])
+        if not (key["action"] == "click" and key.get("target") == target and visible(shown, target)
+                and "disabled" not in flags(shown, target) and len(cancel) == 2 and contains(opened, target, cancel)
+                and target not in old["objects"] and target not in new["objects"]):
+            return None
+    elif route in POPUPS:
+        page, source, name = POPUPS[route]
+        if not (key["action"] == "key" and key.get("keys") == "Escape" and key.get("target") is None):
+            return None
+    else:
+        return None
     point = click.get("pointPx", [])
     if not (click["action"] == "click" and click.get("target") == source
-            and key["action"] == "key" and key.get("keys") == "Escape" and key.get("target") is None
             and transition(base, opened) and transition(opened, closed)
             and old["page"] == new["page"] == page and base["xid"] == closed["xid"]
             and visible(old, source) and "disabled" not in flags(old, source)

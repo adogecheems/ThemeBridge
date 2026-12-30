@@ -10,7 +10,7 @@ from ..workspace.report import FILTERS, SCRIPT, STATUS, page, show
 
 
 LABELS = dict(ORIGINAL_LABELS, unreached="Tab 未到目标", transit="Tab 仅经过目标")
-SOURCES = {"matrix": "常规", "journeys": "连续", "exercise": "补测"}
+SOURCES = {"matrix": "常规", "journeys": "连续", "files": "文件", "editor": "编辑", "exercise": "补测"}
 
 
 def measurements(records):
@@ -112,5 +112,5 @@ def render(output, summary, rows, groups, reviews):
                         link(example["path"]+"/result.json", STATUS[example["status"]])
                         + "<br><small>" + show(example["detail"]) + "</small>"])
     body.append(table(["检查", *FRONTENDS, "一项实测记录"], samples))
-    body.append('<p>此表不含文件拖放、输入法和分数缩放专项、性能、盲测或普通桌面入口。</p>')
+    body.append('<p>文件与编辑专项只补充状态证据。上表几何及取色来自常规和连续操作。分数缩放、性能、盲测与普通入口另验。</p>')
     page(output/"index.html", "七框架状态核验", "".join(body))
