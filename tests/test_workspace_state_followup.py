@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools.visual import state_followup as follow
 from tools.visual.workspace.exercise import plan
@@ -84,6 +84,97 @@ class WindowCheck(unittest.TestCase):
         self.driver.display.held = False
         with self.assertRaises(ValueError):
             self.driver.act("outside", "menuButton")
+
+
+class IndependentTargets(unittest.TestCase):
+    def setUp(self):
+        self.driver = follow.Followup.__new__(follow.Followup)
+        self.driver.current = Mock()
+        self.driver.act = Mock()
+
+    def test_expand_selects_before_press_and_releases_outside(self):
+        ready = sample("expand", page="devices")
+        selected = deepcopy(ready)
+        selected["objects"]["expand"]["states"] = ["selected"]
+        self.driver.current.return_value = ready
+        self.driver.act.return_value = selected
+        self.driver.display = SimpleNamespace(held=False)
+
+        def send(action, name, **kwargs):
+            self.driver.display.held = action in ("press", "outside")
+            return selected
+
+        self.driver.act.side_effect = send
+        self.driver.pointer("expand", {"selected-hover", "selected-pressed", "release-outside"})
+        self.assertEqual([c.args for c in self.driver.act.call_args_list],
+                         [(action, "expand") for action in ("click", "hover", "press", "outside", "release")])
+
+    def test_disabled_expand_cannot_be_pressed(self):
+        offline = sample("expand", page="devices")
+        offline["objects"]["expand"]["states"] = ["disabled"]
+        self.driver.current.return_value = offline
+        with self.assertRaises(Unavailable):
+            self.driver.pointer("expand", {"selected-pressed"})
+        self.driver.act.assert_not_called()
+
+    def test_nested_trigger_needs_menu_but_visible_help_does_not(self):
+        self.driver.current.return_value = sample("menuButton", "infoTrigger")
+        self.driver.reveal("infoTrigger")
+        self.driver.act.assert_not_called()
+        self.driver.act.return_value = sample("menuPopup", "submenuTrigger", xid=38)
+        self.driver.reveal("submenuTrigger")
+        self.driver.act.assert_called_once()
+        self.assertEqual(self.driver.act.call_args.args, ("click", "menuButton"))
+        self.assertEqual(self.driver.act.call_args.kwargs["reveals"], "menuPopup")
+
+
+class MenuFocus(unittest.TestCase):
+    def setUp(self):
+        self.driver = follow.Followup.__new__(follow.Followup)
+        self.target = dict(object="protocolMenu", states=["focused"])
+        self.driver.report = dict(request=dict(batch=dict(targets=[self.target])))
+        self.owner = sample("protocol", page="preferences")
+        self.menu = sample("protocolMenu", page="preferences", xid=38)
+        self.driver.reveal = Mock(return_value=self.owner)
+        self.driver.current = Mock(return_value=self.menu)
+        self.driver.keyboard = Mock()
+        self.driver.act = Mock(side_effect=[self.menu, self.owner])
+
+    def test_focus_only_traverses_after_open_and_before_escape(self):
+        events = Mock()
+        events.attach_mock(self.driver.keyboard, "keyboard")
+        events.attach_mock(self.driver.act, "act")
+        self.driver.popup("protocolMenu")
+        self.driver.reveal.assert_called_once_with("protocol")
+        self.assertEqual([(c[0], c.args) for c in events.mock_calls], [
+            ("act", ("click", "protocol")), ("keyboard", ({"protocolMenu": {"focused"}},)),
+            ("act", ("escape", "protocolMenu"))])
+        self.assertEqual(self.driver.act.call_args_list[0].kwargs["reveals"], "protocolMenu")
+
+    def test_mixed_plan_keeps_click_escape_sequence(self):
+        self.target["states"].append("refocus")
+        with patch.object(follow.Exercise, "popup") as original:
+            self.driver.popup("protocolMenu")
+            original.assert_called_once_with("protocolMenu")
+        self.driver.keyboard.assert_not_called()
+
+    def test_no_tab_when_menu_never_opens_or_is_inactive(self):
+        for result in (self.owner, sample("protocolMenu", active=False)):
+            self.driver.act.side_effect = [result]
+            with self.assertRaises(Unavailable):
+                self.driver.popup("protocolMenu")
+        self.driver.keyboard.assert_not_called()
+
+    def test_tab_can_close_menu_without_sending_escape_to_owner(self):
+        self.driver.current.return_value = self.owner
+        self.driver.popup("protocolMenu")
+        self.driver.act.assert_called_once()
+
+    def test_foreign_owner_after_tab_is_error(self):
+        self.driver.current.return_value = sample("protocol", page="preferences", xid=999)
+        with self.assertRaises(ValueError):
+            self.driver.popup("protocolMenu")
+        self.driver.act.assert_called_once()
 
 
 class Points(unittest.TestCase):

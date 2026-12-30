@@ -23,3 +23,18 @@ python3 -I -B "$driver" build/state-rows
 - 优先使用窗口边缘中点避开透明圆角。行间移动取其他可见行的实际命中点。重新滚动后仍找不到目标时停止该项。所有指针移动都由 X 服务器回读位置和目标窗口。
 - 菜单项先测操作，后通过另一个真实窗口取走焦点。若菜单随之关闭，必须回到原窗口。不能据此判定菜单内对象的失活样式已出现。
 - 首次执行在计划旁保存输入脚本原文与 `controller.json`，记录脚本和计划的 SHA-256。每个完成批次都保留该身份。续跑需同一驱动、计划和受测版本，已有批次不覆盖。离线复查使用可信来源且摘要一致的原驱动，切勿直接执行未知来源的归档脚本。结果码 0 表示全部状态有证据，2 表示仍有缺项，1 表示执行或复核错误。控制器归档补充了原始来源信息，不能作为第三方签名使用。
+
+### 设备展开与菜单补测
+
+设备列表依次选到离线平板后，展开项会禁用或消失。单独运行展开项，从默认的已配对手机开始，核对真实选中、按下、移出和释放。菜单入口也单独运行，避免一个弹层影响下一个目标。
+
+```sh
+python3 -m tools.visual.workspace.exercise plan build/device-expand --page devices --object expand --batch-size 1
+python3 -m tools.visual.workspace.exercise plan build/menu-triggers --page controls --object submenuTrigger --object infoTrigger --batch-size 1
+python3 -m tools.visual.workspace.exercise plan build/menu-focus --object protocolMenu --object menuPopup --state focused --batch-size 1
+for folder in build/device-expand build/menu-triggers build/menu-focus; do
+    python3 -I -B "$driver" "$folder" || test "$?" = 2 || break
+done
+```
+
+仅单独要求协议菜单或操作菜单的 `focused` 时，在正常打开后用 Tab 遍历。若菜单仍在则按 Escape，并核对原窗口、页面和入口。打开时自动聚焦不能证明 Tab 到达。关闭与回焦另用原计划复核，保留打开和 Escape 的连续帧。若退出子菜单也关闭上级菜单，原入口已不可见，保留失败记录。

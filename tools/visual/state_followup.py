@@ -236,6 +236,27 @@ class Followup(Exercise):
                 self.act("neutral", name, predicate=lambda s: "hover" not in flags(s, name))
         return super().pointer(name, wanted)
 
+    def popup(self, name):
+        # 关闭与回焦要求点击和 Escape 连续，Tab 遍历只用于独立焦点计划。
+        targets = self.report["request"]["batch"]["targets"]
+        if (name not in ("menuPopup", "protocolMenu") or len(targets) != 1
+                or targets[0]["object"] != name or targets[0]["states"] != ["focused"]):
+            return super().popup(name)
+        action, trigger = POPUPS[name]
+        owner = self.reveal(trigger)
+        if not enabled(owner, trigger) or visible(owner, name):
+            raise Unavailable("菜单入口不可用或弹层已经打开")
+        state = self.act(action, trigger, reveals=name, timeout=3,
+                         predicate=lambda s: s["active"] and visible(s, name))
+        if not state["active"] or not visible(state, name):
+            raise Unavailable("打开后未确认活动菜单，未发送 Tab")
+        self.keyboard({name: {"focused"}})
+        state = self.current()
+        if visible(state, name):
+            state = self.act("escape", name, timeout=2,
+                             predicate=lambda s: owner_restored(s, owner, trigger, name))
+        require(owner_restored(state, owner, trigger, name), "菜单遍历后未返回原窗口和入口", name)
+
     def inactive(self):
         # 临时菜单失活即可能销毁。只允许在前一帧确认过所属窗口后观察该行为。
         state = self.frames[-1]["state"]
