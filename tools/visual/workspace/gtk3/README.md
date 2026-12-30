@@ -33,6 +33,7 @@ tools/visual/workspace/gtk3/run --framework gtk3 --layout modern --page transfer
 - 首次映射后在绘制结束和主循环定时检查状态，有变化才增加序号、原子替换快照。`load` 含 GTK 版本、实际主题名、布局方向、窗口类型及从样式上下文查得的 `tb_tab_checked_active` 标记。标记与事件模块是独立证据，后一项由回放从进程映射核实。
 - 控件的 `rect` 是 GTK 分配，`clip` 是客户区与已知滚动视口内的可见矩形。图标记录 GtkImage 的分配，文字和基线来自 Pango 布局。内外距与边框 `padding`、`margin`、`border` 按上右下左排列。容器的 `containerBorder`、GtkBox 的 `spacing` 另记。焦点描边、实际着色范围、图标透明边缘及不规则遮挡需配合原图测量。
 - GtkTreeView 行和进度单元格用真实绘制窗口、背景区与单元格区定位。表头拖动点取自可调整列边缘。滚动值 `scroll` 为树视图实际可见矩形的顶部，`scrollRaw` 单列滚动调整值。GTK 在尺寸改变时可能将小数调整值更新为整数而保持可见像素不变。
+- 目录、分类与传输行的失活状态逐一查询可见列中的实际 `GtkCellRenderer.get_state()`。有渲染器且都带 `BACKDROP` 才记录整行失活。进度单元格独立查询进度列。目录半选和选中状态保留，失去键盘焦点不能单独充当失活证据。着色变化仍要复核原图。
 
 ## 额外检查
 

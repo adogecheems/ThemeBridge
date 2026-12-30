@@ -108,6 +108,18 @@ def describe(widget, window, frame, focus):
     return obj
 
 
+def cell_backdrop(tree, cells, states):
+    """只读取实际渲染器的 GTK 状态。失去键盘焦点本身不足以证明失活。"""
+    flags = Gtk.CellRendererState(0)
+    if "selected" in states:
+        flags |= Gtk.CellRendererState.SELECTED
+    if "focused" in states:
+        flags |= Gtk.CellRendererState.FOCUSED
+    if "hover" in states:
+        flags |= Gtk.CellRendererState.PRELIT
+    return bool(cells) and all(cell.get_state(tree, flags) & Gtk.StateFlags.BACKDROP for cell in cells)
+
+
 def tree_rows(tree, window):
     """GTK 3 的 TreeView 行和单元格是渲染器，不能从子控件树推断。"""
     if not tree.get_mapped() or not tree.get_bin_window():
@@ -120,6 +132,8 @@ def tree_rows(tree, window):
     path = first.copy()
     selection = tree.get_selection()
     cursor = tree.get_cursor()[0]
+    cells = [cell for column in tree.get_columns() if column.get_visible()
+             for cell in column.get_cells() if cell.get_visible()]
     while True:
         area = tree.get_background_area(path, None)
         states = []
@@ -127,6 +141,8 @@ def tree_rows(tree, window):
             states.append("selected")
         if tree.has_focus() and cursor == path:
             states.append("focused")
+        if cell_backdrop(tree, cells, states):
+            states.append("inactive")
         rect = [viewport[0], viewport[1] + area.y, viewport[2], area.height]
         item = record(rect, viewport, states, "GtkTreeViewRow")
         if item:

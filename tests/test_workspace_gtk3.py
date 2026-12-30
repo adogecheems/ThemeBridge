@@ -56,6 +56,9 @@ class WorkspaceGtk3Tests(unittest.TestCase):
     def test_directory_refresh(self):
         self.run_isolated("refresh")
 
+    def test_tree_renderer_backdrop(self):
+        self.run_isolated("renderers")
+
     def run_isolated(self, scenario):
         if not all(shutil.which(cmd) for cmd in ("xvfb-run", "xauth", "Xvfb", "dbus-run-session")):
             self.skipTest("缺少隔离显示或会话总线")
@@ -81,6 +84,35 @@ class WorkspaceGtk3Tests(unittest.TestCase):
             if result.returncode == 77:
                 self.skipTest("需要 GTK 3 类型库和 PyCairo")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+def renderer_states():
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(FRONTEND.parent))
+    import observe
+    from ui import Gtk
+
+    # 只验证状态读取。真实窗口失活与回焦由带窗口管理器的独立实窗回放验证。
+    tree = Gtk.TreeView()
+    cells = [Gtk.CellRendererText(), Gtk.CellRendererProgress(), Gtk.CellRendererToggle()]
+    for cell in cells:
+        tree.append_column(Gtk.TreeViewColumn("状态", cell))
+    selected = ["selected", "focused", "hover"]
+    for active in (True, False, True):
+        if active:
+            tree.unset_state_flags(Gtk.StateFlags.BACKDROP)
+        else:
+            tree.set_state_flags(Gtk.StateFlags.BACKDROP, False)
+        for states in ([], selected):
+            for group in (cells, [cells[1]], [cells[2]]):
+                if observe.cell_backdrop(tree, group, states) != (not active):
+                    raise RuntimeError("读出的渲染器状态与实际设置不符")
+        plain = SimpleNamespace(get_state=lambda widget, flags: Gtk.StateFlags.NORMAL)
+        if observe.cell_backdrop(tree, [], []) or observe.cell_backdrop(tree, [*cells, plain], selected):
+            raise RuntimeError("没有渲染器或标记不一致时错误报告整行失活")
+    tree.destroy()
+    return 0
 
 
 def directory_refresh(home):
@@ -125,6 +157,16 @@ def directory_refresh(home):
         page = app.pages["files"]
         root = Gtk.TreePath.new_from_string("0")
         row = Gtk.TreeRowReference.new(page.model, root)
+        page.tree.set_state_flags(Gtk.StateFlags.BACKDROP, False)
+        inactive = {}
+        page.collect(app.window, inactive)
+        page.tree.unset_state_flags(Gtk.StateFlags.BACKDROP)
+        if set(inactive["tree"]["states"]) != {"partial", "inactive"}:
+            raise RuntimeError("失活与目录半选没有同时保留")
+        active = {}
+        page.collect(app.window, active)
+        if active["tree"]["states"] != ["partial"]:
+            raise RuntimeError("回到活动状态后目录勾选或失活标记错误")
         page.tree.collapse_row(root)
         page.widgets["fileCheck.notes"].set_active(False)
         if not row.valid() or page.tree.row_expanded(root) or tuple(page.model[root])[2:] != (False, False):
@@ -164,6 +206,8 @@ def exercise(scenario):
         from tools.visual import x11
     except (ValueError, ImportError):
         return 77
+    if scenario == "renderers":
+        return renderer_states()
     if scenario == "refresh":
         return directory_refresh(home)
     spec = validate.load_manifest()

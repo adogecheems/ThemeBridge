@@ -143,7 +143,10 @@ class Files(FileListing, Page):
         renderer = column.get_cells()[0]
         for path, item, view in tree_rows(self.tree, window):
             key, _, checked, mixed = self.model[path]
-            item["states"] = ["partial" if mixed else "selected" if checked else "normal"]
+            states = [flag for flag in item["states"] if flag == "inactive"]
+            if mixed or checked:
+                states.append("partial" if mixed else "selected")
+            item["states"] = states or ["normal"]
             rect = self.tree.get_cell_area(path, column)
             offset, width = column.cell_get_position(renderer)
             item["hit"][0] = view[0] + rect.x + offset + width / 2
