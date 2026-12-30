@@ -77,6 +77,47 @@ def _region(before, after, key):
     return None
 
 
+def _aligned(before, after, prev, curr, key, rtl):
+    """以控件内容起点对齐后取可见交集。宽度变化时排除单边新增的区域。"""
+    if before.get("xid") != after.get("xid"):
+        return None
+    a, b = _region(before, before, key), _region(after, after, key)
+    if not a or not b:
+        return None
+
+    def origin(frame):
+        state = frame["state"]
+        x, y, width, _ = state["objects"][key]["rect"]
+        scale = state["window"]["scale"]
+        return round((x + width if rtl else x) * scale), round(y * scale)
+
+    x, y = origin(before)
+    u, v = origin(after)
+    dx, dy = u - x, v - y
+    old = [max(a[0], b[0] - dx), max(a[1], b[1] - dy), min(a[2], b[2] - dx), min(a[3], b[3] - dy)]
+    if old[0] >= old[2] or old[1] >= old[3]:
+        return None
+    new = [old[0] + dx, old[1] + dy, old[2] + dx, old[3] + dy]
+    return dict(object=key, beforeEdgesPx=old, edgesPx=new, moved=a != b,
+                same=_pixels(prev, old) == _pixels(curr, new))
+
+
+def _filter_check(before, after, prev, curr, rtl):
+    # handoff 搜索 sync 后第二条记录由 t02 变为 t03。光标闪烁不能替代列表重绘。
+    region = _aligned(before, after, prev, curr, "list", rtl)
+    if not region:
+        return None, "missing", "无法比较筛选前后列表的可见区域"
+    search = _aligned(before, after, prev, curr, "search", rtl)
+    region["search"] = search
+    if region["same"]:
+        return region, "difference", "筛选后应隐藏原第二行，但列表区域像素完全相同"
+    if not search:
+        return region, "missing", "无法比较筛选前后搜索框的可见区域"
+    if search["same"]:
+        return region, "review", "列表已变化，但搜索框内容未见变化，需核对搜索文字"
+    return region, None, None
+
+
 def _visible_rows(state, edges):
     # 清空后可先出现 list 容器，稍后才有可点击的记录。只看本帧，不借用最终落盘状态。
     scale = state["window"]["scale"]
@@ -94,7 +135,10 @@ def _visible_rows(state, edges):
     return count
 
 
-def _local_check(scenario, before, after, prev, curr):
+def _local_check(options, before, after, prev, curr):
+    scenario = options.get("scenario")
+    if scenario == "handoff" and (before["step"], after["step"]) == _MATRIX["handoff"]:
+        return _filter_check(before, after, prev, curr, options.get("rtl", False))
     if scenario == "columns" and after["step"] in ("sort", "reverse", "none", "clear"):
         key = "list"
     elif scenario == "form-draft" and after["step"] == "invalid":
@@ -199,7 +243,7 @@ def review_changes(path: Path, report: dict, *, required=(), allowed=()):
             else:
                 status = {"required": "difference", "allowed": "pass", "review": "review"}[rule]
                 reason += "，两帧像素相同"
-            region, local_status, note = _local_check(report["options"].get("scenario"), before, after, prev, curr)
+            region, local_status, note = _local_check(report["options"], before, after, prev, curr)
             if local_status and status != "difference":
                 status, reason = local_status, note
         pairs.append(dict(before=before["step"], after=after["step"], rule=rule, status=status, same=same,
