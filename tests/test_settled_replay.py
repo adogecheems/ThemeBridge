@@ -169,6 +169,7 @@ class ReadinessTests(TestCase):
         display = object.__new__(replay.Display)
         display.xid, display.origin, display.request_ns = 9, [0, 0], 1
         driver.display = display
+        driver.output = Path(".")
         driver.defer = False
         driver.report = dict(steps=[], settled={})
         driver.options = dict(scenario="handoff")
@@ -215,3 +216,71 @@ class ReadinessTests(TestCase):
                 entry["input"]["keys"] = "q"
                 with self.assertRaisesRegex(ValueError, "按键"):
                     replay.verify_steps(dest, report)
+
+
+class RowOrderTests(TestCase):
+    @staticmethod
+    def rows(ids, *, drawn=None, offset=0):
+        canvas = cairo.ImageSurface(cairo.FORMAT_RGB24, 240, 152)
+        painter = cairo.Context(canvas)
+        painter.set_source_rgb(1, 1, 1)
+        painter.paint()
+        objects = {"list": {"rect": [0, 24, 240, 128]}}
+        for index, number in enumerate(ids):
+            y = 24 + 32*index
+            objects[f"row.t0{number}"] = {"rect": [0, y, 240, 32]}
+            label = drawn[index] if drawn is not None else number
+            if label:
+                painter.set_source_rgb(0, 0, 0)
+                painter.rectangle(30*label, y+10+offset, 10, 12)
+                painter.fill()
+        return dict(objects=objects, window=dict(width=240, height=152, scale=1)), canvas
+
+    def setUp(self):
+        self.baseline, self.ref = self.rows([1, 2, 3, 4])
+
+    def test_two_names_match_ascending_descending_and_restored_list(self):
+        for step, ids in [("sort", [2, 4]), ("reverse", [3, 1]), ("clear", [3, 1])]:
+            state, canvas = self.rows(ids, offset=2)
+            self.assertTrue(replay.sorted_rows(step, self.baseline, self.ref, state, canvas))
+            for wrong in (ids[::-1], [0, 0], [ids[0], 4 if ids[1] != 4 else 3]):
+                _, stale = self.rows(ids, drawn=wrong)
+                self.assertFalse(replay.sorted_rows(step, self.baseline, self.ref, state, stale))
+
+    def test_sorted_pixels_with_incorrect_order_or_insufficient_reference_fail(self):
+        state, canvas = self.rows([4, 2])
+        self.assertFalse(replay.sorted_rows("sort", self.baseline, self.ref, state, canvas))
+        state, canvas = self.rows([2, 4])
+        self.baseline["objects"]["row.t04"]["clip"] = [0, 120, 240, 4]
+        self.assertFalse(replay.sorted_rows("sort", self.baseline, self.ref, state, canvas))
+
+    def test_header_only_or_unrelated_list_change_cannot_confirm_sort(self):
+        state, _ = self.rows([2, 4])
+        with TemporaryDirectory() as folder:
+            dest = Path(folder)
+            self.ref.write_to_png(str(dest/"drag.png"))
+            frames = [dict(step="drag", screenshot="drag.png", state=self.baseline)]
+            check = replay.paint_check(dest, frames, "columns", "sort", state)
+            painter = cairo.Context(self.ref)
+            for y in (0, 34):
+                painter.rectangle(200, y, 20, 12)
+                painter.fill()
+                self.assertFalse(check(self.ref))
+
+    def test_unrelated_changes_do_not_confirm_pressed_controls(self):
+        for scenario, action, key in [("settings", "modify", "notify"), ("form-draft", "mode", "manual"),
+                                      ("handoff", "first", "row.t01"), ("device-actions", "enable", "share")]:
+            self.assertEqual(replay.regions(scenario, action), (key,))
+        with TemporaryDirectory() as folder:
+            dest = Path(folder)
+            self.ref.write_to_png(str(dest/"previous.png"))
+            frames = [dict(step="network", screenshot="previous.png")]
+            state = dict(window={"scale": 1}, objects={"notify": dict(rect=[4, 4, 20, 20])})
+            check = replay.paint_check(dest, frames, "settings", "modify", state)
+            painter = cairo.Context(self.ref)
+            painter.rectangle(100, 0, 30, 20)
+            painter.fill()
+            self.assertFalse(check(self.ref))
+            painter.rectangle(10, 10, 7, 7)
+            painter.fill()
+            self.assertTrue(check(self.ref))

@@ -27,7 +27,7 @@ GAP_MS = 80
 
 
 def controller():
-    return dict(version=1, script=SCRIPT.name, sha256=sha256(SOURCE).hexdigest())
+    return dict(version=2, script=SCRIPT.name, sha256=sha256(SOURCE).hexdigest())
 
 
 def digest(path):
@@ -103,6 +103,19 @@ def ready(scenario, step, state, previous):
 def regions(scenario, name):
     if (scenario, name) in (("columns", "none"), ("columns", "clear"), ("handoff", "filter")):
         return ("search", "list")
+    if scenario == "columns" and name in ("sort", "reverse", "drag"):
+        return ("list",)
+    if (scenario, name) in (("columns", "select"), ("handoff", "first"), ("transfer-actions", "select")):
+        return ("row.t01",)
+    if (scenario, name) == ("handoff", "multi"):
+        return ("row.t03",)
+    if (scenario, name) in (("handoff", "edit"), ("settings", "modify"), ("form-draft", "toggle"),
+                            ("form-draft", "change")):
+        return ("notify",)
+    if (scenario, name) == ("form-draft", "mode"):
+        return ("manual",)
+    if (scenario, name) in (("device-actions", "disable"), ("device-actions", "enable"), ("device-pair", "toggle")):
+        return ("share",)
     if (scenario, name) == ("panels", "search"):
         return ("search",)
     if scenario == "form-draft" and name in ("clear", "fix", "invalid"):
@@ -153,6 +166,89 @@ def image(dest, item):
     return cairo.ImageSurface.create_from_png(str(dest/item["screenshot"]))
 
 
+# columns 只在默认浅色、1 倍、左到右的完整计划中运行。以同一窗口拖动后的
+# 名称列为参照，去掉斑马纹与选中背景，比较文字前 152 像素的深色笔画。
+_INK = bytes([1]*128 + [0]*128)
+_LINE_BITS = 152 * 8
+
+
+def row_mask(surface, state, key):
+    obj = state["objects"][key]
+    x, y, width, height = obj["rect"]
+    left, top = round(x)+4, round(y+height/2)-10
+    for a, b, w, h in (obj["rect"], obj.get("clip", obj["rect"]), state["objects"]["list"]["rect"],
+                       (0, 0, surface.get_width(), surface.get_height())):
+        if left < a or top < b or left+152 > a+w or top+20 > b+h:
+            return None
+    stride = surface.get_stride()
+    pixels = surface.get_data()
+    green = 1 if sys.byteorder == "little" else 2
+    lines = []
+    for i in range(top, top+20):
+        start = stride*i + 4*left + green
+        lines.append(bytes(pixels[start:start+4*152:4]))
+    return int.from_bytes(b"".join(lines).translate(_INK), "big")
+
+
+def matching_ink(reference, actual):
+    # 行高取整或焦点框可能带来两像素的垂直变化。按差异与并集的比例复核，
+    # 允许少量抗锯齿和选中颜色变化，排除空白区和整块暗色背景。
+    if any(not 32 <= mask.bit_count() <= 1520 for mask in (reference, actual)):
+        return False
+    for delta in range(-2, 3):
+        shift = _LINE_BITS * delta
+        aligned = actual << shift if shift >= 0 else actual >> -shift
+        if (reference ^ aligned).bit_count() * 4 <= (reference | aligned).bit_count():
+            return True
+    return False
+
+
+def sorted_rows(name, baseline, reference, state, surface):
+    # 框架可能因选中行自动滚动。核对可见片段顺序和最先能完整比较的两行。
+    rows = journeys.visible_rows(state)
+    order = journeys.NAME_ORDER if name == "sort" else journeys.NAME_ORDER[::-1]
+    if not rows or rows[0] not in order or state["window"]["scale"] != 1:
+        return False
+    start = order.index(rows[0])
+    if tuple(rows) != order[start:start+len(rows)]:
+        return False
+    common = set(journeys.visible_rows(baseline))
+    matched = 0
+    for key in rows:
+        if key not in common:
+            continue
+        a, b = row_mask(reference, baseline, key), row_mask(surface, state, key)
+        if a is None or b is None:
+            continue
+        if not matching_ink(a, b):
+            return False
+        matched += 1
+        if matched == 2:
+            return True
+    return False
+
+
+def paint_check(dest, frames, scenario, name, state):
+    parts = regions(scenario, name)
+    if not parts:
+        return lambda surface: True
+    previous = frames[-1]
+    before = image(dest, previous)
+    sorting = scenario == "columns" and name in ("sort", "reverse", "clear")
+    if sorting:
+        drag = next(frame for frame in frames if frame["step"] == "drag")
+        reference = before if drag == previous else image(dest, drag)
+
+    def check(surface):
+        if any(part and part not in state["objects"] for part in parts):
+            return False
+        if not all(changed(before, surface, state, part) for part in parts):
+            return False
+        return not sorting or sorted_rows(name, drag["state"], reference, state, surface)
+
+    return check
+
+
 class Unsettled(Exception):
     """在原截止时间内继续观察同一次输入。"""
 
@@ -184,9 +280,7 @@ class Driver(worker.Driver):
         previous = self.report["steps"][-1] if self.report["steps"] else None
         if not ready(scenario, step, state, previous and previous["state"]):
             return False
-        parts = regions(scenario, name)
-        if parts:
-            before = image(self.output, previous)
+        painted = paint_check(self.output, self.report["steps"], scenario, name, state)
         display = self.display
         xid, origin = display.xid, display.origin
 
@@ -203,7 +297,7 @@ class Driver(worker.Driver):
 
         def check(surface):
             if (not same() or bytes(first.get_data()) != bytes(surface.get_data())
-                    or any(not changed(before, surface, state, part) for part in parts)):
+                    or not painted(surface)):
                 raise Unsettled
             self.report["settled"][name] = dict(firstNs=first_ns, lastNs=display.request_ns,
                                                 seq=state["seq"], firstRgbSha256=rgb_digest(first))
@@ -245,8 +339,7 @@ def verify_steps(dest, report):
                     and mark["seq"] == state["seq"] and mark["firstRgbSha256"] == rgb_digest(surface),
                     name, "连续两帧时点、状态或图像不符")
             require(ready(case["scenario"], step, state, previous and previous["state"])
-                    and all(changed(image(dest, previous), surface, state, part)
-                            for part in regions(case["scenario"], name)),
+                    and paint_check(dest, report["steps"][:index], case["scenario"], name, state)(surface),
                     name, "状态或实际绘制未就绪")
         previous = item
     require(set(report["settled"]) == expected, "补采的普通帧范围不符")
