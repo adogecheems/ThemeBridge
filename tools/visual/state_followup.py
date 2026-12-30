@@ -426,6 +426,41 @@ class Followup(Exercise):
             self.report["issues"][name] = str(error)
             self.report.pop("pending", None)
 
+    def replace_button(self, wanted):
+        """单独操作替换按钮。找到正文中已有的字符后再遍历，保留未匹配时的禁用帧。"""
+        self.ready()
+        try:
+            state = self.current()
+            if not enabled(state, "replace"):
+                values = state["values"]
+                body = values.get("text", "")
+                if (state["page"] != "editor" or not visible(state, "replace")
+                        or not enabled(state, "find") or values.get("findText") != "" or "f" not in body):
+                    raise Unavailable("当前正文或查找框不适合补测替换按钮")
+                owner = state["window"]["xid"]
+
+                def matches(current):
+                    return (current["window"]["xid"] == owner and current["page"] == "editor"
+                            and current["values"].get("text") == body
+                            and current["values"].get("findText") == "f" and enabled(current, "replace"))
+
+                state = self.act("click", "find", predicate=lambda s: s["focus"] == "find")
+                if (state["window"]["xid"] != owner or state["focus"] != "find"
+                        or state["values"].get("findText") != ""):
+                    raise Unavailable("未能聚焦原窗口的空查找框")
+                state = self.act("key", "find", key="f", reveals="replace", predicate=matches)
+                if not matches(state):
+                    raise Unavailable("输入后未确认匹配项及可用的替换按钮")
+            if wanted & {"focused", "pointer"}:
+                self.keyboard({"replace": wanted})
+            if wanted & {"hover", "pressed", "release-outside"}:
+                self.pointer("replace", wanted)
+        except Unavailable as error:
+            self.report["issues"]["replace"] = str(error)
+            self.report.pop("pending", None)
+        if self.display.held:
+            raise RuntimeError("鼠标未释放")
+
     def run_batch(self, targets):
         self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
         if arrow_plan(targets):
@@ -433,6 +468,9 @@ class Followup(Exercise):
         if len(targets) == 1:
             key = targets[0]["object"]
             wanted = set(targets[0]["states"])
+            if key == "replace" and wanted and wanted <= {
+                    "normal", "hover", "pressed", "release-outside", "focused", "pointer"}:
+                return self.replace_button(wanted)
             if key in ("pause", "resume", "undo") and wanted and wanted <= {"focused", "pointer"}:
                 return self.transfer_keys(key, wanted)
         # 菜单出现后先测子操作，避免先移交焦点导致菜单关闭。单独失活另保留真实记录。
