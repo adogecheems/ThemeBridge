@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """等 GNOME 实际映射目标，任何切窗操作都必须另有前台实证。"""
+import shlex
 import time
 
 
@@ -18,6 +19,21 @@ def foreground(view, pid, desktop):
     return (view and view.get("pid") == pid and view.get("appId") == desktop
             and visible(view) and view["focused"] is True and view["overview"] is False
             and 0 < view["since"] <= view["stamp"] - 1000000)
+
+
+def console_command(args, ready, gate):
+    """Bash 仍是应用的父进程。只有本次终端收到自己的进程号才会执行命令。"""
+    return (f'test -t 0 && exec 9<>{shlex.quote(str(gate))} && echo $$ >{shlex.quote(str(ready))} '
+            '&& read -r -t 90 -u 9 launch && [[ "$launch" == "$$" ]] || exit 125; '
+            'exec 9>&-; ' + shlex.join(args) + '; exit $?')
+
+
+def console_ready(view, pid, start):
+    """要求新打开的 Console 已在前台，避免迟到的终端窗口覆盖应用。"""
+    if (isinstance(view, dict) and type(view.get("sequence")) is int and view["sequence"] > 0
+            and type(view.get("since")) is int and view["since"] >= start
+            and type(view.get("stamp")) is int and foreground(view, pid, "org.gnome.Console.desktop")):
+        return view
 
 
 def candidate(view, pid, desktop):

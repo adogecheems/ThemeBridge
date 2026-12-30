@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """进程已创建、映射在后台与真正取得焦点必须分别证明。"""
 from copy import deepcopy
+import os
 from pathlib import Path
+import subprocess
 import tempfile
+import time
 import unittest
 
-from tools.desktop_session.app_focus import acquire, await_process, mapped_dialog, verify_switch
+from tools.desktop_session.app_focus import acquire, await_process, console_command, mapped_dialog, verify_switch
 from tools.desktop_session.app_plan import DESKTOP
 from tools.desktop_session.app_review import review_requests
 
@@ -35,6 +38,40 @@ def wait(probe, reason, timeout):
         if result := probe():
             return result
     raise TimeoutError(reason)
+
+
+class ConsoleTests(unittest.TestCase):
+    def test_shell_waits_for_its_own_go_ahead_and_preserves_arguments(self):
+        with tempfile.TemporaryDirectory(prefix="console ' ") as folder:
+            root = Path(folder)
+            gate, ready, ran = root / "gate", root / "shell", root / "started"
+            os.mkfifo(gate)
+            args = ["bash", "-c", 'echo "$PPID" "$1" > "$2"; exit 7', "_", "a $b; c", str(ran)]
+            cmd = console_command(args, ready, gate)
+            for allowed in (False, True):
+                ready.unlink(missing_ok=True)
+                master, slave = os.openpty()
+                self.addCleanup(os.close, master)
+                self.addCleanup(os.close, slave)
+                with subprocess.Popen(["bash", "--norc", "-ic", cmd], stdin=slave, env={"HOME": folder},
+                                      stderr=subprocess.DEVNULL, start_new_session=True) as proc:
+                    try:
+                        deadline = time.monotonic() + 5
+                        while not (ready.exists() and ready.stat().st_size) and time.monotonic() < deadline:
+                            time.sleep(.01)
+                        self.assertEqual(int(ready.read_text()), proc.pid)
+                        self.assertIsNone(proc.poll())
+                        self.assertFalse(ran.exists())
+                        with os.fdopen(os.open(gate, os.O_WRONLY | os.O_NONBLOCK), "w") as stream:
+                            print(proc.pid if allowed else proc.pid + 1, file=stream)
+                        self.assertEqual(proc.wait(timeout=5), 7 if allowed else 125)
+                        if allowed:
+                            self.assertEqual(ran.read_text(), f"{proc.pid} a $b; c\n")
+                        else:
+                            self.assertFalse(ran.exists())
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
 
 
 class FocusTests(unittest.TestCase):
