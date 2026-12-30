@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """设置侧栏导航项。两种排列在同一主题内解析，不访问桌面或工具包。"""
+from copy import deepcopy
+
+from .navigation_states import resolve_states
 from .rules import keys
 from .visual import LAYOUT
 
@@ -29,7 +32,7 @@ def _check_length(field, value, path):
 
 def _layer(item, path):
     node = item.get("controls", {}).get("navigation", {})
-    keys(node, (), path, ("base", *ORIENTATIONS, *LENGTHS))
+    keys(node, (), path, ("base", "states", *ORIENTATIONS, *LENGTHS))
     if node.get("base", BASE) != BASE:
         raise ValueError(f"{path}.base 未知，请使用 {BASE}")
     for field, value in node.items():
@@ -79,4 +82,6 @@ def resolve_navigation(defaults, variant, path):
     """共同声明先于本层排列覆盖，变体优先于默认层。引用指向本排列最终值。"""
     base = _layer(defaults, "defaults.controls.navigation")
     override = _layer(variant, path + ".controls.navigation")
-    return {key: _lengths(key, (base, override)) for key in ORIENTATIONS}
+    layers = (base, override)
+    states = resolve_states(layers)
+    return {key: _lengths(key, layers) | {"states": deepcopy(states)} for key in ORIENTATIONS}
