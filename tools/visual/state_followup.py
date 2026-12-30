@@ -125,18 +125,32 @@ def scroll_position(state):
                          if k.startswith("row.") and visible(state, k))))
 
 
-def stopped():
+def stopped(previous=None):
     last = since = None
 
     def still(state):
         nonlocal last, since
         now = time.monotonic()
         current = scroll_position(state)
-        if current != last or state["values"].get("scrollMoving"):
+        if current != last or state["values"].get("scrollMoving") or current == previous:
             last, since = current, now
         return now-since >= .12
 
     return still
+
+
+def search_ready(expected, clear):
+    """筛选值可能早于列表代理更新。清空时必须能回到可见的真实传输行。"""
+    stable = stopped()
+
+    def ready(state):
+        settled = stable(state)
+        if not settled or not expected(state):
+            return False
+        return not clear or (not state["values"].get("filter") and visible(state, "list")
+                             and any(k.startswith("row.") and visible(state, k) for k in state["objects"]))
+
+    return ready
 
 
 def arrow_plan(targets):
@@ -178,6 +192,14 @@ class Followup(Exercise):
         return state
 
     def act(self, action, target=None, **kwargs):
+        if action == "key" and target == "search" and kwargs.get("predicate"):
+            clear = kwargs.get("key") == "BackSpace"
+            ready = search_ready(kwargs["predicate"], clear)
+            kwargs.update(predicate=ready, minimum=.35, timeout=4)
+            state = super().act(action, target, **kwargs)
+            if clear and not ready(state):
+                raise Unavailable("筛选值已清空但尚未确认可见的任务行")
+            return state
         if action == "press":
             owner = self.current()
             self.down = owner, target
@@ -281,7 +303,7 @@ class Followup(Exercise):
                 if not ticks or position in visited:
                     break
                 visited.add(position)
-                state = self.act("scroll", "list", ticks=ticks, minimum=.5, timeout=3, predicate=stopped())
+                state = self.act("scroll", "list", ticks=ticks, minimum=.5, timeout=3, predicate=stopped(position))
             return state
         if name in ("submenuTrigger", "infoTrigger", "submenu", "popover"):
             if visible(state, "menuButton") and not visible(state, "menuPopup"):

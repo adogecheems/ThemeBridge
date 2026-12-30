@@ -274,3 +274,39 @@ class TransferAction(unittest.TestCase):
                 patch.object(self.driver, "act", return_value=wrong):
             with self.assertRaises(follow.Unavailable):
                 self.driver.reveal("resume")
+
+
+class FilterReadiness(unittest.TestCase):
+    def test_delayed_scroll_cannot_end_at_previous_position(self):
+        state = sample("row.t01")
+        state["values"] = dict(scroll=0)
+        stable = follow.stopped(follow.scroll_position(state))
+        with patch.object(follow.time, "monotonic", side_effect=[0, .3, .6, .8]):
+            self.assertFalse(stable(state))
+            self.assertFalse(stable(state))
+            state["values"]["scroll"] = 10
+            self.assertFalse(stable(state))
+            self.assertTrue(stable(state))
+
+    def test_cleared_filter_without_rows_is_not_ready(self):
+        state = sample("list")
+        state["values"] = dict(scroll=0, filter="")
+        clear = follow.search_ready(lambda s: True, True)
+        with patch.object(follow.time, "monotonic", side_effect=[0, .3, .6, .8, 1.1]):
+            self.assertFalse(clear(state))
+            self.assertFalse(clear(state))
+            state["objects"]["row.t01"] = dict(rect=[0, 0, 135, 26], states=[])
+            self.assertFalse(clear(state))
+            self.assertTrue(clear(state))
+            state["values"]["filter"] = "z"
+            self.assertFalse(clear(state))
+
+    def test_nonempty_query_keeps_its_own_expected_state(self):
+        state = sample("emptyResult")
+        state["values"] = dict(scroll=0, filter="zz")
+        entered = follow.search_ready(lambda s: s["values"]["filter"] == "zzz", False)
+        with patch.object(follow.time, "monotonic", side_effect=[0, .2, .4]):
+            self.assertFalse(entered(state))
+            self.assertFalse(entered(state))
+            state["values"]["filter"] = "zzz"
+            self.assertTrue(entered(state))
