@@ -6,7 +6,7 @@ import re
 
 from tools.takeover.applications import expected_css
 from .app_display import hover_position, target
-from .app_focus import mapped_dialog, verify_switch
+from .app_focus import console_ready, mapped_dialog, verify_switch
 from .app_geometry import review_geometry
 from .app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
 from .display import pointed
@@ -74,6 +74,14 @@ def review_instance(row, account):
         check(term["exe"] == "bash" and term["pid"] == row["parent"] and term["elapsed"] > 0
               and re.fullmatch(r"/dev/pts/[0-9]+", term["tty"])
               and row["start"] // 10000 <= term["ticks"] <= row["ticks"], "未从实际交互终端创建新进程")
+        owner, view, sent = term.get("console"), term.get("view"), term.get("dispatched")
+        check(isinstance(owner, dict) and owner.get("exe") == "kgx" and type(owner.get("pid")) is int
+              and owner["pid"] == term.get("parent") and owner["pid"] > 1 and owner["pid"] != term["pid"]
+              and type(owner.get("ticks")) is int and 0 < owner["ticks"] <= term["ticks"]
+              and console_ready(view, owner["pid"], row["start"]), "缺少当前 Console 的前台与进程证据")
+        check(type(sent) is int and 0 <= sent - view["stamp"] < 2000000
+              and term["ticks"] <= sent // 10000 <= row["ticks"] and sent < row["before"]["since"],
+              "应用启动与终端前台时间不符")
     if entry == "file":
         check(row["returncode"] == 0 and row["mime"] == MIME[app] and row["association"] == DESKTOP[app],
               "文件关联类型或默认应用不符")

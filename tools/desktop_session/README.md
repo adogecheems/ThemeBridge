@@ -61,6 +61,8 @@ python3 -m tools.desktop_session --audit build/apps
 
 只在临时账号中关闭 Nautilus 的文件搜索提供者，避免输入应用名称时提前激活文件管理器。应用搜索和实际桌面文件仍由 Shell 处理。终端由 Console 打开交互式 Bash，保留伪终端、Shell 身份及应用父进程。文件关联使用 `gio open`，核对内容类型、默认处理程序及返回码。总线调用 `org.freedesktop.Application.Open`，核对调用前无所有者及调用后名称归属。
 
+交互式 Bash 可能比 Console 的窗口更早就绪。每次启动都用独立的临时管道，让 Bash 等到其父进程的 Console 窗口在 Wayland 前台稳定一秒后才执行原命令。保留终端窗口序号、映射和焦点、进程身份及放行时间。离线复核要求终端先到达前台，证据仍然有效时放行，然后才有目标进程和目标前台窗口。没有这项记录的旧采集使用原版本复核。目标窗口仍需独立通过遮挡和交互检查。
+
 仅在客体内读取实际实例的主题环境，除五项登录键另查 `GTK_THEME` 和 `QML2_IMPORT_PATH`。两个账号都未预置旧版 QML 路径。受管登录时，`environment.d` 的条件展开将 `QML2_IMPORT_PATH` 设为空字符串。初始和恢复后应当没有这个变量，任何阶段都不应设置 `GTK_THEME`。Nautilus 启动期间通过 inotify 记录受管 CSS 的打开事件。事件本身不报告进程身份，需要结合唯一新实例、总线归属及图像一起判断。
 
 每次打开 qBittorrent 前和正常退出后，只读临时账号 `.config/qBittorrent/qBittorrent.conf` 中 `[MainWindow]` 的 `geometry`、`[GUI]` 的 `MainWindow\FiltersSidebarWidth` 和 `[TorrentProperties]` 的 `SplitterSizes`。侧栏宽度可能未写入，上下分栏的高度不能证明侧栏宽度。原始串口保留两次取值及时间。按账号核对上次退出值与下次启动前的值，解析 Qt 保存的外框、普通窗口和客户区尺寸，另留 Shell 的实测边界。只能据此说明窗口尺寸的保存过程，仍须核对恢复后的实际画面、布局和操作反馈。

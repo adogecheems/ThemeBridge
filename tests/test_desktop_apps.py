@@ -45,7 +45,12 @@ def example(app="nautilus", entry="terminal", phase="soft"):
     if entry == "dbus":
         row["output"] = "()"
     if entry == "terminal":
-        row["terminal"] = dict(exe="bash", pid=30, ticks=132, tty="/dev/pts/2", elapsed=1.1, env=env)
+        row["start"] = 100000
+        view = dict(pid=29, sequence=3, appId="org.gnome.Console.desktop", client=0, focused=True,
+                    hidden=False, mapped=True, overview=False, since=240000, stamp=1340000)
+        row["terminal"] = dict(exe="bash", pid=30, ticks=32, tty="/dev/pts/2", elapsed=1.25, env=env,
+                               parent=29, console=dict(pid=29, exe="kgx", ticks=19),
+                               view=view, dispatched=1350000)
     if entry == "file":
         row.update(returncode=0, association=DESKTOP[app], mime=MIME[app])
         if app == "qbittorrent":
@@ -103,6 +108,37 @@ class AppSessions(unittest.TestCase):
                 row = example()
                 row["terminal"].update(change)
                 review_instance(row, "fresh")
+
+    def test_console_must_be_in_front_before_starting_the_target(self):
+        for change in (dict(pid=22), dict(appId=DESKTOP["nautilus"]), dict(overview=True),
+                       dict(mapped=False), dict(focused=False), dict(hidden=True), dict(client=1),
+                       dict(since=90000), dict(since=400000), dict(stamp=1400000), dict(sequence=0)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                row = example()
+                row["terminal"]["view"].update(change)
+                review_instance(row, "fresh")
+
+    def test_console_record_cannot_be_reused_or_detached_from_bash(self):
+        for change in (dict(dispatched=1500000), dict(dispatched=1300000), dict(parent=99),
+                       dict(console=dict(pid=29, exe="bash", ticks=19)),
+                       dict(console=dict(pid=29, exe="kgx", ticks=33)), dict(view=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                row = example()
+                row["terminal"].update(change)
+                review_instance(row, "fresh")
+        row = example()
+        row["terminal"].pop("view")
+        with self.assertRaises(ValueError):
+            review_instance(row, "fresh")
+        row = example()
+        row["terminal"]["dispatched"] = 3400000
+        row.update(ticks=345, exited=6500000)
+        row["last"]["ticks"] = 345
+        for name in ("before", "middle", "after"):
+            row[name]["since"] += 2000000
+            row[name]["stamp"] += 2000000
+        with self.assertRaises(ValueError):
+            review_instance(row, "fresh")
 
     def test_file_needs_association_and_cancel(self):
         row = example("qbittorrent", "file")

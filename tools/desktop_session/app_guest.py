@@ -3,14 +3,14 @@
 from contextlib import contextmanager
 import ctypes as c
 import os
-import shlex
 import struct
 from pathlib import Path
 import subprocess as sp
+import tempfile
 import time
 
 import activation
-from app_focus import acquire, await_process, foreground, mapped_dialog
+from app_focus import acquire, await_process, console_command, console_ready, foreground, mapped_dialog
 from app_geometry import SOURCE, read_layout
 from app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation
 from protocol import KEYS, check, write
@@ -144,18 +144,29 @@ def process(g, app, pid):
 
 
 def console(g, args):
-    # 记录真实交互式 Bash 与终端。最后一条命令保留 shell，便于核对子进程归属。
-    ready = HOME / "bash-pid"
-    ready.unlink(missing_ok=True)
-    start = time.monotonic()
-    cmd = 'test -t 0 && echo $$ > "$HOME/bash-pid" && ' + shlex.join(args) + '; exit $?'
-    sp.Popen(["kgx", "--", "bash", "-ic", cmd])
-    g.wait(lambda: ready.is_file() and ready.stat().st_size, "GNOME Console 未打开", timeout=145)
-    pid = int(ready.read_text())
-    path = Path("/proc") / str(pid)
-    info = activation.inspect_process(pid, KEYS)
-    info.update(tty=str((path / "fd/0").readlink()), elapsed=round(time.monotonic() - start, 3))
-    return info
+    # 交互式 Bash 可能先于 Console 映射就绪。每次单独握手，不能拿前一个终端的焦点放行。
+    with tempfile.TemporaryDirectory(dir=HOME, prefix=".console-") as folder:
+        ready, gate = Path(folder) / "pid", Path(folder) / "launch"
+        os.mkfifo(gate, 0o600)
+        start = time.monotonic_ns() // 1000
+        sp.Popen(["kgx", "--", "bash", "-ic", console_command(args, ready, gate)])
+        g.wait(lambda: ready.is_file() and ready.stat().st_size, "GNOME Console 未打开", timeout=145)
+        pid = int(ready.read_text())
+        path = Path("/proc") / str(pid)
+        info = activation.inspect_process(pid, KEYS)
+        parent = int((path / "stat").read_text().rpartition(") ")[2].split()[1])
+        owner = activation.inspect_process(parent, ())
+        check(info["exe"] == "bash" and owner["exe"] == "kgx", "交互式 Bash 不属于 Console")
+        view = g.wait(lambda: console_ready(g.recent(), parent, start), "Console 未稳定映射至前台", timeout=60)
+        check(activation.inspect_process(pid, KEYS) == info and activation.inspect_process(parent, ()) == owner,
+              "等待期间终端进程变化")
+        info.update(tty=str((path / "fd/0").readlink()), parent=parent, console=owner, view=view)
+        with os.fdopen(os.open(gate, os.O_WRONLY | os.O_NONBLOCK), "w") as stream:
+            sent = time.monotonic_ns() // 1000
+            check(0 <= sent - view["stamp"] < 2000000, "终端前台证据过期")
+            stream.write(f"{pid}\n")
+        info.update(dispatched=sent, elapsed=round((sent - start) / 1e6, 3))
+        return info
 
 
 def one(g, phase, app, entry):
