@@ -154,3 +154,46 @@ class Rows(unittest.TestCase):
                 driver.pointer("row.t31", {"pressed"})
         locate.assert_called_once_with("row.t31")
         send.assert_not_called()
+
+
+class ArrowRows(unittest.TestCase):
+    def setUp(self):
+        self.window = sample("row.t01", "row.t02", "list", page="transfers")
+        self.window["focus"] = "list"
+        self.window["objects"]["row.t02"]["states"] = ["focused"]
+
+    def test_only_explicit_keyboard_batches_use_arrows(self):
+        row = dict(object="row.t02", states=["pointer", "focused"])
+        self.assertTrue(follow.arrow_plan([row]))
+        for other in (dict(row, object="list"), dict(row, object="row.t02x"),
+                      dict(row, states=["hover", "focused"]), dict(row, states=["pointer"])):
+            self.assertFalse(follow.arrow_plan([row, other]))
+        self.assertFalse(follow.arrow_plan([]))
+
+    def test_container_still_requires_one_real_row(self):
+        self.assertTrue(follow.focused_row(self.window, "row.t02"))
+        self.assertFalse(follow.focused_row(self.window, "row.t01"))
+        self.window["objects"]["row.t01"]["states"] = ["focused"]
+        self.assertFalse(follow.focused_row(self.window, "row.t02"))
+
+    def test_focus_alone_does_not_authorize_hidden_or_disabled_row(self):
+        self.window["focus"] = "row.t02"
+        self.assertTrue(follow.focused_row(self.window, "row.t02"))
+        self.window["objects"]["row.t02"]["clip"] = [0, 0, 0, 0]
+        self.assertFalse(follow.focused_row(self.window, "row.t02"))
+        self.window["objects"]["row.t02"] = dict(rect=[0, 0, 112, 23], states=["focused", "disabled"])
+        self.assertFalse(follow.focused_row(self.window, "row.t02"))
+
+    def test_foreign_focus_and_inactive_window(self):
+        self.window["focus"] = "search"
+        self.assertFalse(follow.focused_row(self.window, "row.t02"))
+        self.window.update(focus="row.t02", active=False)
+        self.assertFalse(follow.focused_row(self.window, "row.t02"))
+
+    def test_start_inside_list_but_not_over_next_target(self):
+        self.window["objects"]["row.t02"]["rect"] = [6, 39, 133, 33]
+        px, py = follow.inside_list(self.window, "row.t01")
+        self.assertTrue(6 <= px < 139 and 39 <= py < 72)
+        self.window["objects"]["row.t02"]["clip"] = [0, 0, 0, 0]
+        with self.assertRaises(follow.Unavailable):
+            follow.inside_list(self.window, "row.t01")

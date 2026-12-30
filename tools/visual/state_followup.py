@@ -4,6 +4,7 @@ import argparse
 from hashlib import sha256
 from math import ceil, floor
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -74,6 +75,34 @@ def owner_restored(current, owner, name, popup):
     return (current["active"] and current["window"]["xid"] == owner["window"]["xid"]
             and current["page"] == owner["page"] and visible(current, name)
             and popup not in current["objects"])
+
+
+def focused_row(state, name):
+    """容器持有焦点时还必须能在可见子项中找到唯一的焦点标记。"""
+    return (state["active"] and state["focus"] in (name, "list") and visible(state, name)
+            and "disabled" not in flags(state, name)
+            and [k for k in state["objects"] if k.startswith("row.") and "focused" in flags(state, k)] == [name])
+
+
+def inside_list(state, name):
+    """从目标以外的可见行开始，避免首次跨进列表时尚未触发逐行悬停。"""
+    window = state["window"]
+    candidates = []
+    for key, obj in state["objects"].items():
+        if key.startswith("row.") and key != name and visible(state, key):
+            x, y = hit_point(obj, window)
+            candidates.append((y, x))
+    if not candidates:
+        raise Unavailable("列表中没有其他可见行")
+    # 滚动后位于末行的指针可能提前落在新目标上。优先用第一行。
+    y, x = min(candidates)
+    return [x, y]
+
+
+def arrow_plan(targets):
+    return bool(targets) and all(
+        re.fullmatch(r"row[.]t[0-9]{2}", t["object"]) and set(t["states"]) == {"focused", "pointer"}
+        for t in targets)
 
 
 class Followup(Exercise):
@@ -186,8 +215,44 @@ class Followup(Exercise):
             return opened_menu
         return super().reveal(name)
 
+    def arrow_rows(self, targets):
+        """焦点和鼠标交接专用计划。保留每次真实方向键，独立于 Tab 结果。"""
+        self.ready()
+        self.report["navigation"] = "arrows"
+        for item in targets:
+            name = item["object"]
+            self.report["current"] = name
+            index = int(name[5:])
+            origin = f"row.t{index-1:02}" if index > 1 else "row.t02"
+            key = "Down" if index > 1 else "Up"
+            try:
+                state = self.current()
+                if not focused_row(state, origin):
+                    state = self.reveal(origin)
+                    if not visible(state, origin) or "disabled" in flags(state, origin):
+                        raise Unavailable("相邻行当前不可操作")
+                    state = self.act("click", origin, predicate=lambda s: focused_row(s, origin))
+                if not visible(state, "list") or not focused_row(state, origin):
+                    raise Unavailable("相邻行没有唯一的行焦点")
+                state = super().act("neutral", "list", point=inside_list(state, name),
+                                    predicate=lambda s: "hover" not in flags(s, name))
+                if not focused_row(state, origin) or not visible(state, state["focus"]):
+                    raise Unavailable("移开鼠标后焦点已变")
+                state = self.act("key", state["focus"], key=key, predicate=lambda s: focused_row(s, name),
+                                 timeout=1.2)
+                if not focused_row(state, name):
+                    raise Unavailable("方向键后未到达目标行")
+                if "pointer" in item["states"] and "hover" not in flags(state, name):
+                    self.act("hover", name, predicate=lambda s: "hover" in flags(s, name))
+            except Unavailable as error:
+                self.report["issues"][name] = str(error)
+                self.report.pop("pending", None)
+        self.report.pop("current", None)
+
     def run_batch(self, targets):
         self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
+        if arrow_plan(targets):
+            return self.arrow_rows(targets)
         # 菜单出现后先测子操作，避免先移交焦点导致菜单关闭。单独失活另保留真实记录。
         menu_items = {"moveWork", "infoTrigger", "submenuTrigger"}
         first = [dict(item, states=[f for f in item["states"] if f != "inactive"])
