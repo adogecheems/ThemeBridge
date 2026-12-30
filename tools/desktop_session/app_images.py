@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""重读英文 1280×800 GNOME 测试机的整屏原图。窗口坐标包含客户区标题栏。"""
+from collections import Counter
+from pathlib import Path
+
+import cairo
+
+from tools.desktop_session.protocol import check
+from tools.takeover.applications import APPS, compatible, feedback, identify_app
+from tools.takeover.contract import color_delta
+
+
+class _Frame:
+    def __init__(self, path, bounds):
+        check(path.is_file(), f"缺少原图 {path.name}")
+        check(isinstance(bounds, list) and len(bounds) == 4 and all(type(n) is int for n in bounds),
+              "缺少窗口边界")
+        x, y, w, h = bounds
+        check(x >= 0 and y >= 32 and w >= 480 and h >= 300 and x + w <= 1280 and y + h <= 800,
+              "窗口超出客体桌面")
+        image = cairo.ImageSurface.create_from_png(str(path))
+        check((image.get_width(), image.get_height()) == (1280, 800)
+              and image.get_format() == cairo.FORMAT_RGB24, "整屏原图的尺寸或透明度不符")
+        data = image.get_data().cast("I")
+        stride = image.get_stride() // 4
+        self.w, self.h = w, h
+        self.rows = [data[j * stride + x:j * stride + x + w] for j in range(y, y + h)]
+        # 文字、图标是离散的。检查整窗中的连续深色块，避免只看几处取样点。
+        for row in self.rows[36:-10:6]:
+            run = 0
+            for pixel in row[10:-10:5]:
+                run = run + 1 if pixel >> 8 & 255 < 115 else 0
+                check(run < 12, "窗口有连续暗块，可能被遮挡")
+
+    def surface(self, name, x, y, w, h, *, step=3, coverage=.94):
+        """每个矩形独立取众数，限制不属于该表面的样本占比。"""
+        check(x >= 0 and y >= 0 and x + w <= self.w and y + h <= self.h and min(w, h) > 0,
+              f"{name} 超出窗口")
+        colors = Counter(pixel & 0xffffff for row in self.rows[y:y + h:step]
+                         for pixel in row[x:x + w:step])
+        value, n = colors.most_common(1)[0]
+        check(n >= coverage * colors.total(), f"{name} 取样区不完整")
+        return value
+
+    def label(self, name, box, widths, *, spaced=False):
+        """用前景轮廓宽高、覆盖和间隔核对固定英文标签，保留实际位置。"""
+        x, y, w, h = box
+        xs, ys = set(), set()
+        n = 0
+        for j, row in enumerate(self.rows[y:y + h], y):
+            for i, pixel in enumerate(row[x:x + w], x):
+                if pixel >> 8 & 255 < 144:
+                    xs.add(i)
+                    ys.add(j)
+                    n += 1
+        check(xs, f"未看到 {name}")
+        width, height = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        check(widths[0] <= width <= widths[1] and 9 <= height <= 19
+              and (.3 if spaced else .45) * width <= len(xs) <= .98 * width
+              and (.065 if spaced else .09) <= n / (width * height) <= .58,
+              f"{name} 文字轮廓不符")
+        return [min(xs), min(ys), width, height]
+
+    def title(self, name, widths):
+        title = self.label(name, (90, 5, self.w - 180, 29), widths)
+        check(abs(title[0] + title[2] // 2 - self.w // 2) <= 14, f"{name} 标题位置异常")
+        return title
+
+
+def _devices(frame):
+    check((frame.w, frame.h) == (992, 760), "设备页窗口尺寸变化")
+    labels = dict(title=frame.title("KDE Connect", (104, 112)),
+                  sidebar=frame.label("No devices found", (25, 273, 234, 42), (160, 174)),
+                  heading=frame.label("No Device Selected", (420, 172, 440, 31), (177, 195)),
+                  android=frame.label("KDE Connect Android App", (347, 248, 363, 36), (180, 203)),
+                  store=frame.label("F-Droid", (352, 285, 210, 46), (45, 58)))
+    # 柔和和染色的卡片行高不同，按实测标签中心定位。第二行不应随第一行变色。
+    _, top, _, height = labels["store"]
+    center = top + height // 2
+    colors = dict(sidebar=frame.surface("上侧栏", 13, 103, 260, 64),
+                  lowerSide=frame.surface("下侧栏", 13, 333, 260, 350),
+                  bar=frame.surface("设备工具栏", 324, 50, 637, 23),
+                  window=frame.surface("设备主区", 310, 540, 662, 190),
+                  card=frame.surface("F-Droid", 478, center - 11, 391, 22),
+                  nextCard=frame.surface("Play Store", 478, center + 40, 391, 20))
+    return labels, colors
+
+
+def _files(frame):
+    check(frame.w >= 850 and frame.h >= 520, "文件列表未完全展开")
+    labels = dict(title=frame.label("Files", (44, 5, 96, 35), (30, 39)),
+                  folder=frame.label("archive", (365, 4, 136, 37), (49, 60)))
+    colors = dict(sidebar=frame.surface("侧栏", 18, 461, 135, frame.h - 481),
+                  browse=frame.surface("浏览区", 365, 276, 245, 178))
+    for i in range(7):
+        row = frame.label(f"{i} sample.txt", (235, 96 + 52 * i, 185, 35), (77, 91))
+        labels[str(i)] = row
+        if i < 3:
+            key = ("first", "second", "third")[i]
+            colors[key] = frame.surface(f"文件第 {i + 1} 行", 356, row[1] - 5, 249, 21)
+    return labels, colors
+
+
+def _transfers(frame):
+    check(frame.w >= 840 and frame.h >= 535, "传输列表未完全展开")
+    labels = dict(title=frame.title("qBittorrent Enhanced Edition", (312, 330)),
+                  menu=frame.label("File 至 Help", (4, 39, 466, 28), (265, 452)))
+    # 初始主题和接管后工具栏高度不同。先找左端添加图标，再检查其周围的背景。
+    dots = [(x, y) for y in range(68, 115) for x in range(9, 34) if frame.rows[y][x] >> 8 & 255 < 164]
+    check(90 <= len(dots) <= 390, "未看到添加种子按钮")
+    xs, ys = zip(*dots)
+    center = (min(ys) + max(ys)) // 2
+    check(11 <= max(xs) - min(xs) <= 23 and 11 <= max(ys) - min(ys) <= 23, "添加种子图标不完整")
+    labels["add"] = [min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1]
+    labels["headers"] = frame.label("传输表头", (200, center + 21, frame.w - 218, 49),
+                                    (400, frame.w - 218), spaced=True)
+    labels["tabs"] = frame.label("传输详情标签", (152, frame.h - 62, 535, 31), (410, 535))
+    colors = dict(sidebar=frame.surface("状态分类", 14, 210, 92, frame.h - 319, coverage=.45),
+                  menu=frame.surface("菜单栏", frame.w - 346, 45, 314, 13),
+                  bar=frame.surface("传输工具栏", 332, center - 14, 85, 1, step=1, coverage=.7),
+                  button=frame.surface("添加种子", 7, center, 3, 1, step=1),
+                  browse=frame.surface("传输列表", 245, 191, frame.w - 300, frame.h - 284))
+    return labels, colors
+
+
+def _dialog(frame):
+    """仅适用于测试机通过 sample.torrent 打开的添加窗口。"""
+    check(frame.w >= 800 and frame.h >= 530, "种子对话框没有完整显示")
+    title = frame.title("Test.pdf", (69, 76))
+    form = frame.label("Torrent Management Mode", (6, 43, 401, 44), (272, 373))
+    save = frame.label("Save as .torrent file", (5, frame.h - 43, 202, 38), (131, 199))
+    # 右侧至少应有表头和一条文件记录。忽略图标与列截断，不能把空表格算作关联已打开。
+    lines = []
+    for y in range(85, 191):
+        if sum((p >> 8 & 255) < 144 for p in frame.rows[y][-251:-41]) >= 6:
+            if not lines or y - lines[-1][1] >= 4:
+                lines.append([y, y])
+            else:
+                lines[-1][1] = y
+    check(len(lines) == 2 and all(7 <= b - a <= 18 for a, b in lines), "种子文件列表缺少表头或文件")
+    file_list = frame.surface("待添加文件列表", frame.w - 206, 242, 130, frame.h - 382)
+    return dict(title=title, form=form, save=save, fileRows=lines, size=[frame.w, frame.h], browse=file_list)
+
+
+def _identify(app, account, colors):
+    style = identify_app(app, colors)
+    if style or app == "nautilus":
+        return style
+    # 仅限固定 GNOME 客体。未接管的两个账号分别使用默认控件和 Fusion、Basic。
+    if app == "kdeconnect-app" and account == "fresh":
+        expected = dict(sidebar=0xeff0f1, lowerSide=0xeff0f1, bar=0xdee0e2, window=0xf7f7f8, card=0xffffff)
+    elif app == "kdeconnect-app":
+        expected = dict.fromkeys(("sidebar", "lowerSide", "bar", "window", "card"), 0xfaf9f8)
+    else:
+        expected = dict(sidebar=0xfaf9f8, menu=0xfaf9f8, bar=0xfefefe, button=0xfdfcfc, browse=0xfaf9f8)
+    if all(color_delta(colors[k], v) <= 1 for k, v in expected.items()):
+        return "native"
+    return None
+
+
+def _movement(app, original, active, labels):
+    """变色须覆盖目标控件，且窗口其余部分稳定。允许状态栏独立刷新。"""
+    w, h = original.w, original.h
+    if app == "nautilus":
+        rect, minimum = (196, 87, w - 20, 252), 60000
+    elif app == "qbittorrent":
+        _, top, _, height = labels["add"]
+        center = top + height // 2
+        rect, minimum = (2, center - 21, 45, center + 21), 280
+    else:
+        _, top, _, height = labels["store"]
+        center = top + height // 2
+        rect, minimum = (363, center - 34, 920, center + 34), 15000
+    left, top, right, bottom = rect
+    changed = outside = 0
+    for y in range(4, h - (43 if app != "kdeconnect-app" else 5), 3):
+        a, b = original.rows[y], active.rows[y]
+        for x in range(4, w - 4, 3):
+            if a[x] != b[x]:
+                if left <= x < right and top <= y < bottom:
+                    changed += 1
+                else:
+                    outside += 1
+    check(outside < 180, "控件外出现大范围图像变化")
+    return changed * 9 >= minimum
+
+
+def _inspect(dest, window, data):
+    account, app, entry, phase = (window[k] for k in ("account", "application", "entry", "phase"))
+    check(account in ("fresh", "existing") and app in APPS and compatible(app, entry), "未登记的账号或入口")
+    sessions = dict(before=0, soft=1, enhanced=1, restored=2)
+    check(phase in sessions and window["style"] == (phase if sessions[phase] == 1 else None), "目标变体与阶段不符")
+    index = sessions[phase] + (3 if account == "existing" else 0)
+
+    def read(label):
+        expected = f"{index:02}-{phase}-{app}-{entry}-{label}.png"
+        key = "image" if label == "main" else label
+        check(window.get(key) == expected, f"{label} 原图与入口不符")
+        return _Frame(dest / expected, window["dialogFrame" if label == "dialog" else "frame"])
+
+    data.update(application=app, entry=entry, account=account, phase=phase)
+    original, active = read("main"), read("active")
+    extract = {"kdeconnect-app": _devices, "nautilus": _files, "qbittorrent": _transfers}[app]
+    labels, first = extract(original)
+    data.update(size=[original.w, original.h], labels=labels, main=first, observed=_identify(app, account, first))
+    if app == "kdeconnect-app":
+        check(color_delta(first["card"], first["nextCard"]) <= 1, "两行卡片底色不一致")
+    current, last = extract(active)
+    data.update(active=last)
+    check(all(abs(a - b) <= 1 for key in labels for a, b in zip(labels[key], current[key])),
+          "常态与交互图的内容位置不符")
+    if (app, entry) == ("qbittorrent", "file"):
+        data["dialog"] = _dialog(read("dialog"))
+        check(color_delta(first["browse"], data["dialog"]["browse"]) <= 1, "种子对话框与传输列表颜色不符")
+    else:
+        check(window.get("dialog") is None and window.get("dialogFrame") is None, "入口有多余弹窗")
+    data["feedback"] = _movement(app, original, active, labels) and feedback(app, first, last)
+
+
+def measure(dest: Path, window: dict, baseline: dict | None) -> dict:
+    """只读原图。无法核实窗口或操作时保留原因，未通过的初始记录不能用作恢复对照。"""
+    data = {}
+    try:
+        _inspect(dest, window, data)
+        phase, observed = data["phase"], data["observed"]
+        if phase in ("soft", "enhanced"):
+            if observed != phase:
+                return dict(measured=dict(data, reason="实测色阶不符"), verdict="conflict")
+            verdict = "effective"
+        else:
+            if observed != ("standard" if data["application"] == "nautilus" else "native"):
+                return dict(measured=dict(data, reason="接管前或撤销后色阶与客体初始设置不符"), verdict="conflict")
+            verdict = "baseline"
+            if phase == "restored":
+                check(isinstance(baseline, dict) and baseline.get("phase") == "before"
+                      and baseline.get("feedback") is True and "reason" not in baseline
+                      and all(baseline.get(k) == data[k] for k in ("application", "entry", "account")),
+                      "缺少同账号、应用和入口的有效初始对照")
+                if any(data.get(k) != baseline.get(k) for k in ("main", "active", "dialog", "size")):
+                    return dict(measured=dict(data, reason="恢复后色阶或布局与初始不同"), verdict="conflict")
+                verdict = "restored"
+        check(data["feedback"], "目标控件缺少预期交互反馈")
+        return dict(measured=data, verdict=verdict)
+    except (ValueError, KeyError, OSError, cairo.Error) as error:
+        return dict(measured=dict(data, reason=str(error)), verdict="pending")
