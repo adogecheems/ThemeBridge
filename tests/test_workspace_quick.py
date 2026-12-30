@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from themebridge.engines import REGISTRY
+from tools.visual.workspace.quick.interactions import leading_rows
 from tools.visual.workspace.scroll import wait_scroll
 from tools.visual.workspace.spec import validate
 
@@ -54,7 +55,21 @@ class StartupTests(unittest.TestCase):
             self.assertFalse(list(Path(tmp).glob("*.json")))
 
 
-class ScrollTests(unittest.TestCase):
+class InteractionTests(unittest.TestCase):
+    def test_sort_requires_two_distinct_rows_in_a_new_order(self):
+        def snapshot(*rows):
+            return {"objects": {"row." + name: {"rect": [0, y, 40, 20]} for name, y in rows},
+                    "values": {"selected": ["t01", "t03"]}}
+
+        old = snapshot(("t03", 30), ("t01", 10))
+        before = leading_rows(old)
+        self.assertEqual(before, ("t01", "t03"))
+        self.assertIsNone(leading_rows(old, before))
+        self.assertIsNone(leading_rows(snapshot(("t10", 10)), before))
+        self.assertIsNone(leading_rows(snapshot(("t10", 10), ("t12", 10)), before))
+        changed = snapshot(("t12", 30), ("t10", 10))
+        self.assertEqual(leading_rows(changed, before), ("t10", "t12"))
+
     def test_delayed_wheel_and_inertia_do_not_commit_an_intermediate_position(self):
         steps = validate.load_manifest()["scenarios"]["handoff"]["steps"]
         step = next(s for s in steps if s["action"] == "scroll")

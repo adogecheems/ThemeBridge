@@ -104,13 +104,14 @@ def main():
                         time.sleep(.04)
                 return time.monotonic()
 
-            def wait(expect, sample=(), delay=.10):
+            def wait(expect, sample=(), delay=.10, *, condition=None):
                 stable = since = None
 
                 def match():
                     nonlocal stable, since
                     now = read()
-                    if not now or not validate.matches(now, expect, history, sample):
+                    if (not now or not validate.matches(now, expect, history, sample)
+                            or condition is not None and not condition(now)):
                         stable = since = None
                         return None
                     if stable != now["seq"]:
