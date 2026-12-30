@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在临时客体内按普通菜单、文件、总线和终端依次启动应用。"""
+from contextlib import contextmanager
+import ctypes as c
+import os
+import shlex
+import struct
+from pathlib import Path
+import subprocess as sp
+import time
+
+import activation
+from app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation
+from protocol import KEYS, check, write
+
+HOME = Path.home()
+FOLDER = HOME / "archive"
+TORRENT = HOME / "sample.torrent"
+
+
+def prepare(g):
+    g.run("gsettings", "set", "org.gnome.desktop.session", "idle-delay", "0")
+    g.run("gsettings", "set", "org.gnome.desktop.search-providers", "disabled", "['org.gnome.Nautilus.desktop']")
+    g.run("gsettings", "set", "org.gnome.nautilus.preferences", "default-folder-viewer", "list-view")
+    FOLDER.mkdir()
+    for i in range(7):
+        (FOLDER / f"{i} sample.txt").write_text("Document\n")
+    TORRENT.write_bytes(b"d4:infod6:lengthi32768e4:name8:Test.pdf12:piece lengthi32768e"
+                        b"6:pieces20:123456789012345678907:privatei1eee")
+    config = HOME / ".config/qBittorrent/qBittorrent.conf"
+    config.parent.mkdir()
+    config.write_text("[LegalNotice]\nAccepted=true\n[Preferences]\nGeneral\\SplashScreen=false\n"
+                      "[BitTorrent]\nSession\\AddTorrentStopped=true\n")
+    for app, mime in MIME.items():
+        g.run("gio", "mime", mime, DESKTOP[app])
+
+
+def instances(app):
+    result = []
+    for path in Path("/proc").iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            if path.stat().st_uid == os.getuid() and (path / "exe").readlink().name == app:
+                result.append(int(path.name))
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+    return result
+
+
+@contextmanager
+def watch_css(g, phase, app):
+    """只观察实际加载时间段内的文件访问。结合唯一进程和控件读数复核。"""
+    files = []
+    if app != "nautilus" or phase not in ("soft", "enhanced"):
+        yield files
+        return
+    folder = "ThemeBridge-soft-blue" if phase == "soft" else "ThemeBridge-blue"
+    source = g.BUNDLE / "themes" / folder / "gtk-4.0"
+    sheets = ["accent-widgets.css", "tokens.css", "surfaces.css", "tinted.css"]
+    if phase == "soft":
+        sheets.append("relaxed.css")
+    css = HOME / ".config/gtk-4.0/gtk.css"
+    check((source / sheets[0]).as_uri() in css.read_text(), "GTK 导入目标不匹配")
+    libc = c.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    check(fd >= 0, "GTK 读取事件监听失败")
+    try:
+        watched = {}
+        for path in [css, *(source / name for name in sheets)]:
+            wd = libc.inotify_add_watch(fd, os.fsencode(path), 0x20)
+            check(wd >= 0 and wd not in watched, "GTK 读取来源不明")
+            watched[wd] = path.name
+        yield files
+        try:
+            raw = os.read(fd, 65536)
+        except BlockingIOError:
+            return
+        for wd, mask, _, size in struct.iter_unpack("iIII", raw):
+            check(wd in watched and mask == 0x20 and size == 0, "GTK 事件有遗漏")
+            if watched[wd] not in files:
+                files.append(watched[wd])
+    finally:
+        os.close(fd)
+
+
+def exercise_apps(g, phase):
+    try:
+        service = g.ready_service()
+        if phase == "apply":
+            check(not g.MARKER.exists() and not g.watching(), "初始账号已部署")
+            prepare(g)
+            g.change("accent-color", "pink")
+            g.change("color-scheme", "default")
+        g.run("gnome-extensions", "enable", "foreground@themebridge.test")
+        g.wait(g.recent, "观察器未启动", timeout=130)
+        if phase == "active":
+            g.wait(g.watching, "未见登录同步服务")
+            g.chosen("ThemeBridge-soft-pink")
+        windows = []
+        for stage in PHASES[phase]:
+            if stage == "enhanced":
+                _, action = g.apply_style("enhanced", "ThemeBridge-pink", first=False)
+                g.chosen("ThemeBridge-pink")
+            check((g.preference("accent-color"), g.preference("color-scheme")) == ("pink", "default"),
+                  "测试账号外观偏好变化")
+            for app, entry in ROUTES:
+                windows.append(one(g, stage, app, entry))
+                write(HOME / "entry.json", windows[-1])
+            if stage != "enhanced":
+                terminal = next(w["terminal"] for w in windows if w["entry"] == "terminal")
+                result = g.session_info(service, phase, terminal)
+        result["windows"] = windows
+        if phase == "apply":
+            result["confirmed"], result["apply"] = g.apply_style("soft", "ThemeBridge-soft-pink", first=True)
+            result["entry"] = g.chosen("ThemeBridge-soft-pink")
+        elif phase == "active":
+            result.update(watching=g.watching(), apply=action,
+                          restore=dict(output=g.run(g.CLI, "restore"), userManager=g.user_environment()))
+        else:
+            g.check_restored(result)
+        write(HOME / "result.json", result)
+    except Exception:
+        print(g.run("journalctl", "--user", "-b", "--no-pager", "-n", "25"))
+        print("前台", g.foreground(), {app: instances(app) for app in DESKTOP})
+        raise
+
+
+def process(g, app, pid):
+    proc = activation.inspect_process(pid, (*KEYS, "GTK_THEME", "QML2_IMPORT_PATH"))
+    path = Path("/proc") / str(pid)
+    mapped = {fields[5] for line in (path / "maps").read_text().splitlines()
+              if len(fields := line.split(None, 5)) == 6 and "x" in fields[1]}
+    proc["plugins"] = sorted(key for key, name in g.PLUGINS.items() if str(g.BUNDLE / name) in mapped)
+    libs = ("libgtk-4.so", "libadwaita-1.so", "libQt6Widgets.so", "libQt6Quick.so")
+    proc["libraries"] = sorted(lib for lib in libs if any(Path(s).name.startswith(lib) for s in mapped))
+    proc["parent"] = int((path / "stat").read_text().rpartition(") ")[2].split()[1])
+    if app == "nautilus":
+        proc["owner"] = activation.bus("GetConnectionUnixProcessID", "(s)", "org.gnome.Nautilus")[0]
+    check(instances(app) == [pid] and proc["exe"] == app, "前台应用不是唯一实例")
+    return proc
+
+
+def console(g, args):
+    # 记录真实交互式 Bash 与终端。最后一条命令保留 shell，便于核对子进程归属。
+    ready = HOME / "bash-pid"
+    ready.unlink(missing_ok=True)
+    start = time.monotonic()
+    cmd = 'test -t 0 && echo $$ > "$HOME/bash-pid" && ' + shlex.join(args) + '; exit $?'
+    sp.Popen(["kgx", "--", "bash", "-ic", cmd])
+    g.wait(lambda: ready.is_file() and ready.stat().st_size, "GNOME Console 未打开", timeout=145)
+    pid = int(ready.read_text())
+    path = Path("/proc") / str(pid)
+    info = activation.inspect_process(pid, KEYS)
+    info.update(tty=str((path / "fd/0").readlink()), elapsed=round(time.monotonic() - start, 3))
+    return info
+
+
+def one(g, phase, app, entry):
+    def request(op, **extra):
+        g.request(f"{phase}-{app}-{entry}-{op}", app=dict(application=app, entry=entry, phase=phase,
+                                                          operation=op, **extra))
+
+    def focused():
+        view = g.recent()
+        if (view and view.get("pid") == pid and view["focused"] and not view["hidden"]
+                and not view["overview"] and view["stamp"] - view["since"] >= 1000000):
+            return view
+
+    def after_input():
+        now = time.monotonic() * 1e6
+        return g.wait(lambda: v if (v := focused()) and v["stamp"] >= now else None,
+                      "操作后未取得前台", timeout=25)
+
+    g.wait(lambda: not instances(app), "已有实例没有退出", timeout=35)
+    args = invocation(HOME.name, app, entry)
+    record = dict(application=app, entry=entry, phase=phase, command=args, gtk=g.preference("gtk-theme"))
+    if app == "nautilus":
+        record["owned"] = activation.bus("NameHasOwner", "(s)", "org.gnome.Nautilus")[0]
+        check(not record["owned"], "已有 Nautilus 总线实例")
+    if entry == "file":
+        from gi.repository import Gio
+        path = FOLDER if app == "nautilus" else TORRENT
+        mime = Gio.File.new_for_path(str(path)).query_info("standard::content-type", 0, None).get_content_type()
+        record.update(mime=mime, association=Gio.AppInfo.get_default_for_type(mime, False).get_id())
+        check(record["association"] == DESKTOP[app] and mime == MIME[app], "文件关联不符")
+    with watch_css(g, phase, app) as opened:
+        record.update(start=int(time.monotonic() * 1e6), hz=os.sysconf("SC_CLK_TCK"), prior=instances(app))
+        check(not record["prior"], "触发入口之前已有实例")
+        if entry == "menu":
+            request("menu")
+        elif entry == "terminal":
+            record["terminal"] = console(g, args)
+        elif entry == "file":
+            # 某些文件处理器会继承 gio 的标准输出。等 gio 返回，不能等仍打开的窗口关闭管道。
+            record["returncode"] = sp.run(args, check=True, timeout=50).returncode
+        else:
+            record["output"] = g.run(*args)
+        pid, = g.wait(lambda: instances(app), f"{app} 未启动", timeout=80)
+        try:
+            view = g.wait(focused, "等待前台", timeout=45 if entry == "menu" else 12)
+        except TimeoutError:
+            if g.foreground().get("pid") not in (None, pid):
+                request("focus", view=g.foreground())
+            view = g.wait(focused, "未取得前台窗口", timeout=60)
+    record.update(css=opened)
+    if app == "nautilus" and entry == "menu":
+        for op in ("folder", "retry"):
+            request(op, view=view)
+            try:
+                view = g.wait(lambda: v if (v := focused()) and v["title"] == FOLDER.name else None,
+                              "未从菜单新窗进入样例目录", timeout=6)
+                break
+            except TimeoutError:
+                if op == "retry":
+                    raise
+                view = after_input()
+    if app == "nautilus":
+        check(view["title"] == FOLDER.name, "没有打开样例目录")
+    if app == "qbittorrent" and entry == "file":
+        if view["title"].startswith("qBittorrent"):
+            time.sleep(1.5)
+            view = after_input()
+            if view["title"].startswith("qBittorrent"):
+                request("cycle", view=view)
+                time.sleep(.8)
+                view = after_input()
+        check(view["title"] == "Test.pdf", "没有取得本地私有样本的添加窗口")
+        record["dialog"] = view
+        request("dialog", view=view)
+        record["cancel"] = after_input()
+        check(record["cancel"]["since"] == view["since"], "取消前种子窗口已变化")
+        request("cancel", view=record["cancel"])
+        view = g.wait(lambda: v if (v := focused()) and v["sequence"] != view["sequence"] else None,
+                      "未返回主窗口")
+    record.update(before=view, **process(g, app, pid))
+    request("main", view=view)
+    record["middle"] = after_input()
+    request("active", view=record["middle"])
+    record["after"] = after_input()
+    record["last"] = process(g, app, pid)
+    request("exit", view=record["after"])
+    g.wait(lambda: not instances(app), "目标应用未退出", timeout=40)
+    record.update(remaining=instances(app), exited=int(time.monotonic() * 1e6))
+    return record
