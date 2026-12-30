@@ -66,6 +66,18 @@ class Sample:
         self.text(386, 307, 51, "F-Droid")
         self.text(386, 351, 69, "Play Store")
 
+    def transfers(self, hover):
+        self.fill(0, 0, 916, 603, 0xfffcfd)
+        self.fill(8, 130, 180, 437, 0xeae4e9)
+        self.fill(1, 39, 914, 83, 0xf9f4f7)
+        self.text(308, 26, 321, "qBittorrent Enhanced Edition v5.3.1.10")
+        self.text(14, 64, 324, "File    Edit    View    Tools    Plugins    Help")
+        if hover:
+            self.fill(7, 83, 34, 34, 0xeae6ea)
+        self.fill(16, 93, 14, 14, 0x2e2e32)
+        self.text(220, 157, 626, "Name       Size      Progress      Status      Seeds      Peers      Download")
+        self.text(223, 557, 514, "General       Trackers      Peers      HTTP Sources      Content")
+
     def files(self, hover):
         self.fill(0, 0, 890, 550, 0xfffcfd)
         self.fill(0, 0, 180, 550, 0xeae4e9)
@@ -86,7 +98,9 @@ class ImageTests(unittest.TestCase):
     def images(self, row, edit=None):
         for key in ("image", "active"):
             sample = Sample(row["frame"])
-            if row["application"] == "nautilus":
+            if row["application"] == "qbittorrent":
+                sample.transfers(key == "active")
+            elif row["application"] == "nautilus":
                 sample.files(key == "active")
             else:
                 sample.devices(row["style"], key == "active")
@@ -120,6 +134,9 @@ class ImageTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.expect(row, "pending", bad)
         self.expect(row, "conflict", dict(initial, active=dict(initial["active"], card=0xffffff)))
+        moved = initial["labels"]["store"].copy()
+        moved[0] += 12
+        self.expect(row, "conflict", dict(initial, labels=dict(initial["labels"], store=moved)))
 
     def test_variant_substituted_and_hash_list_rewritten(self):
         row = window()
@@ -165,6 +182,43 @@ class ImageTests(unittest.TestCase):
                 self.images(row, lambda s, _: s.fill(348, 96 + i * 52, 274, 41, 0xfffcfd))
                 self.expect(row, "pending")
 
+    def test_light_overlay_in_both_images_outside_sampling_points(self):
+        row = window()
+        self.images(row, lambda s, _: s.fill(641, 104, 56, 65, 0xf4f4f4))
+        self.expect(row, "pending")
+
+    def test_downloads_toolbar_and_feedback(self):
+        row = window("qbittorrent")
+        self.images(row)
+        self.expect(row, "effective")
+        self.images(row, lambda s, _: s.fill(7, 88, 28, 25, 0xf9f4f7))
+        self.expect(row, "pending")
+
+    def test_file_dialog_cannot_be_main_or_similar_width_title(self):
+        row = window("qbittorrent", entry="file")
+        self.images(row)
+        self.expect(row, "pending")
+        row.update(dialog=row["image"].replace("-main.", "-dialog."), dialogFrame=[189, 56, 902, 720])
+        path = self.dest / row["dialog"]
+        path.write_bytes((self.dest / row["image"]).read_bytes())
+        self.expect(row, "pending")
+        dialog = Sample(row["dialogFrame"])
+        dialog.fill(0, 0, 902, 720, 0xfffcfd)
+        dialog.text(426, 25, 72, "Text.pdf")
+        dialog.screen.write_to_png(str(path))
+        result = self.expect(row, "pending")
+        self.assertIn("标题字形", result["reason"])
+
+    def test_foreground_metadata_must_match_all_views(self):
+        row = window()
+        self.images(row)
+        view = dict(appId="org.kde.kdeconnect.app.desktop", title="KDE Connect", frame=row["frame"])
+        row.update(before=view, middle=view, after=view)
+        self.expect(row, "effective")
+        for key in ("before", "middle", "after"):
+            with self.subTest(key=key):
+                self.expect(dict(row, **{key: dict(view, title="Another app")}), "pending")
+
     def test_seven_files_and_correct_directory_required(self):
         row = window("nautilus", entry="file")
         for rect in ((365, 1, 121, 35), (241, 405, 137, 48)):
@@ -205,6 +259,9 @@ class ImageTests(unittest.TestCase):
         self.expect(row, "pending")
         path.unlink()
         path.write_bytes(source.read_bytes()[:-5])
+        self.expect(row, "pending")
+        raw = source.read_bytes()
+        path.write_bytes(raw[:33] + b"corrupt" + raw[-12:])
         self.expect(row, "pending")
 
     def test_missing_broken_and_wrong_size_are_inconclusive(self):

@@ -38,7 +38,7 @@ class _Frame:
         for row in self.rows[36:-10:6]:
             run = 0
             for pixel in row[10:-10:5]:
-                run = run + 1 if pixel >> 8 & 255 < 115 else 0
+                run = run + 1 if pixel >> 8 & 255 < 115 and pixel >> 16 & 255 < 145 else 0
                 check(run < 12, "窗口有连续暗块，可能被遮挡")
 
     def surface(self, name, x, y, w, h, *, step=3, coverage=.94):
@@ -50,6 +50,17 @@ class _Frame:
         value, n = colors.most_common(1)[0]
         check(n >= coverage * colors.total(), f"{name} 取样区不完整")
         return value
+
+    def exposed(self, name, area, *colors):
+        """在整个指定分区找不同于该表面的连续色块，包括两帧均出现的浅色遮挡。"""
+        left, top, right, bottom = area
+        for y in range(top, bottom - 24, 14):
+            for x in range(left, right - 24, 14):
+                pixel = self.rows[y][x]
+                if pixel & 0xffffff in colors:
+                    continue
+                check(not all(value == pixel for row in self.rows[y:y + 25:6]
+                              for value in row[x:x + 25:6]), f"{name} 有异色块或遮挡")
 
     def lines(self, x, y, w, h, *, threshold=144):
         """按深色文字在每行占用的宽度定位各行，容许点和下行笔画断开。"""
@@ -122,6 +133,11 @@ def _devices(frame):
                   window=frame.surface("设备主区", 310, 540, 662, 190),
                   card=frame.surface("F-Droid", 478, center - 11, 391, 22),
                   nextCard=frame.surface("Play Store", 478, center + 40, 391, 20))
+    frame.exposed("设备侧栏", (5, 86, 287, 326), colors["sidebar"])
+    frame.exposed("设备下侧栏", (5, 333, 287, 704), colors["lowerSide"])
+    frame.exposed("设备主区", (294, 86, frame.w - 4, 260), colors["window"])
+    frame.exposed("下载区", (294, 260, frame.w - 4, 520), colors["window"], colors["card"], colors["nextCard"])
+    frame.exposed("设备下方", (294, 520, frame.w - 4, frame.h - 4), colors["window"])
     return labels, colors
 
 
@@ -137,6 +153,10 @@ def _files(frame):
         if i < 3:
             key = ("first", "second", "third")[i]
             colors[key] = frame.surface(f"文件第 {i + 1} 行", 356, row[1] - 5, 249, 21)
+    frame.exposed("文件侧栏", (5, 46, 178, frame.h - 8), colors["sidebar"])
+    frame.exposed("文件选区", (181, 82, frame.w - 5, 246),
+                  colors["browse"], colors["first"], colors["second"], colors["third"])
+    frame.exposed("文件其余列表", (181, 246, frame.w - 5, frame.h - 45), colors["browse"])
     return labels, colors
 
 
@@ -153,12 +173,14 @@ def _transfers(frame):
     labels["add"] = [min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1]
     labels["headers"] = frame.label("传输表头", (200, center + 21, frame.w - 218, 49),
                                     (400, frame.w - 218), spaced=True)
-    labels["tabs"] = frame.label("传输详情标签", (152, frame.h - 62, 535, 31), (410, 535))
+    labels["tabs"] = frame.label("传输详情标签", (210, frame.h - 62, 535, 31), (393, 535))
     colors = dict(sidebar=frame.surface("状态分类", 14, 210, 92, frame.h - 319, coverage=.45),
                   menu=frame.surface("菜单栏", frame.w - 346, 45, 314, 13),
                   bar=frame.surface("传输工具栏", 332, center - 14, 85, 1, step=1, coverage=.7),
                   button=frame.surface("添加种子", 7, center, 3, 1, step=1),
                   browse=frame.surface("传输列表", 245, 191, frame.w - 300, frame.h - 284))
+    frame.exposed("传输列表", (211, 183, frame.w - 30, frame.h - 102), colors["browse"])
+    frame.exposed("传输侧栏", (14, 209, 106, frame.h - 148), colors["sidebar"])
     return labels, colors
 
 
@@ -166,12 +188,25 @@ def _dialog(frame):
     """仅适用于测试机通过 sample.torrent 打开的添加窗口。"""
     check(frame.w >= 800 and frame.h >= 530, "种子对话框没有完整显示")
     title = frame.title("Test.pdf", (69, 76))
-    form = frame.label("Torrent Management Mode", (6, 43, 401, 44), (272, 373))
-    save = frame.label("Save as .torrent file", (5, frame.h - 43, 202, 38), (131, 199))
+    # 固定客体的 Qt 标题字体。逐列核对 T 的横画、句点、p 的下行笔画和 df 的字形。
+    x, y, width, height = title
+    expected = (3, 3, 3, 12, 12, 12, 3, 3, 3, 1, 0, 4, 7, 8, 8, 8, 8, 8, 6, 1, 0, 0, 4, 6,
+                8, 7, 7, 7, 6, 0, 0, 0, 3, 10, 11, 10, 5, 0, 0, 2, 3, 1, 0, 0, 12, 12, 11, 5,
+                4, 5, 8, 6, 1, 0, 0, 4, 7, 8, 6, 4, 4, 12, 12, 11, 0, 0, 3, 11, 12, 12, 5, 3)
+    ink = [sum((row[i] >> 8 & 255) < 144 for row in frame.rows[y:y + height]) for i in range(x, x + width)]
+    check(height == 15 and width == len(expected) and sum(abs(a - b) for a, b in zip(ink, expected)) <= 5,
+          "种子文件标题字形不符合 Test.pdf")
+    # 控件增高后布局会随之改变，按实际行边界取样。
+    fields = frame.lines(6, 43, 401, 62)
+    buttons = frame.lines(5, frame.h - 64, 245, 60)
+    check(fields and buttons, "种子文件缺少表单或底部操作")
+    form = frame.label("Torrent Management Mode", (6, fields[0][0] - 2, 401, 19), (272, 373))
+    save = frame.label("Save as .torrent file", (5, buttons[-1][0] - 2, 245, 19), (131, 199))
     # 右侧至少应有表头和一条文件记录。忽略图标与列截断，不能把空表格算作关联已打开。
-    lines = frame.lines(frame.w - 251, 85, 210, 106)
+    lines = [line for line in frame.lines(frame.w - 251, 77, 210, 114) if line[1] > 93]
     check(len(lines) == 2 and all(7 <= b - a <= 18 for a, b in lines), "种子文件列表缺少表头或文件")
     file_list = frame.surface("待添加文件列表", frame.w - 206, 242, 130, frame.h - 382)
+    frame.exposed("种子文件列表", (frame.w - 231, 198, frame.w - 49, frame.h - 140), file_list)
     return dict(title=title, form=form, save=save, fileRows=lines, size=[frame.w, frame.h], browse=file_list)
 
 
@@ -218,8 +253,34 @@ def _movement(app, original, active, labels):
     return changed * 9 >= minimum
 
 
+def _same_labels(labels, other):
+    return (isinstance(other, dict) and labels.keys() == other.keys()
+            and all(isinstance(other[k], list) and len(other[k]) == len(rect)
+                    and all(type(b) is int and abs(a - b) <= 1 for a, b in zip(rect, other[k]))
+                    for k, rect in labels.items()))
+
+
+def _foreground(window, app):
+    # 正式采集由 app_review 对照进程与原始串口，这里交叉核实每张图使用的标题和边界。
+    if not any(key in window for key in ("before", "middle", "after", "dialogView", "cancel")):
+        return
+    title = {"nautilus": "archive", "kdeconnect-app": "KDE Connect",
+             "qbittorrent": "qBittorrent Enhanced Edition v5.3.1.10"}[app]
+    keys = ["before", "middle", "after"]
+    if app == "qbittorrent" and window["entry"] == "file":
+        keys.extend(("dialogView", "cancel"))
+    for key in keys:
+        dialog = key in ("dialogView", "cancel")
+        view = window.get(key)
+        check(isinstance(view, dict) and view.get("title") == ("Test.pdf" if dialog else title)
+              and view.get("frame") == window["dialogFrame" if dialog else "frame"]
+              and view.get("appId") == APPS[app].desktop + ".desktop",
+              f"{key} 前台与图像的标题、应用或边界不符")
+
+
 def _inspect(dest, window, data):
     account, app, entry, phase = (window[k] for k in ("account", "application", "entry", "phase"))
+    check(all(isinstance(s, str) for s in (account, app, entry, phase)), "窗口记录字段类型无效")
     check(account in ("fresh", "existing") and app in APPS and compatible(app, entry), "未登记的账号或入口")
     sessions = dict(before=0, soft=1, enhanced=1, restored=2)
     check(phase in sessions and window["style"] == (phase if sessions[phase] == 1 else None), "目标变体与阶段不符")
@@ -232,6 +293,7 @@ def _inspect(dest, window, data):
         return _Frame(dest / expected, window["dialogFrame" if label == "dialog" else "frame"])
 
     data.update(application=app, entry=entry, account=account, phase=phase)
+    _foreground(window, app)
     original, active = read("main"), read("active")
     extract = {"kdeconnect-app": _devices, "nautilus": _files, "qbittorrent": _transfers}[app]
     labels, first = extract(original)
@@ -240,8 +302,7 @@ def _inspect(dest, window, data):
         check(color_delta(first["card"], first["nextCard"]) <= 1, "两行卡片底色不一致")
     current, last = extract(active)
     data.update(active=last)
-    check(all(abs(a - b) <= 1 for key in labels for a, b in zip(labels[key], current[key])),
-          "常态与交互图的内容位置不符")
+    check(_same_labels(labels, current), "常态与交互图的内容位置不符")
     if (app, entry) == ("qbittorrent", "file"):
         data["dialog"] = _dialog(read("dialog"))
         check(color_delta(first["browse"], data["dialog"]["browse"]) <= 1, "种子对话框与传输列表颜色不符")
@@ -254,6 +315,7 @@ def measure(dest: Path, window: dict, baseline: dict | None) -> dict:
     """只读原图。无法核实窗口或操作时保留原因，未通过的初始记录不能用作恢复对照。"""
     data = {}
     try:
+        check(isinstance(window, dict), "窗口记录无效")
         _inspect(dest, window, data)
         phase, observed = data["phase"], data["observed"]
         if phase in ("soft", "enhanced"):
@@ -269,7 +331,8 @@ def measure(dest: Path, window: dict, baseline: dict | None) -> dict:
                       and baseline.get("feedback") is True and "reason" not in baseline
                       and all(baseline.get(k) == data[k] for k in ("application", "entry", "account")),
                       "缺少同账号、应用和入口的有效初始对照")
-                if any(data.get(k) != baseline.get(k) for k in ("main", "active", "dialog", "size")):
+                if (any(data.get(k) != baseline.get(k) for k in ("main", "active", "dialog", "size"))
+                        or not _same_labels(data["labels"], baseline.get("labels"))):
                     return dict(measured=dict(data, reason="恢复后色阶或布局与初始不同"), verdict="conflict")
                 verdict = "restored"
         check(data["feedback"], "目标控件缺少预期交互反馈")
