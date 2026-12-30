@@ -1,0 +1,24 @@
+{
+  "format": "ThemeBridge",
+  "version": 2,
+  "id": "sidebar",
+  "name": "侧栏实测对照",
+  "defaults": {
+    "palette": {
+      "light": {"window": "#fafafb", "base": "#ffffff", "view": "#ffffff", "text": "#2e2e32", "muted": "#606066", "button": "#e6e6e7", "border": "#dddddd"},
+      "dark": {"window": "#222226", "base": "#2e2e32", "view": "#1d1d20", "text": "#f5f5f6", "muted": "#c2c2c6", "button": "#38383b", "border": "#434346"}
+    },
+    "controls": {"navigation": {
+      "base": "adwaita-1", "minHeight": 42, "gap": 12, "radius": 9,
+      "states": {
+        "selected": {"fill": "@button"},
+        "selected+hover": {"fill": "#e1e1e1"},
+        "selected+pressed": {"fill": "#d5d5d6"},
+        "selected+focus": {"focus": "#75a3d2"},
+        "selected+hover+focus": {"focus": "#72a0cf"},
+        "selected+pressed+focus": {"focus": "#6c9aca"}
+      }
+    }}
+  },
+  "variants": {"measured": {"name": "浅色蓝色实测"}}
+}

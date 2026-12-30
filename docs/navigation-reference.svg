@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="716" viewBox="0 0 1080 716" role="img" aria-labelledby="title desc">
+  <title id="title">设置导航的独立量尺和间隔对照</title>
+  <desc id="desc">以容器左边为零。原生完整侧栏的行高为 42。离线导航行高为 36，图文间隔从 8 增加到 12 后，文字起点从 44 移到 48。焦点必须覆盖整项。</desc>
+  <style>
+    text { font-family: "Adwaita Sans","Noto Sans CJK SC",sans-serif; fill:#202833; font-size:18px }
+    .h { font-weight:700; font-size:30px }
+    .k { font-size:21px; font-weight:700 }
+    .small { font-size:16px; fill:#4a5869 }
+    .note { font-size:16px; fill:#00635c; font-weight:700 }
+    .measure { stroke:#15756c; stroke-width:1.5; fill:none }
+    .rule { stroke:#d6dce3; stroke-width:1 }
+    .row { fill:#cfe0f6; stroke:#0461be; stroke-width:4 }
+    .label { font-size:28px; fill:#164c83 }
+    .num { font-size:16px; font-weight:700; fill:#00635c }
+  </style>
+  <defs>
+    <g id="symbol" fill="currentColor" stroke="currentColor">
+      <path d="M0 6 H32 M0 16 H32 M0 26 H32" stroke-width="4"/>
+      <circle cx="10" cy="6" r="4.5"/><circle cx="22" cy="16" r="4.5"/><circle cx="14" cy="26" r="4.5"/>
+    </g>
+    <g id="slot">
+      <rect width="480" height="96" fill="#fafafb"/>
+      <rect x="14" y="14" width="452" height="68" rx="10" class="row"/>
+      <use href="#symbol" x="40" y="32" color="#164c83"/>
+    </g>
+  </defs>
+  <rect width="1080" height="716" fill="white"/>
+  <text x="44" y="52" class="h">设置导航的尺寸与焦点</text>
+  <text x="44" y="85" class="small">容器宽 240，尺寸单位为逻辑像素。水平示意图按同一比例放大，虚线标记文字布局框的起点。</text>
+  <path d="M44 106H1036" class="rule"/>
+  <g transform="translate(44 146)">
+    <rect width="480" height="108" fill="#fafafb"/>
+    <rect x="14" y="14" width="452" height="80" rx="16" fill="#e6e6e7" stroke="#75a3d2" stroke-width="4"/>
+    <use href="#symbol" x="40" y="38" color="#2e2e32"/>
+    <text x="96" y="64" class="label">General</text>
+    <path class="measure" d="M0 0 V-12 M0 -6 H40 M40 -12V30 M72 0V30 M96 0V30 M496 12H510 M503 12V96 M496 96H510"/>
+    <text x="10" y="-10" class="num">20</text>
+    <text x="48" y="-7" class="num">16</text>
+    <text x="76" y="-7" class="num">12</text>
+    <text x="516" y="60" class="num">42</text>
+  </g>
+  <text x="624" y="153" class="k">原生完整侧栏</text>
+  <text x="624" y="184">libadwaita 1.10.0，GTK 4.24.2</text>
+  <text x="624" y="214">选区左上 (6, 6)，宽 228，焦点线宽 2</text>
+  <text x="624" y="244" class="small">图标起点 20，文字起点 48，行距 2</text>
+  <path d="M44 278H1036" class="rule"/>
+  <g transform="translate(44 306)">
+    <use href="#slot"/>
+    <text x="88" y="58" class="label">General</text>
+    <path d="M88 0 V96" class="measure" stroke-dasharray="4 3"/>
+    <path d="M496 12H510 M503 12V84 M496 84H510" class="measure"/>
+    <text x="516" y="54" class="num">36</text>
+  </g>
+  <g transform="translate(44 438)">
+    <use href="#slot"/>
+    <text x="96" y="58" class="label">General</text>
+    <path d="M96 0V96" class="measure" stroke-dasharray="4 3"/>
+    <path d="M496 12H510 M503 12V84 M496 84H510" class="measure"/>
+    <text x="516" y="54" class="num">36</text>
+  </g>
+  <path d="M132 402V420H140V438" class="measure"/>
+  <text x="156" y="426" class="note">文字向右移动 4</text>
+  <text x="624" y="333" class="k">离线定义，间隔 8</text>
+  <text x="624" y="367">20 + 16 + 8 = 44</text>
+  <text x="624" y="397" class="small">选区与整项焦点重合，图标纵向居中。</text>
+  <text x="624" y="463" class="k">只将间隔改为 12</text>
+  <text x="624" y="497">20 + 16 + 12 = 48</text>
+  <text x="624" y="527" class="small">图标、基线、选区、命中和焦点均不动。</text>
+  <path d="M44 557H1036" class="rule"/>
+  <g transform="translate(44 578)">
+    <rect width="480" height="96" fill="#fafafb"/>
+    <rect x="12" y="12" width="456" height="72" rx="12" fill="#cfe0f6"/>
+    <use href="#symbol" x="40" y="32" color="#164c83"/>
+    <text x="88" y="58" class="label">General</text>
+    <rect x="90" y="32" width="106" height="32" rx="10" fill="none" stroke="#0461be" stroke-width="4"/>
+  </g>
+  <text x="624" y="606" class="k" style="fill:#a63627">错误对照，只圈文字</text>
+  <text x="624" y="640">图标和整项空白都落在焦点框外。</text>
+  <text x="624" y="670" class="small">逐边检查外侧、线宽和内侧取色，可检出此错误。</text>
+</svg>
