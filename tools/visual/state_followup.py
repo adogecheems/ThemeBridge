@@ -2,6 +2,7 @@
 """用独立输入程序复测弹层和临时对象。样例、取证、判据均由受测工作树提供。"""
 import argparse
 from hashlib import sha256
+from math import ceil, floor
 import os
 from pathlib import Path
 import signal
@@ -28,11 +29,19 @@ TRIGGERS.update(submenuTrigger="submenu", infoTrigger="popover")
 
 
 def exit_point(rect, window):
-    """在原窗边缘寻找移出点。圆角附近可能直接命中后面的窗口。"""
+    """优先在控件外、原窗中线内侧移出。阴影和圆角可能直接命中下层窗口。"""
     x, y, w, h = rect
     width, height = window["width"], window["height"]
     cx, cy = width // 2, height // 2
-    for px, py in ((cx, 2), (cx, height - 3), (2, cy), (width - 3, cy)):
+    # 弹层阴影会覆盖整条边。选距四边最远的候选点，仍由原采集器回读实际命中窗口。
+    points = ((cx, floor(y)-3), (cx, ceil(y+h)+2), (floor(x)-3, cy), (ceil(x+w)+2, cy),
+              (cx, 2), (cx, height-3), (2, cy), (width-3, cy))
+
+    def inset(point):
+        px, py = point
+        return min(px, width-1-px, py, height-1-py)
+
+    for px, py in sorted(points, key=inset, reverse=True):
         if (0 <= px < width and 0 <= py < height and not (x <= px < x+w and y <= py < y+h)):
             return [px, py]
     return outside(rect, window)

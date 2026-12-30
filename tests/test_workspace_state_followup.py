@@ -94,6 +94,15 @@ class Points(unittest.TestCase):
             self.assertTrue(0 <= px < 145 and 0 <= py < 78 and (px == 72 or py == 39))
             self.assertFalse(x <= px < x+w and y <= py < y+h)
 
+    def test_popover_shadow_covers_midpoint_of_top_edge(self):
+        # 实测按下菜单项后，旧移出点 (83, 2) 落在弹层的透明投影内。
+        window = dict(width=166, height=92)
+        self.assertEqual(follow.exit_point([23, 33, 120, 34], window), [83, 30])
+
+    def test_fractional_item_near_window_border(self):
+        point = follow.exit_point([0, 0, 166, 60.75], dict(width=166, height=92))
+        self.assertEqual(point, [83, 63])
+
     def test_entire_window_has_no_exit(self):
         with self.assertRaises(Unavailable):
             follow.exit_point([0, 0, 145, 78], sample()["window"])
@@ -135,7 +144,7 @@ class Rows(unittest.TestCase):
 
     def test_overlapping_target_requires_exit(self):
         state = sample("row.t01", "row.t02")
-        self.assertEqual(follow.adjacent(state, "row.t01"), [72, 2])
+        self.assertEqual(follow.adjacent(state, "row.t01"), [72, 41])
 
     def test_target_not_reached_after_tab(self):
         driver = follow.Followup.__new__(follow.Followup)
