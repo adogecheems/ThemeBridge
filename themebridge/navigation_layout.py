@@ -57,7 +57,7 @@ def layout_navigation(values, orientation, *, width, advances, line_height, asce
     v = values
     horizontal = orientation == "horizontal"
     outer = v["margin"] + v["inset"]
-    top = v["margin"] if horizontal else outer
+    top = outer
     icon, gap = v["iconSize"], v["gap"]
     # 两条线都向内画。留够空间后各种交互状态使用相同布局。
     safe = max(v["stroke"], v["focusInset"] + v["focusWidth"])

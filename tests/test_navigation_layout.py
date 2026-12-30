@@ -14,9 +14,9 @@ def sample(orientation="horizontal", patch=None, **options):
 class LayoutTests(unittest.TestCase):
     def test_single_change(self):
         a, b = sample(), sample(patch={"gap": 12})
-        self.assertEqual(a["rects"]["item"], [6, 0, 228, 36])
-        self.assertEqual(a["rects"]["icon"], [20, 10, 16, 16])
-        self.assertEqual(a["nextTop"], 38)
+        self.assertEqual(a["rects"]["item"], [6, 6, 228, 36])
+        self.assertEqual(a["rects"]["icon"], [20, 16, 16, 16])
+        self.assertEqual(a["nextTop"], 44)
         self.assertEqual([x["rects"]["label"][0] for x in (a, b)], [44, 48])
         for key in ("item", "content", "focus", "selection", "icon", "hit", "clip"):
             self.assertEqual(a["rects"][key], b["rects"][key])
@@ -65,15 +65,15 @@ class LayoutTests(unittest.TestCase):
             p = a["physical"]["rects"]
             self.assertEqual(p["icon"][0] + p["icon"][2], p["label"][0])
             self.assertEqual(a["radius"], 18)
-        self.assertEqual(sample(scale=1.25)["physical"]["rects"]["item"], [8, 0, 285, 45])
+        self.assertEqual(sample(scale=1.25)["physical"]["rects"]["item"], [8, 8, 285, 45])
 
     def test_independent_edges_and_minima(self):
         a = sample(patch=dict(margin=9, inset=3, paddingX=17, paddingY=11,
                               minHeight=56, minWidth=300, focusInset=3, focusWidth=4))
         self.assertEqual(a["minimumWidth"], 324)
         self.assertEqual(a["naturalWidth"], 324)
-        self.assertEqual(a["rects"]["focus"], [15, 12, 294, 50])
-        self.assertEqual(a["rects"]["item"], [12, 9, 300, 56])
+        self.assertEqual(a["rects"]["focus"], [15, 15, 294, 50])
+        self.assertEqual(a["rects"]["item"], [12, 12, 300, 56])
         self.assertEqual(a["rects"]["icon"][0], 29)
 
     def test_invalid_measurements_have_paths(self):
