@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""窗口变窄和导航入口可操作并非同一事件。"""
+from copy import deepcopy
+import unittest
+from unittest.mock import Mock
+
+from tools.visual import state_followup as follow
+
+
+def view(*names, framework="gtk3", narrow=True):
+    return dict(active=True, framework=framework, layout="modern", page="transfers",
+                window=dict(xid=7, width=540 if narrow else 1100, height=720, scale=1),
+                values=dict(narrow=narrow, selected=["t01"] if "details" in names else []),
+                objects={k: dict(rect=[9, 7, 46, 36], states=["normal"]) for k in names})
+
+
+class NarrowControls(unittest.TestCase):
+    def setUp(self):
+        self.d = follow.Followup.__new__(follow.Followup)
+        self.d.current = Mock(return_value=view("sidebar", narrow=False))
+        self.detail = view("back", "details")
+
+    def test_waits_for_real_drawer_button(self):
+        ready = view("drawerButton", "row.t01")
+        self.d.act = Mock(return_value=ready)
+        self.assertEqual(self.d.reveal("drawerButton"), ready)
+        reached = self.d.act.call_args.kwargs["predicate"]
+        self.assertFalse(reached(view("row.t01")))
+        self.assertFalse(reached(view("drawerButton", narrow=False)))
+        self.assertTrue(reached(ready))
+
+    def test_activate_only_the_visible_first_row(self):
+        for fw in ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami"):
+            with self.subTest(framework=fw):
+                self.d.act = Mock(side_effect=[view("row.t01", framework=fw), view("back", "details", framework=fw)])
+                self.d.reveal("back")
+                self.assertEqual(self.d.act.call_args.args,
+                                 ("click" if fw in ("gtk3", "quick", "kirigami") else "double-click", "row.t01"))
+
+    def test_existing_detail_does_not_receive_an_extra_click(self):
+        self.d.act = Mock(return_value=self.detail)
+        self.assertEqual(self.d.reveal("back"), self.detail)
+        self.d.act.assert_called_once()
+        self.d.act = Mock(return_value=view("back"))
+        with self.assertRaises(follow.Unavailable):
+            self.d.reveal("back")
+
+    def test_hidden_row_receives_no_input(self):
+        self.d.act = Mock(return_value=view("list"))
+        with self.assertRaises(follow.Unavailable):
+            self.d.reveal("back")
+        self.d.act.assert_called_once()
+
+    def test_different_window_selection_or_pane_cannot_satisfy_activation(self):
+        for reason in ("wrong-window", "selection", "list", "details"):
+            with self.subTest(reason=reason):
+                result = deepcopy(self.detail)
+                if reason == "wrong-window":
+                    result["window"]["xid"] += 1
+                elif reason == "selection":
+                    result["values"]["selected"] = ["t02"]
+                elif reason == "list":
+                    result["objects"]["list"] = result["objects"]["back"]
+                else:
+                    del result["objects"]["details"]
+                self.d.act = Mock(side_effect=[view("row.t01"), result])
+                with self.assertRaises(follow.Unavailable):
+                    self.d.reveal("back")

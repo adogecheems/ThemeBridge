@@ -360,12 +360,45 @@ class Followup(Exercise):
             raise Unavailable("选择传输行并执行前置操作后按钮不可用")
         return state
 
+    def narrow_control(self, name, owner):
+        """等待收窄后的实际入口。返回按钮只在原窗口进入选中行详情后可用。"""
+        def same(state):
+            return (state["active"] and state["page"] == "transfers" and state["layout"] == "modern"
+                    and state["window"]["xid"] == owner["window"]["xid"] and state["values"].get("narrow"))
+
+        def ready(state):
+            return same(state) and (visible(state, "drawerButton") if name == "drawerButton"
+                                    else visible(state, "row.t01") or visible(state, "back"))
+
+        state = self.act("small", predicate=ready)
+        if not ready(state):
+            raise Unavailable("窗口收窄后未确认导航入口或第一行")
+        if name == "drawerButton":
+            return state
+
+        def detail(s):
+            return (same(s) and visible(s, "back") and visible(s, "details") and "list" not in s["objects"]
+                    and s["values"].get("selected") == ["t01"])
+
+        if visible(state, "back"):
+            if not detail(state):
+                raise Unavailable("收窄后无法确认当前详情的选区")
+            return state
+        # 与连续回放的行激活一致，避免只选中第一行就尝试按返回。
+        gesture = "double-click" if state["framework"] in ("gtk4", "libadwaita", "qt5", "qt6") else "click"
+        state = self.act(gesture, "row.t01", predicate=detail, reveals="back")
+        if not detail(state):
+            raise Unavailable("行激活后未确认首行详情及返回按钮")
+        return state
+
     def reveal(self, name):
         state = self.current()
         if name in ("pause", "resume", "undo") and not enabled(state, name):
             return self.transfer_action(name)
         if visible(state, name):
             return state
+        if name in ("drawerButton", "back") and state["layout"] == "modern" and state["page"] == "transfers":
+            return self.narrow_control(name, state)
         if re.fullmatch(r"(?:row|progress)[.]t[0-9]{2}", name) and visible(state, "list"):
             # 再次到达同一位置时停止，避免反复滚动。长表按可见内容前进。
             visited = set()
