@@ -15,7 +15,7 @@ from ..replay.session import FRONTENDS, WORKSPACE, write
 from ..replay.worker import Driver
 from ..spec import validate
 from .damage import Monitor
-from .paint import channel, check
+from .paint import SWITCH_HOLD_NS, channel, check
 from .stats import derive, touched
 
 
@@ -147,7 +147,7 @@ class Sample:
                     event["pointPx"] = d.move_to(self.state["objects"][operation["target"]], self.state["window"])
                 d.mouse(1, True)
                 if name in ("switch", "cancel"):
-                    monitor.until(event["sentNs"] + 20_000_000)
+                    monitor.until(event["sentNs"] + SWITCH_HOLD_NS)
                     event["releaseSentNs"] = monitor.now()
                 d.mouse(1, False)
             event["releasedNs"] = monitor.now()

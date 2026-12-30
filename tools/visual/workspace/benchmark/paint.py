@@ -8,6 +8,7 @@ import time
 
 
 FD = "THEMEBRIDGE_WORKSPACE_FRAME_FD"
+SWITCH_HOLD_NS = 20_000_000
 RECORD = struct.Struct("=5q")
 FIELDS = ("pid", "xid", "startNs", "endNs", "previousWriteNs")
 METHOD = {"gtk3": "gdk-frame-clock-v2", "gtk4": "gdk-frame-clock-v2", "libadwaita": "gdk-frame-clock-v2",
@@ -151,7 +152,7 @@ def check_switch(scroll, switch):
     point = [offset + floor(n * window["scale"]) for n, offset in zip(hit, scroll["windowPx"])]
     if (event.get("target") != "preferences" or event.get("pointPx") != point
             or type(event.get("releaseSentNs")) is not int or type(switch.get("matchedNs")) is not int
-            or not event["sentNs"] + 20_000_000 <= event["releaseSentNs"] <= event["releasedNs"]
+            or not event["sentNs"] + SWITCH_HOLD_NS <= event["releaseSentNs"] <= event["releasedNs"]
             <= switch["matchedNs"] <= switch["endNs"]
             or type(switch["settled"]) is not bool or not switch["state"]["active"]
             or switch["state"]["page"] != "preferences"
