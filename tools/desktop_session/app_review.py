@@ -6,6 +6,7 @@ import re
 
 from tools.takeover.applications import expected_css
 from .app_display import hover_position, target
+from .app_focus import mapped_dialog, verify_switch
 from .app_geometry import review_geometry
 from .app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
 from .display import pointed
@@ -14,7 +15,7 @@ from .protocol import check, digest, expected_env, schedule, validate_actions, v
 
 def view_matches(view, pid, app):
     check(view["pid"] == pid and view["focused"] is True and view["hidden"] is False
-          and view["overview"] is False and view["client"] == 0 and view["sequence"] > 0
+          and view["mapped"] is True and view["overview"] is False and view["client"] == 0 and view["sequence"] > 0
           and view["appId"] == DESKTOP[app] and view["title"]
           and 0 < view["since"] <= view["stamp"] - 1000000, "目标实窗不在 Wayland 前台或尚未稳定")
     x, y, w, h = view["frame"]
@@ -128,7 +129,19 @@ def review_requests(index, row, requests, dest, images):
         check(all(abs(a - b) <= 3 for a, b in zip(row["before"]["pointer"], position, strict=True)),
               "Shell 实际指针不在对应的桌面应用")
     if requests and requests[0]["app"]["operation"] == "focus":
-        take("focus")
+        source = take("focus")
+        image("focus")
+        process = {key: row[key] for key in ("pid", "ticks", "exe")}
+        switched = row["switch"]
+        verify_switch(source, switched, process, DESKTOP[app], row["start"])
+        target = switched["view"]
+        check(any(target["sequence"] == other["sequence"] and target["stamp"] <= other["stamp"]
+                  for other in (row["before"], row.get("dialog", row["before"]))),
+              "切窗后未对原窗口取样")
+        if (app, entry) not in (("nautilus", "menu"), ("qbittorrent", "file")):
+            check(target == row["before"], "切窗后主窗与实际取样窗口不符")
+    else:
+        check("switch" not in row, "缺少对应的切窗操作和原图")
     if app == "nautilus" and entry == "menu":
         initial = take("folder")
         view_matches(initial, row["pid"], app)
@@ -142,7 +155,14 @@ def review_requests(index, row, requests, dest, images):
     dialog, frame = None, None
     if app == "qbittorrent" and entry == "file":
         if requests and requests[0]["app"]["operation"] == "cycle":
-            view_matches(take("cycle"), row["pid"], app)
+            process = {key: row[key] for key in ("pid", "ticks", "exe")}
+            check(requests[0]["app"]["process"] == process, "切换种子窗口前目标进程不符")
+            prior = take("cycle")
+            view_matches(prior, row["pid"], app)
+            check(prior["sequence"] == row["before"]["sequence"]
+                  and mapped_dialog(prior) == row["dialog"]["sequence"]
+                  and row["start"] < prior["stamp"] < row["dialog"]["since"],
+                  "未从已映射的种子弹窗切换到前台")
         check(take("dialog") == row["dialog"] and take("cancel") == row["cancel"],
               "种子文件对话框缺少对应的操作")
         dialog, frame = image("dialog"), row["dialog"]["frame"]
@@ -165,7 +185,7 @@ def raw_windows(dest, events, mode="apps"):
             step, ack = events[cursor:cursor + 2]
             action = step["action"]
             op = step["app"]["operation"]
-            labels = [action] if op in ("menu", "main", "active", "dialog") else []
+            labels = [action] if op in ("menu", "main", "active", "dialog", "focus") else []
             if op == "menu":
                 labels.append(action.removesuffix("menu") + "point")
             valid_action(i, action, step["app"])

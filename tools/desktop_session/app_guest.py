@@ -10,6 +10,7 @@ import subprocess as sp
 import time
 
 import activation
+from app_focus import acquire, await_process, foreground, mapped_dialog
 from app_geometry import SOURCE, read_layout
 from app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation
 from protocol import KEYS, check, write
@@ -164,9 +165,13 @@ def one(g, phase, app, entry):
 
     def focused():
         view = g.recent()
-        if (view and view.get("pid") == pid and view["focused"] and not view["hidden"]
-                and not view["overview"] and view["stamp"] - view["since"] >= 1000000):
+        if foreground(view, pid, DESKTOP[app]):
             return view
+
+    def identity():
+        data = activation.inspect_process(pid, ())
+        check(instances(app) == [pid] and data["exe"] == app, "切窗前后目标进程已变化")
+        return {k: data[k] for k in ("pid", "ticks", "exe")}
 
     def after_input():
         now = time.monotonic() * 1e6
@@ -199,13 +204,10 @@ def one(g, phase, app, entry):
             record["returncode"] = sp.run(args, check=True, timeout=50).returncode
         else:
             record["output"] = g.run(*args)
-        pid, = g.wait(lambda: instances(app), f"{app} 未启动", timeout=80)
-        try:
-            view = g.wait(focused, "等待前台", timeout=45 if entry == "menu" else 12)
-        except TimeoutError:
-            if g.foreground().get("pid") not in (None, pid):
-                request("focus", view=g.foreground())
-            view = g.wait(focused, "未取得前台窗口", timeout=60)
+        pid = await_process(g.wait, instances, app)
+        view, switched = acquire(g.wait, g.recent, identity, request, pid, DESKTOP[app], record["start"])
+        if switched:
+            record["switch"] = switched
     record.update(css=opened)
     if app == "nautilus" and entry == "menu":
         for op in ("folder", "retry"):
@@ -222,12 +224,13 @@ def one(g, phase, app, entry):
         check(view["title"] == FOLDER.name, "没有打开样例目录")
     if app == "qbittorrent" and entry == "file":
         if view["title"].startswith("qBittorrent"):
-            time.sleep(1.5)
-            view = after_input()
-            if view["title"].startswith("qBittorrent"):
-                request("cycle", view=view)
-                time.sleep(.8)
-                view = after_input()
+            view = g.wait(lambda: v if (v := focused()) and (v["title"] == "Test.pdf" or mapped_dialog(v)) else None,
+                          "未见已映射的种子弹窗", timeout=25)
+            target = mapped_dialog(view)
+            if target:
+                request("cycle", view=view, process=identity())
+                view = g.wait(lambda: v if (v := focused()) and v["sequence"] == target else None,
+                              "没有切到已映射的种子弹窗", timeout=25)
         check(view["title"] == "Test.pdf", "没有取得本地私有样本的添加窗口")
         record["dialog"] = view
         request("dialog", view=view)

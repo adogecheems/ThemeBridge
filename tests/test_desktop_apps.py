@@ -32,7 +32,7 @@ def example(app="nautilus", entry="terminal", phase="soft"):
     if app == "nautilus":
         proc["owner"] = proc["pid"]
     frame = [120, 70, 900, 640]
-    first = dict(pid=31, focused=True, hidden=False, overview=False, client=0, sequence=4,
+    first = dict(pid=31, focused=True, hidden=False, mapped=True, overview=False, client=0, sequence=4,
                  frame=frame, title=title, wmClass=app, appId=DESKTOP[app], since=1600000,
                  stamp=2800000, cursor=[640, 160], windows=[[4, title]])
     gtk = {"soft": "ThemeBridge-soft-pink", "enhanced": "ThemeBridge-pink"}.get(phase, "Adwaita")
@@ -88,7 +88,7 @@ class AppSessions(unittest.TestCase):
                        dict(command=["themebridge", "run", "nautilus"]), dict(owned=True), dict(last={})):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 review_instance(dict(example(), **change), "fresh")
-        for key, value in (("overview", True), ("hidden", True), ("sequence", 5), ("client", 1),
+        for key, value in (("overview", True), ("hidden", True), ("mapped", False), ("sequence", 5), ("client", 1),
                            ("frame", [0, 0, 1440, 900]), ("since", 0), ("title", "Home"),
                            ("appId", DESKTOP["qbittorrent"]), ("focused", False), ("pid", 32),
                            ("cursor", [0, 0])):
