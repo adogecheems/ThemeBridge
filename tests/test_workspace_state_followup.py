@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tools.visual import state_followup as follow
-from tools.visual.workspace.exercise import plan
+from tools.visual.workspace.exercise import evidence, plan, report
 from tools.visual.workspace.exercise.capture import Unavailable
 from tools.visual.workspace.replay.session import write
 
@@ -214,6 +214,68 @@ class MenuFocus(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.driver.popup("protocolMenu")
         self.driver.act.assert_called_once()
+
+    def test_all_direct_popups_use_registered_trigger_and_tab_in_single_plan(self):
+        spec = plan.make(objects=list(follow.POPUPS), states=["focused"], size=1)
+        self.assertEqual(len(spec["batches"]), 133)
+        self.driver.unsaved = Mock()
+        for name, (action, trigger) in follow.POPUPS.items():
+            with self.subTest(name=name):
+                self.target["object"] = name
+                owner = sample(trigger, page="transfers")
+                owner["values"] = {"dirty": True}
+                opened = sample(name, xid=38, page="preferences" if name == "settingsDialog" else "transfers")
+                self.driver.reveal.return_value = owner
+                self.driver.current.return_value = opened
+                self.driver.act.side_effect = [opened, owner]
+                self.driver.popup(name)
+                self.driver.reveal.assert_called_with(trigger)
+                self.assertEqual([c.args for c in self.driver.act.call_args_list[-2:]],
+                                 [(action, trigger), ("escape", name)])
+                self.driver.keyboard.assert_called_with({name: {"focused"}})
+        self.driver.unsaved.assert_called_once_with()
+
+    def test_unsaved_needs_confirmed_edit_before_close(self):
+        self.target["object"] = "unsaved"
+        self.driver.unsaved = Mock()
+        self.driver.reveal.return_value = dict(sample("close"), values={"dirty": False})
+        with self.assertRaises(Unavailable):
+            self.driver.popup("unsaved")
+        self.driver.act.assert_not_called()
+        self.driver.keyboard.assert_not_called()
+
+    def test_multi_object_and_mixed_dialog_states_use_original_path(self):
+        self.target["object"] = "fontDialog"
+        targets = self.driver.report["request"]["batch"]["targets"]
+        with patch.object(follow.Exercise, "popup") as original:
+            targets.append(dict(object="colorDialog", states=["focused"]))
+            self.driver.popup("fontDialog")
+            targets.pop()
+            self.target["states"].append("dismiss")
+            self.driver.popup("fontDialog")
+            self.assertEqual(original.call_count, 2)
+        self.driver.keyboard.assert_not_called()
+
+    def test_same_name_on_another_window_or_page_does_not_receive_escape(self):
+        for updated in (sample("protocolMenu", page="preferences", xid=39), sample("protocolMenu", xid=38)):
+            self.driver.act.side_effect = [self.menu]
+            self.driver.current.return_value = updated
+            with self.assertRaises(ValueError):
+                self.driver.popup("protocolMenu")
+            self.driver.act.assert_called_once()
+            self.driver.act.reset_mock()
+
+    def test_child_focus_or_unchanged_dialog_focus_is_not_proof(self):
+        for previous, target, status in ((None, "chooserCancel", "unreached"),
+                                         ("chooser", "chooser", "no-feedback")):
+            opened = dict(sample("chooser", "chooserCancel"), focus=previous)
+            after = dict(deepcopy(opened), focus=target)
+            after["objects"][target]["states"] = ["focused"]
+            frames = [dict(state=opened, xid=23, input=dict(action="click")),
+                      dict(state=after, xid=23, input=dict(action="tab", target=target,
+                                                           dispatched=True, tabs=[target]))]
+            self.assertEqual(evidence.proof(frames, "chooser", "focused"), [])
+            self.assertEqual(report.reason(frames, "chooser", "focused"), status)
 
 
 class Points(unittest.TestCase):

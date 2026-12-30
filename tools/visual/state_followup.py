@@ -277,23 +277,31 @@ class Followup(Exercise):
     def popup(self, name):
         # 关闭与回焦要求点击和 Escape 连续，Tab 遍历只用于独立焦点计划。
         targets = self.report["request"]["batch"]["targets"]
-        if (name not in ("menuPopup", "protocolMenu") or len(targets) != 1
+        if (name not in POPUPS or len(targets) != 1
                 or targets[0]["object"] != name or targets[0]["states"] != ["focused"]):
             return super().popup(name)
+        if name == "unsaved":
+            self.unsaved()
         action, trigger = POPUPS[name]
+        # 抽屉入口由 reveal 在收窄后定位，右键菜单沿用清单中的真实行。
         owner = self.reveal(trigger)
-        if not enabled(owner, trigger) or visible(owner, name):
-            raise Unavailable("菜单入口不可用或弹层已经打开")
+        if name == "unsaved" and not owner["values"].get("dirty"):
+            raise Unavailable("未确认编辑区已有修改，未触发关闭")
+        if not enabled(owner, trigger) or name in owner["objects"]:
+            raise Unavailable("弹层入口不可用或弹层已经打开")
         state = self.act(action, trigger, reveals=name, timeout=3,
                          predicate=lambda s: s["active"] and visible(s, name))
         if not state["active"] or not visible(state, name):
-            raise Unavailable("打开后未确认活动菜单，未发送 Tab")
+            raise Unavailable("打开后未确认活动弹层，未发送 Tab")
+        opened_window = state["window"]["xid"], state["page"]
         self.keyboard({name: {"focused"}})
         state = self.current()
         if visible(state, name):
+            require(state["active"] and (state["window"]["xid"], state["page"]) == opened_window,
+                    "键盘遍历后弹层窗口或页面已改变", name)
             state = self.act("escape", name, timeout=2,
                              predicate=lambda s: owner_restored(s, owner, trigger, name))
-        require(owner_restored(state, owner, trigger, name), "菜单遍历后未返回原窗口和入口", name)
+        require(owner_restored(state, owner, trigger, name), "弹层遍历后未返回原窗口和入口", name)
 
     def inactive(self):
         # 临时菜单失活即可能销毁。只允许在前一帧确认过所属窗口后观察该行为。

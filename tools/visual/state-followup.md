@@ -37,7 +37,18 @@ for folder in build/device-expand build/menu-triggers build/menu-focus; do
 done
 ```
 
-仅单独要求协议菜单或操作菜单的 `focused` 时，在正常打开后用 Tab 遍历。若菜单仍在则按 Escape，并核对原窗口、页面和入口。打开时自动聚焦不能证明 Tab 到达。关闭与回焦另用原计划复核，保留打开和 Escape 的连续帧。若退出子菜单也关闭上级菜单，原入口已不可见，保留失败记录。
+单独核对能直接打开的对话框、菜单和抽屉时，每批只选一个对象的 `focused`。以下示例覆盖两种布局的颜色、字体、路径和文件选择器、未保存提示、右键菜单，以及传统布局的设置窗口和溢出菜单、现代布局的抽屉。
+
+```sh
+python3 -m tools.visual.workspace.exercise plan build/dialog-focus --state focused --batch-size 1 \
+    --object colorDialog --object fontDialog --object pathDialog --object settingsDialog \
+    --object chooser --object unsaved --object context --object menu --object drawer
+python3 -I -B "$driver" build/dialog-focus
+```
+
+补测器按登记入口操作。抽屉按钮不可见时先收窄，未保存提示须先确认正文已修改。弹层可见且活动后才开始 Tab 遍历。弹层仍在原窗口和页面时用 Escape 退出，再核对打开前的窗口、页面和入口。关闭与回焦另用原计划复核，保留打开和 Escape 的连续帧。
+
+只有 Tab 前后焦点从其他对象转到目标，且同窗同页的目标报告聚焦状态，才算观察到焦点。打开即持焦点且始终未变、仅子项持焦点或框架未报告焦点均保留缺项。Tab 期间顶层窗口改变，原采集器会报错。嵌套的 `submenu` 和 `popover` 沿用各自的悬停或点击入口，未登记的内部控件不能定向操作。若退出子菜单也关闭上级菜单，原入口已不可见，保留失败记录。
 
 对于初始禁用的暂停、继续和撤销按钮，单目标键盘计划先选择一条传输，再执行必要的暂停或移动，确认按钮可用后才用 Tab 遍历。若鼠标原本位于按钮上，先移开。只要求按键焦点或切回鼠标时使用这条路径，不从按钮已启用推断焦点。组合计划继续保留初始状态和原有操作顺序。
 
