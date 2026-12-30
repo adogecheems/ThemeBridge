@@ -26,7 +26,8 @@ def copy(source, target):
 # 模块、样例、入口各有唯一归属。卸载适配器后核心仍能读取并撤回它的部署。
 MODULES = {
     "core": ("__init__", "capabilities", "catalog", "cli", "core", "definition", "diagnostics",
-             "engines", "feedback", "gtk_imports", "gtk_login", "gtk_resources", "gtk_state", "integration", "legacy", "packages",
+             "engines", "feedback", "gtk_imports", "gtk_login", "gtk_resources", "gtk_state", "integration", "legacy",
+             "navigation", "navigation_layout", "navigation_report", "navigation_states", "packages",
              "preview", "processes", "qt_login", "rules", "session", "sync", "theme_cache", "visual"),
     "manager": ("appearance", "gui", "library", "resident", "thumbnails"),
     "gtk": ("custom_gtk", "gtk_adapter"),
