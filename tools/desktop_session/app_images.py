@@ -2,6 +2,7 @@
 """重读英文 1280×800 GNOME 测试机的整屏原图。窗口坐标包含客户区标题栏。"""
 from collections import Counter
 from pathlib import Path
+from struct import pack
 
 import cairo
 
@@ -12,13 +13,21 @@ from tools.takeover.contract import color_delta
 
 class _Frame:
     def __init__(self, path, bounds):
-        check(path.is_file(), f"缺少原图 {path.name}")
+        check(not path.is_symlink() and path.is_file(), f"缺少原图或使用了符号链接 {path.name}")
         check(isinstance(bounds, list) and len(bounds) == 4 and all(type(n) is int for n in bounds),
               "缺少窗口边界")
         x, y, w, h = bounds
         check(x >= 0 and y >= 32 and w >= 480 and h >= 300 and x + w <= 1280 and y + h <= 800,
               "窗口超出客体桌面")
-        image = cairo.ImageSurface.create_from_png(str(path))
+        # 只接受固定显示的 8 位 RGB PNG。解析像素前拒绝尺寸不符的头和非完整文件。
+        with path.open("rb") as stream:
+            header = stream.read(26)
+            png = b"\x89PNG\r\n\x1a\n" + pack(">I4sIIBB", 13, b"IHDR", 1280, 800, 8, 2)
+            check(header == png, "整屏 PNG 格式不符")
+            stream.seek(-12, 2)
+            check(stream.read(12) == pack(">I4sI", 0, b"IEND", 0xae426082), "整屏 PNG 内容不完整")
+            stream.seek(0)
+            image = cairo.ImageSurface.create_from_png(stream)
         check((image.get_width(), image.get_height()) == (1280, 800)
               and image.get_format() == cairo.FORMAT_RGB24, "整屏原图的尺寸或透明度不符")
         data = image.get_data().cast("I")
@@ -41,6 +50,17 @@ class _Frame:
         value, n = colors.most_common(1)[0]
         check(n >= coverage * colors.total(), f"{name} 取样区不完整")
         return value
+
+    def lines(self, x, y, w, h, *, threshold=144):
+        """按深色文字在每行占用的宽度定位各行，容许点和下行笔画断开。"""
+        lines = []
+        for j, row in enumerate(self.rows[y:y + h], y):
+            if sum((p >> 8 & 255) < threshold for p in row[x:x + w]) >= 6:
+                if not lines or j - lines[-1][1] >= 4:
+                    lines.append([j, j])
+                else:
+                    lines[-1][1] = j
+        return lines
 
     def label(self, name, box, widths, *, spaced=False):
         """用前景轮廓宽高、覆盖和间隔核对固定英文标签，保留实际位置。"""
@@ -65,6 +85,25 @@ class _Frame:
         title = self.label(name, (90, 5, self.w - 180, 29), widths)
         check(abs(title[0] + title[2] // 2 - self.w // 2) <= 14, f"{name} 标题位置异常")
         return title
+
+
+def ready_for_input(path: Path, app: str, frame: list) -> bool:
+    """只等待操作所需的内容出现，不据此判定布局、控件反馈或主题。"""
+    try:
+        screen = _Frame(path, frame)
+        if app == "nautilus":
+            # 七个样本的文件名均已出现。排除空目录、加载提示和误入搜索。
+            lines = screen.lines(236, 88, 180, screen.h - 118)
+            return len(lines) == 7 and all(6 <= end - start <= 24 for start, end in lines)
+        if app == "kdeconnect-app":
+            return (bool(screen.lines(40, 250, 205, 92))
+                    and len(screen.lines(365, 246, 228, 191)) >= 3)
+        if app == "qbittorrent":
+            return (bool(screen.lines(9, 68, 26, 45, threshold=164))
+                    and bool(screen.lines(230, 111, screen.w - 264, 83)))
+        return False
+    except (OSError, ValueError, cairo.Error):
+        return False
 
 
 def _devices(frame):
@@ -130,13 +169,7 @@ def _dialog(frame):
     form = frame.label("Torrent Management Mode", (6, 43, 401, 44), (272, 373))
     save = frame.label("Save as .torrent file", (5, frame.h - 43, 202, 38), (131, 199))
     # 右侧至少应有表头和一条文件记录。忽略图标与列截断，不能把空表格算作关联已打开。
-    lines = []
-    for y in range(85, 191):
-        if sum((p >> 8 & 255) < 144 for p in frame.rows[y][-251:-41]) >= 6:
-            if not lines or y - lines[-1][1] >= 4:
-                lines.append([y, y])
-            else:
-                lines[-1][1] = y
+    lines = frame.lines(frame.w - 251, 85, 210, 106)
     check(len(lines) == 2 and all(7 <= b - a <= 18 for a, b in lines), "种子文件列表缺少表头或文件")
     file_list = frame.surface("待添加文件列表", frame.w - 206, 242, 130, frame.h - 382)
     return dict(title=title, form=form, save=save, fileRows=lines, size=[frame.w, frame.h], browse=file_list)

@@ -7,7 +7,7 @@ import unittest
 
 import cairo
 
-from tools.desktop_session.app_images import measure
+from tools.desktop_session.app_images import measure, ready_for_input
 from tools.desktop_session.protocol import digest
 
 
@@ -64,6 +64,7 @@ class Sample:
         self.text(549, 193, 181, "No Device Selected")
         self.text(376, 274, 192, "KDE Connect Android App")
         self.text(386, 307, 51, "F-Droid")
+        self.text(386, 351, 69, "Play Store")
 
     def files(self, hover):
         self.fill(0, 0, 890, 550, 0xfffcfd)
@@ -180,6 +181,31 @@ class ImageTests(unittest.TestCase):
                        dict(dialog=row["image"]), dict(image="../missing.png")):
             with self.subTest(change=change):
                 self.expect(dict(row, **change), "pending")
+
+    def test_wait_for_content_is_independent_of_theme_and_feedback(self):
+        row = window("nautilus")
+        path = self.dest / row["image"]
+        self.assertFalse(ready_for_input(path, "nautilus", row["frame"]))
+        self.images(row)
+        self.assertTrue(ready_for_input(path, "nautilus", row["frame"]))
+        self.assertFalse(ready_for_input(path, "unknown", row["frame"]))
+        self.images(row, lambda s, _: s.fill(201, 93, 544, 410, 0xffffff))
+        self.assertFalse(ready_for_input(path, "nautilus", row["frame"]))
+        row = window()
+        self.images(row, lambda s, _: s.fill(0, 330, 289, 406, 0xffffff))
+        self.assertTrue(ready_for_input(self.dest / row["image"], row["application"], row["frame"]))
+        self.expect(row, "conflict")
+
+    def test_symbolic_link_and_truncated_png_rejected(self):
+        row = window()
+        self.images(row)
+        path = self.dest / row["active"]
+        source = path.rename(self.dest / "source.png")
+        path.symlink_to(source)
+        self.expect(row, "pending")
+        path.unlink()
+        path.write_bytes(source.read_bytes()[:-5])
+        self.expect(row, "pending")
 
     def test_missing_broken_and_wrong_size_are_inconclusive(self):
         row = window()
