@@ -14,7 +14,7 @@ import time
 
 from .activation import NAME, service_file
 from .display import Display, device_colors, kde_target, pointed, window_sample
-from .protocol import GUEST, PREFIX, check, digest, schedule, validate_actions, validate_sessions, write
+from .protocol import APPS_MODES, GUEST, PREFIX, check, digest, schedule, validate_actions, validate_sessions, write
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -81,7 +81,7 @@ def pack(fixture, dest, mode):
             shutil.copyfile(HERE / wrapper, opt / wrapper)
         task = opt / "session"
         task.mkdir()
-        for name in ("guest.py", "protocol.py", "supervisor.py", "activation.py"):
+        for name in ("guest.py", "protocol.py", "supervisor.py", "activation.py", "app_guest.py", "app_plan.py"):
             shutil.copyfile(HERE / name, task / name)
         (task / "mode").write_text(mode + "\n")
         write(task / "source.json", inputs)
@@ -138,16 +138,29 @@ def serial(process, dest, display, limit):
                 print(kind, event.get("index", ""), event.get("phase", ""), event.get("action", ""), flush=True)
                 if kind == "request":
                     index, action = event["index"], event["action"]
-                    for picture in display.act(index, action):
+                    if "app" in event:
+                        from .app_display import interact
+                        captures = interact(display, index, action, event["app"])
+                    else:
+                        captures = display.act(index, action)
+                    for picture in captures:
                         check(picture["name"] not in images, "同一会话重复取样")
                         images[picture["name"]] = picture["sha256"]
                     write(dest / "images.json", images)
-                    process.stdin.write(f"TBOK {index} {action}\n".encode())
+                    message = f"TBOK {index} {action}"
+                    if "app" in event:
+                        message += " " + json.dumps({r["name"]: r["sha256"] for r in captures})
+                    process.stdin.write((message + "\n").encode())
                     process.stdin.flush()
     check(process.wait(timeout=15) == 0, "虚拟机异常退出")
 
 
 def execute(fixture, dest, mode):
+    if mode in APPS_MODES:
+        try:
+            from .app_images import measure, ready_for_input
+        except ImportError as error:
+            raise ValueError("多应用模式需要同一工作树中的图像复核工具") from error
     kernel = Path("/usr/lib/modules") / os.uname().release / "vmlinuz"
     program = executable(fixture, kernel)
     image = pack(fixture, dest, mode)
@@ -200,6 +213,9 @@ def verify(dest):
         if event["kind"] == "failure":
             raise ValueError(f"客体报告失败，{event['reason'][-320:]}，见 serial.log")
     version = validate_source(plan, events[0])
+    if mode in APPS_MODES:
+        from .app_review import verify_apps
+        return verify_apps(dest, plan, events)
     cursor, records, shots = 1, [], set()
     for i, (user, phase) in enumerate(schedule(mode)):
         expect = ["start"]

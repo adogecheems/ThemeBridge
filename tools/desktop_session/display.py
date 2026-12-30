@@ -23,11 +23,17 @@ def overview_shown(path):
     # 固定英文 1280×800 客体。分别核对搜索框与下方托盘四边相对周围的亮度。
     for x1, y1, x2, y2 in ((484, 60, 432, 60), (795, 60, 855, 60),
                            (640, 47, 640, 39), (640, 78, 640, 86),
-                           (442, 706, 420, 706), (838, 706, 860, 706),
                            (640, 691, 640, 679), (640, 785, 640, 797)):
         inside, outside = channels(x1, y1), channels(x2, y2)
         if not all(15 <= a - b <= 55 for a, b in zip(inside, outside)):
             return False
+    # 命令退出后 Console 留下只读窗口，收藏栏增加一个图标。两侧必须同时对应同一种宽度。
+    def tray_edge(inside, outside):
+        return all(15 <= a - b <= 55 for a, b in zip(channels(inside, 706), channels(outside, 706)))
+
+    if not any(tray_edge(left, outer) and tray_edge(1280 - left, 1280 - outer)
+               for left, outer in ((442, 420), (402, 370))):
+        return False
     # “Type to search”的左右端点和字间空白均须可见，排除空壳或已有查询。
     xs = [x for x in range(485, 767) if any((pixels[y * stride + x] >> 8 & 255) > 130
                                             for y in range(53, 73))]
@@ -57,17 +63,17 @@ def kde_target(path):
     return targets[0], 160
 
 
-def pointed(path, target):
+def pointed(path, target, locate=None):
     """GNOME 搜索的默认项和指针悬停项均有高亮。另由客体确认点击时的指针坐标。"""
     import cairo
-    check(kde_target(path) == target, "点击前搜索排序变化")
+    check((locate or kde_target)(path) == target, "点击前搜索排序变化")
     frame = cairo.ImageSurface.create_from_png(str(path))
     pixels = frame.get_data().cast("I")
     stride = frame.get_stride() // 4
     x, y = target
     for dy in (-12, 0, 12):
         bg = pixels[(y + dy) * stride + 240] >> 8 & 255
-        for dx in (-48, 48):
+        for dx in ((-48, 48) if locate is None else (-60, 60)):
             value = pixels[(y + dy) * stride + x + dx] >> 8 & 255
             if not 10 <= value - bg <= 60:
                 return False
@@ -180,7 +186,7 @@ class Display:
                 for axis, pos, span in (("x", x, 1279), ("y", y, 799))]
         self.send("input-send-event", events=axes)
 
-    def click_app(self, index, x, y):
+    def click_app(self, index, x, y, *, prefix="", locate=None):
         # 同一虚拟平板跨登录保留上次坐标。若搜索排序没变，直接重复绝对位置可能没有移动事件。
         for attempt in range(3):
             self.move(120 + 40 * attempt, 410 + 30 * attempt)
@@ -188,8 +194,8 @@ class Display:
             self.move(x, y)
             for _ in range(5):
                 time.sleep(.8)
-                point = self.shot(index, "point")
-                if pointed(self.dest / point["name"], (x, y)):
+                point = self.shot(index, prefix + "point")
+                if pointed(self.dest / point["name"], (x, y), locate):
                     break
             else:
                 continue
@@ -201,14 +207,14 @@ class Display:
             time.sleep(.24)
         return point
 
-    def search(self, index):
+    def search(self, index, *, prefix="", locate=None, query="kde connect"):
         # 元键在登录动画后有时未触发，在确认概览可见之前不要发送搜索词。
-        time.sleep(3)
+        time.sleep(.5 if prefix else 3)
         for attempt in range(3):
             if attempt:
                 self.key("esc")
                 time.sleep(1)
-            view = self.shot(index, f"overview-{attempt}")
+            view = self.shot(index, prefix + f"overview-{attempt}")
             if not overview_shown(self.dest / view["name"]):
                 if attempt == 1:
                     self.move(120, 410)
@@ -224,20 +230,20 @@ class Display:
             ready = False
             for _ in range(6):
                 time.sleep(1)
-                view = self.shot(index, f"overview-{attempt}")
+                view = self.shot(index, prefix + f"overview-{attempt}")
                 shown = overview_shown(self.dest / view["name"])
                 if shown and ready:
                     break
                 ready = shown
             else:
                 continue
-            for code in "kde connect":
+            for code in query:
                 self.key("spc" if code == " " else code)
             for frame in range(12):
                 time.sleep(1.2)
-                menu = self.shot(index, "menu")
+                menu = self.shot(index, prefix + "menu")
                 try:
-                    return menu, kde_target(self.dest / menu["name"])
+                    return menu, (locate or kde_target)(self.dest / menu["name"])
                 except ValueError:
                     if attempt == 2 and frame == 11:
                         raise

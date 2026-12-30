@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""只检验多入口判据，手工记录不能充当实窗证据。"""
+from copy import deepcopy
+from pathlib import Path
+import tempfile
+import unittest
+
+from tools.desktop_session.app_display import hover_position
+from tools.desktop_session.app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
+from tools.desktop_session.app_review import raw_windows, review_instance, review_requests
+from tools.desktop_session.protocol import digest, expected_env, schedule, write
+from tools.takeover.applications import APPS, ENTRIES, compatible, expected_css
+
+
+def example(app="nautilus", entry="terminal", phase="soft"):
+    active = phase in ("soft", "enhanced")
+    env = expected_env("fresh", active)
+    libraries, plugins, title = {
+        "nautilus": (["libgtk-4.so", "libadwaita-1.so"], [], "archive"),
+        "qbittorrent": (["libQt6Widgets.so"], ["widgets"], "qBittorrent"),
+        "kdeconnect-app": (["libQt6Widgets.so", "libQt6Quick.so"], ["kirigami", "quick", "widgets"], "KDE Connect"),
+    }[app]
+    proc = dict(pid=31, ticks=143, parent=30, exe=app, env=dict(env, GTK_THEME=None, QML2_IMPORT_PATH=None),
+                libraries=libraries, plugins=plugins if active else [])
+    if app == "nautilus":
+        proc["owner"] = proc["pid"]
+    frame = [120, 70, 900, 640]
+    first = dict(pid=31, focused=True, hidden=False, overview=False, client=0, sequence=4,
+                 frame=frame, title=title, wmClass=app, appId=DESKTOP[app], since=1600000,
+                 stamp=2800000, cursor=[640, 160], windows=[[4, title]])
+    gtk = {"soft": "ThemeBridge-soft-pink", "enhanced": "ThemeBridge-pink"}.get(phase, "Adwaita")
+    row = dict(application=app, entry=entry, phase=phase, hz=100, before=first, owned=False,
+               middle=dict(first, stamp=3500000, cursor=[12, 12]),
+               after=dict(first, stamp=4000000, cursor=list(hover_position(app, frame))),
+               command=invocation("fresh", app, entry), gtk=gtk, last=deepcopy(proc),
+               start=1000000, exited=4500000, prior=[], remaining=[], **proc,
+               css=expected_css(phase) if active and app == "nautilus" else [])
+    if entry == "dbus":
+        row["output"] = "()"
+    if entry == "terminal":
+        row["terminal"] = dict(exe="bash", pid=30, ticks=132, tty="/dev/pts/2", elapsed=1.1, env=env)
+    if entry == "file":
+        row.update(returncode=0, association=DESKTOP[app], mime=MIME[app])
+        if app == "qbittorrent":
+            row["dialog"] = dict(first, title="Test.pdf", sequence=3, stamp=2660000)
+            row["cancel"] = dict(row["dialog"], stamp=2700000)
+    return row
+
+
+class AppSessions(unittest.TestCase):
+    def test_all_routes_and_accounts(self):
+        self.assertEqual(set(ROUTES), {(app, entry) for app in APPS for entry in ENTRIES if compatible(app, entry)})
+        self.assertEqual(len(ROUTES), 9)
+        self.assertEqual(len({(account, stage, app, route) for account, session in schedule("apps")
+                              for stage in PHASES[session] for app, route in ROUTES}), 72)
+        self.assertEqual(DESKTOP, {k: v.desktop + ".desktop" for k, v in APPS.items()})
+        for group in PHASES.values():
+            for phase in group:
+                for app, entry in ROUTES:
+                    with self.subTest(phase=phase, app=app, entry=entry):
+                        self.assertFalse(review_instance(example(app, entry, phase), "fresh"))
+
+    def test_smoke_does_not_include_restored_or_existing(self):
+        self.assertEqual(schedule("apps-smoke"), [("fresh", "apply"), ("fresh", "active")])
+        self.assertEqual(sum(len(PHASES[phase]) * len(ROUTES) for _, phase in schedule("apps-smoke")), 27)
+        self.assertNotEqual(schedule("apps-smoke"), schedule("apps"))
+
+    def test_reject_unknown_actions_and_routes(self):
+        valid = dict(application="qbittorrent", phase="before", entry="menu", operation="main")
+        action = "before-qbittorrent-menu-main"
+        valid_action(0, action, valid)
+        for i, name in ((1, action), (True, action), (-1, action), (0, "../" + action), (0, action + ".png")):
+            with self.assertRaises(ValueError):
+                valid_action(i, name, valid)
+        for op in ("dialog", "folder", "retry", "cycle", "cancel", "../main", "run"):
+            with self.assertRaises(ValueError):
+                valid_action(0, "before-qbittorrent-menu-" + op, dict(valid, operation=op))
+
+    def test_new_foreground_and_exit(self):
+        for change in (dict(prior=[31]), dict(remaining=[31]), dict(start=1800000), dict(exited=3999999),
+                       dict(command=["themebridge", "run", "nautilus"]), dict(owned=True), dict(last={})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                review_instance(dict(example(), **change), "fresh")
+        for key, value in (("overview", True), ("hidden", True), ("sequence", 5), ("client", 1),
+                           ("frame", [0, 0, 1440, 900]), ("since", 0), ("title", "Home"),
+                           ("appId", DESKTOP["qbittorrent"]), ("focused", False), ("pid", 32),
+                           ("cursor", [0, 0])):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                row = example()
+                row["after"][key] = value
+                review_instance(row, "fresh")
+
+    def test_terminal_must_be_interactive_and_parent_of_app(self):
+        for change in (dict(exe="kgx"), dict(tty="/dev/null"), dict(pid=19), dict(ticks=500)):
+            with self.assertRaises(ValueError):
+                row = example()
+                row["terminal"].update(change)
+                review_instance(row, "fresh")
+
+    def test_file_needs_association_and_cancel(self):
+        row = example("qbittorrent", "file")
+        for change in (dict(mime=MIME["nautilus"]), dict(returncode=1),
+                       dict(association=DESKTOP["nautilus"]), dict(dialog=row["before"])):
+            with self.assertRaises(ValueError):
+                review_instance(dict(row, **change), "fresh")
+
+    def test_dialog_must_refer_to_same_torrent_and_window_pair(self):
+        for change in (dict(title="other.pdf"), dict(windows=[]), dict(pid=74)):
+            with self.assertRaises(ValueError):
+                row = example("qbittorrent", "file")
+                row["dialog"].update(change)
+                review_instance(row, "fresh")
+        row = example("qbittorrent", "file")
+        row["cancel"]["sequence"] = 99
+        with self.assertRaises(ValueError):
+            review_instance(row, "fresh")
+
+    def test_sibling_tooltip_is_not_a_change_of_focus(self):
+        row = example("qbittorrent", "menu")
+        row["after"]["windows"] = [[4, "qBittorrent"], [5, None]]
+        self.assertEqual(review_instance(row, "fresh"), [])
+        row["after"]["since"] += 1
+        with self.assertRaises(ValueError):
+            review_instance(row, "fresh")
+
+    def test_search_and_wrong_hover_are_not_the_expected_folder(self):
+        for change in (dict(cursor=[350, 399]), dict(title="Search for archive")):
+            row = example("nautilus", "menu")
+            row["after"].update(change)
+            if "title" in change:
+                row["before"].update(change)
+                row["middle"].update(change)
+            with self.assertRaises(ValueError):
+                review_instance(row, "fresh")
+
+    def test_bus_needs_new_owner_and_folder(self):
+        row = example("nautilus", "dbus")
+        for change in (dict(output=""), dict(owned=True), dict(command=["nautilus"])):
+            with self.assertRaises(ValueError):
+                review_instance(dict(row, **change), "fresh")
+        row["owner"] = row["last"]["owner"] = 33
+        with self.assertRaises(ValueError):
+            review_instance(row, "fresh")
+
+    def test_env_css_and_plugin_conflicts(self):
+        row = example()
+        row["css"].remove("relaxed.css")
+        self.assertEqual(review_instance(row, "fresh"), ["css"])
+        row = example("kdeconnect-app", "terminal")
+        row["plugins"] = row["last"]["plugins"] = ["widgets"]
+        self.assertEqual(review_instance(row, "fresh"), ["plugins"])
+        row = example("qbittorrent", "terminal")
+        row["env"]["QT_STYLE_OVERRIDE"] = row["last"]["env"]["QT_STYLE_OVERRIDE"] = "Fusion"
+        self.assertEqual(review_instance(row, "fresh"), ["environment"])
+
+    def test_trace_requires_both_frames_and_actual_exit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder)
+            row = example()
+            requests = []
+            for op, key in (("main", "before"), ("active", "middle"), ("exit", "after")):
+                name = "soft-nautilus-terminal-" + op
+                requests.append(dict(kind="request", index=1, action=name, app=dict(
+                    application="nautilus", entry="terminal", phase="soft", operation=op, view=row[key])))
+                if op != "exit":
+                    (dest / f"01-{name}.png").write_bytes(op.encode())
+            images = {}
+            review_requests(1, row, requests.copy(), dest, images)
+            self.assertEqual(len(images), 2)
+            for bad in (requests[1:], requests[:-1], requests[::-1]):
+                with self.assertRaises(ValueError):
+                    review_requests(1, row, bad, dest, {})
+
+    def test_image_replacement_despite_new_manifest_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder)
+            action = "before-nautilus-terminal-main"
+            path = dest / f"00-{action}.png"
+            path.write_bytes(b"original")
+            events = [{}, dict(kind="start", index=0, account="fresh", phase="apply"),
+                      dict(kind="request", index=0, action=action, app=dict(
+                          application="nautilus", entry="terminal", phase="before", operation="main")),
+                      dict(kind="captured", index=0, action=action, hashes={path.name: digest(path)})]
+            path.write_bytes(b"replacement")
+            write(dest / "images.json", {path.name: digest(path)})
+            with self.assertRaisesRegex(ValueError, "串口确认"):
+                raw_windows(dest, events)
