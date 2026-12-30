@@ -11,7 +11,8 @@ from .launch import verify_load
 from .session import ROOT
 
 
-def verify_input(step, item, previous, timed):
+def verify_dispatch(step, item, previous):
+    """共用输入身份与顺序。区域拖动和文件拖放各自核对完整轨迹。"""
     event = item["input"]
     state = item["state"]
     name = step["id"]
@@ -19,7 +20,19 @@ def verify_input(step, item, previous, timed):
             or event.get("target") != step.get("target")
             or not previous["seq"] <= event["beforeSeq"] <= state["seq"]):
         raise ValueError(f"{name} 输入记录不符")
+    if event.get("alreadyReached") and (step["action"] != "wait" or event["beforeSeq"] <= previous["seq"]):
+        raise ValueError(f"{name} 不能替代真实输入")
+
+
+def verify_input(step, item, previous, timed):
+    verify_dispatch(step, item, previous)
+    event = item["input"]
+    state = item["state"]
+    name = step["id"]
     if step["action"] == "drag":
+        vector = step.get("vector")
+        if not isinstance(vector, list) or len(vector) != 2 or not all(type(n) is int for n in vector):
+            raise ValueError(f"{name} 缺少布局拖动的二维位移")
         check_drag(step, event, previous)
     if step["action"] == "select-all" and (previous["focus"] != step["target"]
                                            or event.get("keys") != ["Ctrl+a"]):
@@ -33,8 +46,6 @@ def verify_input(step, item, previous, timed):
         tabs = event.get("tabs")
         if not isinstance(tabs, list) or not tabs or tabs[-1] != step["target"]:
             raise ValueError(f"{name} 键盘焦点路径不符")
-    if event.get("alreadyReached") and (step["action"] != "wait" or event["beforeSeq"] <= previous["seq"]):
-        raise ValueError(f"{name} 不能替代真实输入")
     if step["action"] == "wait" and (state["page"] != previous["page"] or state["window"] != previous["window"]
                                       or state["seq"] <= previous["seq"]):
         raise ValueError(f"{name} 等待期间页面或窗口改变，或没有更新")

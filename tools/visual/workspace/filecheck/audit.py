@@ -5,7 +5,7 @@ import math
 
 import cairo
 
-from ..replay.audit import verify_input
+from ..replay.audit import verify_dispatch
 from ..replay.display import hit_point
 from ..replay.launch import verify_load
 from ..replay.session import ROOT
@@ -17,7 +17,7 @@ from .plan import arrived, drag_path, expected, sample, scenario
 def verify_gesture(step, item, previous):
     event = item["input"]
     state = event["before"]
-    verify_input(step, item, previous["state"], False)
+    verify_dispatch(step, item, previous["state"])
     action, target = step["action"], step["target"]
     if action == "resize":
         if event.get("size") != [item["state"]["window"][k] for k in ("width", "height")]:

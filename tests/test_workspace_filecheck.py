@@ -105,6 +105,13 @@ class FileGestureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_gesture(self.step, self.item, self.previous)
 
+    def test_layout_path_or_passive_wait_cannot_substitute_for_file_drag(self):
+        self.event["pathPx"] = [[40 + i, 60] for i in range(9)]
+        with self.assertRaises(ValueError):
+            verify_gesture(self.step, dict(self.item, input=dict(self.event, trace=[])), self.previous)
+        with self.assertRaisesRegex(ValueError, "不能替代真实输入"):
+            verify_gesture(self.step, dict(self.item, input=dict(self.event, alreadyReached=True)), self.previous)
+
     def test_drag_begin_native_signal(self):
         self.event["before"].update(framework="gtk3", pid=55)
         with self.assertRaises(ValueError):
