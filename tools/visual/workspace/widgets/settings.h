@@ -70,9 +70,6 @@ void Workspace::setupSettings()
     } else {
         settingsPage = new QWidget;
         pages->addWidget(settingsPage);
-        auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), settingsPage);
-        escape->setContext(Qt::WidgetWithChildrenShortcut);
-        connect(escape, &QShortcut::activated, this, [this] { leaveSettings(); });
     }
     auto layout = new QVBoxLayout(settingsPage);
     auto columns = new QHBoxLayout;
