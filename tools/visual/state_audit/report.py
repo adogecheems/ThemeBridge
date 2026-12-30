@@ -10,7 +10,7 @@ from ..workspace.report import FILTERS, SCRIPT, STATUS, page, show
 
 
 LABELS = dict(ORIGINAL_LABELS, unreached="Tab 未到目标", transit="Tab 仅经过目标")
-SOURCES = {"matrix": "常规", "journeys": "连续", "files": "文件", "editor": "编辑", "exercise": "补测"}
+SOURCES = {"matrix": "常规", "journeys": "连续", "files": "文件", "editor": "编辑", "arrows": "方向键", "exercise": "补测"}
 
 
 def measurements(records):
@@ -97,9 +97,11 @@ def render(output, summary, rows, groups, reviews):
             '<p>各来源单独核实到的状态数可重叠。'
             + "，".join(f'{label} {stats["bySource"][key]}' for key, label in SOURCES.items()) + '</p>',
             f'<p>补测 {len(summary["exercises"])} 份计划，覆盖前一轮 {stats["replaced"]} 项。'
-            '同一状态只保留末轮补测。旧轮次的错误另存汇总。</p>',
+            '按来源保留末轮补测。方向键与 Tab 各自核对，不互相覆盖。旧轮次的错误另存汇总。</p>',
             table(["末轮补测", *LABELS.values()],
                   [[stats["exercise"].total(), *(stats["exercise"][k] for k in LABELS)]]),
+            table(["方向键与鼠标接手", *LABELS.values()],
+                  [[stats["arrows"].total(), *(stats["arrows"][k] for k in LABELS)]]),
             '<h2>按框架和状态定位缺项</h2>']
     for label, field in (("框架和布局", "byGroup"), ("状态", "byFlag")):
         body.append(table([label, *LABELS.values()],

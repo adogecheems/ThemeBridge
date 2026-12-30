@@ -10,6 +10,7 @@ from ..workspace.exercise import plan, report
 from ..workspace.exercise.__main__ import load_plan
 from ..workspace.replay.session import FRONTENDS, ROOT, WORKSPACE, fingerprint
 from ..workspace.spec.validate import read_json, require
+from . import arrows
 from .diagnostics import review_gaps
 from .interactions import review_tab
 
@@ -174,6 +175,10 @@ def exercises(roots, stamp, runs):
             location = f"batches/{index:04d}"
             folder = root/location
             result = folder/"result.json"
+            directed = driver is not None and arrows.requested(spec["batches"][index])
+            if directed and location in summary["errors"]:
+                for row in by_batch[location]:
+                    row["arrows"] = row["results"]
             if result not in originals:
                 require(not result.exists() and (not folder.exists() or location in summary["errors"]),
                         str(folder), "复核时出现新批次")
@@ -193,6 +198,10 @@ def exercises(roots, stamp, runs):
             if location in summary["errors"]:
                 continue
             register(runs, data["run"])
+            if directed:
+                arrows.review(data, by_batch[location])
+                continue
+            require("navigation" not in data, str(folder), "方向键标识与批次目标不符")
             for row in by_batch[location]:
                 if not hasattr(report, "tab_review"):
                     review_tab(data["frames"], row)

@@ -124,21 +124,24 @@ class Coverage:
     def exercise(self, root, rows):
         for row in rows:
             key = plan.key(row)
-            for flag, result in row["results"].items():
+            section = "arrows" if "arrows" in row else "exercise"
+            for flag, result in row.get("arrows", row["results"]).items():
                 sources = self.results[key][flag]
                 current = dict(result, batch=os.path.relpath(root/row["batch"], self.output))
-                if flag in row["evidence"]:
+                if section == "arrows" and "image" in current:
+                    current["image"] = os.path.relpath(root/row["batch"]/current["image"], self.output)
+                elif section == "exercise" and flag in row["evidence"]:
                     current["image"] = os.path.relpath(root/row["evidence"][flag], self.output)
                 if "issue" in row:
                     current["issue"] = row["issue"]
-                if "exercise" in sources:
+                if section in sources:
                     self.replaced += 1
-                sources["exercise"] = current
+                sources[section] = current
 
     def finish(self):
         rows, comparisons = [], {}
         counts, by_flag, by_group = Counter(), defaultdict(Counter), defaultdict(Counter)
-        by_source, exercise = Counter(), Counter()
+        by_source, exercise, arrows = Counter(), Counter(), Counter()
         diagnoses = defaultdict(Counter)
         for key, states in self.results.items():
             row = dict(self.catalog[key], results={}, missing=[], evidence={})
@@ -148,6 +151,11 @@ class Coverage:
                 latest = sources.get("exercise", {})
                 if latest:
                     exercise[latest["status"]] += 1
+                direction = sources.get("arrows")
+                if direction:
+                    arrows[direction["status"]] += 1
+                    if direction["status"] == "error" or latest.get("status", "not-run") == "not-run":
+                        latest = direction
                 observed = [k for k, v in sources.items() if v["status"] == "observed"]
                 by_source.update(observed)
                 status = latest.get("status", "not-run")
@@ -174,7 +182,7 @@ class Coverage:
                                        == "observed" for f in FRONTENDS)
         groups = list(comparisons.values())
         stats = dict(objects=len(rows), states=counts.total(), counts=counts, byFlag=by_flag, byGroup=by_group,
-                     bySource=by_source, exercise=exercise, diagnoses=diagnoses,
+                     bySource=by_source, exercise=exercise, arrows=arrows, diagnoses=diagnoses,
                      comparisons=len(groups), replaced=self.replaced,
                      allObserved=sum(set(g["frameworks"].values()) == {"observed"} for g in groups),
                      commonSteps=sum(bool(g["commonSteps"]) for g in groups),
