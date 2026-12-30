@@ -53,12 +53,19 @@ class _Frame:
         self.reference = reference
         self.panel = data[:32 * stride]
         self.rows = [data[j * stride + x:j * stride + x + w] for j in range(y, y + h)]
-        # 文字、图标是离散的。检查整窗中的连续深色块，避免只看几处取样点。
-        for row in self.rows[36:-10:6]:
-            run = 0
-            for pixel in row[10:-10:5]:
-                run = run + 1 if pixel >> 8 & 255 < 115 and pixel >> 16 & 255 < 145 else 0
-                check(run < 12, "窗口有连续暗块，可能被遮挡")
+        # 通知可能只盖住标题栏。标题文字的笔画间隔恰好可与正文采样步长相同，
+        # 在标题区逐像素检查连续性。正文沿用每 5 像素一次、连续 12 点的判据。
+        for y in range(6, self.h - 10, 6):
+            step = 1 if y < 36 else 5
+            start = None
+            for x in range(10, self.w - 10, step):
+                pixel = self.rows[y][x]
+                if pixel >> 8 & 255 < 115 and pixel >> 16 & 255 < 145:
+                    if start is None:
+                        start = x
+                    check(x - start < 55, "窗口有连续暗块，可能被遮挡")
+                else:
+                    start = None
 
     def surface(self, name, x, y, w, h, *, step=3, coverage=.94):
         """每个矩形独立取众数，限制不属于该表面的样本占比。"""
