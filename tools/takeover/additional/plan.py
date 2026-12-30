@@ -12,12 +12,14 @@ PLUGINS = dict(QT_PLUGINS, gtk3=GTK3_MODULE)
 
 PHASES = {"before": None, "soft": "soft", "enhanced": "enhanced", "restored": None}
 SIZES = {"xournalpp": (1120, 740), "rygel-preferences": (580, 540), "vlc": (960, 620),
-         "qmleasing-qt5": (1500, 800), "checklist": (560, 440)}
+         "qmleasing-qt5": (1500, 800), "checklist": (560, 440), "mediawriter": (880, 560)}
 
 
 def plan(profile, apps, entries):
     if profile not in ("clean", "existing") or not apps or len(set(apps)) != len(apps):
         raise ValueError("场景、应用或顺序无效")
+    if "mediawriter" in apps and len(apps) != 1:
+        raise ValueError("第三方 Quick 副本请单独采集")
     cases = [(app, entry) for app, entry in CASES if app in apps and (not entries or entry in entries)]
     if (not set(apps) <= ROUTES.keys() or set(apps) != {app for app, _ in cases}
             or entries is not None and (len(set(entries)) != len(entries)
@@ -44,9 +46,15 @@ def folder(row):
     return "-".join(row[key] for key in ("phase", "application", "entry"))
 
 
-def sources(apps):
+def sources(apps, *, mediawriter_root=None):
     files = {key: ROOT / "build/bundle" / relative for key, relative in PLUGINS.items()}
+    if mediawriter_root is not None and list(apps) != ["mediawriter"]:
+        raise ValueError("仅第三方 Quick 实测使用应用副本")
     for app in apps:
+        if app == "mediawriter":
+            from .mediawriter import programs
+            files.update(programs(mediawriter_root))
+            continue
         command_name = describe(app, "terminal", HOME)["argv"][0]
         binary = shutil.which(command_name)
         if not binary:
