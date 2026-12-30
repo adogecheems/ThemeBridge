@@ -139,3 +139,58 @@ class InactiveWindowManager(unittest.TestCase):
                 follow.managed_child(None, None, Path("/private/icewm"), self.config)
             screen.assert_not_called()
             launch.assert_not_called()
+
+    def wheel_example(self):
+        self.batch.update(page="transfers", targets=[dict(self.target, object=key)
+                                                   for key in ("row.t02", "progress.t02")])
+        frames, records = self.data["frames"], self.wm["frames"]
+        frames.insert(1, deepcopy(frames[0]))
+        records.insert(1, deepcopy(records[0]))
+        for i, (frame, record) in enumerate(zip(frames, records)):
+            frame["requestNs"] = record["requestNs"] = 100+i*100
+            frame.update(originPx=[10, 20], held=False, pointerPx=[60, 70])
+            state = frame["state"]
+            state["window"].update(width=100, height=100, scale=1)
+            state.update(page="transfers", seq=i+1, values={"scrollRaw": 40 if i else 0},
+                         objects={"list": dict(rect=[0, 0, 100, 100], states=["normal"])})
+            key = "t02" if i else "t01"
+            state["objects"]["row."+key] = dict(rect=[0, 10, 100, 40], states=["normal"])
+            state["objects"]["progress."+key] = dict(rect=[50, 15, 30, 20], states=["normal"])
+        frames[1]["input"] = dict(action="scroll", target="list", ticks=1, beforeSeq=1, dispatched=True,
+                                  originPx=[10, 20], pointPx=[60, 70], startedNs=110, completedNs=150)
+        records[1]["wheel"] = [dict(chain=[70, 69, 68], pointPx=[60, 70], focusXid=71,
+                                    button=5, down=down, atNs=120+j) for j, down in enumerate((True, False))]
+
+    def test_wheel_does_not_require_or_invent_backdrop_on_visible_rows(self):
+        self.wheel_example()
+        follow.check_wm_result(self.data, self.config)
+        self.assertEqual(self.data["frames"][2]["state"]["objects"]["progress.t02"]["states"], ["normal"])
+
+    def test_wrong_wheel_target_chain_direction_or_missing_child_fails(self):
+        self.wheel_example()
+        for change in (dict(chain=[80, 69, 68]), dict(pointPx=[59, 70]), dict(focusXid=80), dict(button=4),
+                       dict(down=False), dict(atNs=105)):
+            data = deepcopy(self.data)
+            data["windowManager"]["frames"][1]["wheel"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                follow.check_wm_result(data, self.config)
+        for change in (dict(ticks=-1), dict(target="row.t01"), dict(dispatched=False), dict(ticks=2)):
+            data = deepcopy(self.data)
+            data["frames"][1]["input"].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                follow.check_wm_result(data, self.config)
+        for index in (1, 2, 3):
+            data = deepcopy(self.data)
+            data["frames"][index]["state"]["objects"].pop("progress.t02")
+            with self.assertRaises(ValueError):
+                follow.check_wm_result(data, self.config)
+        self.data["frames"][1]["state"]["values"]["scrollRaw"] = 0
+        with self.assertRaises(ValueError):
+            follow.check_wm_result(self.data, self.config)
+
+    def test_wide_or_mixed_batch_keeps_original_non_scroll_path(self):
+        self.wheel_example()
+        self.assertEqual(follow.wheel_targets(self.batch), ["row.t02", "progress.t02"])
+        for other in ("progress.t04", "search"):
+            self.batch["targets"][1]["object"] = other
+            self.assertEqual(follow.wheel_targets(self.batch), [])

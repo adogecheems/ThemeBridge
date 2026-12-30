@@ -3,7 +3,7 @@
 import argparse
 import ctypes as c
 from hashlib import sha256
-from math import ceil, floor
+from math import ceil, floor, isfinite
 import os
 import re
 from pathlib import Path
@@ -638,6 +638,83 @@ def positive(number):
     return type(number) is int and number > 0
 
 
+def wheel_targets(batch):
+    """只补测同一行或相邻两行，保留其余批次原有的一次失活路径。"""
+    targets = [t["object"] for t in batch["targets"]]
+    if (batch.get("page") != "transfers" or not 1 <= len(targets) <= 4
+            or not all(re.fullmatch(r"(?:row|progress)[.]t[0-9]{2}", key) for key in targets)):
+        return []
+    numbers = [int(key[-2:]) for key in targets]
+    return targets if max(numbers)-min(numbers) <= 1 else []
+
+
+def in_view(state, key):
+    if not visible(state, "list") or not visible(state, key):
+        return False
+    point = hit_point(state["objects"][key], state["window"])
+    try:
+        hit_point(dict(state["objects"]["list"], hit=point), state["window"])
+    except ValueError:
+        return False
+    return True
+
+
+def list_ticks(state, targets):
+    missing = [key for key in targets if not in_view(state, key)]
+    if not missing:
+        return 0
+    require(state["active"] and state["page"] == "transfers" and enabled(state, "list"), "传输列表不可操作")
+    # 若边缘只露出一部分行，进度条可能还在视口外。只在可见编号的上下边缘继续一格。
+    numbers = [int(key[-2:]) for key in state["objects"]
+               if re.fullmatch(r"row[.]t[0-9]{2}", key) and in_view(state, key)]
+    require(numbers, "没有可见行可判断滚动方向")
+    key = min(missing, key=lambda name: int(name[-2:]))
+    number = int(key[-2:])
+    if number == min(numbers) or number == max(numbers):
+        return -1 if number == min(numbers) else 1
+    return wheel_steps(state, key)
+
+
+def check_wheel(data, index):
+    frames = data["frames"]
+    targets = wheel_targets(data["request"]["batch"])
+    require(targets and any(not in_view(frames[0]["state"], k) for k in targets), "滚动目标应在初始视口外")
+    offset = None
+    for i, (frame, record) in enumerate(zip(frames, data["windowManager"]["frames"])):
+        state, event = frame["state"], frame["input"]
+        raw = state["values"]["scrollRaw"]
+        require(type(raw) in (int, float) and isfinite(raw) and raw >= 0 and not state["values"].get("scrollMoving")
+                and state["page"] == "transfers" and visible(state, "list"), "列表位置不明")
+        if event["action"] == "scroll":
+            previous = frames[i-1]
+            before = previous["state"]
+            ticks = event["ticks"]
+            require(type(ticks) is int and ticks and ticks == list_ticks(before, targets)
+                    and ticks*(raw-offset) > 0 and event["dispatched"] is True and event["target"] == "list"
+                    and event["beforeSeq"] == before["seq"] < state["seq"], "滚动方向、偏移或目标不符")
+            point = hit_point(before["objects"]["list"], before["window"])
+            expected = [o+floor(p*before["window"]["scale"]) for o, p in zip(previous["originPx"], point)]
+            wheel = record["wheel"]
+            require(previous["originPx"] == event["originPx"] == frame["originPx"]
+                    and expected == event["pointPx"] == frame["pointerPx"] and not previous["held"] and not frame["held"]
+                    and type(wheel) is list and len(wheel) == abs(ticks)*2, "滚轮坐标或次数不符")
+            instant = event["startedNs"]
+            for j, hit in enumerate(wheel):
+                chain = hit["chain"]
+                require(type(chain) is list and len(chain) <= 32 and all(positive(x) for x in chain)
+                        and len(set(chain)) == len(chain) and chain[-len(record["clientChain"]):] == record["clientChain"]
+                        and hit["pointPx"] == expected and hit["focusXid"] == record["focusXid"]
+                        and hit["button"] == (5 if ticks > 0 else 4) and hit["down"] is (j % 2 == 0)
+                        and positive(hit["atNs"]) and instant < hit["atNs"] < event["completedNs"],
+                        "滚轮未命中原客户窗或按键顺序不符")
+                instant = hit["atNs"]
+        elif i:
+            require(raw == offset, "未发送滚轮时列表位置改变")
+        offset = raw
+        if i >= index-1:
+            require(all(in_view(state, key) for key in targets), "失活前后目标未同时在列表中可见")
+
+
 def check_wm_result(data, config):
     """交叉核对真实 X 焦点、父链、活动客户窗和原采集帧。控件状态仍由原审核判定。"""
     try:
@@ -663,8 +740,9 @@ def _check_wm_result(data, config):
     require(type(frames) is list and type(records) is list and len(frames) == len(records) >= 3,
             "窗口管理器记录与原帧数不一致")
     actions = [f["input"]["action"] for f in frames]
-    require(actions[0] == "ready" and actions[-1] == "activate"
-            and [a for a in actions if a != "observe"] == ["ready", "deactivate", "activate"],
+    scrolls = actions.count("scroll")
+    require(actions[0] == "ready" and actions[-1] == "activate" and scrolls <= 24
+            and [a for a in actions if a != "observe"] == ["ready"] + ["scroll"]*scrolls + ["deactivate", "activate"],
             "缺少完整的失活和恢复动作")
     index = actions.index("deactivate")
     sink = frames[index]["input"]["focusXid"]
@@ -674,7 +752,8 @@ def _check_wm_result(data, config):
     for i, (frame, record) in enumerate(zip(frames, records)):
         event, state = frame["input"], frame["state"]
         active = i < index or i == len(frames)-1
-        require(set(record) == {"xid", "clientPid", "focusXid", "focusChain", "clientChain",
+        extra = {"wheel"} if actions[i] == "scroll" else set()
+        require(set(record) == extra | {"xid", "clientPid", "focusXid", "focusChain", "clientChain",
                                 "netActive", "netFocused", "requestNs"}
                 and all(positive(record[k]) for k in ("xid", "clientPid", "focusXid", "netActive", "requestNs"))
                 and record["clientPid"] == data["pid"] == state["pid"]
@@ -699,6 +778,8 @@ def _check_wm_result(data, config):
                     and chain == records[index]["focusChain"], "焦点未转交至独立窗口", str(i))
         if actions[i] in ("deactivate", "activate"):
             require(event["dispatched"] is True, "未实际执行焦点操作", str(i))
+    if scrolls:
+        check_wheel(data, index)
 
 
 def wm_config(path, identity):
@@ -763,6 +844,36 @@ class IceWMScreen(Screen):
         self.xid, self.origin, self.size = xid, self.origin_of(xid), size
         return True
 
+    def pointer_hit(self):
+        # IceWM 将客户窗重新挂在外框下。沿实际指针逐层查询，不能只看根窗的直接子节点。
+        root, child, mask = c.c_ulong(), c.c_ulong(), c.c_uint()
+        rx, ry, x, y = (c.c_int() for _ in range(4))
+        node = self.root
+        for _ in range(32):
+            require(self.x.XQueryPointer(self.display, node, c.byref(root), c.byref(child),
+                                         c.byref(rx), c.byref(ry), c.byref(x), c.byref(y), c.byref(mask)),
+                    "无法回读滚轮命中窗")
+            if not child.value:
+                break
+            node = child.value
+        chain = self.ancestry(node)
+        require(self.xid in chain and [rx.value, ry.value] == self.wheel_point,
+                "滚轮被遮挡或未命中原客户区")
+        return dict(chain=chain, pointPx=[rx.value, ry.value], focusXid=self.focus())
+
+    def move_to(self, obj, window):
+        self.wheel = []
+        self.wheel_point = [o+floor(p*self.scale) for o, p in zip(self.origin, hit_point(obj, window))]
+        require(self.input.XTestFakeMotionEvent(self.display, 0, *self.wheel_point, 0), "无法移动滚轮指针")
+        self.x.XSync(self.display, False)
+        return self.pointer_hit()["pointPx"]
+
+    def mouse(self, number, down):
+        require(number in (4, 5) and not self.sink, "失活计划只允许向活动列表发送滚轮")
+        hit = self.pointer_hit()
+        super().mouse(number, down)
+        self.wheel.append(dict(hit, button=number, down=down, atNs=time.monotonic_ns()))
+
     def park(self):
         x, d = self.x, self.display
         x.XCreateSimpleWindow.restype = c.c_ulong
@@ -818,14 +929,37 @@ class IceWMScreen(Screen):
 class IceWMFollowup(Exercise):
     def capture(self, event, state):
         state = super().capture(event, state)
+        if event["action"] == "scroll":
+            self.display.record["wheel"] = self.display.wheel
         self.display.wm["frames"].append(self.display.record)
         return state
+
+    def reveal_rows(self, targets):
+        state = self.current()
+        seen = set()
+        for _ in range(24):
+            if all(in_view(state, key) for key in targets):
+                return
+            ticks = list_ticks(state, targets)
+            raw = state["values"]["scrollRaw"]
+            if not ticks or raw in seen:
+                break
+            seen.add(raw)
+            state = self.act("scroll", "list", ticks=ticks, minimum=.5, timeout=3,
+                             predicate=stopped(scroll_position(state)))
+            require(ticks*(state["values"]["scrollRaw"]-raw) > 0, "滚动后没有同向的列表偏移")
+        for key in targets:
+            if not in_view(state, key):
+                self.report["issues"][key] = "滚动后目标尚未出现在列表可见区域"
+        raise ValueError("未能使本批目标同时可见，保留滚动记录")
 
     def run_batch(self, targets):
         self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
         self.report["windowManager"] = self.display.wm
-        # 只对本页当前可见对象做同一次真实移交。隐藏对象不推断，仍由原判据逐项列缺失。
         self.ready()
+        rows = wheel_targets(self.report["request"]["batch"])
+        if rows and any(not in_view(self.frames[0]["state"], key) for key in rows):
+            self.reveal_rows(rows)
         self.inactive()
         _check_wm_result(self.report, self.display.wm["config"])
 
