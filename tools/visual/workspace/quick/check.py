@@ -10,6 +10,7 @@ import time
 from themebridge import core, preview, qt_adapter
 from themebridge.engines import REGISTRY
 from ... import x11
+from ..scroll import scroll_history, wait_scroll
 from ..spec import validate
 
 HERE = Path(__file__).parent
@@ -69,6 +70,7 @@ def main():
         raise ValueError("请使用新的输出目录")
     with subprocess.Popen([HERE / "run", "--framework", args.framework, "--layout", args.layout,
                            "--page", scenario["start"], "--data", DATA, "--state", state], env=env) as proc:
+        history = {}
         try:
             window = x11.Window(connection, proc, args.scale)
 
@@ -123,7 +125,6 @@ def main():
                     window.capture(args.output / (name + ".png"), (size["width"], size["height"]))
                 (args.output / (name + ".json")).write_text(json.dumps(now, ensure_ascii=False))
 
-            history = {}
             current = wait(scenario["before"])
             record("start", current)
             print(current["load"], flush=True)
@@ -198,8 +199,10 @@ def main():
                         raise RuntimeError(f"已错过 {step['id']} 的取样时间")
                     if not validate.matches(current, step["expect"], history, step["sample"]):
                         raise RuntimeError(f"未在指定时点观察到 {step['id']}")
+                elif action == "scroll":
+                    current = wait_scroll(window, read, step, history, timeout=10)
                 else:
-                    current = wait(step["expect"], step["sample"], .25 if action == "scroll" else .10)
+                    current = wait(step["expect"], step["sample"])
                 history[step["id"]] = current
                 record(step["id"], current, screenshot=step["id"] in {
                     "multi", "keyboard", "pointer", "narrow", "context", "choose", "expand", "vertical", "zoom", "prompt"})
@@ -210,6 +213,7 @@ def main():
         except Exception:
             if proc.poll() is None and state.exists():
                 last = read()
+                print(scroll_history(history, last))
                 print(last["focus"], last["values"], list(last["objects"])[:20])
                 record("failure", last)
             raise

@@ -6,9 +6,12 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 from themebridge.engines import REGISTRY
+from tools.visual.workspace.scroll import wait_scroll
 from tools.visual.workspace.spec import validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +52,27 @@ class StartupTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("隔离环境", result.stderr)
             self.assertFalse(list(Path(tmp).glob("*.json")))
+
+
+class ScrollTests(unittest.TestCase):
+    def test_delayed_wheel_and_inertia_do_not_commit_an_intermediate_position(self):
+        steps = validate.load_manifest()["scenarios"]["handoff"]["steps"]
+        step = next(s for s in steps if s["action"] == "scroll")
+        first = dict(status="ready", active=True, page="transfers", seq=1, objects={"list": {}},
+                     values=dict(scroll=24, selected=["t01", "t03"]))
+        moving = first | dict(seq=2, values=first["values"] | dict(scroll=72, scrollMoving=True))
+        final = first | dict(seq=3, values=first["values"] | dict(scroll=72))
+        read = Mock(side_effect=[first, first, moving, moving, final, final, final])
+
+        def wait(poll, *, timeout):
+            self.assertEqual(timeout, 10)
+            for _ in range(6):
+                self.assertIsNone(poll())
+            return poll()
+
+        with patch("tools.visual.workspace.scroll.time") as clock:
+            clock.monotonic.side_effect = [0, 0, .30, .42, 1.10, 1.20, 1.74, 1.76]
+            self.assertIs(wait_scroll(SimpleNamespace(wait=wait), read, step, {}, timeout=10), final)
 
 
 class WindowTests(unittest.TestCase):
