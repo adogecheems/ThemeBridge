@@ -41,6 +41,12 @@ def sample_run(req):
         phases[name] = dict(readyNs=30000000, endNs=130000000, damage=[event(5), event(16), event(41)],
                             state=state, load=dict(managed=True), windowPx=[0, 0, 100, 100], beforePx=[0, 0, 100, 100],
                             inputs=inputs, settled=True)
+    phases["scroll"]["state"]["window"].update(width=100, height=100)
+    phases["scroll"]["state"]["objects"] = {"preferences": dict(rect=[10, 10, 40, 30])}
+    phases["switch"].update(originNs=750000000, matchedNs=60000000)
+    phases["switch"]["state"]["objects"] = {key: {} for key in ("cancel", "nav.general", "nav.network")}
+    phases["switch"]["inputs"][0].update(target="preferences", pointPx=[30, 25],
+                                         releaseSentNs=20000000, releasedNs=21000000)
     raw = dict(phases=phases, memory=dict(idle=dict(pid=101, rssBytes=512), end=dict(pid=101, highWaterBytes=1024)))
     environment = dict(machine=req["machine"], framework="gtk3", layout="modern", scenario="example",
                        renderer="cairo", refreshHz=60, font="Example 11", scale=1,
@@ -74,6 +80,8 @@ class PaintTests(unittest.TestCase):
             for begin, end in ((-2, 1), (3, 5), (19, 20), (36, 45), (129, 132)):
                 frames.append(dict(pid=101, xid=201, startNs=base+begin*1000000, endNs=base+end*1000000,
                                    previousWriteNs=5000 if frames else 0))
+        for begin, end in ((754, 762), (770, 799)):
+            frames.append(dict(pid=101, xid=201, startNs=begin*1000000, endNs=end*1000000, previousWriteNs=5000))
         self.raw["paint"] = dict(method=self.req["paint"], frames=frames, openedNs=1, closedNs=900000000)
         self.run_data.update(derive(self.raw))
 
@@ -87,6 +95,51 @@ class PaintTests(unittest.TestCase):
         self.assertEqual(summary["resize.repaintP95Ms"]["median"], 9)
         self.assertEqual(summary["scroll.slowPercent"]["median"], 50)
         self.assertFalse(summary["selection.repaintP95Ms"]["ready"])
+
+    def test_switch_keeps_window_updates_separate_and_requires_own_last_frame(self):
+        item = self.run_data
+        verify(item, self.req)
+        self.assertEqual((item["feedbackMs"], item["completeMs"]), (12, 49))
+        self.assertEqual(item["switchFrames"], dict(feedback=15, complete=16))
+        self.assertEqual(item["windowUpdates"], dict(feedbackMs=5, completeMs=41))
+        item["environment"]["layout"] = self.req["options"]["layout"] = "classic"
+        for phase in self.raw["phases"].values():
+            phase["state"]["layout"] = "classic"
+        switch = self.raw["phases"]["switch"]
+        switch["state"]["window"]["xid"] = 210
+        item.update(derive(self.raw))
+        verify(item, self.req)
+        self.assertIsNone(item["completeMs"])
+        frame = self.raw["paint"]["frames"][-1]
+        frame.update(xid=210, previousWriteNs=0)
+        self.raw["paint"]["frames"].append(dict(frame, xid=201, startNs=800000000, endNs=805000000))
+        item.update(derive(self.raw))
+        verify(item, self.req)
+        self.assertEqual(item["completeMs"], 49)
+        switch["settled"] = False
+        self.assertIsNone(derive(self.raw)["completeMs"])
+        switch["settled"] = True
+        for change in (dict(xid=211), dict(previousWriteNs=1), dict(startNs=769000000)):
+            bad = deepcopy(item)
+            bad["raw"]["paint"]["frames"][-2].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(bad, self.req)
+
+    def test_switch_rejects_missed_target_false_timing_and_incomplete_page(self):
+        for change in (dict(pointPx=[1, 2]), dict(target="search"), dict(releaseSentNs=19999999),
+                       dict(releaseSentNs=30000000), dict(sentNs=-1)):
+            bad = deepcopy(self.run_data)
+            bad["raw"]["phases"]["switch"]["inputs"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(bad, self.req)
+        for change in (dict(matchedNs=19), dict(originNs=0), dict(settled=1)):
+            bad = deepcopy(self.run_data)
+            bad["raw"]["phases"]["switch"].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(bad, self.req)
+        self.raw["phases"]["switch"]["state"]["objects"].pop("cancel")
+        with self.assertRaises(ValueError):
+            verify(self.run_data, self.req)
 
     def test_mismatched_identity_time_and_write_duration_are_rejected(self):
         first = self.raw["paint"]["frames"][0]
@@ -139,7 +192,7 @@ class PaintTests(unittest.TestCase):
             out = path / "try-1"
             out.mkdir(parents=True)
             write(out / "request.json", req)
-            for count, complete in ((15, True), (2, False)):
+            for count, complete in ((17, True), (2, False)):
                 self.raw["paint"]["frames"] = self.raw["paint"]["frames"][:count]
                 self.run_data.update(derive(self.raw))
                 write(out / "run.json", self.run_data)
@@ -153,7 +206,7 @@ class PaintTests(unittest.TestCase):
                 self.assertEqual(group["diagnostics"]["paint"]["writes"], count - 1)
                 self.assertEqual(group["diagnostics"]["paint"]["writeP95Us"], 5)
             self.assertEqual({row["action"] for row in report["applicationFrames"]["gaps"]},
-                             {"selection", "resize", "scroll"})
+                             {"selection", "resize", "scroll", "switch"})
 
     def test_in_memory_channel_is_opt_in_and_rejects_partial_data(self):
         raw = {}
