@@ -23,11 +23,17 @@ def overview_shown(path):
     # 固定英文 1280×800 客体。分别核对搜索框与下方托盘四边相对周围的亮度。
     for x1, y1, x2, y2 in ((484, 60, 432, 60), (795, 60, 855, 60),
                            (640, 47, 640, 39), (640, 78, 640, 86),
-                           (442, 706, 420, 706), (838, 706, 860, 706),
                            (640, 691, 640, 679), (640, 785, 640, 797)):
         inside, outside = channels(x1, y1), channels(x2, y2)
         if not all(15 <= a - b <= 55 for a, b in zip(inside, outside)):
             return False
+    # 命令退出后 Console 留下只读窗口，收藏栏增加一个图标。两侧必须同时对应同一种宽度。
+    def tray_edge(inside, outside):
+        return all(15 <= a - b <= 55 for a, b in zip(channels(inside, 706), channels(outside, 706)))
+
+    if not any(tray_edge(left, outer) and tray_edge(1280 - left, 1280 - outer)
+               for left, outer in ((442, 420), (402, 370))):
+        return False
     # “Type to search”的左右端点和字间空白均须可见，排除空壳或已有查询。
     xs = [x for x in range(485, 767) if any((pixels[y * stride + x] >> 8 & 255) > 130
                                             for y in range(53, 73))]
