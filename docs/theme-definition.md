@@ -44,3 +44,20 @@ PY
 检查成功时退出码为 0。字段错误时退出码为 1，标准错误会指出路径，例如 `variants.water.controls.button.background.light`。请按[字段说明](theme-format.md#根据错误字段修改配置)修正。旧格式请按[升级步骤](theme-format.md#从版本-1-升级)另存副本。检查工具不核对个人主题库中的重名冲突，也不检测本机引擎是否已更新。
 
 要核对实际控件，可用 [`--buttons` 测试](../tools/visual/button-cases.md)分别改动浅色和深色字段，检查各框架中的预览、隔离应用与恢复。对照报告的判读方法见[单字段影响检查](../tools/visual/impact.md)。
+
+## 不启动桌面，解释一个设置导航项
+
+在项目根目录运行。仅需 Python 标准库。第一条同时给出两种图文间隔的结果，第二条走完一次键盘选择和切回鼠标，第三条用大字号和右起文字检查折行。
+
+```sh
+python3 -I -S tools/check_theme_definition.py --navigation horizontal --state selected+focus < tests/fixtures/navigation.tbtheme
+python3 -I -S tools/check_theme_definition.py --navigation vertical --variant standard --events keyboard,key-down,key-up,pointer,keyboard < tests/fixtures/navigation.tbtheme
+python3 -I -S tools/check_theme_definition.py --navigation horizontal --variant standard --width 103 --advances 18,23,24 --line-height 34 --ascent 24 --direction rtl --scale 1.25 --high-contrast < builtins/adwaita.tbtheme
+```
+
+- `input` 给出本次使用的完整量尺。默认的五个 12 是演示用的文本分段宽度，真实排版需传入同一字体的度量。可另传 `--mode dark`、`--accent green`。已有版本 2 主题未写导航时，检查工具显式采用 `adwaita-1` 的导航规则。
+- `values` 和 `sources` 按字段解释[尺寸与继承](navigation.md)。`layout` 含最小及自然宽度、是否容得下、行基线、裁剪与命中、逻辑和物理边界。小于最小请求的窗口不能直接照此裁切。
+- `colorInput` 保留最终色板、混色参数和输入强调色。`frames` 按步骤列出[状态、颜色来源和可见性](navigation-states.md)。每一步的 `paint` 先裁剪，依次画选区、可选内描边、图标和文字，最后按需沿整项向内画焦点线并恢复裁剪。高对比度的来源指向独立规则。单项的 `--events` 支持 1 至 64 步，与 `--state` 互斥。
+- `engineSupport` 单列七端对新布局的支持。当前均为 `unsupported-effect`。解析和布局成功只表示能生成绘制步骤。[旧引擎的控件归属](visual-ownership.md)解释了哪些区域仍由宿主决定。
+
+检查整份输入后才输出结果。遇到 `gap` 与 `inset` 互相引用，可将其中一个改为整数。遇到同一字段的状态规则优先级相同，可为叠加状态明确写一次该字段。未知部件、缺失的必需值、不合法的组合或文本度量会返回非零退出码，标准输出保持为空。
