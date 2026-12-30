@@ -252,6 +252,10 @@ class EvidenceAudit(unittest.TestCase):
                 data["entries"][index].update(changes)
                 self.verify(data)
 
+    def test_capture_error_survives_restoration(self):
+        with self.assertRaisesRegex(ValueError, "原采集失败，文件列表未加载"):
+            self.verify(self.data | dict(error="文件列表未加载"))
+
     def test_incomplete_or_damaged_output_cannot_pass(self):
         for item in [dict(restored=False), dict(incomplete={"status": "unknown"}), dict(entries=[]),
                      dict(after={"entries": ["ThemeBridge-pink"]})]:
