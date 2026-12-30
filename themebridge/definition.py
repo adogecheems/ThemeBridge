@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """解析版本 2 主题定义，按变体返回独立的参数字典。"""
+from .navigation import resolve_navigation
 from .rules import (MODES, NUMBERS, field_path, identifier, keys, label, validate_colors,
                     validate_palette, validate_parameters, validate_tokens, validate_version)
 
@@ -20,7 +21,7 @@ def _palette(base, overrides, path):
 
 def _button_background(data, path):
     controls = data.get("controls", {})
-    keys(controls, (), path + ".controls", ("button",))
+    keys(controls, (), path + ".controls", ("button", "navigation"))
     button = controls.get("button", {})
     keys(button, (), path + ".controls.button", ("background",))
     background = button.get("background", {})
@@ -83,5 +84,11 @@ def resolve_theme(data, tokens, *, explicit_controls=False):
             background = {mode: variant["palette"][mode]["button"] for mode in MODES} | background
         if background:
             variant["controls"] = {"button": {"background": background}}
+        if any("navigation" in layer.get("controls", {}) for layer in (defaults, item)):
+            navigation = resolve_navigation(defaults, item, path)
+            if explicit_controls:
+                raise ValueError("controls.navigation 目前仅供离线检查，尚无引擎接入。"
+                                 "请保留原件，使用检查工具查看布局")
+            variant.setdefault("controls", {})["navigation"] = navigation
         result[key] = variant
     return result
