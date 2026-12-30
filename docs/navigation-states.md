@@ -1,0 +1,70 @@
+# 设置导航的状态和键鼠反馈
+
+[设置导航](navigation.md)的水平与纵向排列共用一份状态声明。把下面的对象放到 `defaults.controls.navigation` 中的 `states` 字段。在 `variants.wide.controls.navigation.states` 中可按同样的结构单独改写字段。当前只供离线检查，尚未接入桌面引擎。
+
+```json
+{
+  "pressed": {"fill": "#345678", "text": "#ffffff"},
+  "selected+pressed": {"fill": "#234567"},
+  "focus": {"focus": "@ink"},
+  "disabled": {"text": "@muted"}
+}
+```
+
+## 同一项同时命中几条规则
+
+每条规则可写填充 `fill`、文字 `text`、描边 `border` 与焦点颜色 `focus`。可以填 `#RRGGBB` 或引用最终明暗色板的 `@window`、`@base`、`@view`、`@text`、`@muted`、`@button`、`@border`、`@accent`、`@ink`。色板未固定强调色时，最后两项使用输入强调色的 `fill` 和当前明暗模式对应的颜色。
+
+1. `normal` 只匹配常态。其他规则按名称中列出的全部条件匹配，顺序不限。同一层不能同时声明 `selected+pressed` 和 `pressed+selected`。
+2. 先按相同条件逐字段合并，变体覆盖默认层。然后每个字段采用匹配条件最多的规则。例如上例的选中按下项使用 `#234567` 和白字，加上键盘焦点后保留两者。
+3. 条件数相同且同一字段值不同，检查会列出冲突路径。比如为 `selected.fill` 和 `pressed.fill` 指定不同值，需写明 `selected+pressed.fill`。不依赖文件顺序。
+4. 未改写的颜色取自最终色板和 `mix`。基底为窗口色，悬停、选中与选中悬停按同名权重混入强调色。柔和模板的未选中悬停混入文字色。两种按下权重由[共享计算](../themebridge/visual.py)给出。选中文字按 `selectedText` 混入强调文字色。失活或禁用时默认使用次要文字色。
+5. 普通描边由 `stroke` 决定是否显示，焦点只在含 `focus` 的状态下显示，覆盖整项。高对比度优先使用明暗两套黑白配色，选中时反相，悬停和按下按 12% 和 25% 调整底色，忽略作者配色和额外染色。这是离线规则，原生画面和七端可读性仍需独立复核。
+
+## 复算 18 种状态
+
+以下读数取自未修改的[导航样例](../tests/fixtures/navigation.tbtheme)的 `standard` 变体、浅色与蓝色强调色。每格依次为填充和文字。右侧状态名为 `selected` 或在左侧状态前加 `selected+`。可见焦点色为 `#0461be`，普通描边关闭。
+
+| 未选中状态 | 未选中 | 已选中 | 焦点可见 |
+|---|---|---|---|
+| normal | #fafafb #2e2e32 | #cfe0f6 #164c83 | 否 |
+| hover | #e2ecf8 #2e2e32 | #c3d9f5 #164c83 | 否 |
+| pressed | #d9e6f7 #2e2e32 | #b7d2f3 #164c83 | 否 |
+| focus | #fafafb #2e2e32 | #cfe0f6 #164c83 | 是 |
+| hover+focus | #e2ecf8 #2e2e32 | #c3d9f5 #164c83 | 是 |
+| pressed+focus | #d9e6f7 #2e2e32 | #b7d2f3 #164c83 | 是 |
+| disabled | #fafafb #606066 | #cfe0f6 #606066 | 否 |
+| inactive | #fafafb #606066 | #cfe0f6 #606066 | 否 |
+| disabled+inactive | #fafafb #606066 | #cfe0f6 #606066 | 否 |
+
+在项目根目录执行以下命令。每个排列的 `states` 列出作者覆盖项。求值结果的 `values`、`sources`、`visible` 分别给出最终色值、字段来源和可见性。色板和混色路径指向已合并的变体。事件记录中的 `activated` 表示该步是否触发操作。
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+from themebridge.definition import resolve_theme
+from themebridge.navigation_states import STATES, evaluate, replay
+from themebridge.rules import parse_json
+
+tokens = parse_json(Path("tokens.json").read_text())
+data = parse_json(Path("tests/fixtures/navigation.tbtheme").read_text())
+variant = resolve_theme(data, tokens)["standard"]
+row = variant["controls"]["navigation"]["horizontal"]
+for state in STATES:
+    print(evaluate(row, variant, tokens["accents"]["blue"], state))
+for step in replay("enter press leave release keyboard key-down key-up pointer".split()):
+    print(step)
+PY
+```
+
+## 复验输入顺序
+
+| 输入序列 | 应观察到的结果 |
+|---|---|
+| `enter press leave release` | 悬停、按下、恢复常态、保持常态。移出释放不选中 |
+| `enter press leave enter release` | 移回后恢复按下，松开时选中并保留悬停 |
+| `keyboard key-down key-up pointer keyboard` | 显示焦点、按下保留焦点、选中保留焦点、只留选区、恢复焦点 |
+| `keyboard deactivate activate` | 窗口失活时隐藏焦点，重新激活时恢复 |
+| `enter press disable release enable` | 禁用撤销按下，松开无效，启用后恢复悬停 |
+
+`keyboard` 表示键盘焦点移入，`pointer` 表示切回鼠标且指针位置未改变。按下期间切换输入方式、收到 `cancel`、失去焦点 `blur` 或窗口失活都会撤销按下。`blur` 另会清除键盘焦点。可传 `selected=True` 从已有选区开始。该回放针对单个导航项，其他项之间的焦点路由由调用方提供。
