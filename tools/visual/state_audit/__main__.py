@@ -31,7 +31,7 @@ def audit(root, output, exercises, artifacts):
         rows = sources.replay(root/key, expected["sections"][key], stamp, runs,
                               lambda *args: coverage.replay(key, *args), section=key)
         cases[key] = rows
-        counts = Counter(audited=0, error=0, **{"not-run": 0})
+        counts = Counter(audited=0, error=0, review=0, **{"not-run": 0})
         counts.update(row["status"] for row in rows.values())
         counts["frames"] = sum(row.get("frames", 0) for row in rows.values())
         counts["eligible"] = sum(row.get("eligible", False) for row in rows.values())
@@ -50,7 +50,7 @@ def audit(root, output, exercises, artifacts):
     if stats["counts"]["error"] or any(section["error"] for section in summary["replays"].values()):
         return 1
     if stats["counts"]["observed"] < stats["states"] or any(
-            section["not-run"] for section in summary["replays"].values()):
+            section["not-run"] or section["review"] for section in summary["replays"].values()):
         return 2
     return 0
 

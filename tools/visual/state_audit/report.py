@@ -91,8 +91,8 @@ def render(output, summary, rows, groups, reviews):
             f'审计提交 <code>{escape(summary["auditCommit"])}</code></p>',
             f'<p>{stats["objects"]} 个对象，已观察 {stats["counts"]["observed"]}/{stats["states"]} 个适用状态。'
             '按框架、布局、页面、控件和状态去重。独立补测不补齐连续操作，状态反馈不代表绘制达标。</p>',
-            table(["回放", "复核完整", "失败", "未执行", "排除原生和高对比后可用"],
-                  ([SOURCES[k], v["audited"], v["error"], v["not-run"], v["eligible"]]
+            table(["回放", "复核完整", "失败", "画面待核", "未执行", "排除原生和高对比后可用"],
+                  ([SOURCES[k], v["audited"], v["error"], v.get("review", 0), v["not-run"], v["eligible"]]
                    for k, v in cases.items())),
             '<p>各来源单独核实到的状态数可重叠。'
             + "，".join(f'{label} {stats["bySource"][key]}' for key, label in SOURCES.items()) + '</p>',

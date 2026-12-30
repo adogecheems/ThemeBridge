@@ -5,6 +5,7 @@ import re
 import subprocess
 
 from themebridge.core import theme_name
+from ..frame_changes import review_changes
 from ..workspace import joint, matrix, review
 from ..workspace.exercise import plan, report
 from ..workspace.exercise.__main__ import load_plan
@@ -89,6 +90,15 @@ def replay(root, cases, stamp, runs, consume, *, section="matrix"):
             if not special:
                 require(data.get("timingVersion") == 1, key, "计时版本不符")
             register(runs, data["run"])
+            if not special:
+                changes = review_changes(folder, data)
+                row["changes"] = dict(status=changes["status"], pairs=[
+                    pair for pair in changes["pairs"] if pair["status"] != "pass" or pair["same"]])
+                if changes["status"] == "review":
+                    # 先保留原始记录和待查原因。不能用另一轮或其他来源替换待查的画面。
+                    row.update(status="review", frames=len(data["steps"]), run=data["run"], eligible=False)
+                    continue
+                require(changes["status"] == "pass", key, "原图缺失、画面未更新或布局尚未完成")
             # 原生窗口和系统高对比度单独复核，不能为受管变体补足状态。
             eligible = not (case["native"] or case["high_contrast"])
             if eligible:

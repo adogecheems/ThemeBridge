@@ -98,6 +98,23 @@ class Audit(unittest.TestCase):
         self.assertEqual(self.accepted, [self.data])
         self.assertEqual(read_json(self.root/"results.json"), dict(passed=0))
 
+    def test_stale_or_unsure_picture_is_not_an_observed_state(self):
+        for status, expected in (("difference", "error"), ("missing", "error"), ("review", "review")):
+            issue = dict(status=status, pairs=[dict(status=status, same=True)])
+            with patch.object(sources, "review_changes", return_value=issue):
+                row = self.replay()
+            self.assertEqual(row["status"], expected)
+            self.assertEqual(row["changes"], issue)
+            self.assertFalse(self.accepted)
+
+    def test_allowed_static_image_keeps_the_reason(self):
+        allowed = dict(status="pass", pairs=[dict(status="pass", same=True, reason="只读框")])
+        with patch.object(sources, "review_changes", return_value=allowed):
+            row = self.replay()
+        self.assertEqual(row["status"], "audited")
+        self.assertEqual(row["changes"], allowed)
+        self.assertEqual(self.accepted, [self.data])
+
     def test_error_marker_without_directory_is_latest_attempt(self):
         (self.folder.parent/"run-10-error.json").write_text("{}")
         (self.folder.parent/"run-2").mkdir()
