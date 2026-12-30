@@ -6,6 +6,7 @@ import re
 
 from tools.takeover.applications import expected_css
 from .app_display import hover_position, target
+from .app_geometry import review_geometry
 from .app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
 from .display import pointed
 from .protocol import check, digest, expected_env, schedule, validate_actions, validate_sessions, write
@@ -155,6 +156,7 @@ def raw_windows(dest, events, mode="apps"):
     cursor = 1
     records, images, windows, seen, conflicts = [], {}, [], set(), []
     previous_exit = 0
+    geometry = {}
     for i, (account, phase) in enumerate(schedule(mode)):
         check(cursor < len(events) and events[cursor] == dict(kind="start", index=i, account=account, phase=phase), "账号或登录阶段不符")
         cursor += 1
@@ -195,6 +197,10 @@ def raw_windows(dest, events, mode="apps"):
                 check(row["parent"] == record["shell"], "菜单目标不是桌面搜索启动的实例")
             issues = review_instance(row, account)
             files = review_requests(i, row, requests, dest, images)
+            if row["application"] == "qbittorrent":
+                row = dict(row, geometry=review_geometry(row, account, geometry))
+            else:
+                check("geometry" not in row, "其他应用不能使用种子程序的主窗设置")
             style = row["phase"] if phase == "active" else None
             windows.append(dict(row, **files, account=account, session=record["session"]["Id"],
                                 manager=record["manager"], style=style, issues=issues))

@@ -10,6 +10,7 @@ import subprocess as sp
 import time
 
 import activation
+from app_geometry import SOURCE, read_layout
 from app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation
 from protocol import KEYS, check, write
 
@@ -175,6 +176,8 @@ def one(g, phase, app, entry):
     g.wait(lambda: not instances(app), "已有实例没有退出", timeout=35)
     args = invocation(HOME.name, app, entry)
     record = dict(application=app, entry=entry, phase=phase, command=args, gtk=g.preference("gtk-theme"))
+    if app == "qbittorrent":
+        record["geometry"] = dict(SOURCE, prior=read_layout(HOME), priorAt=time.monotonic_ns() // 1000)
     if app == "nautilus":
         record["owned"] = activation.bus("NameHasOwner", "(s)", "org.gnome.Nautilus")[0]
         check(not record["owned"], "已有 Nautilus 总线实例")
@@ -242,4 +245,6 @@ def one(g, phase, app, entry):
     request("exit", view=record["after"])
     g.wait(lambda: not instances(app), "目标应用未退出", timeout=40)
     record.update(remaining=instances(app), exited=int(time.monotonic() * 1e6))
+    if app == "qbittorrent":
+        record["geometry"].update(saved=read_layout(HOME), savedAt=time.monotonic_ns() // 1000)
     return record

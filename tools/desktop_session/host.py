@@ -81,7 +81,8 @@ def pack(fixture, dest, mode):
             shutil.copyfile(HERE / wrapper, opt / wrapper)
         task = opt / "session"
         task.mkdir()
-        for name in ("guest.py", "protocol.py", "supervisor.py", "activation.py", "app_guest.py", "app_plan.py"):
+        for name in ("guest.py", "protocol.py", "supervisor.py", "activation.py",
+                     "app_guest.py", "app_plan.py", "app_geometry.py"):
             shutil.copyfile(HERE / name, task / name)
         (task / "mode").write_text(mode + "\n")
         write(task / "source.json", inputs)
