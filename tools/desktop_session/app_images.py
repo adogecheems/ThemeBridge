@@ -15,10 +15,21 @@ _HOVER = {
     "kdeconnect-app": ("card", {"soft": 0xf0eff0, "enhanced": 0xf9e7ee}),
     "qbittorrent": ("button", {"soft": 0xeae6ea, "enhanced": 0xe7d8e0}),
 }
+_CENTERED = {"kdeconnect-app": "KDE Connect", "qbittorrent": "qBittorrent Enhanced Edition v5.3.1.10"}
+_TITLE_LIMIT = 14
+
+
+class _TitleOffset(ValueError):
+    """只在原有单窗位置判据失败时，才有必要寻找另一个独立窗口。"""
+
+    def __init__(self, name, box, offset):
+        super().__init__(f"{name} 标题位置异常")
+        self.geometry = dict(component="title", box=box, offset=offset, limit=_TITLE_LIMIT,
+                             passed=False, singleVerdict="pending", reason=str(self))
 
 
 class _Frame:
-    def __init__(self, path, bounds):
+    def __init__(self, path, bounds, reference=None):
         check(not path.is_symlink() and path.is_file(), f"缺少原图或使用了符号链接 {path.name}")
         check(isinstance(bounds, list) and len(bounds) == 4 and all(type(n) is int for n in bounds),
               "缺少窗口边界")
@@ -39,6 +50,8 @@ class _Frame:
         data = image.get_data().cast("I")
         stride = image.get_stride() // 4
         self.w, self.h = w, h
+        self.reference = reference
+        self.panel = data[:32 * stride]
         self.rows = [data[j * stride + x:j * stride + x + w] for j in range(y, y + h)]
         # 文字、图标是离散的。检查整窗中的连续深色块，避免只看几处取样点。
         for row in self.rows[36:-10:6]:
@@ -100,8 +113,50 @@ class _Frame:
 
     def title(self, name, widths):
         title = self.label(name, (90, 5, self.w - 180, 29), widths)
-        check(abs(title[0] + title[2] // 2 - self.w // 2) <= 14, f"{name} 标题位置异常")
+        offset = title[0] + title[2] // 2 - self.w // 2
+        if self.reference is None:
+            if abs(offset) > _TITLE_LIMIT:
+                raise _TitleOffset(name, title, offset)
+        else:
+            check(abs(offset) > _TITLE_LIMIT, "两帧的标题位置偏差不一致")
+            peer = self.reference.title(name, widths)
+            self.comparison = _compare_frame(self, title, self.reference, peer)
         return title
+
+
+def _compare_frame(frame, title, reference, peer):
+    """只允许标题整体水平平移。用另一入口的对应帧核对整窗，保留偏移与字缘差值。"""
+    check(frame.panel != reference.panel, "无法从桌面顶栏区分两次独立采集")
+    check(title[1:] == peer[1:], "标题字框的高度、宽度或基线变化")
+    x, r, width = title[0], peer[0], title[2]
+    # 固定客体的 Qt 窗口右上角关闭图标。防止两张图的装饰同时被盖住。
+    cross = (0xc3, 0xe7, 0x7e, 0x3c, 0x3c, 0x7e, 0xe7, 0xc3)
+    mask = tuple(sum(((pixel >> 8 & 255) < 144) << n for n, pixel in enumerate(row[-28:-20]))
+                 for row in frame.rows[16:24])
+    check(mask == cross, "窗口关闭图标有缺损")
+    changed = 0
+    for y, (a, b) in enumerate(zip(frame.rows, reference.rows, strict=True)):
+        if 5 <= y < 34:
+            # 字框两侧带上抗锯齿边缘，框外整行要求与另一入口相同。
+            check(a[x - 2:x + width + 2] == b[r - 2:r + width + 2], "标题字形或颜色不一致")
+            check(a[:90] == b[:90] and a[-90:] == b[-90:] and a[90] == b[90]
+                  and all(p == a[90] for row, left in ((a, x), (b, r))
+                          for span in (row[90:left - 2], row[left + width + 2:-90]) for p in span),
+                  "标题栏装饰或底色不一致")
+            continue
+        if a == b:
+            continue
+        check(y >= 39, "标题栏边缘不一致")
+        for i, (p, q) in enumerate(zip(a, b, strict=True)):
+            if p == q:
+                continue
+            # 仅允许字缘子像素抗锯齿的微差。二值前景、平坦背景和原有取色判据不变。
+            check(color_delta(p, q) <= 3 and (p >> 8 & 255 < 144) == (q >> 8 & 255 < 144)
+                  and 2 <= i < frame.w - 2 and y < frame.h - 2
+                  and len({v >> 8 & 255 < 144 for line in frame.rows[y - 2:y + 3]
+                           for v in line[i - 2:i + 3]}) == 2, "标题外出现内容、轮廓或背景差异")
+            changed += 1
+    return dict(box=title, referenceBox=peer, dx=x - r, edgePixels=changed)
 
 
 def ready_for_input(path: Path, app: str, frame: list) -> bool:
@@ -270,8 +325,7 @@ def _foreground(window, app):
     # 正式采集由 app_review 对照进程与原始串口，这里交叉核实每张图使用的标题和边界。
     if not any(window.get(key) is not None for key in ("before", "middle", "after", "dialogView", "cancel")):
         return
-    title = {"nautilus": "archive", "kdeconnect-app": "KDE Connect",
-             "qbittorrent": "qBittorrent Enhanced Edition v5.3.1.10"}[app]
+    title = _CENTERED.get(app, "archive")
     keys = ["before", "middle", "after"]
     if app == "qbittorrent" and window["entry"] == "file":
         keys.extend(("dialogView", "cancel"))
@@ -284,7 +338,7 @@ def _foreground(window, app):
               f"{key} 前台与图像的标题、应用或边界不符")
 
 
-def _inspect(dest, window, data):
+def _inspect(dest, window, data, reference=None):
     account, app, entry, phase = (window[k] for k in ("account", "application", "entry", "phase"))
     check(all(isinstance(s, str) for s in (account, app, entry, phase)), "窗口记录字段类型无效")
     check(account in ("fresh", "existing") and app in APPS and compatible(app, entry), "未登记的账号或入口")
@@ -296,7 +350,8 @@ def _inspect(dest, window, data):
         expected = f"{index:02}-{phase}-{app}-{entry}-{label}.png"
         key = "image" if label == "main" else label
         check(window.get(key) == expected, f"{label} 原图与入口不符")
-        return _Frame(dest / expected, window["dialogFrame" if label == "dialog" else "frame"])
+        peer = _Frame(dest / reference[key], reference["frame"]) if reference is not None else None
+        return _Frame(dest / expected, window["dialogFrame" if label == "dialog" else "frame"], peer)
 
     data.update(application=app, entry=entry, account=account, phase=phase)
     _foreground(window, app)
@@ -309,6 +364,11 @@ def _inspect(dest, window, data):
     current, last = extract(active)
     data.update(active=last)
     check(_same_labels(labels, current), "常态与交互图的内容位置不符")
+    if reference is not None:
+        a, b = original.comparison, active.comparison
+        check(a["box"] == b["box"] == data["geometry"]["box"] and a["referenceBox"] == b["referenceBox"],
+              "同一窗口标题在操作前后移动")
+        data["geometry"].update(reference=reference["entry"], main=a, active=b)
     if (app, entry) == ("qbittorrent", "file"):
         data["dialog"] = _dialog(read("dialog"))
         check(color_delta(first["browse"], data["dialog"]["browse"]) <= 1, "种子对话框与传输列表颜色不符")
@@ -320,12 +380,47 @@ def _inspect(dest, window, data):
         data["feedback"] &= color_delta(last[key], expected[data["observed"]]) <= 1
 
 
-def measure(dest: Path, window: dict, baseline: dict | None) -> dict:
+def _corroborate(dest, window, data, reference):
+    """只供已核对串口、实例与入口的记录使用。另一入口必须独立通过单窗判据。"""
+    check(window["phase"] in ("soft", "enhanced") and window["application"] in _CENTERED
+          and {window["entry"], reference["entry"]} == {"menu", "terminal"},
+          "仅交叉复核固定标题的受管主窗")
+    check(all(window[key] and window[key] == reference[key] for key in (
+        "account", "session", "manager", "application", "phase", "style", "frame")),
+        "对照窗口的账号、登录、应用、阶段或边界不符")
+    check(window["pid"] != reference["pid"] and window["ticks"] != reference["ticks"]
+          and window["before"]["sequence"] != reference["before"]["sequence"]
+          and (window["exited"] < reference["start"] or reference["exited"] < window["start"]),
+          "两个入口没有独立的新实例和窗口")
+    for row in (window, reference):
+        check(row["issues"] == [], "另有未通过的入口或进程核验")
+        for key in ("before", "middle", "after"):
+            view = row[key]
+            check(view["pid"] == row["pid"] and view["sequence"] == row["before"]["sequence"]
+                  and view["focused"] is True and view["hidden"] is False and view["overview"] is False
+                  and view["client"] == 0 and [view["sequence"], view["title"]] in view["windows"],
+                  "两次操作缺少各自的 Wayland 前台窗口")
+    peer = measure(dest, reference, None)
+    check(peer["verdict"] == "effective", "另一个入口未独立通过单窗核验")
+    _inspect(dest, window, data, reference)
+    expected = peer["measured"]
+    check(all(data[k] == expected[k] for k in ("main", "active", "size"))
+          and dict(data["labels"], title=expected["labels"]["title"]) == expected["labels"],
+          "两个入口的取色或非标题内容不一致")
+
+
+def measure(dest: Path, window: dict, baseline: dict | None, *, reference: dict | None = None) -> dict:
     """只读原图。无法核实窗口或操作时保留原因，未通过的初始记录不能用作恢复对照。"""
     data = {}
     try:
         check(isinstance(window, dict), "窗口记录无效")
-        _inspect(dest, window, data)
+        try:
+            _inspect(dest, window, data)
+        except _TitleOffset as error:
+            if reference is None:
+                raise
+            data["geometry"] = error.geometry
+            _corroborate(dest, window, data, reference)
         phase, observed = data["phase"], data["observed"]
         if phase in ("soft", "enhanced"):
             if observed != phase:
@@ -346,5 +441,5 @@ def measure(dest: Path, window: dict, baseline: dict | None) -> dict:
                 verdict = "restored"
         check(data["feedback"], "目标控件缺少预期交互反馈")
         return dict(measured=data, verdict=verdict)
-    except (ValueError, KeyError, OSError, cairo.Error) as error:
+    except (ValueError, KeyError, TypeError, OSError, cairo.Error) as error:
         return dict(measured=dict(data, reason=str(error)), verdict="pending")

@@ -250,10 +250,18 @@ def verify_apps(dest, plan, events):
         raise ValueError("尚无窗口与交互图像复核，不能确认普通入口生效") from error
     baselines = {}
     expected = dict(before="baseline", soft="effective", enhanced="effective", restored="restored")
+    # 只从完整串口重建的同一批窗口中配对。原始入口、进程和每帧摘要已经独立核对。
+    paired = {(w["account"], w["phase"], w["application"], w["entry"]): w for w in windows
+              if w["phase"] in ("soft", "enhanced") and w["entry"] in ("menu", "terminal")}
     for row in windows:
         phase = row["phase"]
         key = row["account"], row["application"], row["entry"]
-        result = measure(dest, row, baselines[key] if phase == "restored" else None)
+        other = {"menu": "terminal", "terminal": "menu"}.get(row["entry"])
+        reference = paired.get((row["account"], phase, row["application"], other))
+        if reference and {images[row[k]] for k in ("image", "active")} & {
+                images[reference[k]] for k in ("image", "active")}:
+            row["issues"].append("reused-frame")
+        result = measure(dest, row, baselines[key] if phase == "restored" else None, reference=reference)
         check(result.get("measured") and result["verdict"] in (expected[phase], "pending", "conflict"),
               "图像判定或取样数据不符")
         if phase == "before":
