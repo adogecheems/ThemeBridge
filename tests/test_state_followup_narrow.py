@@ -2,7 +2,7 @@
 """窗口变窄和导航入口可操作并非同一事件。"""
 from copy import deepcopy
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tools.visual import state_followup as follow
 
@@ -66,3 +66,30 @@ class NarrowControls(unittest.TestCase):
                 self.d.act = Mock(side_effect=[view("row.t01"), result])
                 with self.assertRaises(follow.Unavailable):
                     self.d.reveal("back")
+
+class DrawerOpening(unittest.TestCase):
+    def test_moving_clipped_or_new_window_restarts_interval(self):
+        ready = follow.drawer_ready()
+        first = view("drawer")
+        moving = deepcopy(first)
+        moving["objects"]["drawer"]["clip"] = [9, 7, 24, 36]
+        other = deepcopy(moving)
+        other["window"]["xid"] += 1
+        with patch.object(follow.time, "monotonic", side_effect=[0., .08, .2, .27, .4, .51]):
+            self.assertFalse(ready(first))
+            self.assertFalse(ready(first))
+            self.assertFalse(ready(moving))
+            self.assertFalse(ready(moving))
+            self.assertFalse(ready(other))
+            self.assertTrue(ready(other))
+
+    def test_missing_or_inactive_drawer_does_not_use_old_observation(self):
+        ready = follow.drawer_ready()
+        state = view("drawer")
+        with patch.object(follow.time, "monotonic", side_effect=[0., 1., 2., 3.]):
+            self.assertFalse(ready(state))
+            self.assertFalse(ready(view("drawerButton")))
+            self.assertFalse(ready(state))
+            self.assertFalse(ready(dict(state, active=False)))
+            self.assertFalse(ready(state))
+            self.assertTrue(ready(state))

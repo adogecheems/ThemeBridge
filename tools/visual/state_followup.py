@@ -189,6 +189,26 @@ def search_ready(expected, clear):
     return ready
 
 
+def drawer_ready():
+    """在原超时内等待抽屉的可见位置连续稳定，避免只看到进入动画的起点。"""
+    previous = since = None
+
+    def ready(state):
+        nonlocal previous, since
+        if not state["active"] or not visible(state, "drawer"):
+            previous = since = None
+            return False
+        item = state["objects"]["drawer"]
+        position = (state["window"]["xid"], state["page"], item["rect"], item.get("clip"))
+        now = time.monotonic()
+        if position != previous:
+            previous, since = position, now
+            return False
+        return now - since >= .1
+
+    return ready
+
+
 def arrow_plan(targets):
     return bool(targets) and all(
         re.fullmatch(r"row[.]t[0-9]{2}", t["object"]) and set(t["states"]) == {"focused", "pointer"}
@@ -293,9 +313,10 @@ class Followup(Exercise):
             raise Unavailable("未确认编辑区已有修改，未触发关闭")
         if not enabled(owner, trigger) or name in owner["objects"]:
             raise Unavailable("弹层入口不可用或弹层已经打开")
+        ready = drawer_ready() if name == "drawer" else lambda s: s["active"] and visible(s, name)
         state = self.act(action, trigger, reveals=name, timeout=3,
-                         predicate=lambda s: s["active"] and visible(s, name))
-        if not state["active"] or not visible(state, name):
+                         minimum=.45 if name == "drawer" else .065, predicate=ready)
+        if not ready(state):
             raise Unavailable("打开后未确认活动弹层，未发送 Tab")
         opened_window = state["window"]["xid"], state["page"]
         self.keyboard({name: {"focused"}})

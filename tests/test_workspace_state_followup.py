@@ -248,8 +248,18 @@ class MenuFocus(unittest.TestCase):
                 opened = sample(name, xid=38, page="preferences" if name == "settingsDialog" else "transfers")
                 self.driver.reveal.return_value = owner
                 self.driver.current.return_value = opened
-                self.driver.act.side_effect = [opened, owner]
-                self.driver.popup(name)
+
+                def dispatch(operation, target, **options):
+                    if operation == "escape":
+                        return owner
+                    if name == "drawer":
+                        self.assertFalse(options["predicate"](opened))
+                    self.assertTrue(options["predicate"](opened))
+                    return opened
+
+                self.driver.act.side_effect = dispatch
+                with patch.object(follow.time, "monotonic", side_effect=[0., .11, .12]):
+                    self.driver.popup(name)
                 self.driver.reveal.assert_called_with(trigger)
                 self.assertEqual([c.args for c in self.driver.act.call_args_list[-2:]],
                                  [(action, trigger), ("escape", name)])
