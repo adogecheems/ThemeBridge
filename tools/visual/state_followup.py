@@ -85,6 +85,32 @@ def owner_restored(current, owner, name, popup):
             and popup not in current["objects"])
 
 
+class _DialogFocusVisible(Exception):
+    """结束本次整窗 Tab 遍历，仍须实际关闭弹窗并核对回焦。"""
+
+
+def dialog_focus_visible(frames, name, xid, page):
+    """仅整窗有标识时，真实 Tab 后焦点可见性变化可结束遍历，不能证明对象切换。"""
+    if len(frames) < 2:
+        return False
+    before, after = frames[-2:]
+    event = after["input"]
+    if (event["action"] != "tab" or not event.get("dispatched") or event.get("tabs") != [name]
+            or event.get("target") != name or event["beforeSeq"] != before["state"]["seq"]
+            or after["state"]["seq"] <= event["beforeSeq"]
+            or before["state"]["values"] != after["state"]["values"] or after["state"]["values"].get("loading")):
+        return False
+    for frame, expected in ((before, False), (after, True)):
+        state = frame["state"]
+        if (frame["focusXid"] != xid or state["window"]["xid"] != xid or state["page"] != page
+                or set(state["objects"]) != {name} or not enabled(state, name)
+                or state["focus"] != name or "focused" not in flags(state, name)
+                or state["objects"][name].get("focusVisible") is not expected):
+            return False
+    old, new = (frame["state"]["objects"][name] for frame in (before, after))
+    return old["rect"] == new["rect"] and old.get("type") == new.get("type")
+
+
 def menu_chain(frames, owner, target):
     """沿同一父菜单回溯真实的打开操作。不能把任意主窗口视为上一层。"""
     if target != "submenuTrigger" or not visible(owner, "menuPopup"):
@@ -189,6 +215,26 @@ def search_ready(expected, clear):
     return ready
 
 
+def drawer_ready():
+    """在原超时内等待抽屉的可见位置连续稳定，避免只看到进入动画的起点。"""
+    previous = since = None
+
+    def ready(state):
+        nonlocal previous, since
+        if not state["active"] or not visible(state, "drawer"):
+            previous = since = None
+            return False
+        item = state["objects"]["drawer"]
+        position = (state["window"]["xid"], state["page"], item["rect"], item.get("clip"))
+        now = time.monotonic()
+        if position != previous:
+            previous, since = position, now
+            return False
+        return now - since >= .1
+
+    return ready
+
+
 def arrow_plan(targets):
     return bool(targets) and all(
         re.fullmatch(r"row[.]t[0-9]{2}", t["object"]) and set(t["states"]) == {"focused", "pointer"}
@@ -200,6 +246,7 @@ class Followup(Exercise):
 
     down = None
     moving = False
+    dialog_tab = None
 
     def check_press(self, state):
         owner, target = self.down
@@ -224,12 +271,19 @@ class Followup(Exercise):
 
     def current(self):
         state = super().current()
+        # 原采集器在下一次 Tab 前读取最新状态。保留完整取证帧，避免反复穿过同一对象的内部控件。
+        if self.dialog_tab and dialog_focus_visible(self.frames, *self.dialog_tab):
+            raise _DialogFocusVisible
         # 嵌套菜单会在按下帧和实际移出之间延迟弹出。只检查即将使用的最后一次快照。
         if self.moving:
             self.check_press(state)
         return state
 
     def act(self, action, target=None, **kwargs):
+        if action == "click" and target and target.startswith("file."):
+            # 文件选中后还要在同一位置单独按住。避免第二次按下被解释为打开文件的双击。
+            kwargs["minimum"] = max(.8, kwargs.get("minimum", 0))
+            kwargs["timeout"] = max(kwargs["minimum"] + .2, kwargs.get("timeout", 0))
         if action == "key" and target == "search" and kwargs.get("predicate"):
             clear = kwargs.get("key") == "BackSpace"
             ready = search_ready(kwargs["predicate"], clear)
@@ -277,23 +331,48 @@ class Followup(Exercise):
     def popup(self, name):
         # 关闭与回焦要求点击和 Escape 连续，Tab 遍历只用于独立焦点计划。
         targets = self.report["request"]["batch"]["targets"]
-        if (name not in ("menuPopup", "protocolMenu") or len(targets) != 1
+        if (name not in POPUPS or len(targets) != 1
                 or targets[0]["object"] != name or targets[0]["states"] != ["focused"]):
             return super().popup(name)
+        if name == "unsaved":
+            self.unsaved()
         action, trigger = POPUPS[name]
+        # 抽屉入口由 reveal 在收窄后定位，右键菜单沿用清单中的真实行。
         owner = self.reveal(trigger)
-        if not enabled(owner, trigger) or visible(owner, name):
-            raise Unavailable("菜单入口不可用或弹层已经打开")
+        if name == "unsaved" and not owner["values"].get("dirty"):
+            raise Unavailable("未确认编辑区已有修改，未触发关闭")
+        if not enabled(owner, trigger) or name in owner["objects"]:
+            raise Unavailable("弹层入口不可用或弹层已经打开")
+        ready = drawer_ready() if name == "drawer" else lambda s: s["active"] and visible(s, name)
         state = self.act(action, trigger, reveals=name, timeout=3,
-                         predicate=lambda s: s["active"] and visible(s, name))
-        if not state["active"] or not visible(state, name):
-            raise Unavailable("打开后未确认活动菜单，未发送 Tab")
-        self.keyboard({name: {"focused"}})
+                         minimum=.45 if name == "drawer" else .065, predicate=ready)
+        if not ready(state):
+            raise Unavailable("打开后未确认活动弹层，未发送 Tab")
+        opened_window = state["window"]["xid"], state["page"]
+        if opened_window[0] != owner["window"]["xid"] and set(state["objects"]) == {name}:
+            self.dialog_tab = (name, *opened_window)
+        internal = False
+        try:
+            self.keyboard({name: {"focused"}})
+        except _DialogFocusVisible:
+            internal = True
+        finally:
+            self.dialog_tab = None
+
+        def restored(current):
+            return (owner_restored(current, owner, trigger, name)
+                    and (not internal or current["focus"] == trigger and "focused" in flags(current, trigger)))
+
         state = self.current()
+        if internal:
+            require(visible(state, name), "发送 Escape 前弹窗已消失", name)
         if visible(state, name):
-            state = self.act("escape", name, timeout=2,
-                             predicate=lambda s: owner_restored(s, owner, trigger, name))
-        require(owner_restored(state, owner, trigger, name), "菜单遍历后未返回原窗口和入口", name)
+            require(state["active"] and (state["window"]["xid"], state["page"]) == opened_window,
+                    "键盘遍历后弹层窗口或页面已改变", name)
+            state = self.act("escape", name, timeout=2, predicate=restored)
+        require(restored(state), "弹层遍历后未返回原窗口和入口", name)
+        if internal:
+            require(self.frames[-1]["focusXid"] == owner["window"]["xid"], "焦点未回到原窗口", name)
 
     def inactive(self):
         # 临时菜单失活即可能销毁。只允许在前一帧确认过所属窗口后观察该行为。
@@ -348,12 +427,45 @@ class Followup(Exercise):
             raise Unavailable("选择传输行并执行前置操作后按钮不可用")
         return state
 
+    def narrow_control(self, name, owner):
+        """等待收窄后的实际入口。返回按钮只在原窗口进入选中行详情后可用。"""
+        def same(state):
+            return (state["active"] and state["page"] == "transfers" and state["layout"] == "modern"
+                    and state["window"]["xid"] == owner["window"]["xid"] and state["values"].get("narrow"))
+
+        def ready(state):
+            return same(state) and (visible(state, "drawerButton") if name == "drawerButton"
+                                    else visible(state, "row.t01") or visible(state, "back"))
+
+        state = self.act("small", predicate=ready)
+        if not ready(state):
+            raise Unavailable("窗口收窄后未确认导航入口或第一行")
+        if name == "drawerButton":
+            return state
+
+        def detail(s):
+            return (same(s) and visible(s, "back") and visible(s, "details") and "list" not in s["objects"]
+                    and s["values"].get("selected") == ["t01"])
+
+        if visible(state, "back"):
+            if not detail(state):
+                raise Unavailable("收窄后无法确认当前详情的选区")
+            return state
+        # 与连续回放的行激活一致，避免只选中第一行就尝试按返回。
+        gesture = "double-click" if state["framework"] in ("gtk4", "libadwaita", "qt5", "qt6") else "click"
+        state = self.act(gesture, "row.t01", predicate=detail, reveals="back")
+        if not detail(state):
+            raise Unavailable("行激活后未确认首行详情及返回按钮")
+        return state
+
     def reveal(self, name):
         state = self.current()
         if name in ("pause", "resume", "undo") and not enabled(state, name):
             return self.transfer_action(name)
         if visible(state, name):
             return state
+        if name in ("drawerButton", "back") and state["layout"] == "modern" and state["page"] == "transfers":
+            return self.narrow_control(name, state)
         if re.fullmatch(r"(?:row|progress)[.]t[0-9]{2}", name) and visible(state, "list"):
             # 再次到达同一位置时停止，避免反复滚动。长表按可见内容前进。
             visited = set()
@@ -426,6 +538,41 @@ class Followup(Exercise):
             self.report["issues"][name] = str(error)
             self.report.pop("pending", None)
 
+    def replace_button(self, wanted):
+        """单独操作替换按钮。找到正文中已有的字符后再遍历，保留未匹配时的禁用帧。"""
+        self.ready()
+        try:
+            state = self.current()
+            if not enabled(state, "replace"):
+                values = state["values"]
+                body = values.get("text", "")
+                if (state["page"] != "editor" or not visible(state, "replace")
+                        or not enabled(state, "find") or values.get("findText") != "" or "f" not in body):
+                    raise Unavailable("当前正文或查找框不适合补测替换按钮")
+                owner = state["window"]["xid"]
+
+                def matches(current):
+                    return (current["window"]["xid"] == owner and current["page"] == "editor"
+                            and current["values"].get("text") == body
+                            and current["values"].get("findText") == "f" and enabled(current, "replace"))
+
+                state = self.act("click", "find", predicate=lambda s: s["focus"] == "find")
+                if (state["window"]["xid"] != owner or state["focus"] != "find"
+                        or state["values"].get("findText") != ""):
+                    raise Unavailable("未能聚焦原窗口的空查找框")
+                state = self.act("key", "find", key="f", reveals="replace", predicate=matches)
+                if not matches(state):
+                    raise Unavailable("输入后未确认匹配项及可用的替换按钮")
+            if wanted & {"focused", "pointer"}:
+                self.keyboard({"replace": wanted})
+            if wanted & {"hover", "pressed", "release-outside"}:
+                self.pointer("replace", wanted)
+        except Unavailable as error:
+            self.report["issues"]["replace"] = str(error)
+            self.report.pop("pending", None)
+        if self.display.held:
+            raise RuntimeError("鼠标未释放")
+
     def run_batch(self, targets):
         self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
         if arrow_plan(targets):
@@ -433,6 +580,9 @@ class Followup(Exercise):
         if len(targets) == 1:
             key = targets[0]["object"]
             wanted = set(targets[0]["states"])
+            if key == "replace" and wanted and wanted <= {
+                    "normal", "hover", "pressed", "release-outside", "focused", "pointer"}:
+                return self.replace_button(wanted)
             if key in ("pause", "resume", "undo") and wanted and wanted <= {"focused", "pointer"}:
                 return self.transfer_keys(key, wanted)
         # 菜单出现后先测子操作，避免先移交焦点导致菜单关闭。单独失活另保留真实记录。
