@@ -226,3 +226,51 @@ class Wheel(unittest.TestCase):
             state["values"]["scrollMoving"] = False
             self.assertFalse(stable(state))
             self.assertTrue(stable(state))
+
+
+class TransferAction(unittest.TestCase):
+    def setUp(self):
+        self.driver = follow.Followup.__new__(follow.Followup)
+        self.before = sample("row.t01", "pause", "resume", "undo", page="transfers")
+        self.before.update(values=dict(selected=[]))
+        for name in ("pause", "resume", "undo"):
+            self.before["objects"][name]["states"] = ["disabled"]
+        self.selected = deepcopy(self.before)
+        self.selected["values"]["selected"] = ["t01"]
+        self.selected["objects"]["pause"]["states"] = ["normal"]
+
+    def test_disabled_resume_uses_real_prior_actions(self):
+        paused = deepcopy(self.selected)
+        paused["values"]["transferStatus"] = "paused"
+        paused["objects"]["resume"]["states"] = ["normal"]
+        with patch.object(self.driver, "current", return_value=self.before), \
+                patch.object(self.driver, "act", side_effect=[self.selected, paused]) as send:
+            self.assertEqual(self.driver.reveal("resume"), paused)
+            self.assertEqual([call.args for call in send.call_args_list], [("click", "row.t01"), ("click", "pause")])
+
+    def test_disabled_undo_requires_real_menu(self):
+        moved = deepcopy(self.selected)
+        moved["values"]["category"] = "work"
+        moved["objects"]["undo"]["states"] = ["normal"]
+        with patch.object(self.driver, "reveal", side_effect=[self.selected, sample("moveWork")]), \
+                patch.object(self.driver, "act", return_value=moved) as send:
+            self.assertEqual(self.driver.transfer_action("undo"), moved)
+            self.assertEqual(send.call_args.args, ("click", "moveWork"))
+
+    def test_other_selection_and_failed_pause_stop(self):
+        other = deepcopy(self.selected)
+        other["values"]["selected"] = ["t02"]
+        with patch.object(self.driver, "current", return_value=self.before), \
+                patch.object(self.driver, "act", side_effect=[other, self.selected, self.selected]):
+            with self.assertRaises(follow.Unavailable):
+                self.driver.reveal("pause")
+            with self.assertRaises(follow.Unavailable):
+                self.driver.reveal("resume")
+
+    def test_button_enabled_without_change_is_insufficient(self):
+        wrong = deepcopy(self.selected)
+        wrong["objects"]["resume"]["states"] = ["normal"]
+        with patch.object(self.driver, "current", return_value=self.selected), \
+                patch.object(self.driver, "act", return_value=wrong):
+            with self.assertRaises(follow.Unavailable):
+                self.driver.reveal("resume")

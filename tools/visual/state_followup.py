@@ -78,6 +78,10 @@ def owner_restored(current, owner, name, popup):
             and popup not in current["objects"])
 
 
+def enabled(state, name):
+    return state["active"] and visible(state, name) and "disabled" not in flags(state, name)
+
+
 def focused_row(state, name):
     """容器持有焦点时还必须能在可见子项中找到唯一的焦点标记。"""
     return (state["active"] and state["focus"] in (name, "list") and visible(state, name)
@@ -231,8 +235,39 @@ class Followup(Exercise):
             require(owner_restored(self.frames[-1]["state"], owner, source, popup), "失活后弹层丢失原窗口")
             raise Unavailable("移交焦点后弹层关闭，未观察到弹层内控件的失活状态")
 
+    def transfer_action(self, name):
+        """可见的按钮仍可能禁用，沿用连续操作场景的选择、暂停和移动路径。"""
+        state = self.reveal("row.t01")
+        if not enabled(state, "row.t01"):
+            raise Unavailable("初始传输行当前无法选择")
+        if state["values"].get("selected") != ["t01"]:
+            state = self.act("click", "row.t01", timeout=3,
+                             predicate=lambda s: s["values"].get("selected") == ["t01"])
+        if state["values"].get("selected") != ["t01"]:
+            raise Unavailable("未确认目标传输行单独选中")
+        if enabled(state, name):
+            return state
+        if name == "undo":
+            menu = self.reveal("moveWork")
+            if not enabled(menu, "moveWork"):
+                raise Unavailable("没有可用的移动操作")
+            state = self.act("click", "moveWork", reveals=name, timeout=3,
+                             predicate=lambda s: s["values"].get("category") == "work" and enabled(s, name))
+            if state["values"].get("category") != "work":
+                raise Unavailable("操作后未确认传输移入目标分类")
+        elif name == "resume" and enabled(state, "pause"):
+            state = self.act("click", "pause", reveals=name, timeout=3,
+                             predicate=lambda s: s["values"].get("transferStatus") == "paused" and enabled(s, name))
+            if state["values"].get("transferStatus") != "paused":
+                raise Unavailable("操作后未确认传输已暂停")
+        if not enabled(state, name):
+            raise Unavailable("选择传输行并执行前置操作后按钮不可用")
+        return state
+
     def reveal(self, name):
         state = self.current()
+        if name in ("pause", "resume", "undo") and not enabled(state, name):
+            return self.transfer_action(name)
         if visible(state, name):
             return state
         if re.fullmatch(r"(?:row|progress)[.]t[0-9]{2}", name) and visible(state, "list"):
@@ -257,11 +292,6 @@ class Followup(Exercise):
                 state = self.act("hover" if name == "submenu" else "click", source, reveals=name, timeout=2,
                                  predicate=lambda s: visible(s, name))
             return state
-        if name == "undo" and visible(state, "row.t01"):
-            opened_menu = self.reveal("moveWork")
-            if visible(opened_menu, "moveWork"):
-                return self.act("click", "moveWork", reveals=name, predicate=lambda s: visible(s, name), timeout=3)
-            return opened_menu
         return super().reveal(name)
 
     def arrow_rows(self, targets):
