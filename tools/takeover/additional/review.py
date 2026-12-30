@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 
+from . import hover
 from .images import Region, measure, require
 from .plan import PLUGINS, SIZES, command, folder, plan
 from .routes import DESKTOP, describe
@@ -12,14 +13,13 @@ from ..contract import HOME, digest
 from ..review import validate_plan
 
 # X11 校验的是固定尺寸下的实际控件，Qt 5 只量时长编辑框。
-CONTROLS = {
-    "xournalpp": (39, 29, 76, 66), "rygel-preferences": (512, 6, 572, 43),
-    "vlc": (1, 584, 42, 619), "qmleasing-qt5": (1105, 22, 1249, 80), "checklist": (15, 85, 84, 149),
-}
+CONTROLS = {app: area for app, (_, area) in hover.TARGETS.items()}
+CONTROLS.update({"qmleasing-qt5": (1105, 22, 1249, 80), "checklist": (15, 85, 84, 149)})
 LIBS = {"gtk3": "libgtk-3.so.", "gtk4": "libgtk-4.so.", "qt5": "libQt5Widgets.so.",
         "qt6": "libQt6Widgets.so.", "quick": "libQt6QuickControls2.so."}
 TITLES = {"xournalpp": "Unsaved Document - Xournal++", "rygel-preferences": "Rygel Preferences",
-          "vlc": "VLC media player", "qmleasing-qt5": "QML Easing Curve Editor", "checklist": "每日清单"}
+          "vlc": "VLC media player", "qmleasing-qt5": "QML Easing Curve Editor", "checklist": "每日清单",
+          "mediawriter": "Fedora Media Writer"}
 FILE_TITLES = {"xournalpp": "notes.xopp - Xournal++", "vlc": "silence.wav - VLC media player"}
 
 
@@ -50,6 +50,9 @@ def check_runtime(row, request, generated):
     require(row["css"] == expected, "GTK 样式读取顺序不完整")
     require(row["env"] == {k: v for k, v in generated.items() if v}, "入口与实际实例环境不同")
     enabled = {key} if key != "gtk4" and style else set()
+    if style and row.get("application") == "mediawriter":
+        # QApplication 加载 Widgets 样式，首屏的单选和按钮由 Quick Controls 绘制。
+        enabled.add("qt6")
     # Qt 5 编辑器可间接加载 GTK 3。其模块不证明 Qt 5 时长框已接管。
     optional = {"gtk3"} if style and key == "qt5" else set()
     require(enabled <= row["plugins"].keys() <= enabled | optional, "受管插件与框架不匹配")
@@ -117,9 +120,13 @@ def frames(root, row):
             "窗口尺寸与原计划不同")
     main, active = [measure(path, app, entry, bounds) for path in paths.values()]
     require(main == active, "操作后主窗口或取色发生意外变化")
+    if app == "mediawriter":
+        from .mediawriter import selection
+        pixels = selection(*images, row["action"]["option"], main["style"])
+        return dict(main, changedPixels=pixels)
     area = CONTROLS[app]
     pixels = sum(a != b for a, b in zip(*(image.area(*area, 1) for image in images)))
-    require(pixels >= 25, "目标控件没有可辨认的反馈")
+    require(pixels >= hover.MIN_CHANGED, "目标控件没有可辨认的反馈")
     return dict(main, changedPixels=pixels)
 
 
@@ -128,6 +135,10 @@ def audit(root, *, require_activation=False):
     request = json.loads((root / "request.json").read_text())
     report = json.loads((root / "result.json").read_text())
     rows = plan(request["profile"], request["apps"], request["entries"])
+    if "mediawriter" in request["apps"]:
+        from .mediawriter import HASHES
+        require(all(request["sources"].get(key) == value for key, value in HASHES.items()),
+                "第三方 Quick 程序或桌面文件版本不符")
     names = set(PLUGINS) | set(request["apps"]) | {DESKTOP[app] for app in request["apps"] if DESKTOP[app]}
     names.update(name for app, name in (("checklist", "Checklist.qml"), ("vlc", "vlc-qt"),
                                         ("xournalpp", "xournalpp-wrapper")) if app in request["apps"])
@@ -153,6 +164,8 @@ def audit(root, *, require_activation=False):
         seen.add(identity)
         check_action(app, entry, row["action"])
         check_runtime(row, request, environments[phase])
+        if app in hover.TARGETS:
+            row["hoverReview"] = hover.audit(root, row)
         observed = frames(root, row)
         measured = observed["measured"]
         row.update(measured=measured, observed=observed["style"], changedPixels=observed["changedPixels"])

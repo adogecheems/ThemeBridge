@@ -131,6 +131,9 @@ def checklist(image, entry):
 def measure(path, app, entry, bounds):
     require((app, entry) in CASES, "入口与应用不符")
     image = Region(path, bounds)
+    if app == "mediawriter":
+        from .mediawriter import surfaces
+        return surfaces(image, PALETTE)
     sample = {"xournalpp": xournal, "rygel-preferences": rygel, "vlc": vlc,
               "qmleasing-qt5": editor, "checklist": checklist}[app]
     measured = sample(image, entry)

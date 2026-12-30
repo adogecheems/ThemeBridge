@@ -173,7 +173,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         target->restore();
     }
 
-    static QRect navigationRow(const QStyleOptionViewItem &item, const QWidget *w)
+    static QRect navigationRow(const QStyleOptionViewItem &item, const QWidget *w, bool *clipped = nullptr)
     {
         const auto *view = static_cast<const QAbstractItemView *>(w);
         // 有边框的视口已经留出空隙，嵌套树的缩进只移动内容。
@@ -182,6 +182,22 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (qobject_cast<const QTreeView *>(w)) {
             row.setLeft(0);
             row.setRight(view->viewport()->width() - 1);
+        }
+        // 分组标题可能比外层视口更宽。横向不能滚动时，选区和图文都以可见栏宽为准。
+        if (w->property("_themeBridgeNavigation").toInt() == 2) {
+            for (auto parent = w->parentWidget(); parent; parent = parent->parentWidget()) {
+                auto panel = qobject_cast<QScrollArea *>(parent);
+                if (!panel) continue;
+                if (panel->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff
+                    && panel->viewport()->isAncestorOf(view)) {
+                    const int offset = view->viewport()->mapTo(panel->viewport(), QPoint()).x();
+                    const int width = row.width();
+                    row.setLeft(qMax(row.left(), -offset));
+                    row.setRight(qMin(row.right(), panel->viewport()->width() - offset - 1));
+                    if (clipped) *clipped = row.width() < width;
+                }
+                break;
+            }
         }
         return row.adjusted(margin, 0, -margin, -Visual::navigationGap);
     }
@@ -594,9 +610,10 @@ public:
                 if (b->features & QStyleOptionButton::CommandLinkButton)
                     break;
                 const int extra = b->features & QStyleOptionButton::HasMenu ? 16 : 0;
-                // Match the intrinsic label width, including icons and mnemonics.
-                // 原生文字按钮每边 16 像素内容留白，另留 1 像素边界。
-                const int padding = b->text.isEmpty() ? Visual::mediumSpacing : Visual::buttonPadding + 1;
+                // 与页面栈一一对应的按钮按标签栏留白，避免整排独立按钮的外距挤压分栏。
+                const int padding = b->text.isEmpty() ? Visual::mediumSpacing
+                                  : ThemeBridgeExtension::pageStack(w) ? Visual::contentMargin
+                                  : Visual::buttonPadding + 1;
                 int label = contents.width();
                 if (c.nativeControls && !b->icon.isNull() && !b->text.isEmpty())
                     label = b->iconSize.width() + Visual::buttonSpacing
@@ -722,7 +739,8 @@ public:
                 if (element == SE_ItemViewItemFocusRect) return item->rect;
                 if (ThemeBridgeExtension::navigation(w) && !(item->features & QStyleOptionViewItem::HasCheckIndicator)
                     && item->backgroundBrush.style() == Qt::NoBrush) {
-                    auto row = navigationRow(*item, w);
+                    bool clipped = false;
+                    auto row = navigationRow(*item, w, &clipped);
                     const auto icon = item->decorationSize;
                     if (item->decorationPosition == QStyleOptionViewItem::Top
                         || item->decorationPosition == QStyleOptionViewItem::Bottom) {
@@ -736,16 +754,18 @@ public:
                         return QRect(row.left(), above ? top + icon.height() + gap : top, row.width(), height);
                     }
                     const bool decorated = item->features & QStyleOptionViewItem::HasDecoration;
+                    const int padding = clipped ? Visual::smallSpacing : Visual::navigationPadding;
+                    const int spacing = clipped ? Visual::smallSpacing : Visual::navigationSpacing;
                     if (element == SE_ItemViewItemDecoration) {
                         if (!decorated) return {};
                         return alignedRect(item->direction, Qt::AlignLeading | Qt::AlignVCenter,
-                                           icon, row.adjusted(Visual::navigationPadding, 0, -Visual::navigationPadding, 0));
+                                           icon, row.adjusted(padding, 0, -padding, 0));
                     }
                     // 文字由标准委托绘制时还会额外内缩，行内控件直接使用返回的矩形。
-                    const int text = decorated ? Visual::navigationPadding + icon.width() + Visual::navigationSpacing
-                                               : Visual::navigationPadding + Visual::navigationGap;
+                    const int text = padding + (decorated ? icon.width() + spacing : Visual::navigationGap);
                     const int extra = item->features & QStyleOptionViewItem::HasDisplay ? Visual::focusWidth + 1 : 0;
-                    return visualRect(item->direction, row, row.adjusted(text - extra, 0, -8, 0));
+                    const int trailing = clipped ? Visual::smallSpacing : Visual::largeSpacing;
+                    return visualRect(item->direction, row, row.adjusted(text - extra, 0, -trailing, 0));
                 }
             }
         }

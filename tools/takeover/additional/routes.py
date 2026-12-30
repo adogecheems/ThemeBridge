@@ -6,12 +6,17 @@ from pathlib import Path
 import subprocess
 import wave
 
-FRAMEWORKS = {"xournalpp": "gtk3", "rygel-preferences": "gtk4", "vlc": "qt6", "qmleasing-qt5": "qt5", "checklist": "quick"}
+FRAMEWORKS = {"xournalpp": "gtk3", "rygel-preferences": "gtk4", "vlc": "qt6", "qmleasing-qt5": "qt5", "checklist": "quick",
+              "mediawriter": "quick"}
 ROUTES = {"xournalpp": ["menu", "terminal", "file"], "rygel-preferences": ["terminal"],
           "vlc": ["menu", "terminal", "file"], "qmleasing-qt5": ["terminal"], "checklist": ["terminal"]}
+DEFAULT_APPS = tuple(ROUTES)
+# 测试机通常未安装该程序。仅在明确提供隔离副本时列入计划。
+ROUTES["mediawriter"] = ["menu", "terminal"]
 CASES = tuple((app, entry) for app, entries in ROUTES.items() for entry in entries)
 DESKTOP = {"xournalpp": "com.github.xournalpp.xournalpp.desktop", "vlc": "vlc.desktop",
-           "rygel-preferences": "rygel-preferences.desktop", "checklist": None, "qmleasing-qt5": None}
+           "rygel-preferences": "rygel-preferences.desktop", "checklist": None, "qmleasing-qt5": None,
+           "mediawriter": "org.fedoraproject.MediaWriter.desktop"}
 FILES = {"xournalpp": ("notes.xopp", "application/x-xopp"), "vlc": ("silence.wav", "audio/vnd.wave")}
 PROGRAM = Path(__file__).resolve().with_name("Checklist.qml")
 NOTE = b"""<?xml version="1.0" standalone="no"?>
@@ -37,7 +42,7 @@ def describe(app, entry, home):
         filename = str(home / name)
         argv = ["gio", "open", filename]
     elif entry == "menu":
-        query = {"xournalpp": "xournal", "vlc": "vlc"}[app]
+        query = {"xournalpp": "xournal", "vlc": "vlc", "mediawriter": "Fedora Media Writer"}[app]
         argv = []
     else:
         argv = ["qml6", str(PROGRAM)] if app == "checklist" else [app]

@@ -13,10 +13,12 @@ from tools.takeover.additional import routes
 
 class AdditionalRoutes(unittest.TestCase):
     def test_only_supported_paths(self):
-        self.assertEqual(len(routes.CASES), 9)
+        self.assertEqual(len(routes.CASES), 11)
         self.assertEqual(routes.FRAMEWORKS, {
             "xournalpp": "gtk3", "rygel-preferences": "gtk4", "vlc": "qt6",
-            "qmleasing-qt5": "qt5", "checklist": "quick"})
+            "qmleasing-qt5": "qt5", "checklist": "quick", "mediawriter": "quick"})
+        self.assertNotIn("mediawriter", routes.DEFAULT_APPS)
+        self.assertEqual(routes.ROUTES["mediawriter"], ["menu", "terminal"])
         for app in ("rygel-preferences", "qmleasing-qt5", "checklist"):
             self.assertEqual(routes.ROUTES[app], ["terminal"])
             for bad in ("menu", "file", "dbus", "run"):
