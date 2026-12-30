@@ -13,7 +13,7 @@ from . import report, sources
 from .coverage import Coverage
 
 
-def audit(root, output, exercises, artifacts):
+def audit(root, output, exercises, artifacts, *, jobs=1):
     require(len(set(exercises)) == len(exercises), "重复的补测目录")
     require((ROOT/"build").resolve() in output.parents and not output.exists(), "请在本树 build 下指定新目录")
     for source in (root, *exercises, artifacts/"bundle", artifacts/"workspace"):
@@ -29,14 +29,14 @@ def audit(root, output, exercises, artifacts):
     for key in (*joint.MATRICES, *sources.SPECIAL):
         print("复核" + joint.SECTIONS[key], flush=True)
         rows = sources.replay(root/key, expected["sections"][key], stamp, runs,
-                              lambda *args: coverage.replay(key, *args), section=key)
+                              lambda *args: coverage.replay(key, *args), section=key, jobs=jobs)
         cases[key] = rows
         counts = Counter(audited=0, error=0, review=0, **{"not-run": 0})
         counts.update(row["status"] for row in rows.values())
         counts["frames"] = sum(row.get("frames", 0) for row in rows.values())
         counts["eligible"] = sum(row.get("eligible", False) for row in rows.values())
         summary["replays"][key] = counts
-    for source, rows, info in sources.exercises(exercises, stamp, runs):
+    for source, rows, info in sources.exercises(exercises, stamp, runs, jobs=jobs):
         coverage.exercise(source, rows)
         summary["exercises"].append(dict(info, root=os.path.relpath(source, output)))
         print("已复核补测", source, info["audited"], "/", info["batches"], flush=True)
@@ -61,13 +61,14 @@ def main():
     parser.add_argument("output", type=Path, help="本工作树 build 下的新报告目录")
     parser.add_argument("--exercise", action="append", type=Path, default=[], help="补测目录，可按时间顺序重复")
     parser.add_argument("--artifacts", type=Path, help="原构建的 build 目录，默认取联合计划上级的 build")
+    parser.add_argument("--jobs", type=int, choices=range(1, 5), default=1, help="并行只读复核，仍按原计划顺序汇总")
     args = parser.parse_args()
     root = args.joint.resolve()
     artifacts = args.artifacts or next((p for p in root.parents if p.name == "build"), None)
     if not artifacts:
         parser.error("请用 --artifacts 指定原构建目录")
     try:
-        return audit(root, args.output.resolve(), [p.resolve() for p in args.exercise], artifacts.resolve())
+        return audit(root, args.output.resolve(), [p.resolve() for p in args.exercise], artifacts.resolve(), jobs=args.jobs)
     except joint.FAILURES as exc:
         parser.exit(1, f"核验未完成，{exc}\n")
 

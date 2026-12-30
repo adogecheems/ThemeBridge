@@ -2,6 +2,7 @@
 """以人工记录检验离线拒绝条件，不把测试数据当作实测。"""
 from copy import deepcopy
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -328,6 +329,41 @@ class Audit(unittest.TestCase):
         save_plan(two, spec)
         with self.assertRaisesRegex(ValueError, "原始批次"):
             list(sources.exercises([one, two], self.stamp, set()))
+
+    def test_parallel_replay_keeps_input_order_duplicates_and_failed_last(self):
+        for key in ("repeat", "broken"):
+            copytree(self.folder, self.root/"cases"/key/"run-1")
+        write(self.root/"cases"/"broken"/"run-2-error.json", {"error": "failed"})
+        keys = ["key", "missing", "repeat", "broken"]
+
+        def run(jobs):
+            runs, accepted = set(), []
+            rows = sources.replay(self.root, dict.fromkeys(keys, self.options), self.stamp, runs,
+                                  lambda p, *_: accepted.append(p), jobs=jobs)
+            self.assertEqual(list(rows), keys)
+            self.assertEqual([r["status"] for r in rows.values()], ["audited", "not-run", "error", "error"])
+            self.assertIn("重复", rows["repeat"]["error"])
+            self.assertEqual(accepted, [self.folder])
+            self.assertEqual(runs, {"base"})
+            return rows
+
+        self.assertEqual(run(1), run(2))
+
+    def test_parallel_plans_require_origin_and_unique_runs(self):
+        one, two = self.root/"a", self.root/"b"
+        self.supplemental(one, hover=False)
+        self.supplemental(two, retry_plan(one), run="two")
+        expected = list(sources.exercises([one, two], self.stamp, set()))
+        self.assertEqual(list(sources.exercises([one, two], self.stamp, set(), jobs=2)), expected)
+        with self.assertRaisesRegex(ValueError, "原计划"):
+            list(sources.exercises([two, one], self.stamp, set(), jobs=2))
+        with self.assertRaisesRegex(ValueError, "重复"):
+            list(sources.exercises([one, two], self.stamp, {"two"}, jobs=2))
+
+    def test_parallel_worker_bounds(self):
+        for jobs in (0, False, 2.5, 5):
+            with self.subTest(jobs=jobs), self.assertRaises(ValueError):
+                list(sources.ordered(str, [], jobs))
 
     def test_duplicate_runs_and_mixed_builds_are_rejected(self):
         one, two = self.root/"a", self.root/"b"

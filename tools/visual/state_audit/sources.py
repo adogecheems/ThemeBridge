@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """只读核对联合计划、原构建、各案末轮和补测重试链。"""
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
 import re
 import subprocess
@@ -84,50 +86,83 @@ def verify_settled(root, folder, case, stamp, data):
     return identity["sha256"]
 
 
-def replay(root, cases, stamp, runs, consume, *, section="matrix"):
+def ordered(worker, inputs, jobs):
+    """按提交顺序返回。限制在途原始记录数量，避免把全部帧留在内存。"""
+    require(type(jobs) is int and 1 <= jobs <= 4, "复核进程数须在 1 至 4 之间")
+    if jobs == 1:
+        yield from map(worker, inputs)
+        return
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        pending = deque()
+        for item in inputs:
+            pending.append(pool.submit(worker, item))
+            if len(pending) >= 2 * jobs:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+
+
+def inspect_case(request):
+    """仅解码和复核一个案，不修改跨案的进程编号表及覆盖表。"""
+    root, key, case, stamp, section = request
+    special = section in SPECIAL
+    run, payload = (), None
+    row = dict(attempts=[], status="not-run")
+    try:
+        attempts = matrix.attempt_paths(root, key)
+        row["attempts"] = [p.name for p in attempts]
+        if not attempts:
+            return key, row, run, payload
+        folder = attempts[-1]
+        if folder.is_dir():
+            plain_files(folder)
+        data = (special_case(section, folder, case, stamp) if special
+                else matrix.verify_case(folder, case, stamp))
+        expected = "Default" if case["native"] else theme_name(case["accent"], case["scheme"] == "prefer-dark",
+                                                              case["style"])
+        require(data["environment"]["theme"] == expected, key, "主题不符")
+        if not special:
+            require(data.get("timingVersion") == 1, key, "计时版本不符")
+        run = (data["run"],)
+        if not special:
+            driver = verify_settled(root, folder, case, stamp, data)
+            if driver:
+                row["controller"] = driver
+            changes = review_changes(folder, data)
+            row["changes"] = dict(status=changes["status"], pairs=[
+                pair for pair in changes["pairs"] if pair["status"] != "pass" or pair["same"]])
+            if changes["status"] == "review":
+                # 先保留原始记录和待查原因。不能用另一轮或其他来源替换待查的画面。
+                row.update(status="review", frames=len(data["steps"]), run=data["run"], eligible=False)
+                return key, row, run, payload
+            require(changes["status"] == "pass", key, "原图缺失、画面未更新或布局尚未完成")
+        # 原生窗口和系统高对比度单独复核，不能为受管变体补足状态。
+        eligible = not (case["native"] or case["high_contrast"])
+        if eligible:
+            require(all(step["load"]["managed"] for step in data["steps"]), key, "窗口未受管")
+            checks = {} if special else review.review(folder, data)
+            payload = (folder, data, checks)
+        row.update(status="audited", frames=len(data["steps"]), run=data["run"], eligible=eligible)
+    except joint.FAILURES as exc:
+        row.update(status="error", error=str(exc))
+    return key, row, run, payload
+
+
+def replay(root, cases, stamp, runs, consume, *, section="matrix", jobs=1):
     """仅末轮完整并通过逐帧复核的案可提供状态。失败记录保留，绝不回退。"""
     require(section in (*joint.MATRICES, *SPECIAL), "未知回放专项")
-    special = section in SPECIAL
+    inputs = ((root, key, case, stamp, section) for key, case in cases.items())
     rows = {}
-    for key, case in cases.items():
-        row = rows[key] = dict(attempts=[], status="not-run")
+    for key, row, run, payload in ordered(inspect_case, inputs, jobs):
         try:
-            attempts = matrix.attempt_paths(root, key)
-            row["attempts"] = [p.name for p in attempts]
-            if not attempts:
-                continue
-            folder = attempts[-1]
-            if folder.is_dir():
-                plain_files(folder)
-            data = (special_case(section, folder, case, stamp) if special
-                    else matrix.verify_case(folder, case, stamp))
-            expected = "Default" if case["native"] else theme_name(case["accent"], case["scheme"] == "prefer-dark",
-                                                                  case["style"])
-            require(data["environment"]["theme"] == expected, key, "主题不符")
-            if not special:
-                require(data.get("timingVersion") == 1, key, "计时版本不符")
-            register(runs, data["run"])
-            if not special:
-                driver = verify_settled(root, folder, case, stamp, data)
-                if driver:
-                    row["controller"] = driver
-                changes = review_changes(folder, data)
-                row["changes"] = dict(status=changes["status"], pairs=[
-                    pair for pair in changes["pairs"] if pair["status"] != "pass" or pair["same"]])
-                if changes["status"] == "review":
-                    # 先保留原始记录和待查原因。不能用另一轮或其他来源替换待查的画面。
-                    row.update(status="review", frames=len(data["steps"]), run=data["run"], eligible=False)
-                    continue
-                require(changes["status"] == "pass", key, "原图缺失、画面未更新或布局尚未完成")
-            # 原生窗口和系统高对比度单独复核，不能为受管变体补足状态。
-            eligible = not (case["native"] or case["high_contrast"])
-            if eligible:
-                require(all(step["load"]["managed"] for step in data["steps"]), key, "窗口未受管")
-                checks = {} if special else review.review(folder, data)
-                consume(folder, data, checks)
-            row.update(status="audited", frames=len(data["steps"]), run=data["run"], eligible=eligible)
+            # 含错误或待核的轮次同样占用已读到的运行编号。
+            if run:
+                register(runs, *run)
+            if payload:
+                consume(*payload)
         except joint.FAILURES as exc:
-            row.update(status="error", error=str(exc))
+            row = dict(attempts=row["attempts"], status="error", error=str(exc))
+        rows[key] = row
     return rows
 
 
@@ -162,14 +197,41 @@ def check_controller(record, expected, location):
             str(location), "补采输入程序、计划或批次记录不符")
 
 
-def exercises(roots, stamp, runs):
+def inspect_plan(request):
+    """预读一份原始补测计划，重试关系和跨计划的判重留给汇总进程。"""
+    root, stamp = request
+    plain_files(root)
+    spec, identity = load_plan(root)
+    driver = controller(root, identity)
+    path = root/"build.json"
+    if path.exists():
+        frameworks = {batch["framework"] for batch in spec["batches"]}
+        expected = dict(stamp, builds={key: stamp["builds"][key] for key in frameworks})
+        require(read_json(path) == expected, str(root), "补测与联合构建不一致")
+    else:
+        require(not (root/"batches").exists(), str(root), "补测缺少构建身份")
+    batches = root/"batches"
+    originals = {}
+    if batches.exists():
+        allowed = {f"{index:04d}" for index in range(len(spec["batches"]))}
+        require(batches.resolve() == batches.absolute(), str(batches), "不跟随批次目录链接")
+        for folder in batches.iterdir():
+            require(folder.name in allowed and folder.is_dir(), str(folder), "计划以外的批次或失败标记")
+            plain_files(folder)
+            result = folder/"result.json"
+            if result.is_file():
+                originals[result] = digest(result)
+    rows, summary = report.collect(root, spec, stamp)
+    return root, spec, identity, driver, originals, rows, summary
+
+
+def exercises(roots, stamp, runs, *, jobs=1):
     """按参数次序读各计划。可独立按框架分批，也可把旧批次错误逐级重试。"""
     seen = {}
     options = None
-    for root in roots:
-        plain_files(root)
-        spec, identity = load_plan(root)
-        driver = controller(root, identity)
+    inputs = ((root, stamp) for root in roots)
+    for root, spec, identity, driver, originals, rows, summary in ordered(inspect_plan, inputs, jobs):
+        path = root/"build.json"
         if options is None:
             options = spec["options"]
         require(options == spec["options"], str(root), "补测环境不一致")
@@ -179,25 +241,6 @@ def exercises(roots, stamp, runs):
             require(source and type(origin["errorsOnly"]) is bool, str(root), "重试前须传入对应原计划")
             expected = retry_spec(*source, origin["errorsOnly"], spec["batchSize"])
             require(expected == spec, str(root), "重试与原始批次复核结果不符")
-        path = root/"build.json"
-        if path.exists():
-            frameworks = {batch["framework"] for batch in spec["batches"]}
-            expected = dict(stamp, builds={key: stamp["builds"][key] for key in frameworks})
-            require(read_json(path) == expected, str(root), "补测与联合构建不一致")
-        else:
-            require(not (root/"batches").exists(), str(root), "补测缺少构建身份")
-        batches = root/"batches"
-        originals = {}
-        if batches.exists():
-            allowed = {f"{index:04d}" for index in range(len(spec["batches"]))}
-            require(batches.resolve() == batches.absolute(), str(batches), "不跟随批次目录链接")
-            for folder in batches.iterdir():
-                require(folder.name in allowed and folder.is_dir(), str(folder), "计划以外的批次或失败标记")
-                plain_files(folder)
-                result = folder/"result.json"
-                if result.is_file():
-                    originals[result] = digest(result)
-        rows, summary = report.collect(root, spec, stamp)
         by_batch = {}
         for row in rows:
             by_batch.setdefault(row["batch"], []).append(row)
