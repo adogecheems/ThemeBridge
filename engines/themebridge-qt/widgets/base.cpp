@@ -292,15 +292,9 @@ void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
             w->setProperty("_themeBridgeSidebarPane", w->autoFillBackground());
             w->setAutoFillBackground(true);
         }
-        if (role == Surface::Panel) {
+        // 应用可能在卸载样式前保存实际分栏宽度。保留布局约束和用户拖动的结果。
+        if (role == Surface::Panel)
             w->setProperty("_themeBridgePanel", true);
-            // Leave explicit size constraints and splitter ratios in control.
-            if (!w->minimumWidth() && w->maximumWidth() == QWIDGETSIZE_MAX) {
-                const int width = qBound(164, w->fontMetrics().height()*10, 192);
-                w->setProperty("_themeBridgeMinWidth", width);
-                w->setMinimumWidth(width);
-            }
-        }
         // 让树视图在绘完全部单元格后请求整行焦点，避免后续列覆盖描边。
         if (auto tree = qobject_cast<QTreeView *>(w); tree && role == Surface::Browse
             && tree->selectionBehavior() == QAbstractItemView::SelectRows && !tree->allColumnsShowFocus()) {
@@ -400,8 +394,6 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
             edge->setObjectName(QString());
             edge->deleteLater();
         }
-        if (w->property("_themeBridgeMinWidth").isValid() && w->minimumWidth() == w->property("_themeBridgeMinWidth").toInt())
-            w->setMinimumWidth(0);
         if (auto view = qobject_cast<QAbstractItemView *>(w); view && view->viewport()->property("_themeBridgeFill").toBool()) {
             view->viewport()->setAutoFillBackground(false);
             view->viewport()->setProperty("_themeBridgeFill", {});
@@ -414,7 +406,7 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
             w->setAutoFillBackground(fill.toBool());
             w->setProperty("_themeBridgeSidebarPane", {});
         }
-        for (auto key : {"_themeBridgeMinWidth", "_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette"})
+        for (auto key : {"_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette"})
             w->setProperty(key, {});
         w->setPalette(saved.value<QPalette>());
     }
