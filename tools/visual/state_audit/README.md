@@ -53,3 +53,18 @@ python3 -m tools.visual.state_audit "$base/TB-148/joint-v2" build/TB-204/split \
 - 每种来源单独计数，可重叠。全表有任一来源实证即计一次，末轮补测采集错误优先标为错误。其他补测反馈不足仍保存在对应来源和末轮专项统计中。未执行、不可见、被裁剪、禁用、操作后无反馈、判据不足、错误均分别列出。早期失败在 `cases.json` 的轮号与 `summary.json` 的补测记录中追溯，原目录保留现场。
 - `comparisons.json` 分别给出七端状态、同条件同回放步骤的证据交集和同环境补测是否均有证据。`measurements.json` 从原图和实测对象重算既有量尺，记录几何、焦点和颜色的预期、实测或缺测原因。没有量尺的对象不能据此判断视觉一致。状态覆盖、完整业务操作、视觉达标分别评审。分数倍率、盲测、性能和普通入口均另验。
 - 退出码 1 表示来源、采集或复核错误，2 表示仍有未执行的回放或缺项，0 仅表示本工具核对的回放和状态已覆盖。单测可用 `python3 -m unittest discover -s tests -p 'test_state_audit*.py' -v`。合成记录仅验证判定逻辑。
+
+## 单独复核 GTK 失活
+
+同一窗口转交键盘焦点后，GTK 在没有窗口管理器的 Xvfb 里可能已经报告窗口失活，但控件还没有 `BACKDROP`。保留原始记录，按[独立输入程序](../state-followup.md)在私有 IceWM 显示中另采控件状态。复核时将两种环境分开传入。
+
+```sh
+python3 -m tools.visual.state_audit build/joint build/checked \
+    --exercise build/regular \
+    --wm-exercise build/icewm-gtk3 --wm-exercise build/icewm-gtk3-retry \
+    --wm-exercise build/icewm-gtk4 --wm-exercise build/icewm-adw
+```
+
+每个 `--wm-exercise` 只允许 GTK 3、GTK 4 或 libadwaita 的纯失活计划。多份计划使用同一构建、窗口管理器版本和参数，重试紧随原计划或放在原计划之后。复核器不运行归档中的程序。它逐批核准 `wm.json`、驱动原文、原计划和完整结果中的管理器记录，再核对 X 焦点父链、客户窗、窗口活动状态和滚轮实际命中。仅观察到焦点离开窗口时，不能认定控件呈现了失活状态。
+
+`summary.json` 的 `windowManager` 按所选目标列出原图、批次和末次检查结果，保留每份计划的失败信息。相同目标按输入顺序取最后一次，不覆盖普通环境的计数。采集错误仍返回 1，未观察到目标状态返回 2。没有传入该选项时沿用普通核验。

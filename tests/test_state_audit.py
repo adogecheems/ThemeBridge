@@ -221,6 +221,78 @@ class Audit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.special_replay("other")
 
+    def managed_plan(self, label="followup", sha="a"*64, marked=True):
+        spec = plan.make(framework="gtk4", layout="modern", page="controls", objects=["action"],
+                         states=["inactive"])
+        root = self.root/label
+        folder = self.supplemental(root, spec, run=label)
+        script = root/"state_followup.py"
+        script.write_bytes(b'raise AssertionError("archived script")\n')
+        marker = dict(version=1, script=script.name, sha256=sources.digest(script),
+                      planSha256=sources.digest(root/"plan.json"))
+        write(root/"controller.json", marker)
+        config = dict(version=1, name="IceWM", path="/offline/bin/icewm", sha256=sha,
+                      planSha256=marker["planSha256"], controllerSha256=marker["sha256"],
+                      preferences="ShowTaskBar=0\n")
+        write(root/"wm.json", config)
+        path = folder/"result.json"
+        data = read_json(path)
+        frames = [frame(0, ["normal"], action="ready"),
+                  frame(1, ["inactive" if marked else "normal"], action="deactivate", focusXid=7),
+                  frame(2, ["normal"], action="activate")]
+        wm = dict(config=config, pid=42, checkXid=11, wmName="IceWM 4.2.0", display=":19", frames=[])
+        for i, item in enumerate(frames):
+            active = i != 1
+            item["state"]["active"] = active
+            item.update(focusXid=6 if active else 7, screenshot=self.digest+".png", sha256=self.digest)
+            wm["frames"].append(dict(xid=1, clientPid=9, focusXid=item["focusXid"], netActive=1 if active else 7,
+                                     focusChain=[6, 1, 3] if active else [7, 4], clientChain=[1, 3],
+                                     netFocused=active, requestNs=item["requestNs"]))
+        write(path, dict(data, controller=marker, frames=frames, windowManager=wm))
+        return root, path
+
+    def test_manager_status_only_counts_with_widget_mark(self):
+        from tools.visual.state_audit.__main__ import inactive
+        root, path = self.managed_plan()
+        other, _ = self.managed_plan("absent", marked=False)
+        result = inactive([root], self.root, self.stamp, set(), 1)
+        self.assertEqual(result["targets"], 1)
+        self.assertEqual(result["counts"], {"observed": 1})
+        self.assertTrue((self.root/result["records"][0]["image"]).is_file())
+        again = inactive([root, other], self.root, self.stamp, set(), 2)
+        self.assertEqual(again["counts"], {"no-feedback": 1})
+        self.assertEqual(len(again["plans"]), 2)
+        with self.assertRaisesRegex(ValueError, "重复"):
+            inactive([root], self.root, self.stamp, {"followup"}, 1)
+
+    def test_manager_records_not_interchangeable_with_ordinary_inputs(self):
+        root, path = self.managed_plan()
+        with self.assertRaisesRegex(ValueError, "wm-exercise"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/"wm.json").unlink()
+        with self.assertRaisesRegex(ValueError, "混入"):
+            list(sources.exercises([root], self.stamp, set()))
+        with self.assertRaisesRegex(ValueError, "缺少"):
+            list(sources.exercises([root], self.stamp, set(), managed=True))
+
+    def test_manager_rejects_missing_proof_wrong_target_and_changed_configuration(self):
+        root, path = self.managed_plan()
+        data = read_json(path)
+        missing = deepcopy(data)
+        del missing["windowManager"]
+        wrong = deepcopy(data)
+        wrong["windowManager"]["frames"][-1]["focusChain"] = [6, 2, 3]
+        changed = deepcopy(data)
+        changed["windowManager"]["config"]["sha256"] = "f"*64
+        for variant in (missing, wrong, changed):
+            write(path, variant)
+            with self.assertRaisesRegex(ValueError, "窗口|焦点"):
+                list(sources.exercises([root], self.stamp, set(), managed=True))
+        write(path, data)
+        other, _ = self.managed_plan("changed", sha="f"*64)
+        with self.assertRaisesRegex(ValueError, "配置不一致"):
+            list(sources.exercises([root, other], self.stamp, set(), managed=True))
+
     def controller_plan(self):
         root = self.root/"followup"
         folder = self.supplemental(root)

@@ -116,6 +116,15 @@ def render(output, summary, rows, groups, reviews):
              f'同一环境独立补测均见到 {stats["exerciseAll"]} 组。各组可能重叠。</p>',
              '<h2>原图和实测几何复核</h2><p>' + "，".join(f'{STATUS[k]} {v}' for k, v in measured["counts"].items())
              + '。下表按整项检查统计偏差或缺测，点开样例可查操作步骤，完整量值见几何和取色。</p>']
+    if "windowManager" in summary:
+        extra = summary["windowManager"]
+        display = extra["plans"][0]["windowManager"]
+        body.append(f'<h2>独立失活复测</h2><p>{escape(display["name"])}，'
+                    f'{len(extra["plans"])} 份计划，已选 {extra["targets"]} 项。'
+                    '单独复核焦点、客户窗口和控件标记，不并入上方统计。</p>')
+        body.append(table(["状态", "所选目标数"],
+                          ([LABELS[status], count] for status, count in extra["counts"].items())))
+        body.append('<p><a href="summary.json">各项原图路径、批次和窗口管理器记录</a></p>')
     samples = []
     for key in sorted(problems, key=lambda k: -problems[k].total()):
         example = measured["examples"][key]

@@ -7,7 +7,7 @@ import re
 import subprocess
 
 from themebridge.core import theme_name
-from .. import settled_replay
+from .. import settled_replay, state_followup
 from ..frame_changes import review_changes
 from ..workspace import joint, matrix, review
 from ..workspace.exercise import plan, report
@@ -197,12 +197,27 @@ def check_controller(record, expected, location):
             str(location), "补采输入程序、计划或批次记录不符")
 
 
+def window_manager(root, spec, identity, driver, managed):
+    """独立的窗口管理器环境仅用于复核失活，不补入普通采集的统计。"""
+    marker = root/"wm.json"
+    require(not marker.is_symlink(), str(root), "窗口管理器配置不能是链接")
+    if not managed:
+        require(not marker.exists(), str(root), "带窗口管理器的计划请用 --wm-exercise 单列")
+        return None
+    require(driver and marker.is_file(), str(root), "缺少独立输入程序或窗口管理器配置")
+    config = read_json(marker)
+    state_followup.check_wm_batches(spec["batches"])
+    state_followup.check_wm_config(config, identity, driver["sha256"])
+    return config
+
+
 def inspect_plan(request):
     """预读一份原始补测计划，重试关系和跨计划的判重留给汇总进程。"""
-    root, stamp = request
+    root, stamp, managed = request
     plain_files(root)
     spec, identity = load_plan(root)
     driver = controller(root, identity)
+    config = window_manager(root, spec, identity, driver, managed)
     path = root/"build.json"
     if path.exists():
         frameworks = {batch["framework"] for batch in spec["batches"]}
@@ -222,15 +237,22 @@ def inspect_plan(request):
             if result.is_file():
                 originals[result] = digest(result)
     rows, summary = report.collect(root, spec, stamp)
-    return root, spec, identity, driver, originals, rows, summary
+    return root, spec, identity, driver, config, originals, rows, summary
 
 
-def exercises(roots, stamp, runs, *, jobs=1):
+def exercises(roots, stamp, runs, *, jobs=1, managed=False):
     """按参数次序读各计划。可独立按框架分批，也可把旧批次错误逐级重试。"""
     seen = {}
     options = None
-    inputs = ((root, stamp) for root in roots)
-    for root, spec, identity, driver, originals, rows, summary in ordered(inspect_plan, inputs, jobs):
+    manager = None
+    inputs = ((root, stamp, managed) for root in roots)
+    for root, spec, identity, driver, config, originals, rows, summary in ordered(inspect_plan, inputs, jobs):
+        if managed:
+            signature = (config["name"], config["sha256"], config["preferences"])
+            if manager is None:
+                manager = signature
+            require(manager == signature, str(root), "窗口管理器版本或配置不一致")
+            summary["windowManager"] = config
         path = root/"build.json"
         if options is None:
             options = spec["options"]
@@ -268,8 +290,12 @@ def exercises(roots, stamp, runs, *, jobs=1):
                 check_controller(data["controller"], driver, folder)
             elif driver and (location not in summary["errors"] or isinstance(data, dict) and data.get("complete")):
                 raise ValueError(f"{folder} 缺少补采输入程序记录")
+            if not managed and isinstance(data, dict):
+                require("windowManager" not in data, str(folder), "普通补测混入窗口管理器记录")
             if location in summary["errors"]:
                 continue
+            if managed:
+                state_followup.check_wm_result(data, config)
             register(runs, data["run"])
             if directed:
                 arrows.review(data, by_batch[location])
@@ -279,6 +305,8 @@ def exercises(roots, stamp, runs, *, jobs=1):
                 if not hasattr(report, "tab_review"):
                     review_tab(data["frames"], row)
                 review_gaps(data["frames"], row)
+        require(window_manager(root, spec, identity, driver, managed) == config,
+                str(root), "复核期间窗口管理器配置改变")
         require(controller(root, identity) == driver and digest(root/"plan.json") == identity,
                 str(root), "复核期间输入程序或计划改变")
         if path.exists():
