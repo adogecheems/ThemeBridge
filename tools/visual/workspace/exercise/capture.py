@@ -257,7 +257,9 @@ class Recorder(Driver):
             state = after
             if not groups or groups[-1] != target:
                 groups.append(target)
-            if (target == focus and not grouped or len(paths) >= 4 and len(set(paths[-4:])) == 1
+            # 六页侧栏可能连续报告同一容器，给键盘留下穿过所有行的机会。
+            limit = len(self.manifest["pages"]) + 2 if grouped else 4
+            if (target == focus and not grouped or len(paths) >= limit and len(set(paths[-limit:])) == 1
                     or any(groups[-n:] == groups[-2*n:-n] == groups[-3*n:-2*n]
                            for n in range(2, len(groups)//3+1))):
                 break

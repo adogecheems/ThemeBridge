@@ -15,7 +15,7 @@ REVEAL = {
     "timeout": ["device.laptop", "pair"], "retry": ["device.laptop", "pair"],
     "share": ["device.phone", "expand"], "send": ["device.phone", "expand"],
     "resume": ["row.t01", "pause"], "pause": ["row.t01"], "history": ["row.t01"],
-    "chooserCancel": ["choose"], "paper": ["document"], "body": ["text"], "find": ["text"],
+    "paper": ["document"], "body": ["text"], "find": ["text"],
     "replacement": ["text"], "replace": ["text"], "preview": ["image"],
     "notify": ["nav.network"], "protocol": ["nav.network"], "connections": ["nav.network"],
     "path": ["nav.general"], "volume": ["nav.general"], "browse": ["nav.general"],
@@ -86,7 +86,10 @@ class Exercise(Recorder):
         elif name == "emptyResult":
             self.act("click", "search", predicate=lambda s: s["focus"] == "search")
             self.act("select-all", "search")
-            state = self.act("key", "search", key="z", predicate=lambda s: visible(s, name))
+            # 单个 z 会匹配 zip 文件。与连续操作共用空结果查询。
+            for text in ("z", "zz", "zzz"):
+                state = self.act("key", "search", key="z", predicate=lambda s: s["values"].get("filter") == text
+                                 and (text != "zzz" or visible(s, name)))
         elif name == "rename":
             self.act("click", "file.notes", predicate=lambda s: s["focus"] == "file.notes")
             state = self.act("key", "file.notes", key="F2", predicate=lambda s: visible(s, name))
@@ -97,6 +100,9 @@ class Exercise(Recorder):
             state = self.act("key", "path", key="BackSpace", predicate=lambda s: s["values"].get("draftPath") == "")
             if state["values"].get("draftPath") == "":
                 state = self.act("click", "apply", predicate=lambda s: visible(s, name))
+        elif name == "chooserCancel":
+            state = self.act("click", "choose", reveals=name, timeout=3,
+                             predicate=lambda s: s["active"] and visible(s, "chooser") and visible(s, name))
         elif name in ("discard", "keep"):
             self.unsaved()
             state = self.act("click", "close", predicate=lambda s: s["active"] and visible(s, name))
@@ -174,10 +180,26 @@ class Exercise(Recorder):
         if "selection" in wanted:
             state = self.act("click", name, predicate=lambda s: s["focus"] == name)
             if state["focus"] == name and name == "search" and not state["values"].get("filter"):
-                self.act("key", name, key="s")
+                self.act("key", name, key="s", predicate=lambda s: s["values"].get("filter") == "s")
             if "selection" in flags(state, name):
                 self.act("key", name, key="Home", predicate=lambda s: "selection" not in flags(s, name))
             self.act("select-all", name, predicate=lambda s: "selection" in flags(s, name))
+
+    def clear_filter(self):
+        # 搜索选区和空结果使用临时查询，同批其他行必须从完整列表起步。
+        state = self.current()
+        if not state["values"].get("filter"):
+            return
+        if state["focus"] != "search":
+            state = self.act("click", "search", predicate=lambda s: s["focus"] == "search")
+        if state["focus"] != "search":
+            raise RuntimeError("清除筛选前无法聚焦搜索框")
+        self.act("select-all", "search")
+        state = self.act("key", "search", key="BackSpace", timeout=3,
+                         predicate=lambda s: s["values"].get("filter") == "" and visible(s, "list")
+                         and "emptyResult" not in s["objects"])
+        if state["values"].get("filter") != "" or not visible(state, "list") or "emptyResult" in state["objects"]:
+            raise RuntimeError("清除筛选后未恢复任务列表")
 
     def run_batch(self, targets):
         self.ready()
@@ -236,4 +258,6 @@ class Exercise(Recorder):
                 self.report.pop("pending", None)
             if self.display.held:
                 raise RuntimeError("鼠标未释放")
+            if name in ("search", "emptyResult"):
+                self.clear_filter()
         self.report.pop("current", None)
