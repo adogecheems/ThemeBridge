@@ -32,6 +32,11 @@ def sample(req):
         phase["load"] = dict(load, managed=True, mapped=["build/bundle/gtk3/libthemebridge-gtk3.so"])
     if "paint" in req:
         env["paint"] = req["paint"]
+        env["layout"] = req["options"]["layout"]
+        for phase in raw["phases"].values():
+            phase["state"]["layout"] = env["layout"]
+        target = 202 if env["layout"] == "classic" else 201
+        raw["phases"]["switch"]["state"]["window"]["xid"] = target
         frames = []
         for i, action in enumerate(ACTIONS, 1):
             base = i * 200000000
@@ -39,6 +44,8 @@ def sample(req):
             for offset in (1000000, 13000000):
                 start = base + offset
                 frames.append(dict(pid=101, xid=201, startNs=start, endNs=start+2000000, previousWriteNs=0))
+        for xid, begin, end in ((201, 754, 760), (target, 775, 800)):
+            frames.append(dict(pid=101, xid=xid, startNs=begin*1000000, endNs=end*1000000, previousWriteNs=0))
         raw["paint"] = dict(method=req["paint"], frames=frames, openedNs=1, closedNs=900000000)
     return run
 
@@ -112,6 +119,11 @@ class ComparisonTests(unittest.TestCase):
         for key in ("feedbackMs", "completeMs", "scroll.slowPercent", "resize.repaintP95Ms"):
             self.assertEqual(checks[key]["status"], "pending")
             self.assertFalse(checks[key]["precisionOk"])
+        for name in ("feedbackMs", "completeMs"):
+            self.assertIn("XDamage", checks[name]["reason"])
+            for stage in ("comparison", "calibration"):
+                self.assertIsNone(checks[name][stage]["old"])
+                self.assertIsNone(checks[name][stage]["new"])
         with patch.object(cli, "invoke") as execute, patch.object(cli, "write") as write_file:
             self.assertEqual(report, self.execute("report"))
             execute.assert_not_called()
@@ -167,7 +179,7 @@ class ComparisonTests(unittest.TestCase):
 
         def disturb(run):
             raw = run["raw"]
-            raw["paint"]["frames"].pop()
+            raw["paint"]["frames"].pop(-3)
             event = raw["phases"]["resize"]["inputs"][-1]
             event.update(sentNs=120000000, releasedNs=121000000)
 
@@ -177,6 +189,151 @@ class ComparisonTests(unittest.TestCase):
         checks = report["groups"]["gtk3-modern"]["checks"]
         self.assertIn("不足两帧", checks["scroll.slowPercent"]["reason"])
         self.assertIn("迟到", checks["resize.repaintP95Ms"]["reason"])
+
+    def test_switch_original_window_after_dialog_is_not_completion(self):
+        self.setup_baseline(paint=True, layouts=["classic"])
+
+        def redraw(run):
+            frames = run["raw"]["paint"]["frames"]
+            frames.append(dict(frames[-1], xid=201, startNs=810000000, endNs=830000000))
+
+        self.changes["new", "C"] = redraw
+        group = self.execute()["groups"]["gtk3-classic"]
+        self.assertEqual(group["scopeStatus"], "pass")
+        self.assertEqual(group["status"], "pending")
+        for key, value in (("feedbackMs", 10), ("completeMs", 50)):
+            check = group["checks"][key]
+            self.assertTrue(check["precisionOk"])
+            self.assertEqual(check["status"], "pass")
+            self.assertEqual(check["comparison"]["new"], value)
+            self.assertEqual(check["calibration"]["old"], value)
+
+    def test_switch_one_full_frame_can_be_both_feedback_and_completion(self):
+        self.changes["old", "A"] = lambda r: r["raw"]["paint"]["frames"].pop(-2)
+        for side, batch in (("old", "B"), ("old", "C"), ("new", "C")):
+            self.changes[side, batch] = self.changes["old", "A"]
+        self.setup_baseline(paint=True)
+        group = self.execute()["groups"]["gtk3-modern"]
+        self.assertEqual(group["scopeStatus"], "pass")
+        for key in ("feedbackMs", "completeMs"):
+            self.assertEqual(group["checks"][key]["comparison"]["old"], 50)
+
+    def test_switch_initial_overrun_and_confirmation(self):
+        self.setup_baseline(paint=True)
+
+        def slow(run):
+            first, final = run["raw"]["paint"]["frames"][-2:]
+            first["endNs"] += 2000000
+            final["endNs"] += 6000000
+
+        self.changes["new", "C"] = self.changes["new", "D"] = slow
+        report = self.execute()
+        self.assertEqual(report["needsRepeat"], ["gtk3-modern"])
+        self.assertEqual(report["groups"]["gtk3-modern"]["needsRepeat"], ["feedbackMs", "completeMs"])
+        self.assertEqual(report["scopeStatus"], "pending")
+        second = self.execute("repeat")
+        self.assertEqual(second["scopeStatus"], "fail")
+        for key, delta in (("feedbackMs", 20), ("completeMs", 12)):
+            check = second["groups"]["gtk3-modern"]["checks"][key]
+            self.assertEqual(check["status"], "fail")
+            self.assertEqual(check["comparison"]["change"], delta)
+            self.assertEqual(check["comparison"], check["repeat"])
+        self.assertEqual(second, self.execute("report"))
+
+    def test_switch_uncertain_calibration_and_reversed_confirmation(self):
+        def slow_feedback(run):
+            run["raw"]["paint"]["frames"][-2]["endNs"] += 2000000
+
+        def slow_both(run):
+            slow_feedback(run)
+            run["raw"]["paint"]["frames"][-1]["endNs"] += 6000000
+
+        self.changes["old", "B"] = slow_feedback
+        self.changes["new", "C"] = slow_both
+        self.setup_baseline(paint=True)
+        first = self.execute()["groups"]["gtk3-modern"]
+        self.assertEqual(first["unstable"], ["feedbackMs"])
+        self.assertEqual(first["needsRepeat"], ["completeMs"])
+        second = self.execute("repeat")["groups"]["gtk3-modern"]
+        self.assertEqual(second["scopeStatus"], "pending")
+        self.assertIn("旧版波动", second["checks"]["feedbackMs"]["reason"])
+        self.assertIn("不一致", second["checks"]["completeMs"]["reason"])
+
+    def test_switch_repeat_with_one_missing_target_cannot_confirm_overrun(self):
+        def slow(run):
+            run["raw"]["paint"]["frames"][-1]["endNs"] += 6000000
+
+        def incomplete(run):
+            slow(run)
+            if self.jobs[-1][2] == 5:
+                run["raw"]["paint"]["frames"].pop()
+
+        self.setup_baseline(paint=True)
+        self.changes["new", "C"] = slow
+        self.changes["new", "D"] = incomplete
+        self.assertEqual(self.execute()["needsRepeat"], ["gtk3-modern"])
+        second = self.execute("repeat")
+        self.assertEqual(second["scopeStatus"], "pending")
+        check = second["groups"]["gtk3-modern"]["checks"]["completeMs"]
+        self.assertEqual(check["repeat"]["new"], 56)
+        self.assertIsNone(check["repeat"]["over"])
+        self.assertFalse(check["precisionOk"])
+        self.assertIn("目标窗口", check["reason"])
+        self.assertEqual(self.execute("report"), second)
+
+    def test_switch_no_target_frame_cannot_be_filled_by_main_or_xdamage(self):
+        self.setup_baseline(paint=True, layouts=["classic"])
+        self.changes["new", "C"] = lambda r: r["raw"]["paint"]["frames"][-1].update(xid=201)
+        group = self.execute()["groups"]["gtk3-classic"]
+        self.assertEqual(group["scopeStatus"], "pending")
+        self.assertEqual(group["checks"]["feedbackMs"]["status"], "pass")
+        check = group["checks"]["completeMs"]
+        self.assertIn("目标窗口", check["reason"])
+        self.assertIsNone(check["comparison"]["new"])
+        self.assertFalse(check["precisionOk"])
+        self.assertEqual(group["needsRepeat"], [])
+
+    def test_switch_missing_unsettled_or_delayed(self):
+        self.setup_baseline(paint=True)
+
+        def late_release(run):
+            event = run["raw"]["phases"]["switch"]["inputs"][0]
+            event.update(releaseSentNs=40000000, releasedNs=41000000)
+            run["raw"]["paint"]["frames"][-1].update(startNs=791000000, endNs=830000000)
+
+        def no_frames(run):
+            del run["raw"]["paint"]["frames"][-2:]
+
+        for i, (change, reason) in enumerate((
+            (no_frames, "完整应用帧"),
+            (lambda r: r["raw"]["phases"]["switch"].update(settled=False), "仍有更新"),
+            (late_release, "迟到"),
+        )):
+            with self.subTest(reason=reason):
+                self.output = self.root / f"trial-{i}"
+                self.changes["new", "C"] = change
+                group = self.execute()["groups"]["gtk3-modern"]
+                self.assertEqual(group["scopeStatus"], "pending")
+                for key in ("feedbackMs", "completeMs"):
+                    check = group["checks"][key]
+                    self.assertFalse(check["precisionOk"])
+                    self.assertIn(reason, check["reason"])
+                self.assertEqual(group["needsRepeat"], [])
+
+    def test_switch_wrong_hit_or_replaced_frame_index_stops_review(self):
+        self.setup_baseline(paint=True)
+        self.changes["new", "C"] = lambda r: r["raw"]["phases"]["switch"]["inputs"][0].update(pointPx=[0, 0])
+        with self.assertRaisesRegex(ValueError, "切换入口"):
+            self.execute()
+        folder = self.base / "gtk3-modern/B-002"
+        path = folder / "try-1/run.json"
+        item = read_json(path)
+        item["switchFrames"]["complete"] -= 1
+        write(path, item)
+        marker = folder / "accepted.json"
+        write(marker, dict(read_json(marker), sha256=sha256(path.read_bytes()).hexdigest()))
+        with self.assertRaisesRegex(ValueError, "原始时点"):
+            self.execute("resume")
 
     def test_resume_preserves_failure_and_checks_prefix(self):
         self.setup_baseline()

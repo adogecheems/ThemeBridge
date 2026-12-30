@@ -3,6 +3,7 @@
 from collections import defaultdict
 import re
 
+from ..workspace.benchmark.paint import SWITCH_HOLD_NS
 from ..workspace.benchmark.plan import digest, slots
 from ..workspace.benchmark.report import accepted, slot_path
 from ..workspace.benchmark.stats import ACTIONS
@@ -11,6 +12,13 @@ from ..workspace.measure.performance import assess_performance, summarize_batch
 from ..workspace.replay.launch import verify_load
 from ..workspace.replay.session import ROOT
 from ..workspace.spec.validate import read_json
+
+
+SWITCH = {"feedbackMs": "按下后缺少完整应用帧", "completeMs": "松开后缺少目标窗口完整应用帧"}
+
+
+def paint_metric(key):
+    return key in SWITCH or key.partition(".")[0] in ACTIONS
 
 
 def check_environment(run, config, build):
@@ -67,18 +75,30 @@ class Evidence:
             raise ValueError(f"{group} 的环境或采集方式发生变化")
         raw = run.pop("raw")
         period = round(1e9 / run["environment"]["refreshHz"])
-        for action in ACTIONS:
+        gaps = self.gaps[group]
+        if "paint" in raw:
+            for metric, reason in SWITCH.items():
+                if run[metric] is None:
+                    gaps[metric] = reason
+        else:
+            # 已复核 XDamage 原始时点。窗口更新不能进入切换预算或波动校准。
+            for metric in SWITCH:
+                run[metric] = None
+        for action in (*ACTIONS, "switch"):
             phase = raw["phases"][action]
             for i, event in enumerate(phase["inputs"]):
                 late = event["sentNs"] - i * period
                 if event["scheduledNs"] != i * period or late < 0:
                     raise ValueError("输入排程与实际刷新率不符")
+                if action == "switch" and "paint" in raw:
+                    # 超过采集器规定的按住时长也会直接计入切换耗时。
+                    late = max(late, event["releaseSentNs"] - event["sentNs"] - SWITCH_HOLD_NS)
                 if late >= period:
-                    self.gaps[group][action] = "输入迟到至少一个刷新周期"
+                    gaps[action] = "输入迟到至少一个刷新周期"
             if not phase["settled"]:
-                self.gaps[group][action] = "操作结束时窗口仍有更新"
-            if "paint" in raw and not run[action]["intervalsMs"]:
-                self.gaps[group][action] = "同一操作不足两帧"
+                gaps[action] = "操作结束时窗口仍有更新"
+            if action in ACTIONS and "paint" in raw and not run[action]["intervalsMs"]:
+                gaps[action] = "同一操作不足两帧"
         series[batch].append(run)
 
     def baseline(self, directory, manifest):
@@ -103,29 +123,27 @@ class Evidence:
                                             precision_ok=True)
             checks = assessment["checks"]
             paint = bool(runs["A"][0]["environment"].get("paint"))
+            gaps = self.gaps[group]
             for key, check in checks.items():
-                action = key.partition(".")[0]
-                reason = ""
-                if key in ("feedbackMs", "completeMs"):
+                action = "switch" if key in SWITCH else key.partition(".")[0]
+                reason = gaps.get(action) or gaps.get(key)
+                if not paint and key in SWITCH:
                     reason = "XDamage 只能观察窗口更新"
-                elif paint and action not in ACTIONS:
+                elif paint and not paint_metric(key):
                     reason = "启动与内存另用未插桩批次"
                 elif not paint and action in ACTIONS:
                     reason = "未采集应用帧"
-                elif action in self.gaps[group]:
-                    reason = self.gaps[group][action]
                 check["precisionOk"] = not reason
                 if reason:
                     check.update(status="pending", reason=reason)
-            eligible = {k: v for k, v in checks.items() if (k.partition(".")[0] in ACTIONS) == paint
-                        and k not in ("feedbackMs", "completeMs")}
+            eligible = {k: v for k, v in checks.items() if paint_metric(k) == paint}
             review = [k for k, v in eligible.items() if v["precisionOk"] and
                       v["calibration"]["over"] is False and v["comparison"]["over"] and not v["repeat"]]
             if review:
                 repeat.append(group)
             groups[group] = dict(environment=runs["A"][0]["environment"], checks=checks,
                                  status=status(checks), scopeStatus=status(eligible), needsRepeat=review,
-                                 unstable=[k for k, v in checks.items() if v["calibration"]["over"]])
+                                 unstable=[k for k, v in eligible.items() if v["calibration"]["over"]])
         return dict(plan=digest(plan), order=self.order, groups=groups, needsRepeat=repeat,
                     status="smoke" if smoke else status(groups),
                     scopeStatus="smoke" if smoke else status(groups, "scopeStatus"))
