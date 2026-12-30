@@ -4,10 +4,12 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cairo
 
 from tools.desktop_session.app_images import measure, ready_for_input
+from tools.desktop_session.app_review import verify_apps
 from tools.desktop_session.protocol import digest
 
 
@@ -114,6 +116,110 @@ class ImageTests(unittest.TestCase):
         if verdict in ("conflict", "pending"):
             self.assertTrue(result["measured"]["reason"])
         return result["measured"]
+
+    def paired(self, entry, dx, *, edit=None, panel=None, app="kdeconnect-app"):
+        row = window(app, entry=entry)
+        device = app == "kdeconnect-app"
+        x, y, width, text = ((453, 24, 108, "KDE Connect") if device else
+                            (308, 26, 321, "qBittorrent Enhanced Edition v5.3.1.10"))
+        number = 1 if entry == "menu" else 2
+        view = dict(appId=("org.kde.kdeconnect.app" if device else "org.qbittorrent.qBittorrent") + ".desktop",
+                    title=text, frame=row["frame"], pid=20 + number, sequence=number, focused=True, hidden=False,
+                    overview=False, client=0, windows=[[number, text]])
+        row.update(pid=view["pid"], before=view, middle=dict(view), after=dict(view), ticks=10 * number,
+                   start=number * 1000, exited=number * 1000 + 900, issues=[], manager="manager", session="5")
+
+        def decorate(s, key):
+            w = row["frame"][2]
+            s.fill(0, 6 - row["frame"][1], 80, 10, 0xffffff if (panel or number) == 2 else 0x444444)
+            s.fill(0, 0, w, 39, 0xffffff)
+            s.text(x + dx, y, width, text)
+            for j in range(8):
+                for i in range(8):
+                    if abs(i - j) <= 1 or abs(i + j - 7) <= 1:
+                        s.fill(w - 28 + i, j + 16, 1, 1, 0x222222)
+            if edit:
+                edit(s, key)
+
+        self.images(row, decorate)
+        return row
+
+    def test_pair_confirms_theme_but_retains_failed_geometry_and_old_verdict(self):
+        for app in ("kdeconnect-app", "qbittorrent"):
+            with self.subTest(app=app):
+                shifted = self.paired("menu", 8, app=app)
+                other = self.paired("terminal", 0, app=app)
+                old = self.expect(shifted, "pending")
+                self.expect(other, "effective")
+                result = measure(self.dest, shifted, None, reference=other)
+                self.assertEqual(result["verdict"], "effective", result)
+                geometry = result["measured"]["geometry"]
+                self.assertFalse(geometry["passed"])
+                self.assertGreater(geometry["offset"], 14)
+                self.assertEqual(geometry["limit"], 14)
+                self.assertEqual(geometry["reason"], old["reason"])
+                self.assertEqual(geometry["singleVerdict"], "pending")
+                self.assertEqual(geometry["main"]["dx"], 8)
+                self.assertEqual(geometry["active"]["dx"], 8)
+
+    def test_pair_needs_independent_foreground_and_same_account_stage_and_frame(self):
+        row, peer = self.paired("menu", 8), self.paired("terminal", 0)
+        for change in (dict(account="existing"), dict(phase="enhanced"), dict(style="enhanced"),
+                       dict(entry="menu"), dict(session="6"), dict(manager="other"),
+                       dict(frame=[143, 36, 992, 760]), dict(pid=row["pid"]), dict(ticks=row["ticks"]),
+                       dict(start=row["exited"]), dict(issues=["environment"]),
+                       dict(before=dict(peer["before"], sequence=row["before"]["sequence"])),
+                       dict(middle=dict(peer["middle"], focused=False)), dict(after=dict(peer["after"], hidden=True)),
+                       dict(after=dict(peer["after"], title="wrong"))):
+            with self.subTest(change=change):
+                result = measure(self.dest, row, None, reference=dict(peer, **change))
+                self.assertEqual(result["verdict"], "pending")
+
+    def test_single_frame_limit_remains_fourteen_even_for_managed_windows(self):
+        for dx, verdict in ((3, "effective"), (4, "pending"), (-25, "effective"), (-26, "pending")):
+            with self.subTest(dx=dx):
+                self.expect(self.paired("menu", dx), verdict)
+
+    def test_pair_rejects_pending_reference_wrong_content_stale_frame_or_feedback(self):
+        row = self.paired("menu", 8)
+        for options in (dict(dx=8), dict(dx=0, panel=1),
+                        dict(dx=0, edit=lambda s, _: s.fill(955, 5, 36, 31, 0xffffff)),
+                        dict(dx=0, edit=lambda s, _: s.fill(485, 17, 1, 2, 0xfcfeff)),
+                        dict(dx=0, edit=lambda s, _: s.fill(682, 148, 16, 8, 0x555555)),
+                        dict(dx=0, edit=lambda s, _: s.fill(622, 236, 2, 2, 0xfaf7f9)),
+                        dict(dx=0, edit=lambda s, key: s.fill(370, 280, 536, 44, 0xfffefe)),
+                        dict(dx=0, edit=lambda s, _: s.fill(0, 330, 289, 401, 0xebebed))):
+            with self.subTest(options=options):
+                peer = self.paired("terminal", **options)
+                result = measure(self.dest, row, None, reference=peer)
+                self.assertEqual(result["verdict"], "pending", result)
+
+    def test_pair_rejects_shifted_image_with_changed_decoration_content_or_hover(self):
+        other = self.paired("terminal", 0)
+        for rect in ((956, 5, 35, 31, 0xffffff), (439, 212, 11, 9, 0x454546),
+                     (465, 13, 4, 6, 0xffffff), (370, 280, 536, 44, 0xfffefe)):
+            with self.subTest(rect=rect):
+                row = self.paired("menu", 8, edit=lambda s, key: s.fill(*rect) if key == "active" else None)
+                self.assertEqual(measure(self.dest, row, None, reference=other)["verdict"], "pending")
+
+    def test_joint_review_rejects_duplicates_even_after_resigning_both_frames(self):
+        for copied in (False, True):
+            with self.subTest(copied=copied):
+                row, peer = self.paired("menu", 8), self.paired("terminal", 0)
+                if copied:
+                    for key in ("image", "active"):
+                        (self.dest / row[key]).write_bytes((self.dest / peer[key]).read_bytes())
+                images = {w[k]: digest(self.dest / w[k]) for w in (row, peer) for k in ("image", "active")}
+                plan = dict(mode="apps", foreground=5, activationReview=True)
+                with patch("tools.desktop_session.app_review.raw_windows", return_value=([], images, [row, peer], [])):
+                    if copied:
+                        with self.assertRaisesRegex(ValueError, "实际入口"):
+                            verify_apps(self.dest, plan, [dict(source={})])
+                        self.assertIn("reused-frame", row["issues"])
+                    else:
+                        result = verify_apps(self.dest, plan, [dict(source={})])
+                        self.assertEqual(result["status"], "captured")
+                        self.assertFalse(row["measured"]["geometry"]["passed"])
 
     def test_both_device_variants_and_native(self):
         for phase in ("before", "soft", "enhanced"):
