@@ -216,11 +216,66 @@ class ReplayTests(unittest.TestCase):
             self.assertIn("press", driver.history)
             driver.flush()
             driver.flush()
-            self.assertIsNone(driver.pending_frame)
+            self.assertFalse(driver.pending_frames)
             self.assertTrue((output / "00-press.png").is_file())
             self.assertEqual(len(report["steps"]), 1)
             self.assertGreaterEqual(report["steps"][0]["encodeMs"], 0)
             display.capture_frame.assert_called_once()
+
+    def test_hover_press_release_defer_writes_until_release_or_failure(self):
+        manifest = validate.load_manifest()
+        scenario = manifest["scenarios"]["button-states"]
+        scenario = dict(scenario, steps=scenario["steps"][:3])
+        obj = dict(rect=[1, 2, 10, 10], states=["normal"])
+        ready = dict(sample(), page="controls", values=dict(activations=0),
+                     objects=dict(action=obj, disabled=obj, readonly=obj))
+        hover = dict(ready, seq=2, objects=dict(ready["objects"], action=dict(obj, states=["hover"])))
+        press = dict(ready, seq=3, objects=dict(ready["objects"], action=dict(obj, states=["pressed"])))
+        tooltip = dict(ready, seq=4, objects=dict(tooltip=obj))
+        for failure, states in ((None, [ready, hover, press]), ("press", [ready, tooltip]),
+                                ("release", [ready, hover, tooltip])):
+            with self.subTest(failure=failure), TemporaryDirectory() as directory:
+                output = Path(directory)
+                report = dict(options=options(), environment={"theme": "Example"}, run="r", build="b", steps=[])
+                display = Mock(xid=1, origin=[0, 0], size=[1120, 760], held=False)
+                display.capture_frame.return_value = cairo.ImageSurface(cairo.FORMAT_RGB24, 8, 8)
+                driver = Driver(Mock(), display, output, report, manifest, {})
+                driver.read = Mock(side_effect=states)
+                driver.send = Mock(return_value={})
+                driver.state_path.touch()
+                info = driver.state_path.stat()
+                driver.last_file = info.st_ino, info.st_mtime_ns
+
+                def collect(step, event, started):
+                    state = {"ready": ready, "hover": hover, "press": press, "release": ready}[step["id"]]
+                    timed = "atMs" in step
+                    if timed:
+                        display.request_ns = event["completedNs"] + step["atMs"] * 1_000_000
+                    with patch("tools.visual.workspace.replay.worker.time.monotonic_ns",
+                               return_value=display.request_ns if timed else 0):
+                        self.assertTrue(driver.record(step, event, state, started, started if timed else None))
+                    if step["id"] in ("hover", "press"):
+                        self.assertEqual(list(output.glob("*.png")), [output / "00-ready.png"])
+                        self.assertEqual(len(validate.read_json(output / "result.json")["steps"]), 1)
+
+                driver.collect = collect
+                with patch("tools.visual.workspace.replay.worker.mapped_files", return_value=libraries("qt6")):
+                    if failure:
+                        with self.assertRaisesRegex(RuntimeError, failure + " 输入前状态已改变"):
+                            driver.run(scenario)
+                    else:
+                        driver.run(scenario)
+                driver.flush()
+                driver.flush()
+                saved = validate.read_json(output / "result.json")["steps"]
+                expected = ["ready", "hover", "press", "release"]
+                if failure:
+                    expected = expected[:expected.index(failure)]
+                self.assertEqual([item["step"] for item in saved], expected)
+                self.assertEqual(display.capture_frame.call_count, len(expected))
+                self.assertTrue(all((output / item["screenshot"]).is_file() for item in saved))
+                if "press" in expected:
+                    self.assertEqual(saved[2]["responseMs"], 80)
 
     def test_wrong_identity_stale_and_error(self):
         state = sample()

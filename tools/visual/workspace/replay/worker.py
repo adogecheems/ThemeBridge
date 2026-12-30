@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """只通过 XTest 和真实窗口驱动操作。不向样例传递预期值或目标状态。"""
+from collections import deque
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -73,7 +74,7 @@ class Driver:
         self.history = {}
         self.start = time.monotonic()
         self.active = None
-        self.pending_frame = None
+        self.pending_frames = deque()
         self.defer = False
 
     def read(self):
@@ -322,9 +323,8 @@ class Driver:
             evidence["requestNs"] = self.display.request_ns
             evidence["responseMs"] = round((self.display.request_ns - event["completedNs"]) / 1e6, 3)
         self.history[step["id"]] = state
-        # 只延后一个原始帧，先完成移出释放或观察异步结果，再编码，避免串行写盘改变动作。
-        self.flush()
-        self.pending_frame = surface, path, evidence
+        # 悬停、按下和移出释放之间不编码或写盘，避免提示窗抢先弹出或拖长按住时间。
+        self.pending_frames.append((surface, path, evidence))
         if not self.defer:
             self.flush()
         return True
@@ -336,15 +336,13 @@ class Driver:
         return round((time.monotonic_ns() - start) / 1e6, 3)
 
     def flush(self):
-        if not self.pending_frame:
-            return
-        surface, path, evidence = self.pending_frame
-        self.pending_frame = None
-        if "encodeMs" not in evidence:
-            evidence["encodeMs"] = self.encode(surface, path)
-        evidence["sha256"] = sha256(path.read_bytes()).hexdigest()
-        self.report["steps"].append(evidence)
-        write(self.output / "result.json", self.report)
+        while self.pending_frames:
+            surface, path, evidence = self.pending_frames.popleft()
+            if "encodeMs" not in evidence:
+                evidence["encodeMs"] = self.encode(surface, path)
+            evidence["sha256"] = sha256(path.read_bytes()).hexdigest()
+            self.report["steps"].append(evidence)
+            write(self.output / "result.json", self.report)
 
     def begin(self, previous, step, state):
         passive = step["action"] == "wait" and "target" not in step
@@ -375,7 +373,9 @@ class Driver:
             details = self.send(step, state)
             completed = time.monotonic_ns()
             event.update(details, dispatched=True, completedNs=completed)
-            self.defer = index+1 < len(steps) and steps[index+1]["action"] in ("wait", "release-at")
+            following = steps[index + 1]["action"] if index + 1 < len(steps) else None
+            self.defer = following in ("wait", "release-at") or (
+                step["action"] == "hover" and following == "press")
             self.collect(step, event, completed / 1e9)
             self.report.pop("pendingInput")
             previous = step
