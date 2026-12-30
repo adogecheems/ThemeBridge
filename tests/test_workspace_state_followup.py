@@ -385,6 +385,37 @@ class TransferAction(unittest.TestCase):
         self.selected["values"]["selected"] = ["t01"]
         self.selected["objects"]["pause"]["states"] = ["normal"]
 
+    def test_transfer_keys_reveals_before_tab_and_leaves_hover(self):
+        state = deepcopy(self.selected)
+        state["objects"]["pause"]["states"] = ["hover"]
+        with patch.object(self.driver, "ready"), patch.object(self.driver, "reveal", return_value=state), \
+                patch.object(self.driver, "act") as act, patch.object(self.driver, "keyboard") as tab:
+            self.driver.transfer_keys("pause", {"focused", "pointer"})
+            self.assertEqual(act.call_args.args, ("neutral", "pause"))
+            tab.assert_called_once_with({"pause": {"focused", "pointer"}})
+
+    def test_disabled_transfer_is_never_sent_tab(self):
+        self.driver.report = dict(issues={})
+        with patch.object(self.driver, "ready"), patch.object(self.driver, "reveal", return_value=self.before), \
+                patch.object(self.driver, "keyboard") as tab:
+            self.driver.transfer_keys("resume", {"focused"})
+            tab.assert_not_called()
+            self.assertIn("resume", self.driver.report["issues"])
+
+    def test_focus_plan_does_not_replace_other_buttons_or_mixed_states(self):
+        self.driver.report = {}
+        self.driver.output = Path("/unused/plan/batches/0000")
+        with patch.object(follow, "read_json", return_value={}), patch.object(self.driver, "transfer_keys") as special, \
+                patch.object(follow.Exercise, "run_batch") as normal:
+            for name in ("pause", "resume", "undo"):
+                self.driver.run_batch([dict(object=name, states=["pointer"])])
+                special.assert_called_with(name, {"pointer"})
+            self.driver.run_batch([dict(object="resume", states=["focused", "hover"])])
+            self.driver.run_batch([dict(object="action", states=["focused"])])
+            self.driver.run_batch([dict(object=key, states=["pointer"]) for key in ("pause", "resume")])
+            self.assertEqual(special.call_count, 3)
+            self.assertEqual(normal.call_count, 3)
+
     def test_disabled_resume_uses_real_prior_actions(self):
         paused = deepcopy(self.selected)
         paused["values"]["transferStatus"] = "paused"

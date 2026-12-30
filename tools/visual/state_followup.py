@@ -412,10 +412,29 @@ class Followup(Exercise):
                 self.report.pop("pending", None)
         self.report.pop("current", None)
 
+    def transfer_keys(self, name, wanted):
+        """从真实的可用状态开始 Tab 遍历，避免在尚未选择传输行时跳过按钮。"""
+        self.ready()
+        try:
+            state = self.reveal(name)
+            if not enabled(state, name):
+                raise Unavailable("遍历前未确认按钮可用")
+            if "hover" in flags(state, name):
+                self.act("neutral", name, predicate=lambda s: "hover" not in flags(s, name))
+            self.keyboard({name: wanted})
+        except Unavailable as error:
+            self.report["issues"][name] = str(error)
+            self.report.pop("pending", None)
+
     def run_batch(self, targets):
         self.report["controller"] = read_json(self.output.parent.parent/"controller.json")
         if arrow_plan(targets):
             return self.arrow_rows(targets)
+        if len(targets) == 1:
+            key = targets[0]["object"]
+            wanted = set(targets[0]["states"])
+            if key in ("pause", "resume", "undo") and wanted and wanted <= {"focused", "pointer"}:
+                return self.transfer_keys(key, wanted)
         # 菜单出现后先测子操作，避免先移交焦点导致菜单关闭。单独失活另保留真实记录。
         menu_items = {"moveWork", "infoTrigger", "submenuTrigger"}
         first = [dict(item, states=[f for f in item["states"] if f != "inactive"])
