@@ -10,6 +10,7 @@ import cairo
 
 # 场景内每个动作有唯一标识。只登记预期可见结果明确的步骤，新增步骤同图时留给人工。
 _REQUIRED = {
+    "transfer-actions": {"pause", "resume"},
     "columns": {"select", "drag", "sort", "reverse", "none", "clear"},
     "panels": {"small", "open-drawer", "close-drawer", "reopen", "category", "search", "details",
                "history", "return", "wide", "select", "drag", "collapse", "expand", "menu", "close"},
@@ -161,6 +162,109 @@ def _local_check(options, before, after, prev, curr):
     return region, None, None
 
 
+def _transfer_areas(frame, rtl):
+    """行对象可能只是首列。以行高和列表宽度定位首行，状态也可能在文件名下方。"""
+    state = frame["state"]
+    values, objects = state.get("values", {}), state.get("objects", {})
+    paused = frame["step"] == "pause"
+    active, other = ("resume", "pause") if paused else ("pause", "resume")
+    if (state.get("page") != "transfers" or values.get("selected") != ["t01"]
+            or values.get("transferStatus") != ("paused" if paused else "running")
+            or not objects.get(active, {}).get("states") or "disabled" in objects[active]["states"]
+            or (other in objects and "disabled" not in objects[other].get("states", ()))):
+        return None
+    table, row, progress = (_region(frame, frame, name) for name in ("list", "row.t01", "progress.t01"))
+    if not table or not row or not progress:
+        return None
+    left, top, right, bottom = table
+    stripe = [left, max(top, row[1]), right, min(bottom, row[3])]
+    if not (stripe[1] <= progress[1] < progress[3] <= stripe[3] and left <= progress[0] < progress[2] <= right):
+        return None
+    names = ("pause", "resume") if other in objects else (active,)
+    buttons = [_region(frame, frame, name) for name in names]
+    if not all(buttons) or (len(buttons) == 2 and buttons[0] == buttons[1]):
+        return None
+    # 仅双按钮多列视图可据进度列末端裁切确认后续状态列在视口外。
+    p = objects["progress.t01"]
+    x, _, w, _ = p["rect"]
+    cx, _, cw, _ = p.get("clip", p["rect"])
+    clipped = cx > x + .5 if rtl else cx + cw < x + w - .5
+    beyond = row[0] >= progress[2] if rtl else row[2] <= progress[0]
+    return stripe, buttons, len(names) == 2 and beyond and clipped
+
+
+def _transfer_pixels(images, area, scale):
+    """计数同一位置暂停后明显变化、恢复后又回到选中时颜色的像素，排除焦点外框。"""
+    margin = ceil(3 * scale)
+    x, y, r, b = area
+    x, y, r, b = x + margin, y + margin, r - margin, b - margin
+    if x >= r or y >= b:
+        return None
+
+    def strong(a, b):
+        return (abs((a & 255) - (b & 255)) > 16 or abs((a >> 8 & 255) - (b >> 8 & 255)) > 16
+                or abs((a >> 16 & 255) - (b >> 16 & 255)) > 16)
+
+    data = [(image.get_data().cast("I"), image.get_stride() // 4) for image in images]
+    pause = resume = drift = restored = 0
+    columns, late_columns = set(), set()
+    pause_same = resume_same = True
+    for i in range(y, b):
+        rows = (pixels[i * stride + x:i * stride + r] for pixels, stride in data)
+        for j, (start, mid, end) in enumerate(zip(*rows)):
+            if start == mid == end:
+                continue
+            pause_same &= start == mid
+            resume_same &= mid == end
+            first, second, different = strong(start, mid), strong(mid, end), strong(start, end)
+            pause += first
+            resume += second
+            drift += different
+            if first and second and not different:
+                restored += 1
+                columns.add(j)
+            elif second and different:
+                late_columns.add(j)
+    # 两步中较小的一次变化应主要来自同一批可恢复像素。单纯底色闪动也不作数。
+    enough = (20 * scale ** 2 <= restored < (r - x) * (b - y) / 2
+              and len(columns) >= 4 * scale and 2 * restored >= min(pause, resume))
+    return dict(edgesPx=[x, y, r, b], pauseSame=pause_same, resumeSame=resume_same,
+                pauseStrong=pause, resumeStrong=resume, selectResumeStrong=drift, lateColumns=len(late_columns),
+                restored=restored, restoredColumns=len(columns), sufficient=enough)
+
+
+def _transfer_check(frames, images, rtl):
+    """只有完整的运行、暂停、运行三帧才能区分恢复和迟到的暂停画面。"""
+    if any(image is None for image in images):
+        return None, "review", "缺少传输操作的三帧原图"
+    start = frames[0]
+    scale = start.get("state", {}).get("window", {}).get("scale")
+    if not scale or not start.get("xid") or any(
+            frame.get("xid") != start["xid"] or frame["sizePx"] != start["sizePx"]
+            or frame.get("state", {}).get("window", {}).get("scale") != scale for frame in frames):
+        return None, "review", "传输操作的窗口、尺寸或倍率已变化"
+    areas = [_transfer_areas(frame, rtl) for frame in frames]
+    if not areas[0] or areas[0] != areas[1] or areas[1] != areas[2]:
+        return None, "review", "传输选区、状态、按钮或同位置可见区域无法核实"
+    stripe, controls, clipped = areas[0]
+    row = _transfer_pixels(images, stripe, scale)
+    buttons = [_transfer_pixels(images, rect, scale) for rect in controls]
+    region = dict(object="row.t01", row=row, buttons=buttons, progressClipped=clipped,
+                  images=[f["screenshot"] for f in frames])
+    if not row or not all(buttons):
+        return region, "review", "传输行或按钮的可见区域过小"
+    if (not clipped and not row["pauseStrong"] and row["lateColumns"] >= 4 * scale
+            and min(row["resumeStrong"], row["selectResumeStrong"]) >= 20 * scale ** 2):
+        return region, "difference", "暂停时首行无明显变化，恢复时才改变且与选中时不符"
+    if not all(button["sufficient"] for button in buttons):
+        return region, "review", "传输按钮内部没有足够的往返变化，需核对文字或启用状态"
+    if row["sufficient"]:
+        return region, "pass", "首行和传输按钮内部均有可恢复的变化"
+    if clipped and not row["pauseStrong"] and not row["resumeStrong"]:
+        return region, "pass", "进度列末端已裁切，仅据暂停和继续两个按钮内部的往返变化核实反馈"
+    return region, "review", "首行没有足够的往返变化，无法确认暂停和恢复的显示顺序"
+
+
 def _already_small(options, frames):
     if options.get("layout") != "classic" or not options.get("sizes") or len(frames) != 3:
         return False
@@ -212,7 +316,7 @@ def _rule(options, frames, required, allowed):
 def review_changes(path: Path, report: dict, *, required=(), allowed=()):
     """核验已完成原审的结果。附加规则为相邻步骤标识对，允许项不能覆盖必变项。
 
-    状态 difference 表示必变画面相同或清空后无可见行，missing 表示证据缺失，review 表示待人工复核。
+    状态 difference 表示必变画面相同、首行延迟变化或清空后无可见行，missing 表示证据缺失，review 表示待人工复核。
     pass 仅说明没有发现此类同图问题。原审的状态、命中、加载与页面检查仍然必要。
     """
     path = Path(path)
@@ -225,6 +329,8 @@ def review_changes(path: Path, report: dict, *, required=(), allowed=()):
     previous_digest = _pixels(prev) if prev is not None else None
     if len(steps) == 1:
         return dict(status="missing" if prev_error else "pass", reason=prev_error or "单帧无相邻操作", pairs=[])
+    transfer = report["options"].get("scenario") == "transfer-actions"
+    selected = None
     for index, after in enumerate(steps[1:]):
         before = steps[index]
         curr, curr_error = _image(path, after)
@@ -248,6 +354,18 @@ def review_changes(path: Path, report: dict, *, required=(), allowed=()):
                 status, reason = local_status, note
         pairs.append(dict(before=before["step"], after=after["step"], rule=rule, status=status, same=same,
                           region=region, images=[before.get("screenshot"), after.get("screenshot")], reason=reason))
+        if transfer and after["step"] in ("pause", "resume"):
+            if status == "pass":
+                pairs[-1].update(status="review", reason="缺少连续的选中、暂停和恢复三帧")
+            if after["step"] == "pause":
+                selected = prev if before["step"] == "select" else None
+            elif before["step"] == "pause" and selected is not None:
+                region, status, reason = _transfer_check(steps[index - 1:index + 2], (selected, prev, curr),
+                                                         report["options"].get("rtl", False))
+                for pair in pairs[-2:]:
+                    if pair["status"] == "review":
+                        pair.update(region=region, status=status, reason=reason)
+                selected = None
         prev, prev_error, previous_digest = curr, curr_error, current_digest
     statuses = {pair["status"] for pair in pairs}
     return dict(status=next(s for s in ("difference", "missing", "review", "pass") if s in statuses), pairs=pairs)

@@ -2,9 +2,12 @@
 """复现整窗及列表残留旧帧，确保允许同图的条件没有扩大。"""
 from copy import deepcopy
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
+
+import cairo
 
 from tools.visual.frame_changes import review_changes
 
@@ -32,6 +35,58 @@ def review(scenario, *steps, raw=None, layout="classic", rtl=False, **options):
         result = review_changes(Path("."), report, **options)
     assert report == original
     return result
+
+
+def transfers(*, two=False, clipped=False, row=(0, 1, 0), button=(0, 1, 0), second=True, bad=None):
+    """三帧内逐步改动无关区域。首行还模拟轻微悬停变色，按钮可单个切换或并列。"""
+    steps, raw = [], []
+    for i, name in enumerate(("select", "pause", "resume")):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 80, 40)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(.02 * i, 0, 0)
+        ctx.paint()
+        ctx.set_source_rgb(1, 1, 1)
+        ctx.rectangle(5 * i, 0, 4, 4)
+        for x, y, on in ((63, 10, row[i]), (8, 26, button[i]), (38, 26, two and second and i == 1)):
+            if on:
+                ctx.rectangle(x, y, 6, 5)
+        ctx.fill()
+        buffer = BytesIO()
+        image.write_to_png(buffer)
+        raw.append(buffer.getvalue())
+        step = frame(name, raw[-1])
+        step["sizePx"] = [80, 40]
+        state = step["state"]
+        state.update(page="transfers", values=dict(selected=["t01"], transferStatus="paused" if i == 1 else "running"))
+        state["window"].update(width=80, height=40)
+        state["objects"] = {
+            "list": dict(rect=[0, 6, 80, 14]), "row.t01": dict(rect=[0, 6, 28, 14]),
+            "progress.t01": dict(rect=[32, 10, 56 if clipped else 20, 5], clip=[32, 10, 48 if clipped else 20, 5]),
+        }
+        for j, action in enumerate(("pause", "resume")):
+            enabled = j == i % 2
+            if two or enabled:
+                state["objects"][action] = dict(rect=[30 * j if two else 0, 22, 24, 14],
+                                                states=["normal" if enabled else "disabled"])
+        steps.append(step)
+    mid = steps[1]["state"]
+    if bad == "xid":
+        steps[1]["xid"] += 1
+    elif bad == "selected":
+        mid["values"]["selected"] = ["t02"]
+    elif bad == "progress":
+        del mid["objects"]["progress.t01"]
+    elif bad == "status":
+        mid["values"]["transferStatus"] = "running"
+    elif bad == "disabled":
+        mid["objects"]["resume"]["states"] = ["disabled"]
+    elif bad == "no-states":
+        del mid["objects"]["resume"]["states"]
+    elif bad == "geometry":
+        mid["objects"]["resume"]["rect"][0] += 1
+    elif bad == "digest":
+        raw[1] = DASH
+    return review("transfer-actions", *steps, raw=raw)
 
 
 class ChangesTests(TestCase):
@@ -149,13 +204,48 @@ class ChangesTests(TestCase):
         b["state"]["objects"]["list"]["clip"] = [0, 0, 0, 0]
         self.assertEqual(review("handoff", a, b, raw=[DASH, BULLET])["status"], "missing")
 
-    def test_pause_and_resume_may_change_only_outside_the_list(self):
+    def test_transfer_requires_all_three_frames(self):
         a, b = frame("pause"), frame("resume", BULLET)
-        for step in (a, b):
-            step["state"]["objects"]["list"]["rect"] = [0, 0, 14, 1]
         result = review("transfer-actions", a, b, raw=[DASH, BULLET])
-        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["status"], "review")
         self.assertIsNone(result["pairs"][0]["region"])
+        self.assertEqual(review("transfer-actions", a, frame("resume"),
+                                allowed=[("pause", "resume")])["status"], "difference")
+
+    def test_transfer_requires_a_reversible_row_and_button(self):
+        for two in (True, False):
+            result = transfers(two=two)
+            self.assertEqual(result["status"], "pass")
+            for pair in result["pairs"]:
+                self.assertEqual(pair["region"]["row"]["restored"], 30)
+                self.assertEqual(len(pair["region"]["buttons"]), 2 if two else 1)
+            self.assertEqual(transfers(two=two, row=(0, 0, 0))["status"], "review")
+            self.assertEqual(transfers(two=two, button=(0, 0, 1))["status"], "review")
+            self.assertEqual(transfers(two=two, button=(0, 1, 1))["status"], "review")
+
+    def test_late_pause_is_not_a_successful_resume(self):
+        for two in (True, False):
+            for button in ((0, 0, 1), (0, 1, 0)):
+                result = transfers(two=two, row=(0, 0, 1), button=button)
+                for pair in result["pairs"]:
+                    self.assertEqual(pair["status"], "difference")
+                    row = pair["region"]["row"]
+                    self.assertEqual((row["pauseStrong"], row["resumeStrong"], row["restored"]), (0, 30, 0))
+
+    def test_clipped_progress_only_allows_both_buttons_as_evidence(self):
+        options = dict(row=(0, 0, 0), clipped=True, two=True)
+        result = transfers(**options)
+        self.assertEqual(result["status"], "pass")
+        self.assertTrue(result["pairs"][0]["region"]["progressClipped"])
+        self.assertEqual(transfers(**options, second=False)["status"], "review")
+        self.assertEqual(transfers(**options, button=(0, 0, 1))["status"], "review")
+        self.assertEqual(transfers(row=(0, 0, 0), clipped=True)["status"], "review")
+        self.assertEqual(transfers(row=(0, 0, 1), clipped=True, two=True)["status"], "review")
+
+    def test_transfer_missing_evidence_never_passes(self):
+        for what in ("xid", "selected", "progress", "status", "disabled", "no-states", "geometry"):
+            self.assertEqual(transfers(bad=what)["status"], "review", what)
+        self.assertEqual(transfers(bad="digest")["status"], "missing")
 
     def test_overrides_cannot_relax_known_failure(self):
         pair = [("modify", "apply")]
