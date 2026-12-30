@@ -2,6 +2,7 @@
 """以人工记录检验离线拒绝条件，不把测试数据当作实测。"""
 from copy import deepcopy
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -92,11 +93,68 @@ class Audit(unittest.TestCase):
                                          complete=True, environment=self.environment, options=self.options, issues={}))
         return folder
 
+    def test_supplement_cannot_fall_back_to_ordinary_replay(self):
+        for field in ("controller", "settled"):
+            with self.subTest(field=field):
+                write(self.folder/"result.json", dict(self.data, **{field: {}}))
+                self.assertEqual(self.replay()["status"], "error")
+                self.assertFalse(self.accepted)
+        write(self.folder/"result.json", self.data)
+        write(self.folder/"controller.json", {})
+        self.assertEqual(self.replay()["status"], "error")
+        self.assertFalse(self.accepted)
+
+    def test_offline_driver_identity_exit_and_verified_frames(self):
+        driver = sources.settled_replay
+        folder = self.root/"cases"/sources.matrix.case_key(self.options)/"run-2"
+        folder.mkdir(parents=True)
+        write(self.root/"plan.json", {"cases": {sources.matrix.case_key(self.options): self.options}})
+        write(self.root/"build.json", self.stamp)
+        write(folder/"request.json", self.options)
+        (folder/driver.SCRIPT.name).write_bytes(driver.SOURCE)
+        identity = driver.provenance(folder, self.options, self.stamp)
+        data = dict(self.data, controller=identity)
+        write(folder/"controller.json", identity)
+        write(folder/"result.json", data)
+        record = dict(status=0, run=data["run"], resultSha256=sources.digest(folder/"result.json"))
+        write(folder/"exit.json", record)
+        args = self.root, folder, self.options, self.stamp, data
+        with patch.object(driver, "verify_steps") as verify:
+            self.assertEqual(sources.verify_settled(*args), driver.controller()["sha256"])
+            verify.assert_called_once_with(folder, data)
+        with self.assertRaises((KeyError, ValueError)):
+            sources.verify_settled(*args)
+        for name in ("exit.json", "controller.json", "request.json", "result.json", driver.SCRIPT.name):
+            with self.subTest(name=name):
+                path = folder/name
+                original = path.read_bytes()
+                path.write_bytes(b"{}")
+                with self.assertRaises(ValueError):
+                    sources.verify_settled(*args)
+                path.write_bytes(original)
+
     def test_audits_replay_despite_untrusted_previous_summary(self):
         write(self.root/"results.json", dict(passed=0))
         self.assertEqual(self.replay()["status"], "audited")
         self.assertEqual(self.accepted, [self.data])
         self.assertEqual(read_json(self.root/"results.json"), dict(passed=0))
+
+    def test_stale_or_unsure_picture_is_not_an_observed_state(self):
+        for status, expected in (("difference", "error"), ("missing", "error"), ("review", "review")):
+            issue = dict(status=status, pairs=[dict(status=status, same=True)])
+            with patch.object(sources, "review_changes", return_value=issue):
+                row = self.replay()
+            self.assertEqual(row["status"], expected)
+            self.assertEqual(row["changes"], issue)
+            self.assertFalse(self.accepted)
+
+    def test_allowed_static_image_keeps_the_reason(self):
+        allowed = dict(status="pass", pairs=[dict(status="pass", same=True, reason="只读框")])
+        with patch.object(sources, "review_changes", return_value=allowed):
+            row = self.replay()
+        self.assertEqual(row["status"], "audited")
+        self.assertEqual(row["changes"], allowed)
+        self.assertEqual(self.accepted, [self.data])
 
     def test_error_marker_without_directory_is_latest_attempt(self):
         (self.folder.parent/"run-10-error.json").write_text("{}")
@@ -121,6 +179,192 @@ class Audit(unittest.TestCase):
         self.stamp["builds"]["gtk4"]["bundle"] = "c"
         (self.folder/"00-ready.png").unlink()
         self.assertEqual(self.replay()["status"], "error")
+
+    def special_replay(self, section="files"):
+        accepted = []
+        rows = sources.replay(self.root, {"key": self.options}, self.stamp, set(),
+                              lambda p, d, c: accepted.append((d["run"], c)), section=section)
+        return rows["key"]["status"], accepted
+
+    def test_special_requires_own_audit_and_exit_not_regular_timing(self):
+        self.data.pop("timingVersion")
+        write(self.folder/"result.json", self.data)
+        with patch.object(sources.joint.editor, "audit") as audit:
+            self.assertEqual(self.special_replay("editor"), ("error", []))
+            audit.assert_not_called()
+            write(self.folder/"joint-exit.json", dict(ok=True))
+            self.assertEqual(self.special_replay("editor"), ("audited", [("base", {})]))
+            audit.assert_called_once_with(self.folder, self.options, self.data["build"])
+            audit.side_effect = ValueError("编辑区原图或输入法记录不符")
+            self.assertEqual(self.special_replay("editor"), ("error", []))
+        self.assertEqual(self.replay()["status"], "error")
+
+    def test_special_rejects_mixed_build_changed_evidence_and_failure_marker(self):
+        write(self.folder/"joint-exit.json", dict(ok=True))
+        build = dict(self.data["build"], **sources.joint.inputs())
+        with patch.object(sources.joint.files, "audit", return_value=build) as audit:
+            self.assertEqual(self.special_replay(), ("audited", [("base", {})]))
+            audit.return_value = dict(build, bundle="other")
+            self.assertEqual(self.special_replay(), ("error", []))
+
+            def replace_result(folder, options):
+                write(folder/"result.json", dict(self.data, run="changed"))
+                return build
+
+            audit.side_effect = replace_result
+            self.assertEqual(self.special_replay(), ("error", []))
+            audit.side_effect = None
+            audit.return_value = build
+            write(self.folder/"result.json", self.data)
+            write(self.folder.parent/"run-1-error.json", {})
+            self.assertEqual(self.special_replay(), ("error", []))
+            with self.assertRaises(ValueError):
+                self.special_replay("other")
+
+    def managed_plan(self, label="followup", sha="a"*64, marked=True):
+        spec = plan.make(framework="gtk4", layout="modern", page="controls", objects=["action"],
+                         states=["inactive"])
+        root = self.root/label
+        folder = self.supplemental(root, spec, run=label)
+        script = root/"state_followup.py"
+        script.write_bytes(b'raise AssertionError("archived script")\n')
+        marker = dict(version=1, script=script.name, sha256=sources.digest(script),
+                      planSha256=sources.digest(root/"plan.json"))
+        write(root/"controller.json", marker)
+        config = dict(version=1, name="IceWM", path="/offline/bin/icewm", sha256=sha,
+                      planSha256=marker["planSha256"], controllerSha256=marker["sha256"],
+                      preferences="ShowTaskBar=0\n")
+        write(root/"wm.json", config)
+        path = folder/"result.json"
+        data = read_json(path)
+        frames = [frame(0, ["normal"], action="ready"),
+                  frame(1, ["inactive" if marked else "normal"], action="deactivate", focusXid=7),
+                  frame(2, ["normal"], action="activate")]
+        wm = dict(config=config, pid=42, checkXid=11, wmName="IceWM 4.2.0", display=":19", frames=[])
+        for i, item in enumerate(frames):
+            active = i != 1
+            item["state"]["active"] = active
+            item.update(focusXid=6 if active else 7, screenshot=self.digest+".png", sha256=self.digest)
+            wm["frames"].append(dict(xid=1, clientPid=9, focusXid=item["focusXid"], netActive=1 if active else 7,
+                                     focusChain=[6, 1, 3] if active else [7, 4], clientChain=[1, 3],
+                                     netFocused=active, requestNs=item["requestNs"]))
+        write(path, dict(data, controller=marker, frames=frames, windowManager=wm))
+        return root, path
+
+    def test_manager_status_only_counts_with_widget_mark(self):
+        from tools.visual.state_audit.__main__ import inactive
+        root, path = self.managed_plan()
+        other, _ = self.managed_plan("absent", marked=False)
+        result = inactive([root], self.root, self.stamp, set(), 1)
+        self.assertEqual(result["targets"], 1)
+        self.assertEqual(result["counts"], {"observed": 1})
+        self.assertTrue((self.root/result["records"][0]["image"]).is_file())
+        again = inactive([root, other], self.root, self.stamp, set(), 2)
+        self.assertEqual(again["counts"], {"no-feedback": 1})
+        self.assertEqual(len(again["plans"]), 2)
+        with self.assertRaisesRegex(ValueError, "重复"):
+            inactive([root], self.root, self.stamp, {"followup"}, 1)
+
+    def test_manager_records_not_interchangeable_with_ordinary_inputs(self):
+        root, path = self.managed_plan()
+        with self.assertRaisesRegex(ValueError, "wm-exercise"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/"wm.json").unlink()
+        with self.assertRaisesRegex(ValueError, "混入"):
+            list(sources.exercises([root], self.stamp, set()))
+        with self.assertRaisesRegex(ValueError, "缺少"):
+            list(sources.exercises([root], self.stamp, set(), managed=True))
+
+    def test_manager_rejects_missing_proof_wrong_target_and_changed_configuration(self):
+        root, path = self.managed_plan()
+        data = read_json(path)
+        missing = deepcopy(data)
+        del missing["windowManager"]
+        wrong = deepcopy(data)
+        wrong["windowManager"]["frames"][-1]["focusChain"] = [6, 2, 3]
+        changed = deepcopy(data)
+        changed["windowManager"]["config"]["sha256"] = "f"*64
+        for variant in (missing, wrong, changed):
+            write(path, variant)
+            with self.assertRaisesRegex(ValueError, "窗口|焦点"):
+                list(sources.exercises([root], self.stamp, set(), managed=True))
+        write(path, data)
+        other, _ = self.managed_plan("changed", sha="f"*64)
+        with self.assertRaisesRegex(ValueError, "配置不一致"):
+            list(sources.exercises([root, other], self.stamp, set(), managed=True))
+
+    def controller_plan(self):
+        root = self.root/"followup"
+        folder = self.supplemental(root)
+        script = root/"state_followup.py"
+        script.write_bytes(b'raise AssertionError("do not execute archived input")\n')
+        marker = dict(version=1, script=script.name, sha256=sources.digest(script),
+                      planSha256=sources.digest(root/"plan.json"))
+        write(root/"controller.json", marker)
+        path = folder/"result.json"
+        write(path, dict(read_json(path), controller=marker))
+        return root, path, marker
+
+    def test_input_controller_verified_without_execution(self):
+        root, path, marker = self.controller_plan()
+        _, rows, summary = next(sources.exercises([root], self.stamp, set()))
+        self.assertEqual(summary["controller"], marker)
+        self.assertEqual(summary["counts"], {"observed": 2})
+        self.assertEqual(rows[0]["missing"], [])
+        (root/marker["script"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "输入程序"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/marker["script"]).unlink()
+        with self.assertRaisesRegex(ValueError, "原文"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/marker["script"]).symlink_to(path)
+        with self.assertRaisesRegex(ValueError, "链接"):
+            list(sources.exercises([root], self.stamp, set()))
+
+    def test_input_controller_cannot_be_relabelled_as_regular(self):
+        root, path, marker = self.controller_plan()
+        (root/"controller.json").unlink()
+        with self.assertRaisesRegex(ValueError, "输入程序"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/marker["script"]).unlink()
+        for data in (read_json(path), dict(read_json(path), complete=False), dict(read_json(path), controller=None)):
+            write(path, data)
+            with self.assertRaisesRegex(ValueError, "输入程序"):
+                list(sources.exercises([root], self.stamp, set()))
+
+    def test_input_controller_plan_and_every_completed_result_must_match(self):
+        root, path, marker = self.controller_plan()
+        for change in (dict(version=True), dict(script="../state_followup.py"), dict(planSha256="0"*64),
+                       dict(sha256="0"*64), dict(extra=1)):
+            with self.subTest(change=change):
+                write(root/"controller.json", dict(marker, **change))
+                with self.assertRaisesRegex(ValueError, "输入程序"):
+                    list(sources.exercises([root], self.stamp, set()))
+                write(root/"controller.json", marker)
+                write(path, dict(read_json(path), controller=dict(marker, **change)))
+                with self.assertRaisesRegex(ValueError, "输入程序"):
+                    list(sources.exercises([root], self.stamp, set()))
+        data = read_json(path)
+        del data["controller"]
+        write(path, data)
+        with self.assertRaisesRegex(ValueError, "缺少补采"):
+            list(sources.exercises([root], self.stamp, set()))
+        write(path, dict(data, complete=False))
+        _, rows, info = next(sources.exercises([root], self.stamp, set()))
+        self.assertEqual(info["counts"], {"error": 2})
+        self.assertFalse(rows[0]["evidence"])
+
+    def test_input_controller_changed_during_review(self):
+        root, path, marker = self.controller_plan()
+        collect = report.collect
+
+        def replace(*args):
+            result = collect(*args)
+            write(path, dict(read_json(path), run="replacement"))
+            return result
+
+        with patch.object(report, "collect", side_effect=replace), self.assertRaisesRegex(ValueError, "记录改变"):
+            list(sources.exercises([root], self.stamp, set()))
 
     def test_missing_supplemental_image_rejects_entire_batch(self):
         root = self.root/"states"
@@ -157,6 +401,41 @@ class Audit(unittest.TestCase):
         save_plan(two, spec)
         with self.assertRaisesRegex(ValueError, "原始批次"):
             list(sources.exercises([one, two], self.stamp, set()))
+
+    def test_parallel_replay_keeps_input_order_duplicates_and_failed_last(self):
+        for key in ("repeat", "broken"):
+            copytree(self.folder, self.root/"cases"/key/"run-1")
+        write(self.root/"cases"/"broken"/"run-2-error.json", {"error": "failed"})
+        keys = ["key", "missing", "repeat", "broken"]
+
+        def run(jobs):
+            runs, accepted = set(), []
+            rows = sources.replay(self.root, dict.fromkeys(keys, self.options), self.stamp, runs,
+                                  lambda p, *_: accepted.append(p), jobs=jobs)
+            self.assertEqual(list(rows), keys)
+            self.assertEqual([r["status"] for r in rows.values()], ["audited", "not-run", "error", "error"])
+            self.assertIn("重复", rows["repeat"]["error"])
+            self.assertEqual(accepted, [self.folder])
+            self.assertEqual(runs, {"base"})
+            return rows
+
+        self.assertEqual(run(1), run(2))
+
+    def test_parallel_plans_require_origin_and_unique_runs(self):
+        one, two = self.root/"a", self.root/"b"
+        self.supplemental(one, hover=False)
+        self.supplemental(two, retry_plan(one), run="two")
+        expected = list(sources.exercises([one, two], self.stamp, set()))
+        self.assertEqual(list(sources.exercises([one, two], self.stamp, set(), jobs=2)), expected)
+        with self.assertRaisesRegex(ValueError, "原计划"):
+            list(sources.exercises([two, one], self.stamp, set(), jobs=2))
+        with self.assertRaisesRegex(ValueError, "重复"):
+            list(sources.exercises([one, two], self.stamp, {"two"}, jobs=2))
+
+    def test_parallel_worker_bounds(self):
+        for jobs in (0, False, 2.5, 5):
+            with self.subTest(jobs=jobs), self.assertRaises(ValueError):
+                list(sources.ordered(str, [], jobs))
 
     def test_duplicate_runs_and_mixed_builds_are_rejected(self):
         one, two = self.root/"a", self.root/"b"
@@ -363,6 +642,60 @@ class JourneyInteractions(unittest.TestCase):
             self.assertTrue(proof["openedImage"].endswith("/browse.png"))
         self.assertEqual(result["focused"]["journeys"]["status"], "unconfirmed")
 
+    def test_button_dismissal_requires_correct_window_control_and_hit(self):
+        from tools.visual.state_audit.interactions import popup
+        frames = self.dialog()
+        for item, step in zip(frames, ("last", "choose", "cancel")):
+            item.update(scenario="file-interactions", step=step)
+            item["state"]["page"] = "files"
+        before, opened, closed = frames
+        for item in (before, closed):
+            objects = item["state"]["objects"]
+            objects["choose"] = objects.pop("browse")
+        closed["state"]["focus"] = "choose"
+        opened["input"]["target"] = "choose"
+        opened["state"].update(focus="chooser", objects={
+            "chooser": dict(rect=[0, 0, 10, 10], states=["focused"]),
+            "chooserCancel": dict(rect=[1, 1, 4, 4], states=["normal"])})
+        closed["input"].update(action="click", pointPx=[3, 3], target="chooserCancel")
+        closed["input"].pop("keys")
+        self.assertEqual(popup(frames, 2), ("chooser", ["dismiss", "refocus"]))
+        for changed in (dict(target="choose"), dict(beforeXid=1), dict(dispatched=False),
+                        dict(pointPx=[7, 7]), dict(action="key", keys="Escape")):
+            case = deepcopy(frames)
+            case[2]["input"].update(changed)
+            self.assertIsNone(popup(case, 2), changed)
+        opened["state"]["objects"]["chooserCancel"]["states"] = ["disabled"]
+        self.assertIsNone(popup(frames, 2))
+
+    def test_keep_draft_returns_to_body_without_claiming_trigger_focus(self):
+        from tools.visual.state_audit.interactions import popup
+        before = self.step(0, "editorcheck", "replace", 1, "body", {"close": ["normal"]}, action="click")
+        opened = self.step(1, "editorcheck", "prompt", 2, "keep", {"unsaved": ["normal"], "keep": ["focused"]},
+                           action="click", target="close", pointPx=[4, 4])
+        closed = self.step(2, "editorcheck", "keep", 1, "body", {"close": ["normal"], "body": ["focused"]},
+                           action="click", target="keep", pointPx=[4, 4])
+        closed["input"]["beforeXid"] = 2
+        for item in (before, opened, closed):
+            item["state"]["page"] = "editor"
+        self.assertEqual(popup([before, opened, closed], 2), ("unsaved", ["dismiss"]))
+        closed["input"]["target"] = "discard"
+        self.assertIsNone(popup([before, opened, closed], 2))
+
+    def test_editor_selection_requires_same_draft_chord_range_and_focus(self):
+        frames = [self.step(0, "editorcheck", "draft", 1, "body", {"body": ["focused"]}, action="type"),
+                  self.step(1, "editorcheck", "select", 1, "body", {"body": ["focused", "selection"]},
+                            action="chord", keys=["Shift_L", "Home"], target="body")]
+        for item, start in zip(frames, (5, 0)):
+            item["state"].update(page="editor", values=dict(selection=[start, 5], text="draft全文", dirty=True))
+        self.assertEqual(replay_proof(frames, 1, "body", "selection"), [0, 1])
+        for part, field, value in (("input", "target", "find"), ("input", "keys", ["Home"]),
+                                   ("input", "beforeXid", 2), ("state", "focus", "find"),
+                                   ("values", "selection", [5, 5]), ("values", "text", "draft其他正文")):
+            case = deepcopy(frames)
+            (case[1]["state"]["values"] if part == "values" else case[1][part])[field] = value
+            self.assertFalse(replay_proof(case, 1, "body", "selection"), (part, field))
+
     def test_dialog_closed_without_refocus(self):
         from tools.visual.state_audit.interactions import popup
 
@@ -468,3 +801,97 @@ class JourneyInteractions(unittest.TestCase):
         frames[1]["state"]["focus"] = "other"
         self.assertFalse(proof(frames, "action", "focused"))
         self.assertFalse(proof(frames, "action", "pointer"))
+
+
+class GapReview(unittest.TestCase):
+    def gap(self, frames, flag, name="action", status="no-feedback"):
+        from tools.visual.state_audit.diagnostics import review_gaps
+
+        result = dict(status=status, frames=[])
+        row = dict(object=name, missing=[flag], results={flag: result})
+        if name != "action":
+            for item in frames:
+                objects = item["state"]["objects"]
+                if "action" in objects:
+                    objects[name] = objects.pop("action")
+        review_gaps(frames, row)
+        self.assertEqual(result["status"], status)
+        self.assertEqual(result["frames"], [])
+        self.assertEqual(row["missing"], [flag])
+        return result.get("diagnosis")
+
+    def test_window_inactive_alone_does_not_prove_object_inactive(self):
+        before = frame(0, ["normal"], action="ready")
+        after = frame(1, ["normal"], action="deactivate")
+        after.update(focusXid=2)
+        self.assertIn("未确认", self.gap([before, after], "inactive")["reason"])
+        after["state"]["active"] = False
+        note = self.gap([before, after], "inactive")
+        self.assertIn("未报告失活", note["reason"])
+        self.assertEqual(note["frames"], [0, 1])
+        after["state"]["objects"].clear()
+        self.assertIn("已改变", self.gap([before, after], "inactive")["reason"])
+
+    def test_determinate_progress_keeps_loading_gap(self):
+        for name in ("battery", "progress.t03", "spinner"):
+            item = frame(0, ["normal"], action="ready")
+            item["state"]["values"] = {"transferStatus": "running", "loading": True}
+            self.assertEqual(bool(self.gap([item], "loading", name, "unconfirmed")), name != "spinner")
+            item["state"]["active"] = False
+            self.assertIsNone(self.gap([item], "loading", name))
+
+    def test_tab_moves_row_offscreen_with_no_click(self):
+        before = frame(0, ["normal"], action="ready")
+        after = frame(1, ["normal"], action="tab", target="list", tabs=["list"])
+        before["state"]["values"]["scroll"] = 720
+        after["state"]["values"]["scroll"] = 0
+        after["state"]["objects"].clear()
+        for flag in ("selected", "selected-hover", "selected-pressed"):
+            self.assertIn("滚动位置", self.gap([before, after], flag, "row.t31", "not-run")["reason"])
+        after["state"]["values"]["scroll"] = 720
+        self.assertIsNone(self.gap([before, after], "selected", "row.t31"))
+        after["state"]["values"]["scroll"] = 0
+        after["xid"] = 2
+        self.assertIsNone(self.gap([before, after], "selected", "row.t31"))
+
+    def test_selected_hover_requires_more_than_late_or_stale_feedback(self):
+        old = frame(0, ["selected"], action="ready")
+        hover = frame(1, ["selected"], action="hover", target="action")
+        hover["state"]["seq"] = 1
+        self.assertIn("序号未变", self.gap([old, hover], "selected-hover")["reason"])
+        late = frame(2, ["selected", "hover"], action="observe")
+        late["input"]["dispatched"] = False
+        self.assertIn("被动观察", self.gap([old, hover, late], "selected-hover")["reason"])
+        late["pointerPx"] = [0, 0]
+        self.assertIn("序号未变", self.gap([old, hover, late], "selected-hover")["reason"])
+        old["state"]["objects"]["action"]["states"] = ["normal"]
+        self.assertIn("未选中", self.gap([old, hover], "selected-hover")["reason"])
+
+    def test_tab_and_pointer_diagnostics_are_not_observations(self):
+        old = frame(0, ["focused"], action="ready")
+        old["state"]["focus"] = "list"
+        self.assertIsNone(self.gap([old], "focused"))
+        other = frame(1, ["normal"], action="tab", target="other", tabs=["other"])
+        other["state"]["focus"] = "other"
+        self.assertIn("标识不同", self.gap([old, other], "focused")["reason"])
+        step = frame(1, ["focused"], action="tab", target="action", tabs=["action"])
+        step["state"]["focus"] = "action"
+        miss = frame(2, ["focused"], action="hover", target="action")
+        self.assertIn("未出现", self.gap([old, step, miss], "pointer")["reason"])
+        step["state"]["objects"]["action"]["states"].append("hover")
+        self.assertIn("已经悬停", self.gap([old, step, miss], "pointer")["reason"])
+
+    def test_summary_only_counts_remaining_gaps_and_links_to_failed_frames(self):
+        coverage = Coverage(Path("/tmp/out"))
+        result = dict(status="not-run", frames=[], diagnosis=dict(reason="未执行", frames=[1, 2]))
+        row = dict(framework="gtk4", layout="modern", page="controls", object="action", batch="batches/0000",
+                   evidence={}, results=dict(pointer=result))
+        coverage.exercise(Path("/tmp/source"), [row])
+        rows, _, stats = coverage.finish()
+        self.assertEqual(stats["diagnoses"]["未执行"], {"gtk4": 1})
+        target = next(r for r in rows if plan.key(r) == plan.key(row))
+        self.assertIn("result.json", combined.detail(target)[-2])
+        self.assertIn("帧 1、2", combined.detail(target)[-2])
+        coverage.results[plan.key(row)]["pointer"]["matrix"] = dict(status="observed", image="frame.png")
+        _, _, stats = coverage.finish()
+        self.assertFalse(stats["diagnoses"])

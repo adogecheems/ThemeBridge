@@ -43,10 +43,11 @@ def replay_proof(frames, index, name, flag):
             return [index-1, index]
     if target != name:
         return []
-    if flag == "selection" and action == "select-all" and old["focus"] == state["focus"] == name and flag not in prior:
-        return [index-1, index]
+    if flag == "selection" and old["focus"] == state["focus"] == name and flag not in prior:
+        if action == "select-all" or interactions.draft_selection(previous, item, name):
+            return [index-1, index]
     if flag == "drag" and action == "drag":
-        # 连续操作已复核九点路径和列宽或分栏的变化。
+        # 连续操作和文件专项各自已复核拖动路径、对象与业务变化。
         return [index-1, index]
     base = flag.removeprefix("selected-")
     if action in ("hover", "press") and base == ("hover" if action == "hover" else "pressed"):
@@ -82,7 +83,8 @@ class Coverage:
         case = data["options"]
         path = os.path.relpath(folder, self.output)
         group = case["framework"], case["layout"]
-        common_case = case_key(case).split("/", 1)[1]
+        # 文件和编辑专项各自执行固定的宽窄切换，没有常规矩阵的 sizes 开关。
+        common_case = case_key({"sizes": False, **case}).split("/", 1)[1]
         hits = []
         for i, item in enumerate(data["steps"]):
             state = item["state"]
@@ -122,21 +124,25 @@ class Coverage:
     def exercise(self, root, rows):
         for row in rows:
             key = plan.key(row)
-            for flag, result in row["results"].items():
+            section = "arrows" if "arrows" in row else "exercise"
+            for flag, result in row.get("arrows", row["results"]).items():
                 sources = self.results[key][flag]
                 current = dict(result, batch=os.path.relpath(root/row["batch"], self.output))
-                if flag in row["evidence"]:
+                if section == "arrows" and "image" in current:
+                    current["image"] = os.path.relpath(root/row["batch"]/current["image"], self.output)
+                elif section == "exercise" and flag in row["evidence"]:
                     current["image"] = os.path.relpath(root/row["evidence"][flag], self.output)
                 if "issue" in row:
                     current["issue"] = row["issue"]
-                if "exercise" in sources:
+                if section in sources:
                     self.replaced += 1
-                sources["exercise"] = current
+                sources[section] = current
 
     def finish(self):
         rows, comparisons = [], {}
         counts, by_flag, by_group = Counter(), defaultdict(Counter), defaultdict(Counter)
-        by_source, exercise = Counter(), Counter()
+        by_source, exercise, arrows = Counter(), Counter(), Counter()
+        diagnoses = defaultdict(Counter)
         for key, states in self.results.items():
             row = dict(self.catalog[key], results={}, missing=[], evidence={})
             rows.append(row)
@@ -145,6 +151,11 @@ class Coverage:
                 latest = sources.get("exercise", {})
                 if latest:
                     exercise[latest["status"]] += 1
+                direction = sources.get("arrows")
+                if direction:
+                    arrows[direction["status"]] += 1
+                    if direction["status"] == "error" or latest.get("status", "not-run") == "not-run":
+                        latest = direction
                 observed = [k for k, v in sources.items() if v["status"] == "observed"]
                 by_source.update(observed)
                 status = latest.get("status", "not-run")
@@ -153,6 +164,8 @@ class Coverage:
                     row["evidence"][flag] = sources[observed[0]]["image"]
                 else:
                     row["missing"].append(flag)
+                    if "diagnosis" in latest:
+                        diagnoses[latest["diagnosis"]["reason"]][framework] += 1
                     if status == "not-run" and any(v["status"] == "unconfirmed" for v in sources.values()):
                         status = "unconfirmed"
                 entry = comparisons.setdefault(
@@ -169,7 +182,8 @@ class Coverage:
                                        == "observed" for f in FRONTENDS)
         groups = list(comparisons.values())
         stats = dict(objects=len(rows), states=counts.total(), counts=counts, byFlag=by_flag, byGroup=by_group,
-                     bySource=by_source, exercise=exercise, comparisons=len(groups), replaced=self.replaced,
+                     bySource=by_source, exercise=exercise, arrows=arrows, diagnoses=diagnoses,
+                     comparisons=len(groups), replaced=self.replaced,
                      allObserved=sum(set(g["frameworks"].values()) == {"observed"} for g in groups),
                      commonSteps=sum(bool(g["commonSteps"]) for g in groups),
                      exerciseAll=sum(g["exerciseAll"] for g in groups),
