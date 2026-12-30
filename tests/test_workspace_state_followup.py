@@ -309,6 +309,87 @@ class MenuFocus(unittest.TestCase):
             self.assertEqual(report.reason(frames, "chooser", "focused"), status)
 
 
+class DialogTab(unittest.TestCase):
+    def setUp(self):
+        self.driver = follow.Followup.__new__(follow.Followup)
+        self.driver.report = dict(request=dict(batch=dict(targets=[dict(object="fontDialog", states=["focused"])])))
+        self.driver.display = Mock()
+        self.driver.manifest = dict(layouts={"classic": {}}, pages={"controls": {"objects": {"fontDialog": "popup"}}})
+        self.owner = dict(sample("fontButton"), focus="fontButton", seq=1)
+        self.owner["objects"]["fontButton"]["states"] = ["focused"]
+        self.dialog = dict(sample("fontDialog", xid=38), focus="fontDialog", seq=4, layout="classic",
+                           values={"loading": False})
+        self.dialog["objects"]["fontDialog"].update(states=["focused"], focusVisible=False)
+        self.shown = dict(deepcopy(self.dialog), seq=5)
+        self.shown["objects"]["fontDialog"]["focusVisible"] = True
+        self.before = dict(state=self.dialog, focusXid=38, xid=38, input=dict(action="click"))
+        self.after = dict(state=self.shown, focusXid=38, xid=38, input=dict(action="tab", dispatched=True,
+                          beforeSeq=4, target="fontDialog", tabs=["fontDialog"]))
+
+    def traverse(self, result, return_xid=23):
+        driver = self.driver
+        driver.frames = [self.before]
+        driver.reveal = Mock(return_value=self.owner)
+        driver.wait = Mock(side_effect=[self.dialog, self.shown])
+
+        def dispatch(action, target, **kwargs):
+            if action == "click":
+                return self.dialog
+            self.assertEqual((action, target, kwargs["timeout"]), ("escape", "fontDialog", 2))
+            self.assertFalse(kwargs["predicate"](self.shown))
+            self.assertFalse(kwargs["predicate"](dict(self.owner, focus=None)))
+            self.assertTrue(kwargs["predicate"](self.owner))
+            driver.frames.append(dict(state=result, input=dict(action=action, target=target, dispatched=True),
+                                      focusXid=return_xid, xid=result["window"]["xid"]))
+            return result
+
+        def capture(event, state):
+            driver.frames.append(dict(state=state, input=event, focusXid=38, xid=38))
+            return state
+
+        driver.act = Mock(side_effect=dispatch)
+        with patch.object(follow.Exercise, "current", side_effect=lambda: driver.frames[-1]["state"]), \
+                patch.object(driver, "capture", side_effect=capture):
+            driver.popup("fontDialog")
+
+    def test_visible_internal_focus_ends_tabs_without_claiming_proof(self):
+        self.traverse(self.owner)
+        self.assertIsNone(self.driver.dialog_tab)
+        self.assertEqual([c.args for c in self.driver.display.key.call_args_list], [("Tab",), ("Tab",)])
+        frames = self.driver.frames
+        self.assertEqual([f["input"]["action"] for f in frames], ["click", "tab", "tab", "escape"])
+        self.assertEqual(report.reason(frames, "fontDialog", "focused"), "no-feedback")
+        for flag in ("focused", "dismiss", "refocus"):
+            self.assertEqual(evidence.proof(frames, "fontDialog", flag), [])
+
+    def test_escape_must_close_and_restore_both_focus_signals_and_xid(self):
+        for result, xid in ((self.shown, 38), (dict(self.owner, focus=None), 23),
+                            (dict(self.owner, objects=sample("fontButton")["objects"]), 23), (self.owner, 38)):
+            with self.subTest(xid=xid, focus=result["focus"]), self.assertRaises(ValueError):
+                self.traverse(result, xid)
+            self.assertIsNone(self.driver.dialog_tab)
+
+    def test_only_real_single_tab_and_visible_focus_change_can_end_traversal(self):
+        def detected(before, after):
+            return follow.dialog_focus_visible([before, after], "fontDialog", 38, "controls")
+
+        self.assertTrue(detected(self.before, self.after))
+        for change in (dict(action="observe"), dict(dispatched=False), dict(beforeSeq=3),
+                       dict(tabs=["other", "fontDialog"]), dict(target="other")):
+            self.assertFalse(detected(self.before, dict(self.after, input=self.after["input"] | change)))
+        self.assertFalse(detected(self.before, dict(self.after, focusXid=23)))
+        for change in (dict(seq=4), dict(active=False), dict(page="files"), dict(focus=None),
+                       dict(values={"loading": True}), dict(window=sample(xid=90)["window"]),
+                       dict(objects=self.shown["objects"] | sample("child")["objects"])):
+            self.assertFalse(detected(self.before, dict(self.after, state=self.shown | change)))
+        for change in (dict(focusVisible=False), dict(states=["normal"]), dict(rect=[1, 1, 100, 50])):
+            updated = deepcopy(self.after)
+            updated["state"]["objects"]["fontDialog"].update(change)
+            self.assertFalse(detected(self.before, updated))
+        self.dialog["objects"]["fontDialog"]["focusVisible"] = True
+        self.assertFalse(detected(self.before, self.after))
+
+
 class Points(unittest.TestCase):
     def test_stay_clear_of_corner_and_action(self):
         for rect in ([6, 6, 133, 33], [6, 39, 133, 33], [0, 0, 145, 60], [0, 0, 101, 78]):

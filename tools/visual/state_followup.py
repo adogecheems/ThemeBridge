@@ -85,6 +85,32 @@ def owner_restored(current, owner, name, popup):
             and popup not in current["objects"])
 
 
+class _DialogFocusVisible(Exception):
+    """结束本次整窗 Tab 遍历，仍须实际关闭弹窗并核对回焦。"""
+
+
+def dialog_focus_visible(frames, name, xid, page):
+    """仅整窗有标识时，真实 Tab 后焦点可见性变化可结束遍历，不能证明对象切换。"""
+    if len(frames) < 2:
+        return False
+    before, after = frames[-2:]
+    event = after["input"]
+    if (event["action"] != "tab" or not event.get("dispatched") or event.get("tabs") != [name]
+            or event.get("target") != name or event["beforeSeq"] != before["state"]["seq"]
+            or after["state"]["seq"] <= event["beforeSeq"]
+            or before["state"]["values"] != after["state"]["values"] or after["state"]["values"].get("loading")):
+        return False
+    for frame, expected in ((before, False), (after, True)):
+        state = frame["state"]
+        if (frame["focusXid"] != xid or state["window"]["xid"] != xid or state["page"] != page
+                or set(state["objects"]) != {name} or not enabled(state, name)
+                or state["focus"] != name or "focused" not in flags(state, name)
+                or state["objects"][name].get("focusVisible") is not expected):
+            return False
+    old, new = (frame["state"]["objects"][name] for frame in (before, after))
+    return old["rect"] == new["rect"] and old.get("type") == new.get("type")
+
+
 def menu_chain(frames, owner, target):
     """沿同一父菜单回溯真实的打开操作。不能把任意主窗口视为上一层。"""
     if target != "submenuTrigger" or not visible(owner, "menuPopup"):
@@ -220,6 +246,7 @@ class Followup(Exercise):
 
     down = None
     moving = False
+    dialog_tab = None
 
     def check_press(self, state):
         owner, target = self.down
@@ -244,6 +271,9 @@ class Followup(Exercise):
 
     def current(self):
         state = super().current()
+        # 原采集器在下一次 Tab 前读取最新状态。保留完整取证帧，避免反复穿过同一对象的内部控件。
+        if self.dialog_tab and dialog_focus_visible(self.frames, *self.dialog_tab):
+            raise _DialogFocusVisible
         # 嵌套菜单会在按下帧和实际移出之间延迟弹出。只检查即将使用的最后一次快照。
         if self.moving:
             self.check_press(state)
@@ -319,14 +349,30 @@ class Followup(Exercise):
         if not ready(state):
             raise Unavailable("打开后未确认活动弹层，未发送 Tab")
         opened_window = state["window"]["xid"], state["page"]
-        self.keyboard({name: {"focused"}})
+        if opened_window[0] != owner["window"]["xid"] and set(state["objects"]) == {name}:
+            self.dialog_tab = (name, *opened_window)
+        internal = False
+        try:
+            self.keyboard({name: {"focused"}})
+        except _DialogFocusVisible:
+            internal = True
+        finally:
+            self.dialog_tab = None
+
+        def restored(current):
+            return (owner_restored(current, owner, trigger, name)
+                    and (not internal or current["focus"] == trigger and "focused" in flags(current, trigger)))
+
         state = self.current()
+        if internal:
+            require(visible(state, name), "发送 Escape 前弹窗已消失", name)
         if visible(state, name):
             require(state["active"] and (state["window"]["xid"], state["page"]) == opened_window,
                     "键盘遍历后弹层窗口或页面已改变", name)
-            state = self.act("escape", name, timeout=2,
-                             predicate=lambda s: owner_restored(s, owner, trigger, name))
-        require(owner_restored(state, owner, trigger, name), "弹层遍历后未返回原窗口和入口", name)
+            state = self.act("escape", name, timeout=2, predicate=restored)
+        require(restored(state), "弹层遍历后未返回原窗口和入口", name)
+        if internal:
+            require(self.frames[-1]["focusXid"] == owner["window"]["xid"], "焦点未回到原窗口", name)
 
     def inactive(self):
         # 临时菜单失活即可能销毁。只允许在前一帧确认过所属窗口后观察该行为。
