@@ -2,6 +2,7 @@
 // A stock Widgets UI. All content lives in memory and all styling comes from the plugin.
 #include <QAction>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDebug>
@@ -19,6 +20,7 @@
 #include <QPointer>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QStyleOption>
 #include <QMainWindow>
@@ -310,12 +312,142 @@ static void checkAppWidgets(QApplication &app, bool dark)
     check(!table->allColumnsShowFocus() && !tree->viewport()->autoFillBackground(), "卸载样式后未恢复控件");
 }
 
+// 分组导航包在分栏的子容器中，应用关闭时会先读出宽度，再卸载样式。
+static void checkPanelWidth(QApplication &app, bool dark)
+{
+    QSplitter split;
+    auto sidebar = new QWidget;
+    auto column = new QVBoxLayout(sidebar);
+    column->setContentsMargins(0, 0, 0, 0);
+    auto panel = new QScrollArea;
+    panel->setFrameShape(QFrame::NoFrame);
+    panel->setWidgetResizable(true);
+    panel->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    panel->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    auto content = new QWidget;
+    content->setMinimumWidth(156);
+    auto groups = new QVBoxLayout(content);
+    groups->setContentsMargins(0, 0, 0, 0);
+    QListWidget *first = nullptr;
+    for (auto title : {"设备", "收藏"}) {
+        auto section = new QWidget;
+        auto layout = new QVBoxLayout(section);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(new QCheckBox(title));
+        auto list = new QListWidget;
+        list->setFrameShape(QFrame::NoFrame);
+        list->addItems({"项目", "文档"});
+        layout->addWidget(list);
+        groups->addWidget(section);
+        if (!first) first = list;
+    }
+    panel->setWidget(content);
+    column->addWidget(panel);
+    split.addWidget(sidebar);
+    split.addWidget(new QWidget);
+    split.resize(600, 460);
+    split.show();
+    split.setSizes({120, split.width() - split.handleWidth() - 120});
+    app.processEvents();
+    check(!panel->minimumWidth() && panel->width() == 120 && split.sizes().first() == 120,
+          "分组导航改写了应用保存的分栏宽度");
+    const auto fill = QColor(dark ? "#2e2e32" : "#ebebed");
+    check(panel->palette().window().color() == fill && first->viewport()->palette().base().color() == fill,
+          "窄分栏或分组导航的底色丢失");
+    const auto row = first->visualItemRect(first->item(1)).center();
+    check(split.childAt(first->viewport()->mapTo(&split, row)) == first->viewport(), "侧栏圆角遮挡列表");
+    QTest::mouseClick(first->viewport(), Qt::LeftButton, Qt::NoModifier, row);
+    check(first->currentRow() == 1 && first->item(1)->isSelected(), "分组导航点击未选中目标行");
+    for (auto direction : {Qt::RightToLeft, Qt::LeftToRight}) {
+        panel->setLayoutDirection(direction);
+        app.processEvents();
+        QStyleOptionViewItem item;
+        item.initFrom(first);
+        item.features = QStyleOptionViewItem::HasDisplay;
+        item.rect = first->visualItemRect(first->item(1));
+        auto text = first->style()->subElementRect(QStyle::SE_ItemViewItemText, &item, first);
+        auto viewport = panel->viewport();
+        text.translate(first->viewport()->mapTo(viewport, QPoint()));
+        check(text.width() > 0 && viewport->rect().contains(text), "分组导航文字超出可见范围");
+        const auto image = viewport->grab().toImage();
+        const auto sample = [&](int x) {
+            return image.pixelColor(QPoint(x, text.center().y()) * image.devicePixelRatio());
+        };
+        check(sample(2) == fill && sample(viewport->width() - 3) == fill
+              && sample(7) != fill && sample(viewport->width() - 8) != fill, "窄分栏选区的两侧被裁切");
+    }
+
+    auto handle = split.handle(1);
+    const auto start = handle->rect().center();
+    const auto end = start + QPoint(24, 0);
+    QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, start);
+    QMouseEvent move(QEvent::MouseMove, end, handle->mapToGlobal(end),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(handle, &move);
+    QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, start);
+    app.processEvents();
+    check(panel->width() == 144, "用户无法拖动到所需宽度");
+    const auto saved = split.saveState();
+    split.setSizes({250, 300});
+    check(split.restoreState(saved) && split.sizes().first() == 144, "重载分栏后丢失用户拖动的宽度");
+    panel->setMinimumWidth(134);
+    panel->setMaximumWidth(152);
+    auto style = panel->style();
+    style->unpolish(panel);
+    style->polish(panel);
+    app.processEvents();
+    split.setSizes({110, split.width()});
+    check(panel->minimumWidth() == 134 && panel->maximumWidth() == 152 && split.sizes().first() == 134,
+          "重新应用样式后未保留应用的显式尺寸限制");
+}
+
+static void checkPageButtons(QApplication &app)
+{
+    QWidget host;
+    auto layout = new QVBoxLayout(&host);
+    auto pages = new QStackedWidget;
+    auto row = new QHBoxLayout;
+    layout->addWidget(pages);
+    layout->addLayout(row);
+    const auto image = icon("folder-open");
+    const QString title = "设备与连接";
+    QButtonGroup group;
+    for (int i = 0; i < 3; ++i) {
+        pages->addWidget(new QWidget);
+        auto button = new QPushButton(image, title);
+        group.addButton(button, i);
+        row->addWidget(button);
+        QObject::connect(button, &QPushButton::clicked, pages, [pages, i] { pages->setCurrentIndex(i); });
+    }
+    QToolBar toolbar;
+    auto command = new QPushButton(image, title);
+    toolbar.addWidget(command);
+    QPushButton ordinary(image, title);
+    auto page = group.button(1);
+    host.show();
+    for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+        host.setLayoutDirection(direction);
+        app.processEvents();
+        const int label = page->iconSize().width() + 6 + page->fontMetrics().size(Qt::TextShowMnemonic, title).width();
+        check(page->sizeHint().width() == label + 2 * 12 && page->width() >= label + 2 * 12,
+              "页面导航的图文与标签栏留白不符");
+        check(command->sizeHint().width() == label + 2 * 17 && ordinary.sizeHint().width() == label + 2 * 17,
+              "普通按钮或工具栏命令误用了页面导航留白");
+        pages->setCurrentIndex(0);
+        QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier,
+                          QPoint(direction == Qt::LeftToRight ? 1 : page->width() - 2, page->height() / 2));
+        check(pages->currentIndex() == 1, "页面按钮边缘未响应点击");
+    }
+}
+
 static void checkDetails(QApplication &app, bool dark)
 {
     const auto palette = app.palette();
     checkControls(palette, dark);
     checkLayers(app, dark);
     checkAppWidgets(app, dark);
+    checkPanelWidth(app, dark);
+    checkPageButtons(app);
     check(palette.dark().color().lightness() < 116, "Dark headings lost contrast");
     QPushButton brief("应用"), full("新建文件夹");
     check(brief.sizeHint().width() < full.sizeHint().width()
