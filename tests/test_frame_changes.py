@@ -25,8 +25,8 @@ def frame(name, raw=DASH):
                 input=dict(action="resize", beforeXid=17, dispatched=True, size=[size, size]))
 
 
-def review(scenario, *steps, raw=None, layout="classic", **options):
-    report = dict(complete=True, options=dict(scenario=scenario, layout=layout, sizes=True), steps=list(steps))
+def review(scenario, *steps, raw=None, layout="classic", rtl=False, **options):
+    report = dict(complete=True, options=dict(scenario=scenario, layout=layout, sizes=True, rtl=rtl), steps=list(steps))
     original = deepcopy(report)
     with patch.object(Path, "read_bytes", side_effect=raw or [DASH] * len(steps)):
         result = review_changes(Path("."), report, **options)
@@ -112,6 +112,50 @@ class ChangesTests(TestCase):
                                         ("form-fields", "cancel", "rollback"), ("device-actions", "enable", "send")):
             self.assertEqual(review(scenario, frame(before), frame(after))["status"], "difference")
             self.assertEqual(review("other", frame(before), frame(after))["status"], "review")
+
+    def test_filter_rejects_stale_list_when_search_changes(self):
+        a, b = frame("search-focus"), frame("filter", BULLET)
+        for step in (a, b):
+            step["state"]["objects"].update(list=dict(rect=[0, 0, 14, 1]), search=dict(rect=[0, 1, 14, 13]))
+        pair, = review("handoff", a, b, raw=[DASH, BULLET])["pairs"]
+        self.assertTrue(pair["region"]["same"])
+        self.assertFalse(pair["region"]["search"]["same"])
+        self.assertEqual(pair["status"], "difference")
+
+    def test_filter_aligns_wider_search_field_from_reading_edge(self):
+        for rtl in (False, True):
+            a, b = frame("search-focus"), frame("filter", BULLET)
+            a["state"]["objects"]["search"] = dict(rect=[2 if rtl else 0, 0, 12, 14])
+            b["state"]["objects"]["search"] = dict(rect=[0, 0, 14, 14])
+            pair, = review("handoff", a, b, rtl=rtl, raw=[DASH, BULLET])["pairs"]
+            field = pair["region"]["search"]
+            self.assertTrue(field["moved"])
+            self.assertEqual(field["beforeEdgesPx"], field["edgesPx"])
+            self.assertEqual(pair["status"], "pass")
+
+    def test_translated_list_with_unchanged_content_is_still_stale(self):
+        a, b = frame("search-focus"), frame("filter", BULLET)
+        for step, offset in ((a, 0), (b, 4)):
+            step["state"]["objects"].update(list=dict(rect=[offset, 0, 8, 1]), search=dict(rect=[0, 1, 14, 13]))
+        pair, = review("handoff", a, b, raw=[DASH, BULLET])["pairs"]
+        self.assertEqual(pair["region"]["edgesPx"], [4, 0, 12, 1])
+        self.assertEqual(pair["status"], "difference")
+
+    def test_filter_without_visible_list_or_changed_search_cannot_pass(self):
+        a, b = frame("search-focus"), frame("filter", BULLET)
+        for step in (a, b):
+            step["state"]["objects"]["search"] = dict(rect=[0, 0, 14, 1])
+        self.assertEqual(review("handoff", a, b, raw=[DASH, BULLET])["status"], "review")
+        b["state"]["objects"]["list"]["clip"] = [0, 0, 0, 0]
+        self.assertEqual(review("handoff", a, b, raw=[DASH, BULLET])["status"], "missing")
+
+    def test_pause_and_resume_may_change_only_outside_the_list(self):
+        a, b = frame("pause"), frame("resume", BULLET)
+        for step in (a, b):
+            step["state"]["objects"]["list"]["rect"] = [0, 0, 14, 1]
+        result = review("transfer-actions", a, b, raw=[DASH, BULLET])
+        self.assertEqual(result["status"], "pass")
+        self.assertIsNone(result["pairs"][0]["region"])
 
     def test_overrides_cannot_relax_known_failure(self):
         pair = [("modify", "apply")]
