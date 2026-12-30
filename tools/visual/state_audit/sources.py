@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""只读核对联合计划、原构建、各案末轮和补测重试链。"""
+from hashlib import sha256
+import re
+import subprocess
+
+from themebridge.core import theme_name
+from ..workspace import joint, matrix, review
+from ..workspace.exercise import plan, report
+from ..workspace.exercise.__main__ import load_plan
+from ..workspace.replay.session import FRONTENDS, ROOT, WORKSPACE, fingerprint
+from ..workspace.spec.validate import read_json, require
+from .interactions import review_tab
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def verify_build(stamp, artifacts):
+    """复核程序可以单独演进。量尺、样例和核心库必须仍与受测版本一致。"""
+    commit = stamp["commit"]
+    require(re.fullmatch("[0-9a-f]{40}", commit), "受测提交无效")
+    command = ["git", "diff", "--quiet", commit, "--", "tools/visual/workspace", "tools/visual/compare.py",
+               "tools/visual/consistency.py", "tools/visual/x11.py", "tokens.json", "themebridge"]
+    require(subprocess.run(command, cwd=ROOT).returncode == 0, "需回到受测版本的样例、量尺和核心库", commit)
+    require(stamp["workspace"] == fingerprint(WORKSPACE) and stamp["core"] == fingerprint(ROOT/"themebridge"),
+            "工作区或核心库指纹不符")
+    require((artifacts/"bundle").is_dir(), "缺少原构建的 bundle 目录")
+    common = dict(bundle=fingerprint(artifacts/"bundle"), spec=fingerprint(WORKSPACE/"spec"))
+    for framework, folder in FRONTENDS.items():
+        expected = dict(common, frontend=fingerprint(WORKSPACE/folder))
+        if folder in ("widgets", "quick"):
+            host = artifacts/"workspace"/folder/("host" if folder == "quick" else framework)
+            record = read_json(host.with_suffix(".build.json"))
+            expected["executable"] = digest(host)
+            require(record["source"] == expected["frontend"] and record["executable"] == expected["executable"]
+                    and record["compiler"], framework, "宿主与样例源码或二进制不符")
+        require(stamp["builds"][framework] == expected, framework, "原构建与联合计划不符")
+
+
+def register(runs, run):
+    require(isinstance(run, str) and run and run not in runs, str(run), "运行编号无效或重复")
+    runs.add(run)
+
+
+def plain_files(folder):
+    require(folder.resolve() == folder.absolute() and not any(p.is_symlink() for p in folder.iterdir()
+            if p.suffix in (".json", ".png")), str(folder), "不能以链接替换本轮证据")
+
+
+def replay(root, cases, stamp, runs, consume):
+    """仅末轮完整并通过逐帧复核的案可提供状态。失败记录保留，绝不回退。"""
+    rows = {}
+    for key, case in cases.items():
+        row = rows[key] = dict(attempts=[], status="not-run")
+        try:
+            attempts = matrix.attempt_paths(root, key)
+            row["attempts"] = [p.name for p in attempts]
+            if not attempts:
+                continue
+            folder = attempts[-1]
+            if folder.is_dir():
+                plain_files(folder)
+            data = matrix.verify_case(folder, case, stamp)
+            expected = "Default" if case["native"] else theme_name(case["accent"], case["scheme"] == "prefer-dark",
+                                                                  case["style"])
+            require(data["environment"]["theme"] == expected and data.get("timingVersion") == 1,
+                    key, "主题或计时版本不符")
+            register(runs, data["run"])
+            # 原生窗口和系统高对比度单独复核，不能为受管变体补足状态。
+            eligible = not (case["native"] or case["high_contrast"])
+            if eligible:
+                require(all(step["load"]["managed"] for step in data["steps"]), key, "窗口未受管")
+                checks = review.review(folder, data)
+                consume(folder, data, checks)
+            row.update(status="audited", frames=len(data["steps"]), run=data["run"], eligible=eligible)
+        except joint.FAILURES as exc:
+            row.update(status="error", error=str(exc))
+    return rows
+
+
+def retry_spec(spec, identity, stamp_path, rows, summary, errors_only, size):
+    """用已复核的原始结果重建 exercise retry，不再解码一次原图。"""
+    targets = []
+    for row in rows:
+        flags = [flag for flag in row["missing"] if not errors_only or row["results"][flag]["status"] == "error"]
+        if flags:
+            fields = {name: row[name] for name in ("framework", "layout", "page", "object")}
+            targets.append(dict(fields, states=flags))
+    origin = dict(planSha256=identity, buildSha256=digest(stamp_path),
+                  commit=read_json(stamp_path)["commit"], audited=summary["audited"], errorsOnly=errors_only)
+    return dict(spec, retryOf=origin, batchSize=size, batches=plan.batches(targets, size))
+
+
+def exercises(roots, stamp, runs):
+    """按参数次序读各计划。可独立按框架分批，也可把旧批次错误逐级重试。"""
+    seen = {}
+    options = None
+    for root in roots:
+        spec, identity = load_plan(root)
+        if options is None:
+            options = spec["options"]
+        require(options == spec["options"], str(root), "补测环境不一致")
+        if "retryOf" in spec:
+            origin = spec["retryOf"]
+            source = seen.get(origin["planSha256"])
+            require(source and type(origin["errorsOnly"]) is bool, str(root), "重试前须传入对应原计划")
+            expected = retry_spec(*source, origin["errorsOnly"], spec["batchSize"])
+            require(expected == spec, str(root), "重试与原始批次复核结果不符")
+        path = root/"build.json"
+        if path.exists():
+            frameworks = {batch["framework"] for batch in spec["batches"]}
+            expected = dict(stamp, builds={key: stamp["builds"][key] for key in frameworks})
+            require(read_json(path) == expected, str(root), "补测与联合构建不一致")
+        else:
+            require(not (root/"batches").exists(), str(root), "补测缺少构建身份")
+        batches = root/"batches"
+        if batches.exists():
+            allowed = {f"{index:04d}" for index in range(len(spec["batches"]))}
+            require(batches.resolve() == batches.absolute(), str(batches), "不跟随批次目录链接")
+            for folder in batches.iterdir():
+                require(folder.name in allowed and folder.is_dir(), str(folder), "计划以外的批次或失败标记")
+                plain_files(folder)
+        rows, summary = report.collect(root, spec, stamp)
+        by_batch = {}
+        for row in rows:
+            by_batch.setdefault(row["batch"], []).append(row)
+        for index in range(len(spec["batches"])):
+            location = f"batches/{index:04d}"
+            folder = root/location
+            if folder.exists() and location not in summary["errors"]:
+                data = read_json(folder/"result.json")
+                register(runs, data["run"])
+                # 旧采集器只区分是否可见，新采集器已在原始复核时核对 Tab 路径。
+                if not hasattr(report, "tab_review"):
+                    for row in by_batch[location]:
+                        review_tab(data["frames"], row)
+        if path.exists():
+            seen[identity] = spec, identity, path, rows, summary
+        yield root, rows, dict(summary, planSha256=identity, options=options, retryOf=spec.get("retryOf"))
