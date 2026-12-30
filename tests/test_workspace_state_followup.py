@@ -18,6 +18,27 @@ def sample(*names, xid=23, active=True, page="controls"):
                 objects={key: dict(rect=[6, 6, 133, 33], states=["normal"]) for key in names})
 
 
+class FileSelection(unittest.TestCase):
+    def setUp(self):
+        self.driver = follow.Followup.__new__(follow.Followup)
+
+    def test_file_selection_precedes_independent_press(self):
+        with patch.object(follow.Exercise, "act") as actual:
+            self.driver.act("click", "file.photos")
+            options = actual.call_args.kwargs
+            self.assertGreaterEqual(options["minimum"], .8)
+            self.assertGreater(options["timeout"], options["minimum"])
+            self.driver.act("click", "file.paper", minimum=1.2, timeout=3)
+            self.assertEqual(actual.call_args.kwargs, dict(minimum=1.2, timeout=3))
+
+    def test_double_click_and_checkboxes_keep_original_input(self):
+        with patch.object(follow.Exercise, "act") as actual:
+            for action, name in (("double-click", "file.photos"), ("click", "fileCheck.paper"),
+                                 ("hover", "file.notes"), ("click", "action")):
+                self.driver.act(action, name)
+                actual.assert_called_with(action, name)
+
+
 class WindowCheck(unittest.TestCase):
     def setUp(self):
         self.owner = sample("menuButton")

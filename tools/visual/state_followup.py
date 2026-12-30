@@ -230,6 +230,10 @@ class Followup(Exercise):
         return state
 
     def act(self, action, target=None, **kwargs):
+        if action == "click" and target and target.startswith("file."):
+            # 文件选中后还要在同一位置单独按住。避免第二次按下被解释为打开文件的双击。
+            kwargs["minimum"] = max(.8, kwargs.get("minimum", 0))
+            kwargs["timeout"] = max(kwargs["minimum"] + .2, kwargs.get("timeout", 0))
         if action == "key" and target == "search" and kwargs.get("predicate"):
             clear = kwargs.get("key") == "BackSpace"
             ready = search_ready(kwargs["predicate"], clear)
