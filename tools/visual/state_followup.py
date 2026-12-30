@@ -78,6 +78,35 @@ def owner_restored(current, owner, name, popup):
             and popup not in current["objects"])
 
 
+def menu_chain(frames, owner, target):
+    """沿同一父菜单回溯真实的打开操作。不能把任意主窗口视为上一层。"""
+    if target != "submenuTrigger" or not visible(owner, "menuPopup"):
+        return None
+    for index in range(len(frames)-1, 0, -1):
+        frame = frames[index]
+        state, event = frame["state"], frame["input"]
+        if visible(state, "submenu"):
+            continue
+        if (not state["active"] or state["window"]["xid"] != owner["window"]["xid"]
+                or state["page"] != owner["page"] or not visible(state, "menuPopup")):
+            return None
+        if event["action"] == "click":
+            origin = frames[index-1]["state"]
+            if (event.get("dispatched") and event.get("target") == "menuButton"
+                    and event.get("reveals") == "menuPopup" and event["beforeSeq"] == origin["seq"]
+                    and origin["active"] and origin["page"] == owner["page"]
+                    and enabled(origin, "menuButton") and "menuPopup" not in origin["objects"]):
+                return origin
+            return None
+    return None
+
+
+def chain_closed(current, origin):
+    return (origin is not None and owner_restored(current, origin, "menuButton", "menuPopup")
+            and "submenu" not in current["objects"] and "submenuTrigger" not in current["objects"]
+            and current["focus"] == "menuButton" and "focused" in flags(current, "menuButton"))
+
+
 def enabled(state, name):
     return state["active"] and visible(state, name) and "disabled" not in flags(state, name)
 
@@ -170,9 +199,11 @@ class Followup(Exercise):
         popup = opened(owner, state, target)
         if popup:
             self.moving = False
-            # 保持真实指针位置释放。关闭弹层后必须回到原页、原窗口和原触发控件。
+            # 原位释放。若 Escape 连同父菜单一起关闭，须回到本次打开入口且入口持焦。
+            origin = menu_chain(getattr(self, "frames", ()), owner, target)
+
             def restored(current):
-                return owner_restored(current, owner, target, popup)
+                return owner_restored(current, owner, target, popup) or chain_closed(current, origin)
 
             state = super().act("release", target, timeout=3, predicate=lambda s:
                                 restored(s) or (s["active"] and visible(s, popup)))
@@ -299,9 +330,12 @@ class Followup(Exercise):
             if state["values"].get("category") != "work":
                 raise Unavailable("操作后未确认传输移入目标分类")
         elif name == "resume" and enabled(state, "pause"):
-            state = self.act("click", "pause", reveals=name, timeout=3,
-                             predicate=lambda s: s["values"].get("transferStatus") == "paused" and enabled(s, name))
-            if state["values"].get("transferStatus") != "paused":
+            # 暂停可能重排正在绘制的长表。只有选中行仍在且布局稳定后再采集。
+            stable = stopped()
+            state = self.act("click", "pause", reveals=name, minimum=.35, timeout=3,
+                             predicate=lambda s: s["values"].get("transferStatus") == "paused"
+                             and s["values"].get("selected") == ["t01"] and enabled(s, name) and stable(s))
+            if state["values"].get("transferStatus") != "paused" or state["values"].get("selected") != ["t01"]:
                 raise Unavailable("操作后未确认传输已暂停")
         if not enabled(state, name):
             raise Unavailable("选择传输行并执行前置操作后按钮不可用")

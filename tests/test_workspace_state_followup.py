@@ -68,6 +68,45 @@ class WindowCheck(unittest.TestCase):
         self.assertFalse(self.driver.moving)
         self.assertEqual([c.args for c in send.call_args_list], [("release", "submenuTrigger"), ("escape", "submenu")])
 
+    def nested_frames(self):
+        self.owner["seq"] = 1
+        parent = sample("menuPopup", "submenuTrigger", xid=62)
+        sub = sample("submenu", xid=95)
+        end = sample("menuButton")
+        end["focus"] = "menuButton"
+        end["objects"]["menuButton"]["states"] = ["focused"]
+        click = dict(action="click", dispatched=True, target="menuButton", reveals="menuPopup", beforeSeq=1)
+        self.driver.frames = [dict(state=self.owner), dict(input=click, state=parent),
+                              dict(input=dict(action="hover"), state=parent),
+                              dict(input=dict(action="press"), state=sub)]
+        self.driver.down = parent, "submenuTrigger"
+        return parent, sub, end
+
+    def test_escape_may_close_whole_nested_menu_without_recording_outside(self):
+        parent, sub, end = self.nested_frames()
+        with patch.object(follow.Exercise, "act", side_effect=[sub, end]) as send:
+            with self.assertRaisesRegex(Unavailable, "原位释放"):
+                self.driver.check_press(sub)
+            self.assertEqual([call.args[0] for call in send.call_args_list], ["release", "escape"])
+
+    def test_chain_closure_requires_original_window_and_focused_trigger(self):
+        parent, sub, end = self.nested_frames()
+        for key in ("focus", "objects", "window", "page", "active"):
+            bad = dict(end)
+            bad[key] = dict(focus="other", objects=self.owner["objects"], window=parent["window"],
+                            page="editor", active=False)[key]
+            with self.subTest(key=key), patch.object(follow.Exercise, "act", side_effect=[sub, bad]):
+                with self.assertRaises(ValueError):
+                    self.driver.check_press(sub)
+
+    def test_unrelated_menu_cannot_supply_earlier_trigger(self):
+        for change in (dict(beforeSeq=8), dict(target="other"), dict(dispatched=False), dict(reveals="submenu")):
+            parent, sub, end = self.nested_frames()
+            self.driver.frames[1]["input"].update(change)
+            with self.subTest(change=change), patch.object(follow.Exercise, "act", side_effect=[sub, end]):
+                with self.assertRaises(ValueError):
+                    self.driver.check_press(sub)
+
     def test_previous_popup_is_not_a_new_trigger(self):
         original = sample("menuButton", "menuPopup")
         self.assertIsNone(follow.opened(original, self.menu, "menuButton"))
@@ -337,6 +376,7 @@ class TransferAction(unittest.TestCase):
         with patch.object(self.driver, "current", return_value=self.before), \
                 patch.object(self.driver, "act", side_effect=[self.selected, paused]) as send:
             self.assertEqual(self.driver.reveal("resume"), paused)
+            self.assertGreaterEqual(send.call_args.kwargs["minimum"], .35)
             self.assertEqual([call.args for call in send.call_args_list], [("click", "row.t01"), ("click", "pause")])
 
     def test_disabled_undo_requires_real_menu(self):
