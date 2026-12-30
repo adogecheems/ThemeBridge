@@ -197,3 +197,32 @@ class ArrowRows(unittest.TestCase):
         self.window["objects"]["row.t02"]["clip"] = [0, 0, 0, 0]
         with self.assertRaises(follow.Unavailable):
             follow.inside_list(self.window, "row.t01")
+
+
+class Wheel(unittest.TestCase):
+    def test_direction_ticks_and_clipped_recycled_rows(self):
+        state = sample("row.t05", "row.t06", "row.t48")
+        state["objects"]["row.t48"]["clip"] = [0, 0, 0, 0]
+        for name, ticks in (("row.t01", -2), ("row.t04", -1), ("progress.t05", 0),
+                            ("row.t07", 1), ("progress.t14", 2), ("row.t48", 4)):
+            self.assertEqual(follow.wheel_steps(state, name), ticks)
+
+    def test_no_visible_row_no_invented_coordinate(self):
+        with self.assertRaises(follow.Unavailable):
+            follow.wheel_steps(sample("list"), "row.t01")
+
+    def test_stops_only_after_both_geometry_and_offset_settle(self):
+        state = sample("row.t01")
+        state.update(values=dict(scrollRaw=3.1, scroll=3))
+        with patch.object(follow.time, "monotonic", side_effect=[0, .2, .4, .6, .68, .75]):
+            stable = follow.stopped()
+            self.assertFalse(stable(state))
+            state["values"]["scrollRaw"] = 3.2
+            self.assertFalse(stable(state))
+            state["objects"]["row.t01"]["rect"][1] += 1
+            self.assertFalse(stable(state))
+            state["values"]["scrollMoving"] = True
+            self.assertFalse(stable(state))
+            state["values"]["scrollMoving"] = False
+            self.assertFalse(stable(state))
+            self.assertTrue(stable(state))

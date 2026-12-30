@@ -9,6 +9,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import time
 
 # 从另一棵树调用时，明确从当前受测仓库加载完整的原采集环境。
 if __name__ == "__main__" and not __package__:
@@ -97,6 +98,41 @@ def inside_list(state, name):
     # 滚动后位于末行的指针可能提前落在新目标上。优先用第一行。
     y, x = min(candidates)
     return [x, y]
+
+
+def wheel_steps(state, name):
+    """只使用当前可见行选择滚动方向和轮数，不用行号伪造屏幕坐标。"""
+    numbers = sorted(int(k[5:]) for k in state["objects"]
+                     if re.fullmatch(r"row[.]t[0-9]{2}", k) and visible(state, k))
+    if not numbers:
+        raise Unavailable("没有可见行可供判断滚动方向")
+    target = int(name[-2:])
+    if numbers[0] <= target <= numbers[-1]:
+        return 0
+    distance = max(numbers[0]-target, target-numbers[-1])
+    ticks = 1 if distance < 4 else 2 if distance < 10 else 4
+    return ticks if target > numbers[-1] else -ticks
+
+
+def scroll_position(state):
+    values = state["values"]
+    return (values.get("scrollRaw", values.get("scroll")),
+            tuple(sorted((k, tuple(o["rect"])) for k, o in state["objects"].items()
+                         if k.startswith("row.") and visible(state, k))))
+
+
+def stopped():
+    last = since = None
+
+    def still(state):
+        nonlocal last, since
+        now = time.monotonic()
+        current = scroll_position(state)
+        if current != last or state["values"].get("scrollMoving"):
+            last, since = current, now
+        return now-since >= .12
+
+    return still
 
 
 def arrow_plan(targets):
@@ -198,6 +234,19 @@ class Followup(Exercise):
     def reveal(self, name):
         state = self.current()
         if visible(state, name):
+            return state
+        if re.fullmatch(r"(?:row|progress)[.]t[0-9]{2}", name) and visible(state, "list"):
+            # 再次到达同一位置时停止，避免反复滚动。长表按可见内容前进。
+            visited = set()
+            for _ in range(48):
+                if visible(state, name) or not visible(state, "list"):
+                    break
+                position = scroll_position(state)
+                ticks = wheel_steps(state, name)
+                if not ticks or position in visited:
+                    break
+                visited.add(position)
+                state = self.act("scroll", "list", ticks=ticks, minimum=.5, timeout=3, predicate=stopped())
             return state
         if name in ("submenuTrigger", "infoTrigger", "submenu", "popover"):
             if visible(state, "menuButton") and not visible(state, "menuPopup"):
