@@ -208,6 +208,8 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 下一阶段的目标是让主题作者[一次编写，到处运行](docs/architecture.md#主题作者与引擎的分工)。作者只需描述设计和差异，ThemeBridge 负责跨框架的控件、布局与绘制适配。按[统一视觉路线图](docs/visual-roadmap.md)，重构前先建立双布局综合样例，后续结合真实应用验收。当前可用的字段见[版本 2 主题格式](docs/theme-format.md)。
 
+[离线检查设置导航](docs/theme-definition.md#不启动桌面解释一个设置导航项)可查看间隔、基线、焦点和状态颜色的来源，按[原生参照图](docs/navigation-reference.md)复核。含 `controls.navigation` 的草稿暂不支持导入桌面。
+
 先运行 `python3 tools/check_workflow.py` 核对[项目看板](AGENTS.md)。另见[架构](docs/architecture.md)、[发行包暂存](tools/BUILD.md#为发行包暂存文件)、[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)。
 
 [管理器](themebridge/gui.py)和[命令行](themebridge/cli.py)共用[桌面偏好](themebridge/core.py)、[集成与恢复](themebridge/integration.py)和[同步逻辑](themebridge/sync.py)。[GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [Qt](engines/themebridge-qt/README.md) 引擎负责原生绘制，无需单独安装。
