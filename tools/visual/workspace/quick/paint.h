@@ -5,7 +5,7 @@
 #include <memory>
 #include <unistd.h>
 
-// 两个信号均在渲染线程直接读取时钟，主窗口的进程号和窗口号在界面线程取得。
+// 两个信号均在渲染线程直接读取时钟，各窗口的进程号和窗口号在界面线程取得。
 static void recordRendering(QQuickWindow *window, int output)
 {
     struct Timing {

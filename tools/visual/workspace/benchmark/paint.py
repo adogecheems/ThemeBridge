@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""采集应用主窗口的绘制区间。只传递内存文件描述符，不在绘制回调中截图或落盘。"""
+"""采集应用主窗口和独立设置窗口的绘制区间。只传递内存文件描述符，不在绘制回调中截图或落盘。"""
 from contextlib import contextmanager
+from math import floor
 import os
 import struct
 import time
@@ -9,44 +10,52 @@ import time
 FD = "THEMEBRIDGE_WORKSPACE_FRAME_FD"
 RECORD = struct.Struct("=5q")
 FIELDS = ("pid", "xid", "startNs", "endNs", "previousWriteNs")
-METHOD = {"gtk3": "gdk-frame-clock", "gtk4": "gdk-frame-clock", "libadwaita": "gdk-frame-clock",
-          "qt5": "widgets-update", "qt6": "widgets-update",
-          "quick": "quick-sync-render", "kirigami": "quick-sync-render"}
+METHOD = {"gtk3": "gdk-frame-clock-v2", "gtk4": "gdk-frame-clock-v2", "libadwaita": "gdk-frame-clock-v2",
+          "qt5": "widgets-update-v2", "qt6": "widgets-update-v2",
+          "quick": "quick-sync-render-v2", "kirigami": "quick-sync-render-v2"}
 
 
 def record_gtk(app):
-    """只记录主窗口时钟中经过 paint 的帧。更新、布局和绘制都可能落在区间内。"""
+    """在独立的帧时钟上分别记录传输主窗和传统布局首选项。"""
     fd = int(os.environ.pop(FD))
     if fd < 3:
         raise ValueError("没有可用的绘制采集通道或窗口")
     os.set_inheritable(fd, False)
-    clock = app.window.get_frame_clock()
-    xid = None
-    pid, start, cost, painted = os.getpid(), 0, 0, False
+    pid = os.getpid()
+    observed = set()
 
-    def begin(_clock):
-        nonlocal start, painted, xid
-        # 沿用实窗快照中的原生窗口号，等待第一个传输页，不向窗口发额外请求。
-        if xid is None and app.previous and app.previous["page"] == "transfers":
-            xid = app.previous["window"]["xid"]
-        start, painted = time.monotonic_ns(), False
+    def attach(window):
+        surface = window.get_surface() if hasattr(window, "get_surface") else window.get_window()
+        xid = surface.get_xid()
+        if xid in observed:
+            return
+        observed.add(xid)
+        clock = window.get_frame_clock()
+        start, cost, painted = 0, 0, False
 
-    def paint(_clock):
-        nonlocal painted
-        painted = True
+        def begin(_clock):
+            nonlocal start, painted
+            start, painted = time.monotonic_ns(), False
 
-    def finish(_clock):
-        nonlocal cost
-        end = time.monotonic_ns()
-        if xid and painted and start:
-            if os.write(fd, RECORD.pack(pid, xid, start, end, cost)) != RECORD.size:
-                raise OSError("无法保存 GTK 帧记录")
-            cost = time.monotonic_ns() - end
+        def paint(_clock):
+            nonlocal painted
+            painted = True
 
-    clock.connect("before-paint", begin)
-    clock.connect("paint", paint)
-    # 在另行注册的 after 处理器发布实窗快照前结束计时。
-    clock.connect("after-paint", finish)
+        def finish(_clock):
+            nonlocal cost
+            end = time.monotonic_ns()
+            if painted and start:
+                if os.write(fd, RECORD.pack(pid, xid, start, end, cost)) != RECORD.size:
+                    raise OSError("无法保存 GTK 帧记录")
+                cost = time.monotonic_ns() - end
+
+        clock.connect("before-paint", begin)
+        clock.connect("paint", paint)
+        # 在另行注册的 after 处理器发布实窗快照前结束计时。
+        clock.connect("after-paint", finish)
+
+    attach(app.window)
+    app.measure_settings = attach
 
 
 def decode(data):
@@ -94,22 +103,19 @@ def check(raw, method):
     first, last = trace["openedNs"], trace["closedNs"]
     if type(first) is not int or type(last) is not int or not 0 < first < last:
         raise ValueError("应用绘制采集时钟无效")
+    main = warm["window"]["xid"]
+    switch = raw["phases"]["switch"]
+    settings = switch["state"]["window"]["xid"]
+    if (type(main) is not int or type(settings) is not int or min(main, settings) <= 0
+            or (main != settings) != (warm["layout"] == "classic")):
+        raise ValueError("首选项与主窗口的绘制归属不符")
     previous = first
-    for index, frame in enumerate(trace["frames"]):
-        if (set(frame) != set(FIELDS) or not all(type(v) is int for v in frame.values())
-                or frame["pid"] != warm["pid"] or frame["xid"] != warm["window"]["xid"]
-                or not previous <= frame["startNs"] < frame["endNs"] <= last
-                or not 0 <= frame["previousWriteNs"] <= frame["startNs"] - previous
-                or index == 0 and frame["previousWriteNs"] != 0):
-            raise ValueError(f"应用第 {index+1} 帧的时序或主窗口身份不符")
-        previous = frame["endNs"]
-    previous = first
-    for name in ("selection", "resize", "scroll"):
+    for name in ("selection", "resize", "scroll", "switch"):
         phase = raw["phases"][name]
         origin = phase["originNs"]
         end = origin + phase["endNs"]
         if (type(origin) is not int or type(phase["endNs"]) is not int or not previous <= origin < end <= last
-                or phase["state"]["window"]["xid"] != warm["window"]["xid"] or not phase["inputs"]):
+                or name != "switch" and phase["state"]["window"]["xid"] != main or not phase["inputs"]):
             raise ValueError(f"{name} 绘制区间或窗口不符")
         previous = origin
         for event in phase["inputs"]:
@@ -118,6 +124,58 @@ def check(raw, method):
                 raise ValueError(f"{name} 输入时点不在采集区间内")
             previous = origin + event["releasedNs"]
         previous = end
+    check_switch(raw["phases"]["scroll"], switch)
+    earliest = switch["originNs"] + switch["inputs"][0]["releaseSentNs"]
+    stops = {}
+    for index, frame in enumerate(trace["frames"]):
+        xid = frame["xid"]
+        previous = stops.get(xid, first)
+        if (set(frame) != set(FIELDS) or not all(type(v) is int for v in frame.values())
+                or frame["pid"] != warm["pid"] or xid not in (main, settings)
+                or xid != main and frame["startNs"] < earliest
+                or not previous <= frame["startNs"] < frame["endNs"] <= last
+                or not 0 <= frame["previousWriteNs"] <= frame["startNs"] - previous
+                or xid not in stops and frame["previousWriteNs"] != 0):
+            raise ValueError(f"应用第 {index+1} 帧的时序或窗口身份不符")
+        stops[xid] = frame["endNs"]
+
+
+def check_switch(scroll, switch):
+    from ..replay.display import hit_point
+    if len(switch["inputs"]) != 1 or switch["beforePx"] != scroll["windowPx"]:
+        raise ValueError("切换输入次数或来源窗口不符")
+    state = scroll["state"]
+    window = state["window"]
+    event = switch["inputs"][0]
+    hit = hit_point(state["objects"]["preferences"], window)
+    point = [offset + floor(n * window["scale"]) for n, offset in zip(hit, scroll["windowPx"])]
+    if (event.get("target") != "preferences" or event.get("pointPx") != point
+            or type(event.get("releaseSentNs")) is not int or type(switch.get("matchedNs")) is not int
+            or not event["sentNs"] + 20_000_000 <= event["releaseSentNs"] <= event["releasedNs"]
+            <= switch["matchedNs"] <= switch["endNs"]
+            or type(switch["settled"]) is not bool or not switch["state"]["active"]
+            or switch["state"]["page"] != "preferences"
+            or not {"nav.general", "nav.network", "cancel"} <= switch["state"]["objects"].keys()):
+        raise ValueError("切换入口、操作时点或目标页面不符")
+
+
+def transition(trace, phase):
+    """取主窗或目标窗的第一帧，终点仅取松开后目标窗口在稳定前的最后一次绘制。"""
+    origin = phase["originNs"]
+    event = phase["inputs"][0]
+    start = origin + event["sentNs"]
+    release = origin + event["releaseSentNs"]
+    end = origin + phase["endNs"]
+    xid = phase["state"]["window"]["xid"]
+    frames = [(f["endNs"], i) for i, f in enumerate(trace["frames"])
+              if start <= f["startNs"] < f["endNs"] <= end]
+    targets = [(stop, i) for stop, i in frames
+               if trace["frames"][i]["xid"] == xid and trace["frames"][i]["startNs"] >= release]
+    feedback, first = min(frames, default=(None, None))
+    complete, final = max(targets) if phase["settled"] and targets else (None, None)
+    return dict(feedbackMs=(feedback - start) / 1e6 if feedback else None,
+                completeMs=(complete - start) / 1e6 if complete else None,
+                switchFrames=dict(feedback=first, complete=final))
 
 
 def metrics(trace, phase):

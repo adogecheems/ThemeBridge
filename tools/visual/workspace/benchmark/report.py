@@ -114,7 +114,18 @@ def summarize(root, plan):
                                    for phase in series_data],
                 unsettled=sum(not phase["settled"] for phase in series_data))
         if env.get("paint"):
-            writes = sorted(frame["previousWriteNs"] for r in all_runs for frame in r["raw"]["paint"]["frames"][1:])
+            writes = []
+            for run in all_runs:
+                seen = set()
+                for frame in run["raw"]["paint"]["frames"]:
+                    if frame["xid"] in seen:
+                        writes.append(frame["previousWriteNs"])
+                    seen.add(frame["xid"])
+            writes.sort()
+            diagnostics["switch"] = dict(
+                indices=[r["switchFrames"] for r in all_runs],
+                insufficientIntervals=sum(None in r["switchFrames"].values() for r in all_runs),
+                unsettled=sum(not r["raw"]["phases"]["switch"]["settled"] for r in all_runs))
             diagnostics["paint"] = dict(method=env["paint"], writes=len(writes),
                                          writeP95Us=writes[ceil(.95 * len(writes)) - 1]/1000 if writes else None,
                                          writeMaxUs=writes[-1]/1000 if writes else None)
@@ -135,7 +146,7 @@ def summarize(root, plan):
     gaps = []
     if plan["config"].get("paint"):
         for name, table in tables.items():
-            for key in ACTIONS:
+            for key in (*ACTIONS, "switch"):
                 action = table["diagnostics"][key]
                 if action["insufficientIntervals"] or action["unsettled"]:
                     gaps.append(dict(group=name, action=key, insufficient=action["insufficientIntervals"],

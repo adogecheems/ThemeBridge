@@ -4,7 +4,7 @@ from math import ceil
 from statistics import median
 
 from ..measure.performance import summarize_batch
-from .paint import metrics as paint_metrics
+from .paint import metrics as paint_metrics, transition
 
 ACTIONS = ("selection", "resize", "scroll")
 
@@ -48,6 +48,9 @@ def derive(raw):
     target = [e for e in changed if e["lastNs"] >= released and touched(e, switch["windowPx"])]
     values["feedbackMs"] = (feedback[0]["firstNs"] - start) / 1e6 if feedback else None
     values["completeMs"] = (target[-1]["lastNs"] - start) / 1e6 if target and switch["settled"] else None
+    if "paint" in raw:
+        values["windowUpdates"] = dict(feedbackMs=values["feedbackMs"], completeMs=values["completeMs"])
+        values.update(transition(raw["paint"], switch))
     for name in ACTIONS:
         values[name] = phase_metrics(phases[name])
         if "paint" in raw:

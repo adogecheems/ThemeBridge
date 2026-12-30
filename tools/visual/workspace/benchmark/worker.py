@@ -148,6 +148,7 @@ class Sample:
                 d.mouse(1, True)
                 if name in ("switch", "cancel"):
                     monitor.until(event["sentNs"] + 20_000_000)
+                    event["releaseSentNs"] = monitor.now()
                 d.mouse(1, False)
             event["releasedNs"] = monitor.now()
             events.append(event)
