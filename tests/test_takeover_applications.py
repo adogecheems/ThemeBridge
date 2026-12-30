@@ -7,8 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import cairo
+
 from tools.takeover.applications import (APPS, BROWSE, ROWS, command, expected_css,
-                                         feedback, identify_app, matrix)
+                                         feedback, files_ready, identify_app, matrix, read_frame)
 from tools.takeover.contract import EXPECTED, audit, digest, write
 from tools.takeover.report import render
 from tools.takeover.review import apply_reviewed
@@ -97,6 +99,55 @@ class EntryMatrix(unittest.TestCase):
             close.assert_called_once_with(9)
             with self.assertRaisesRegex(RuntimeError, "权限"):
                 window.Process((72, 442), "nautilus")
+
+    def test_list_wait_accepts_wrong_style_but_rejects_missing_files(self):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, *APPS["nautilus"].size)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(.2, .4, .6)
+        ctx.paint()
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "main.png"
+
+        def inspect():
+            image.write_to_png(str(path))
+            return read_frame(path, "nautilus")
+
+        def draw(x, y, w, h):
+            ctx.set_source_rgb(.9, .8, .7)
+            ctx.rectangle(x, y, w, h)
+            ctx.fill()
+
+        with self.assertRaisesRegex(ValueError, "完整七行"):
+            inspect()
+        for i in range(7):
+            draw(262, 112 + i * 52, 15, 20)
+        for i in range(7):
+            with self.subTest(names=i), self.assertRaisesRegex(ValueError, "完整七行"):
+                inspect()
+            draw(285, 114 + i * 52, 40, 12)
+        self.assertIsNone(identify_app("nautilus", inspect()))
+        ctx.set_source_rgb(.2, .4, .6)
+        ctx.rectangle(262, 112 + 3 * 52, 15, 20)
+        ctx.fill()
+        with self.assertRaisesRegex(ValueError, "完整七行"):
+            inspect()
+
+    def test_wait_for_listing_before_input_and_recheck_after_input(self):
+        from tools.takeover import launch
+        win = Mock(xid=42)
+        win.windows.return_value = [42]
+        actions = []
+        win.capture.side_effect = lambda path, size, **kw: actions.append((path.name, kw.get("ready")))
+        with patch.object(launch, "instances", return_value={win.process.identity}), \
+                patch.object(launch, "key", side_effect=lambda win, *keys: actions.append(keys)), \
+                patch.object(launch.time, "sleep"):
+            launch.sample(win, Path("."), "nautilus", "menu")
+            self.assertEqual(actions, [("main.png", files_ready), ("Home",), ("Shift_L", "Down"),
+                                       ("active.png", files_ready)])
+            actions.clear()
+            win.capture.side_effect = RuntimeError("等待实窗超时")
+            with self.assertRaisesRegex(RuntimeError, "超时"):
+                launch.sample(win, Path("."), "nautilus", "menu")
+            self.assertEqual(actions, [])
 
     def test_multiselect_and_hover_are_required(self):
         for style in BROWSE:

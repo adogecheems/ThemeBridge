@@ -96,6 +96,20 @@ def matrix(profile, styles, apps, entries=None):
             yield [phase, *pair, "hold" if keep else "fresh"]
 
 
+def files_ready(at):
+    """固定目录有七行，每行都应绘出图标和文件名。这里只比较同一行内的差异。"""
+    for row in range(7):
+        y = 120 + 52 * row
+        if at(265, y + 4) == at(450, y + 4):
+            return False
+        # 按 3 像素间隔抽样文字区域，排除只有空行、分隔线或零星噪点的画面。
+        ink = sum(at(x, line) != at(450, line)
+                  for line in range(y - 7, y + 8, 3) for x in range(283, 361, 3))
+        if ink < 10:
+            return False
+    return True
+
+
 def read_frame(path, app):
     spec = APPS[app]
     image = cairo.ImageSurface.create_from_png(str(path))
@@ -103,7 +117,13 @@ def read_frame(path, app):
         raise ValueError(f"{app} 窗口尺寸不符")
     pixels = image.get_data().cast("I")
     stride = image.get_stride() // 4
-    return {name: pixels[y * stride + x] & 0xffffff for name, (x, y) in spec.points.items()}
+
+    def at(x, y):
+        return pixels[y * stride + x] & 0xffffff
+
+    if app == "nautilus" and not files_ready(at):
+        raise ValueError(f"{path.parent.name}/{path.name} 未显示完整七行文件")
+    return {name: at(x, y) for name, (x, y) in spec.points.items()}
 
 
 def identify_app(app, main):

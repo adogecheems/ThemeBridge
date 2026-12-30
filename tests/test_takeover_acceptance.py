@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """联合验收的离线正反例。无需构建、宿主用户设置、显示或 KVM。"""
 from copy import deepcopy
+import errno
 import json
 from pathlib import Path
 import tempfile
@@ -9,10 +10,11 @@ from unittest.mock import patch
 
 from tools.takeover.acceptance import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, GROUPS, PHASES, TESTS,
                                       additional_plan, application_plan, plan)
+from tools.takeover.acceptance.login import check_entry, check_login, private_restore
 from tools.takeover.acceptance.review import (activation_conflicts, additional, additional_rows,
                                               application_rows, applications,
                                               check_deployment, desktop, faults, gnome_apps, private_activation,
-                                              rapid_terminal, session_archive)
+                                              rapid_terminal, session_archive, session_verify)
 from tools.takeover.acceptance.run import BUNDLE, command, destination, environment, harness_path, records, run
 from tools.takeover.acceptance.summary import audit, check_manifest
 from tools.takeover.contract import write
@@ -157,21 +159,87 @@ class Acceptance(unittest.TestCase):
                     config=dict(gtk="'ThemeBridge-soft-pink'", files={"third": "old"}),
                     output=dict(configured_frameworks=list(FRAMEWORKS), issues=[], next_step="重新登录",
                                 activation="unavailable"))
-        check_deployment(self.root, step, {"third": "old"})
+        check_deployment(self.root, step)
         for update in (dict(issues=["other"]), dict(configured_frameworks=list(FRAMEWORKS[:-1])),
                        dict(next_step=" ")):
             with self.assertRaises(ValueError):
-                check_deployment(self.root, step | dict(output=step["output"] | update), {"third": "old"})
-        with self.assertRaises(ValueError):
-            check_deployment(self.root, step, {"third": "changed"})
+                check_deployment(self.root, step | dict(output=step["output"] | update))
         for update in (dict(loaded=False), dict(styleId="enhanced"), dict(drawingFallbackReason="fallback")):
             log.write_text("qml: ThemeBridge:" + json.dumps(probe | update))
             with self.assertRaises(ValueError):
-                check_deployment(self.root, step, {})
+                check_deployment(self.root, step)
+
+    def test_restore_requires_private_manager_warning(self):
+        private_restore("已恢复桌面配置。请完整注销并重新登录。")
+        for output in ("已恢复。请重新登录。", "已恢复。请完整注销。", "请完整注销并重新登录。", None):
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, "完整注销"):
+                private_restore(output)
+
+    def test_login_matches_frozen_build_and_preserves_original_settings(self):
+        prior = dict(QT_STYLE_OVERRIDE="Fusion", QT_QUICK_CONTROLS_STYLE="Basic",
+                     QT_PLUGIN_PATH="/tmp/ThemeBridge/other tools:/tmp/ThemeBridge/plugins",
+                     QML_IMPORT_PATH="/tmp/ThemeBridge/modules")
+        original = "config/environment.d/80-existing.conf"
+        before = dict(gtk="'Adwaita'", files={original: "a" * 64, "config/gtk-4.0/gtk.css": "b" * 64},
+                      entries=[], generated=prior)
+        bundle = "/frozen/build/bundle"
+        generated = dict(QT_STYLE_OVERRIDE="ThemeBridgeQt", QT_QUICK_CONTROLS_STYLE="ThemeBridgeQt",
+                         QML_IMPORT_PATH=f"{bundle}/qt/qml:" + prior["QML_IMPORT_PATH"],
+                         QT_PLUGIN_PATH=f"{bundle}/qt/qt6:{bundle}/qt/qt5:" + prior["QT_PLUGIN_PATH"],
+                         GTK3_MODULES=f"{bundle}/gtk3/libthemebridge-gtk3.so", QML2_IMPORT_PATH="")
+        files = before["files"] | {"config/autostart/themebridge-sync.desktop": "c" * 64,
+                                    "data/themebridge/.themebridge-integration.json": "d" * 64}
+        report = dict(before=before, after=before, restore="已恢复。请完整注销并重新登录。",
+                      steps=[dict(style="soft", config=dict(files=files, generated=generated))], entries=[])
+        check_login(report, "existing", "/frozen")
+        for profile, root in (("clean", "/frozen"), ("existing", "/stale")):
+            with self.assertRaises(ValueError):
+                check_login(report, profile, root)
+        for part in (files, generated, prior):
+            for name in list(part):
+                with self.subTest(name=name):
+                    old = part.pop(name)
+                    with self.assertRaises(ValueError):
+                        check_login(report, "existing", "/frozen")
+                    part[name] = old
+        files[original] = "e" * 64
+        with self.assertRaises(ValueError):
+            check_login(report, "existing", "/frozen")
+
+    def test_private_bus_activation_cannot_impersonate_terminal(self):
+        env = dict(QT_STYLE_OVERRIDE="Fusion")
+        row = dict(phase="before", app="nautilus", entry="file", environment={}, plugins=dict(old=[]))
+        for entry in ("menu", "dbus", "file"):
+            check_entry(row | dict(entry=entry), "existing", env)
+        check_entry(row | dict(entry="terminal", environment=env), "existing", env)
+        for change in (dict(app="kdeconnect-app"), dict(entry="terminal"), dict(environment=env)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "实际环境"):
+                check_entry(row | change, "existing", env)
+
+    def test_negative_terminal_requires_prior_plugin_after_restore(self):
+        env = dict(QT_STYLE_OVERRIDE="QtAdwaita", QT_QUICK_CONTROLS_STYLE="QtAdwaita",
+                   QT_PLUGIN_PATH="/tmp/QtAdwaita/qt6:/tmp/QtAdwaita/qt5", QML_IMPORT_PATH="/tmp/QtAdwaita/qml")
+        row = dict(phase="after", app="qbittorrent", entry="terminal", environment=env,
+                   plugins=dict(old=["libqtadwaita6.so"]))
+        check_entry(row, "override", {})
+        for change in (dict(environment={}), dict(entry="menu"), dict(plugins=dict(old=[]))):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "旧插件"):
+                check_entry(row | change, "override", {})
+
+    def test_resident_pending_needs_a_reason_and_action_for_the_original_entry(self):
+        row = dict(app="nautilus", phase="enhanced", entry="dbus", mode="resident", instance=[2, 3],
+                   requested="enhanced", observed="soft", status="pending", reason="仍在使用旧实例",
+                   nextStep="请完全退出应用后从原入口重开")
+        actual, = application_rows("clean", [row])
+        self.assertEqual(actual["nextStep"], row["nextStep"])
+        for change in (dict(reason=""), dict(nextStep="请关闭窗口"), dict(nextStep=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                application_rows("clean", [row | change])
 
     def test_legacy_override_is_product_failure_even_when_reproduced(self):
         terminal = dict(app="kdeconnect-app", entry="terminal", phase="soft", requested="soft",
-                        mode="fresh", instance=[2, 3], observed=None, status="conflict")
+                        mode="fresh", instance=[2, 3], observed=None, status="conflict",
+                        reason="入口样式与部署不符", nextStep="处理冲突并从原入口复查")
         diagnostic = terminal | dict(entry="run", instance=[4, 5], observed="soft", status="unknown")
         rows = application_rows("combined", [terminal, diagnostic])
         self.assertEqual([row["role"] for row in rows], ["ordinary", "diagnostic"])
@@ -284,7 +352,7 @@ class Acceptance(unittest.TestCase):
             review = dict(operation="apply", style=style, target=target, activation="unavailable",
                           login_changed=not steps, needs_confirmation=False, issues=[])
             steps.append(dict(style=style, review=review))
-        write(self.root / "result.json", dict(steps=steps))
+        write(self.root / "result.json", dict(steps=steps, restore="已恢复。请完整注销并重新登录。"))
         with patch("tools.takeover.additional.audit", return_value=self.extra_records()) as verify:
             for bad in (frozen | dict(harness="a" * 64),
                         frozen | dict(additional=frozen["additional"] | dict(harness="b" * 64))):
@@ -294,7 +362,7 @@ class Acceptance(unittest.TestCase):
             self.assertEqual(len(additional(self.root, "clean", frozen)["rows"]), 36)
             verify.assert_called_once_with(self.root, require_activation=True)
             steps[0]["review"]["needs_confirmation"] = True
-            write(self.root / "result.json", dict(steps=steps))
+            write(self.root / "result.json", dict(steps=steps, restore="已恢复。请完整注销并重新登录。"))
             with self.assertRaisesRegex(ValueError, "确认范围"):
                 additional(self.root, "clean", frozen)
 
@@ -389,7 +457,7 @@ class Acceptance(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "预检确认"):
                 desktop(self.root, "rapid", request)
 
-    def test_apps_is_a_full_matrix_of_distinct_windows(self):
+    def app_records(self):
         result = self.identity | dict(windows=[], images={})
         for account in ("fresh", "existing"):
             for phase, (style, verdict) in PHASES.items():
@@ -398,9 +466,75 @@ class Acceptance(unittest.TestCase):
                         n = len(result["windows"]) + 1
                         image = f"{n}.png"
                         result["images"][image] = "f" * 64
+                        measured = dict(application=app, account=account, phase=phase, entry=entry,
+                                        observed=style or ("standard" if app == "nautilus" else "native"),
+                                        main=dict(sidebar=23), active=dict(sidebar=23), feedback=True,
+                                        dialog=dict(browse=42) if entry == "file" and app == "qbittorrent" else None)
                         result["windows"].append(dict(application=app, exe=app, account=account, phase=phase,
                             style=style, verdict=verdict, entry=entry, pid=n+1, ticks=n, session="1", manager="1",
-                            image=image, measured=dict(sidebar=23), plugins=[], env={}))
+                            image=image, measured=measured, plugins=[], env={}))
+        return result
+
+    def test_app_window_conflict_survives_empty_summary_without_duplicate_counts(self):
+        result = self.app_records() | dict(mode="apps", foreground=5, activationReview=True, status="captured",
+                                           conflicts=[])
+        write(self.root / "plan.json", self.identity | dict(mode="apps", foreground=5, activationReview=True))
+        result["windows"][0]["verdict"] = "conflict"
+        with patch("tools.takeover.acceptance.review.session_verify", return_value=result):
+            issue = desktop(self.root, "apps", self.identity)["conflicts"]
+            self.assertEqual(len(issue), 1)
+            self.assertEqual(issue[0]["image"], "1.png")
+            result["conflicts"] = issue
+            self.assertEqual(desktop(self.root, "apps", self.identity)["conflicts"], issue)
+        result["images"]["1.png"] = ""
+        with self.assertRaisesRegex(ValueError, "证据缺失"):
+            gnome_apps(result, self.identity)
+
+    def test_app_recheck_uses_regular_images_and_rejects_original_links(self):
+        from tools.desktop_session.host import HERE, tree_digest
+        write(self.root / "plan.json", dict(harness=tree_digest(HERE)))
+        shot = self.root / "sample.png"
+        shot.write_bytes(b"image")
+
+        def verify(root):
+            self.assertFalse((root / "sample.png").is_symlink())
+            self.assertEqual((root / "sample.png").read_bytes(), b"image")
+            return "verified"
+
+        with patch("tools.desktop_session.host.verify", side_effect=verify):
+            self.assertEqual(session_verify(self.root, apps=True), "verified")
+            with patch.object(Path, "hardlink_to", side_effect=OSError(errno.EXDEV, "cross-device")):
+                self.assertEqual(session_verify(self.root, apps=True), "verified")
+            (self.root / "linked.png").symlink_to(shot)
+            with self.assertRaisesRegex(ValueError, "符号链接"):
+                session_verify(self.root, apps=True)
+
+    def test_pending_app_windows_do_not_become_product_conflicts(self):
+        result = self.app_records() | dict(mode="apps", foreground=5, activationReview=True, status="pending",
+                                           conflicts=[dict(verdict="pending")])
+        write(self.root / "plan.json", self.identity | dict(mode="apps", foreground=5, activationReview=True))
+        with patch("tools.takeover.acceptance.review.session_verify", return_value=result):
+            row = result["windows"][0]
+            row.update(verdict="pending")
+            row["measured"].update(reason="无法取样", observed=None)
+            report = desktop(self.root, "apps", self.identity)
+            self.assertEqual(report["conflicts"], [])
+            self.assertEqual(report["pending"][0]["reason"], "无法取样")
+
+    def test_image_measurement_must_belong_to_same_window_and_variant(self):
+        for change in (dict(entry="terminal"), dict(account="existing"), dict(feedback=False),
+                       dict(observed="soft"), dict(main={}), dict(active={}), dict(reason="失败")):
+            result = self.app_records()
+            result["windows"][0]["measured"].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gnome_apps(result, self.identity)
+        result = self.app_records()
+        next(r for r in result["windows"] if r["entry"] == "file")["measured"].pop("dialog")
+        with self.assertRaisesRegex(ValueError, "文件对话框"):
+            gnome_apps(result, self.identity)
+
+    def test_apps_is_a_full_matrix_of_distinct_windows(self):
+        result = self.app_records()
         self.assertEqual(len(gnome_apps(result, self.identity)), 72)
         for change in (dict(entry="run"), dict(pid=3, ticks=2), dict(measured={}), dict(phase="restored"),
                        dict(image="2.png"), dict(verdict="effective"), dict(style="soft"), dict(exe="probe")):

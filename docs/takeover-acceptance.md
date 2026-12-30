@@ -45,7 +45,11 @@ python3 -m tools.takeover.acceptance --audit build/TB-185/joint
 | qBittorrent | Qt 6 Widgets | 菜单、终端、文件关联。菜单和工具栏、侧栏、浏览区及悬停。关联打开本地私有种子，取消添加 |
 | Nautilus | libadwaita | 菜单、终端、文件关联、D-Bus。样式读取、总线归属、侧栏与浏览区、两行选择及第三行悬停。标准变体保留原生绘制，仍需核实资源归属 |
 
-**服务管理器的适用范围**　X11 私有总线不连接宿主的 systemd 用户服务。预检与成功体都须报告 `activation=unavailable`，登录设置改变时还需提示完整注销。已有配置的第一次应用同时核对当前进程和已有文件中的四个 Qt 框架及冲突键。正式联合验收要求 TB-189 第 5 版以上的串口记录和 `activationReview=true`，旧版只可作历史对照。GNOME 客体首次应用须报告刷新，随后只切换变体时无需刷新。应用和恢复后的即时读数分别与已核实的完整重登环境核对，任何偏差均单列。后续完整登录成功不能消除先前冲突。
+**文件列表就绪**　X11 下的 Nautilus 使用固定 1090×738 窗口。主图和操作图都要求七个文件的图标与文件名区域已绘出。每张图最多等待 25 秒，连续两帧稳定才保存。离线复核同样检查七行内容，拒绝只有侧栏、空列表和加载提示的画面。就绪判据不依赖所选变体，主题色、样式读取与选区反馈另验。
+
+**服务管理器的适用范围**　X11 私有总线不连接宿主的 systemd 用户服务。预检与成功体都须报告 `activation=unavailable`，登录设置改变时还需提示完整注销。所有 X11 组均须核对恢复命令是否告知用户完整注销并重新登录。已有配置的第一次应用同时核对当前进程和已有文件中的四个 Qt 框架及冲突键。正式联合验收要求 TB-189 第 5 版以上的串口记录和 `activationReview=true`，旧版只可作历史对照。GNOME 客体首次应用须报告刷新，随后只切换变体时无需刷新。应用和恢复后的即时读数分别与已核实的完整重登环境核对，任何偏差均单列。后续完整登录成功不能消除先前冲突。
+
+在 clean、existing、override 与 combined 四组中，分别将接管前和恢复后的登录生成器结果与预设账号比对。每次切换都要核实 GTK 3 模块、Qt 插件和 QML 的完整搜索路径、原有用户路径顺序，以及实际进程读取到的非空值。只核对受管路径排在最前会漏掉原有路径丢失。Nautilus 经桌面文件、文件关联或总线启动时，由隔离的私有总线提供空的主题环境。普通终端启动时则继承登录生成器的结果。旧 QtAdwaita 反例还要核对覆盖前后的终端路径和插件。
 
 X11 的菜单指系统桌面文件经 `gtk-launch` 打开。GNOME 菜单单独检查 Shell 搜索和点击。私有总线的 Nautilus 实例和 GNOME 的独立激活测试服务分开判断。full 和 rapid 中的七框架终端探针仅证明探针进程本身的表现。设备页单次菜单取色单独列出，不延伸至其他页面和入口。
 
@@ -71,9 +75,9 @@ X11 的菜单指系统桌面文件经 `gtk-launch` 打开。GNOME 菜单单独�
 
 - `manifest.json` 在开始前冻结预期。普通入口的 `build_id` 与客体的 `tree_digest` 采用不同算法，在同一个 `build/bundle` 计算后按各自字段比对。客体第 5 版起还要比对开机串口回传的两份构建摘要、提交和桌面工具。每组前后核对源码、完整构建、桌面工具、内核及三款应用、桌面文件、服务和生成器摘要。合入 TB-203 后还要固定附加程序、控件插件、桌面文件、清单及采集脚本摘要。提交或构建变化时用新目录重新采集。
 - 每组按 `组名/0001/` 递增，保留 `start.json`、`run.log`、`raw/` 和 `end.json`。结束记录绑定当次原始 JSON 和串口摘要。重跑不覆盖上次，复核用最新一次。中断或最后一次失败不会回退到旧成功。原图、启动镜像及探针由对应工具重读。正式采集拒绝引入其他工作树的桌面脚本。桌面复核要求本地脚本摘要与采集时相同，在临时目录重算，忽略旧的 `results.json`。
-- `review.json` 的 `results` 保留各组逐窗结果和历史目录。缺项看 `incomplete`，实际入口看 `effectiveRoutes`，冲突看 `conflicts`。未取得普通应用实窗的框架单列在 `missingFrameworkWindows`。`verified` 仅说明该组预设检查成立，`reproduced` 仅表示复现了预置的终端覆盖。后续操作仍需用户修改登录设置或专用启动的入口判为未通过。
+- `review.json` 的 `results` 保留各组逐窗结果和历史目录。X11 的旧实例待重开、入口冲突和排障结论另存原因与下一步。缺项看 `incomplete`，实际入口看 `effectiveRoutes`，冲突看 `conflicts`。未取得普通应用实窗的框架单列在 `missingFrameworkWindows`。`verified` 仅说明该组预设检查成立，`reproduced` 仅表示复现了预置的终端覆盖。后续操作仍需用户修改登录设置或专用启动的入口判为未通过。
 - `--run` 返回 0 只说明所选采集程序按计划结束。`--audit` 返回 1 表示缺组、证据损坏或采集复核失败，返回 2 表示记录齐备但仍有产品冲突或待核范围。本阶段保留旧样式覆盖和未接入的实窗，不提供整体通过结论。
 
 ### 新窗口接口
 
-桌面采集组的 `tools.desktop_session.host.verify(dest)` 负责从原始证据重算，返回 `mode`、`commit`、`records`、`images`、`status` 和 `conflicts`。第 5 版起另返回 `bundle`、`build` 和 `harness`。full 与 rapid 返回 `colors`。apps 返回 `windows`。窗口包含 `application`、`entry`、`account`、`phase`、`style`、`pid`、`ticks`、`exe`、`session`、`manager`、`plugins`、`env`、`image`、`measured` 和 `verdict`。应用标识沿用 [APPS](../tools/takeover/applications.py)。联合层再次核对完整矩阵、实例及图片重复、预期和缺项。其他框架扩展时，先在采集组明确适用入口和独立取样规则，再将其加入联合层的实测计划。
+桌面采集组的 `tools.desktop_session.host.verify(dest)` 负责从原始证据重算，返回 `mode`、`commit`、`records`、`images`、`status` 和 `conflicts`。第 5 版起另返回 `bundle`、`build` 和 `harness`。full 与 rapid 返回 `colors`。apps 返回 `windows`，`images` 将图片文件名映射到 SHA-256 摘要。每个冲突窗用 `account`、`phase`、`application`、`entry` 定位。若汇总遗漏实窗冲突，联合复核会从逐窗结果中补记。待确认窗单列在 `pending`，保留原因。每个通过项还须核对图像测量的归属、识别出的变体、交互反馈和适用的文件弹窗。apps 组拒绝符号链接原图，复核在临时目录使用硬链接，跨设备时使用副本。窗口包含 `application`、`entry`、`account`、`phase`、`style`、`pid`、`ticks`、`exe`、`session`、`manager`、`plugins`、`env`、`image`、`measured` 和 `verdict`。应用标识沿用 [APPS](../tools/takeover/applications.py)。联合层再次核对完整矩阵、实例及图片重复、预期和缺项。其他框架扩展时，先在采集组明确适用入口和独立取样规则，再将其加入联合层的实测计划。
