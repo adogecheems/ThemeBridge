@@ -30,7 +30,40 @@ def probe(scenario, layout, read, record, window, button, key, wait):
         return now
 
     page = read()["page"]
-    if scenario == "transfer-actions":
+    if scenario == "handoff":
+        # 继续使用原筛选。前两项在原始模型里不相邻。
+        def check_row(step, target, selected):
+            name = "row." + target
+            state = wait({"page": page, "focus": name, "values": {"selected": selected}}, [name])
+            focused = [k for k, obj in state["objects"].items()
+                       if k.startswith("row.") and "focused" in obj["states"]]
+            if focused != [name]:
+                raise RuntimeError("没有唯一的活动传输行")
+            record("extra-" + step, state)
+
+        window.move(*point("list"))
+        for _ in range(8):
+            button(4)
+        wait({"page": page, "values": {"scroll": 0}}, ["row.t01", "row.t03"], .25)
+        click("row.t01")
+        check_row("first", "t01", ["t01"])
+        key(0xff54)  # Down
+        check_row("down", "t03", ["t03"])
+        key(0xff52)  # Up
+        check_row("up", "t01", ["t01"])
+        key(0xffe3, True)
+        click("row.t03")
+        key(0xff52)
+        key(0xffe3, False)
+        check_row("multi", "t01", ["t01", "t03"])
+        click("sortName")
+        sorted_rows = wait({"page": page, "values": {"selected": ["t01", "t03"]}}, ["list"])
+        names = sorted((obj["rect"][1], name[4:]) for name, obj in sorted_rows["objects"].items()
+                       if name.startswith("row."))
+        click("row." + names[0][1])
+        key(0xff54)
+        check_row("sorted", names[1][1], [names[1][1]])
+    elif scenario == "transfer-actions":
         before = point("columnGrip")
         drag("columnGrip", 65, 0)
         if point("columnGrip")[0] <= before[0]:
