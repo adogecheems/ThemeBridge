@@ -10,6 +10,12 @@ from tools.desktop_session.protocol import check
 from tools.takeover.applications import APPS, compatible, feedback, identify_app
 from tools.takeover.contract import color_delta
 
+# 粉色浅色、单倍缩放下独立标注的悬停底色，分别来自 TB-147 卡片和 TB-188 工具按钮。
+_HOVER = {
+    "kdeconnect-app": ("card", {"soft": 0xf0eff0, "enhanced": 0xf9e7ee}),
+    "qbittorrent": ("button", {"soft": 0xeae6ea, "enhanced": 0xe7d8e0}),
+}
+
 
 class _Frame:
     def __init__(self, path, bounds):
@@ -262,7 +268,7 @@ def _same_labels(labels, other):
 
 def _foreground(window, app):
     # 正式采集由 app_review 对照进程与原始串口，这里交叉核实每张图使用的标题和边界。
-    if not any(key in window for key in ("before", "middle", "after", "dialogView", "cancel")):
+    if not any(window.get(key) is not None for key in ("before", "middle", "after", "dialogView", "cancel")):
         return
     title = {"nautilus": "archive", "kdeconnect-app": "KDE Connect",
              "qbittorrent": "qBittorrent Enhanced Edition v5.3.1.10"}[app]
@@ -309,6 +315,9 @@ def _inspect(dest, window, data):
     else:
         check(window.get("dialog") is None and window.get("dialogFrame") is None, "入口有多余弹窗")
     data["feedback"] = _movement(app, original, active, labels) and feedback(app, first, last)
+    if app in _HOVER and data["observed"] in ("soft", "enhanced"):
+        key, expected = _HOVER[app]
+        data["feedback"] &= color_delta(last[key], expected[data["observed"]]) <= 1
 
 
 def measure(dest: Path, window: dict, baseline: dict | None) -> dict:
