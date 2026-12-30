@@ -54,10 +54,14 @@ def detail(row):
                     labels.append(link(hit["openedImage"], "打开") + " → " + link(hit["image"], text))
                 else:
                     labels.append(link(hit["image"], text))
-            elif hit["status"] != "not-run":
+            elif hit["status"] != "not-run" or "diagnosis" in hit:
                 label = flag + " " + LABELS[hit["status"]]
                 if "review" in hit:
                     label += "（原判为" + LABELS[hit["rawStatus"]] + "，" + escape(hit["review"]) + "）"
+                if "diagnosis" in hit:
+                    detail = hit["diagnosis"]
+                    frames = "、".join(map(str, detail["frames"]))
+                    label += "（" + link(hit["batch"]+"/result.json", detail["reason"]+"，帧 "+frames) + "）"
                 labels.append(label)
         cells.append("，".join(labels))
     missing = [flag + " " + LABELS[row["results"][flag]["status"]] for flag in row["missing"]]
@@ -100,6 +104,11 @@ def render(output, summary, rows, groups, reviews):
     for label, field in (("框架和布局", "byGroup"), ("状态", "byFlag")):
         body.append(table([label, *LABELS.values()],
                           ([key, *(counts[k] for k in LABELS)] for key, counts in sorted(stats[field].items()))))
+    if stats["diagnoses"]:
+        body += ['<h2>仍缺证据的补测状态</h2><p>只列可定位到原始帧的缺项。逐控件表可查看原因和帧号。</p>',
+                 table(["定位结果", *FRONTENDS],
+                       ([escape(reason), *(counts[f] for f in FRONTENDS)]
+                        for reason, counts in sorted(stats["diagnoses"].items())))]
     body += [f'<p>跨端共 {stats["comparisons"]} 组。七端均有证据 {stats["allObserved"]} 组，'
              f'仅部分框架有证据 {stats["mixed"]} 组。同一回放条件和步骤均见到 {stats["commonSteps"]} 组，'
              f'同一环境独立补测均见到 {stats["exerciseAll"]} 组。各组可能重叠。</p>',

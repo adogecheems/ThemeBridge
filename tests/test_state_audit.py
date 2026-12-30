@@ -163,6 +163,79 @@ class Audit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.special_replay("other")
 
+    def controller_plan(self):
+        root = self.root/"followup"
+        folder = self.supplemental(root)
+        script = root/"state_followup.py"
+        script.write_bytes(b'raise AssertionError("do not execute archived input")\n')
+        marker = dict(version=1, script=script.name, sha256=sources.digest(script),
+                      planSha256=sources.digest(root/"plan.json"))
+        write(root/"controller.json", marker)
+        path = folder/"result.json"
+        write(path, dict(read_json(path), controller=marker))
+        return root, path, marker
+
+    def test_input_controller_verified_without_execution(self):
+        root, path, marker = self.controller_plan()
+        _, rows, summary = next(sources.exercises([root], self.stamp, set()))
+        self.assertEqual(summary["controller"], marker)
+        self.assertEqual(summary["counts"], {"observed": 2})
+        self.assertEqual(rows[0]["missing"], [])
+        (root/marker["script"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "输入程序"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/marker["script"]).unlink()
+        with self.assertRaisesRegex(ValueError, "原文"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/marker["script"]).symlink_to(path)
+        with self.assertRaisesRegex(ValueError, "链接"):
+            list(sources.exercises([root], self.stamp, set()))
+
+    def test_input_controller_cannot_be_relabelled_as_regular(self):
+        root, path, marker = self.controller_plan()
+        (root/"controller.json").unlink()
+        with self.assertRaisesRegex(ValueError, "输入程序"):
+            list(sources.exercises([root], self.stamp, set()))
+        (root/marker["script"]).unlink()
+        for data in (read_json(path), dict(read_json(path), complete=False), dict(read_json(path), controller=None)):
+            write(path, data)
+            with self.assertRaisesRegex(ValueError, "输入程序"):
+                list(sources.exercises([root], self.stamp, set()))
+
+    def test_input_controller_plan_and_every_completed_result_must_match(self):
+        root, path, marker = self.controller_plan()
+        for change in (dict(version=True), dict(script="../state_followup.py"), dict(planSha256="0"*64),
+                       dict(sha256="0"*64), dict(extra=1)):
+            with self.subTest(change=change):
+                write(root/"controller.json", dict(marker, **change))
+                with self.assertRaisesRegex(ValueError, "输入程序"):
+                    list(sources.exercises([root], self.stamp, set()))
+                write(root/"controller.json", marker)
+                write(path, dict(read_json(path), controller=dict(marker, **change)))
+                with self.assertRaisesRegex(ValueError, "输入程序"):
+                    list(sources.exercises([root], self.stamp, set()))
+        data = read_json(path)
+        del data["controller"]
+        write(path, data)
+        with self.assertRaisesRegex(ValueError, "缺少补采"):
+            list(sources.exercises([root], self.stamp, set()))
+        write(path, dict(data, complete=False))
+        _, rows, info = next(sources.exercises([root], self.stamp, set()))
+        self.assertEqual(info["counts"], {"error": 2})
+        self.assertFalse(rows[0]["evidence"])
+
+    def test_input_controller_changed_during_review(self):
+        root, path, marker = self.controller_plan()
+        collect = report.collect
+
+        def replace(*args):
+            result = collect(*args)
+            write(path, dict(read_json(path), run="replacement"))
+            return result
+
+        with patch.object(report, "collect", side_effect=replace), self.assertRaisesRegex(ValueError, "记录改变"):
+            list(sources.exercises([root], self.stamp, set()))
+
     def test_missing_supplemental_image_rejects_entire_batch(self):
         root = self.root/"states"
         folder = self.supplemental(root)
@@ -563,3 +636,97 @@ class JourneyInteractions(unittest.TestCase):
         frames[1]["state"]["focus"] = "other"
         self.assertFalse(proof(frames, "action", "focused"))
         self.assertFalse(proof(frames, "action", "pointer"))
+
+
+class GapReview(unittest.TestCase):
+    def gap(self, frames, flag, name="action", status="no-feedback"):
+        from tools.visual.state_audit.diagnostics import review_gaps
+
+        result = dict(status=status, frames=[])
+        row = dict(object=name, missing=[flag], results={flag: result})
+        if name != "action":
+            for item in frames:
+                objects = item["state"]["objects"]
+                if "action" in objects:
+                    objects[name] = objects.pop("action")
+        review_gaps(frames, row)
+        self.assertEqual(result["status"], status)
+        self.assertEqual(result["frames"], [])
+        self.assertEqual(row["missing"], [flag])
+        return result.get("diagnosis")
+
+    def test_window_inactive_alone_does_not_prove_object_inactive(self):
+        before = frame(0, ["normal"], action="ready")
+        after = frame(1, ["normal"], action="deactivate")
+        after.update(focusXid=2)
+        self.assertIn("未确认", self.gap([before, after], "inactive")["reason"])
+        after["state"]["active"] = False
+        note = self.gap([before, after], "inactive")
+        self.assertIn("未报告失活", note["reason"])
+        self.assertEqual(note["frames"], [0, 1])
+        after["state"]["objects"].clear()
+        self.assertIn("已改变", self.gap([before, after], "inactive")["reason"])
+
+    def test_determinate_progress_keeps_loading_gap(self):
+        for name in ("battery", "progress.t03", "spinner"):
+            item = frame(0, ["normal"], action="ready")
+            item["state"]["values"] = {"transferStatus": "running", "loading": True}
+            self.assertEqual(bool(self.gap([item], "loading", name, "unconfirmed")), name != "spinner")
+            item["state"]["active"] = False
+            self.assertIsNone(self.gap([item], "loading", name))
+
+    def test_tab_moves_row_offscreen_with_no_click(self):
+        before = frame(0, ["normal"], action="ready")
+        after = frame(1, ["normal"], action="tab", target="list", tabs=["list"])
+        before["state"]["values"]["scroll"] = 720
+        after["state"]["values"]["scroll"] = 0
+        after["state"]["objects"].clear()
+        for flag in ("selected", "selected-hover", "selected-pressed"):
+            self.assertIn("滚动位置", self.gap([before, after], flag, "row.t31", "not-run")["reason"])
+        after["state"]["values"]["scroll"] = 720
+        self.assertIsNone(self.gap([before, after], "selected", "row.t31"))
+        after["state"]["values"]["scroll"] = 0
+        after["xid"] = 2
+        self.assertIsNone(self.gap([before, after], "selected", "row.t31"))
+
+    def test_selected_hover_requires_more_than_late_or_stale_feedback(self):
+        old = frame(0, ["selected"], action="ready")
+        hover = frame(1, ["selected"], action="hover", target="action")
+        hover["state"]["seq"] = 1
+        self.assertIn("序号未变", self.gap([old, hover], "selected-hover")["reason"])
+        late = frame(2, ["selected", "hover"], action="observe")
+        late["input"]["dispatched"] = False
+        self.assertIn("被动观察", self.gap([old, hover, late], "selected-hover")["reason"])
+        late["pointerPx"] = [0, 0]
+        self.assertIn("序号未变", self.gap([old, hover, late], "selected-hover")["reason"])
+        old["state"]["objects"]["action"]["states"] = ["normal"]
+        self.assertIn("未选中", self.gap([old, hover], "selected-hover")["reason"])
+
+    def test_tab_and_pointer_diagnostics_are_not_observations(self):
+        old = frame(0, ["focused"], action="ready")
+        old["state"]["focus"] = "list"
+        self.assertIsNone(self.gap([old], "focused"))
+        other = frame(1, ["normal"], action="tab", target="other", tabs=["other"])
+        other["state"]["focus"] = "other"
+        self.assertIn("标识不同", self.gap([old, other], "focused")["reason"])
+        step = frame(1, ["focused"], action="tab", target="action", tabs=["action"])
+        step["state"]["focus"] = "action"
+        miss = frame(2, ["focused"], action="hover", target="action")
+        self.assertIn("未出现", self.gap([old, step, miss], "pointer")["reason"])
+        step["state"]["objects"]["action"]["states"].append("hover")
+        self.assertIn("已经悬停", self.gap([old, step, miss], "pointer")["reason"])
+
+    def test_summary_only_counts_remaining_gaps_and_links_to_failed_frames(self):
+        coverage = Coverage(Path("/tmp/out"))
+        result = dict(status="not-run", frames=[], diagnosis=dict(reason="未执行", frames=[1, 2]))
+        row = dict(framework="gtk4", layout="modern", page="controls", object="action", batch="batches/0000",
+                   evidence={}, results=dict(pointer=result))
+        coverage.exercise(Path("/tmp/source"), [row])
+        rows, _, stats = coverage.finish()
+        self.assertEqual(stats["diagnoses"]["未执行"], {"gtk4": 1})
+        target = next(r for r in rows if plan.key(r) == plan.key(row))
+        self.assertIn("result.json", combined.detail(target)[-2])
+        self.assertIn("帧 1、2", combined.detail(target)[-2])
+        coverage.results[plan.key(row)]["pointer"]["matrix"] = dict(status="observed", image="frame.png")
+        _, _, stats = coverage.finish()
+        self.assertFalse(stats["diagnoses"])

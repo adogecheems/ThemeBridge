@@ -10,6 +10,7 @@ from ..workspace.exercise import plan, report
 from ..workspace.exercise.__main__ import load_plan
 from ..workspace.replay.session import FRONTENDS, ROOT, WORKSPACE, fingerprint
 from ..workspace.spec.validate import read_json, require
+from .diagnostics import review_gaps
 from .interactions import review_tab
 
 
@@ -112,12 +113,32 @@ def retry_spec(spec, identity, stamp_path, rows, summary, errors_only, size):
     return dict(spec, retryOf=origin, batchSize=size, batches=plan.batches(targets, size))
 
 
+def controller(root, plan_digest):
+    """只读原文，绝不导入或运行补采目录中的脚本。"""
+    marker, script = root/"controller.json", root/"state_followup.py"
+    require(not marker.is_symlink() and not script.is_symlink(), str(root), "输入程序或记录不能是链接")
+    if not marker.exists():
+        require(not script.exists(), str(root), "输入程序缺少所属记录")
+        return None
+    require(marker.is_file() and script.is_file(), str(root), "缺少补采输入程序原文或记录")
+    expected = dict(version=1, script=script.name, sha256=digest(script), planSha256=plan_digest)
+    check_controller(read_json(marker), expected, root)
+    return expected
+
+
+def check_controller(record, expected, location):
+    require(isinstance(record, dict) and type(record.get("version")) is int and record == expected,
+            str(location), "补采输入程序、计划或批次记录不符")
+
+
 def exercises(roots, stamp, runs):
     """按参数次序读各计划。可独立按框架分批，也可把旧批次错误逐级重试。"""
     seen = {}
     options = None
     for root in roots:
+        plain_files(root)
         spec, identity = load_plan(root)
+        driver = controller(root, identity)
         if options is None:
             options = spec["options"]
         require(options == spec["options"], str(root), "补测环境不一致")
@@ -135,12 +156,16 @@ def exercises(roots, stamp, runs):
         else:
             require(not (root/"batches").exists(), str(root), "补测缺少构建身份")
         batches = root/"batches"
+        originals = {}
         if batches.exists():
             allowed = {f"{index:04d}" for index in range(len(spec["batches"]))}
             require(batches.resolve() == batches.absolute(), str(batches), "不跟随批次目录链接")
             for folder in batches.iterdir():
                 require(folder.name in allowed and folder.is_dir(), str(folder), "计划以外的批次或失败标记")
                 plain_files(folder)
+                result = folder/"result.json"
+                if result.is_file():
+                    originals[result] = digest(result)
         rows, summary = report.collect(root, spec, stamp)
         by_batch = {}
         for row in rows:
@@ -148,13 +173,33 @@ def exercises(roots, stamp, runs):
         for index in range(len(spec["batches"])):
             location = f"batches/{index:04d}"
             folder = root/location
-            if folder.exists() and location not in summary["errors"]:
-                data = read_json(folder/"result.json")
-                register(runs, data["run"])
-                # 旧采集器只区分是否可见，新采集器已在原始复核时核对 Tab 路径。
+            result = folder/"result.json"
+            if result not in originals:
+                require(not result.exists() and (not folder.exists() or location in summary["errors"]),
+                        str(folder), "复核时出现新批次")
+                continue
+            try:
+                data = read_json(result)
+            except (ValueError, OSError):
+                if location in summary["errors"]:
+                    continue
+                raise
+            require(digest(result) == originals[result], str(folder), "复核期间批次记录改变")
+            # 失败记录可在输入程序接手前中断。只要声明了控制器，就必须能追溯到本计划。
+            if isinstance(data, dict) and "controller" in data:
+                check_controller(data["controller"], driver, folder)
+            elif driver and (location not in summary["errors"] or isinstance(data, dict) and data.get("complete")):
+                raise ValueError(f"{folder} 缺少补采输入程序记录")
+            if location in summary["errors"]:
+                continue
+            register(runs, data["run"])
+            for row in by_batch[location]:
                 if not hasattr(report, "tab_review"):
-                    for row in by_batch[location]:
-                        review_tab(data["frames"], row)
+                    review_tab(data["frames"], row)
+                review_gaps(data["frames"], row)
+        require(controller(root, identity) == driver and digest(root/"plan.json") == identity,
+                str(root), "复核期间输入程序或计划改变")
         if path.exists():
             seen[identity] = spec, identity, path, rows, summary
-        yield root, rows, dict(summary, planSha256=identity, options=options, retryOf=spec.get("retryOf"))
+        yield root, rows, dict(summary, planSha256=identity, options=options, controller=driver,
+                               retryOf=spec.get("retryOf"))

@@ -139,6 +139,7 @@ class Coverage:
         rows, comparisons = [], {}
         counts, by_flag, by_group = Counter(), defaultdict(Counter), defaultdict(Counter)
         by_source, exercise = Counter(), Counter()
+        diagnoses = defaultdict(Counter)
         for key, states in self.results.items():
             row = dict(self.catalog[key], results={}, missing=[], evidence={})
             rows.append(row)
@@ -155,6 +156,8 @@ class Coverage:
                     row["evidence"][flag] = sources[observed[0]]["image"]
                 else:
                     row["missing"].append(flag)
+                    if "diagnosis" in latest:
+                        diagnoses[latest["diagnosis"]["reason"]][framework] += 1
                     if status == "not-run" and any(v["status"] == "unconfirmed" for v in sources.values()):
                         status = "unconfirmed"
                 entry = comparisons.setdefault(
@@ -171,7 +174,8 @@ class Coverage:
                                        == "observed" for f in FRONTENDS)
         groups = list(comparisons.values())
         stats = dict(objects=len(rows), states=counts.total(), counts=counts, byFlag=by_flag, byGroup=by_group,
-                     bySource=by_source, exercise=exercise, comparisons=len(groups), replaced=self.replaced,
+                     bySource=by_source, exercise=exercise, diagnoses=diagnoses,
+                     comparisons=len(groups), replaced=self.replaced,
                      allObserved=sum(set(g["frameworks"].values()) == {"observed"} for g in groups),
                      commonSteps=sum(bool(g["commonSteps"]) for g in groups),
                      exerciseAll=sum(g["exerciseAll"] for g in groups),
