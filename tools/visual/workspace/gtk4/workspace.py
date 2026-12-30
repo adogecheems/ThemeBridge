@@ -203,6 +203,8 @@ class Workspace(Page):
                 self.settings_window.connect("close-request", self.close_settings)
                 self.content(self.settings_window, self.prefs.root)
             self.settings_window.present()
+            if measure := getattr(self, "measure_settings", None):
+                measure(self.settings_window)
         else:
             self.stack.set_visible_child_name(key)
         if key == "preferences":

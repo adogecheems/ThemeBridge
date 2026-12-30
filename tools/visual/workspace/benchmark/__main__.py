@@ -58,7 +58,7 @@ def run(root, args):
         config = dict(frameworks=args.framework or list(FRONTENDS), layouts=args.layout or ["modern", "classic"],
                       count=args.actions, style=args.style, scale=args.scale,
                       runs=1 if args.smoke else args.runs, batches=1 if args.smoke else args.batches,
-                      smoke=args.smoke)
+                      smoke=args.smoke, paint=getattr(args, "paint", False))
         if root.exists():
             raise ValueError("输出目录已存在，请另选新目录或用 --resume 续跑")
         manifest = plan(config, prepare=True)
@@ -94,6 +94,7 @@ def main():
     parser.add_argument("--scale", type=int, choices=[1, 2], default=1)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--batches", type=int, choices=[1, 2], default=2)
+    parser.add_argument("--paint", action="store_true", help="另测预热进程主窗口的应用绘制区间")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true", help="每种组合只采集一次冷暖配对")
     mode.add_argument("--resume", action="store_true", help="按原计划续跑缺失项，只核对宿主构建，不重建")
@@ -104,7 +105,7 @@ def main():
     if not output.is_relative_to(build) or output == build:
         parser.error("证据需要独立存放在本项目 build/ 下")
     if args.resume or args.report:
-        invalid = ("--framework", "--layout", "--actions", "--style", "--scale", "--runs", "--batches")
+        invalid = ("--framework", "--layout", "--actions", "--style", "--scale", "--runs", "--batches", "--paint")
         if any(option.partition("=")[0] in invalid for option in sys.argv[1:]):
             parser.error("续跑或离线报告只接受 --output 和对应模式，沿用原始参数")
     build.mkdir(exist_ok=True)

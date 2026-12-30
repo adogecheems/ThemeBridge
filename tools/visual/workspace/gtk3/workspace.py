@@ -191,6 +191,8 @@ class Workspace(Page):
                 dialog.get_content_area().add(self.prefs.root)
                 dialog.get_content_area().show_all()
             self.settings_window.present()
+            if measure := getattr(self, "measure_settings", None):
+                measure(self.settings_window)
         else:
             self.stack.set_visible_child_name(key)
         if key == "preferences":

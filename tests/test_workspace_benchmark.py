@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.visual.workspace import matrix
-from tools.visual.workspace.benchmark import __main__ as cli, plan as planning
+from tools.visual.workspace.benchmark import __main__ as cli, paint, plan as planning
 from tools.visual.workspace.benchmark.plan import request, slots
 from tools.visual.workspace.benchmark.report import accepted, slot_path, summarize, verify
 from tools.visual.workspace.benchmark.stats import ACTIONS, derive, observation_summary, phase_metrics, variation
@@ -41,6 +41,12 @@ def sample_run(req):
         phases[name] = dict(readyNs=30000000, endNs=130000000, damage=[event(5), event(16), event(41)],
                             state=state, load=dict(managed=True), windowPx=[0, 0, 100, 100], beforePx=[0, 0, 100, 100],
                             inputs=inputs, settled=True)
+    phases["scroll"]["state"]["window"].update(width=100, height=100)
+    phases["scroll"]["state"]["objects"] = {"preferences": dict(rect=[10, 10, 40, 30])}
+    phases["switch"].update(originNs=750000000, matchedNs=60000000)
+    phases["switch"]["state"]["objects"] = {key: {} for key in ("cancel", "nav.general", "nav.network")}
+    phases["switch"]["inputs"][0].update(target="preferences", pointPx=[30, 25],
+                                         releaseSentNs=20000000, releasedNs=21000000)
     raw = dict(phases=phases, memory=dict(idle=dict(pid=101, rssBytes=512), end=dict(pid=101, highWaterBytes=1024)))
     environment = dict(machine=req["machine"], framework="gtk3", layout="modern", scenario="example",
                        renderer="cairo", refreshHz=60, font="Example 11", scale=1,
@@ -57,6 +63,168 @@ def seal(root, plan, slot):
     write(out / "run.json", sample_run(req))
     write(path / "accepted.json", dict(attempt=1, sha256=sha256((out / "run.json").read_bytes()).hexdigest()))
     return out
+
+
+class PaintTests(unittest.TestCase):
+    def setUp(self):
+        plan = sample_plan()
+        plan["config"]["paint"] = True
+        self.req = request(plan, next(slots(plan["config"])), "painted")
+        self.run_data = sample_run(self.req)
+        self.run_data["environment"]["paint"] = self.req["paint"]
+        self.raw = self.run_data["raw"]
+        frames = []
+        for i, action in enumerate(ACTIONS, 1):
+            base = i * 200000000
+            self.raw["phases"][action]["originNs"] = base
+            for begin, end in ((-2, 1), (3, 5), (19, 20), (36, 45), (129, 132)):
+                frames.append(dict(pid=101, xid=201, startNs=base+begin*1000000, endNs=base+end*1000000,
+                                   previousWriteNs=5000 if frames else 0))
+        for begin, end in ((754, 762), (770, 799)):
+            frames.append(dict(pid=101, xid=201, startNs=begin*1000000, endNs=end*1000000, previousWriteNs=5000))
+        self.raw["paint"] = dict(method=self.req["paint"], frames=frames, openedNs=1, closedNs=900000000)
+        self.run_data.update(derive(self.raw))
+
+    def test_whole_frames_only_and_physical_presentation_not_inferred(self):
+        verify(self.run_data, self.req)
+        self.assertEqual(self.run_data["selection"]["frameIndices"], [1, 2, 3])
+        for name in ACTIONS:
+            self.assertEqual(self.run_data[name]["repaintsMs"], [2, 1, 9])
+            self.assertEqual(self.run_data[name]["intervalsMs"], [15, 25])
+        summary = observation_summary([self.run_data])
+        self.assertEqual(summary["resize.repaintP95Ms"]["median"], 9)
+        self.assertEqual(summary["scroll.slowPercent"]["median"], 50)
+        self.assertFalse(summary["selection.repaintP95Ms"]["ready"])
+
+    def test_switch_keeps_window_updates_separate_and_requires_own_last_frame(self):
+        item = self.run_data
+        verify(item, self.req)
+        self.assertEqual((item["feedbackMs"], item["completeMs"]), (12, 49))
+        self.assertEqual(item["switchFrames"], dict(feedback=15, complete=16))
+        self.assertEqual(item["windowUpdates"], dict(feedbackMs=5, completeMs=41))
+        item["environment"]["layout"] = self.req["options"]["layout"] = "classic"
+        for phase in self.raw["phases"].values():
+            phase["state"]["layout"] = "classic"
+        switch = self.raw["phases"]["switch"]
+        switch["state"]["window"]["xid"] = 210
+        item.update(derive(self.raw))
+        verify(item, self.req)
+        self.assertIsNone(item["completeMs"])
+        frame = self.raw["paint"]["frames"][-1]
+        frame.update(xid=210, previousWriteNs=0)
+        self.raw["paint"]["frames"].append(dict(frame, xid=201, startNs=800000000, endNs=805000000))
+        item.update(derive(self.raw))
+        verify(item, self.req)
+        self.assertEqual(item["completeMs"], 49)
+        switch["settled"] = False
+        self.assertIsNone(derive(self.raw)["completeMs"])
+        switch["settled"] = True
+        for change in (dict(xid=211), dict(previousWriteNs=1), dict(startNs=769000000)):
+            bad = deepcopy(item)
+            bad["raw"]["paint"]["frames"][-2].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(bad, self.req)
+
+    def test_switch_rejects_missed_target_false_timing_and_incomplete_page(self):
+        for change in (dict(pointPx=[1, 2]), dict(target="search"), dict(releaseSentNs=19999999),
+                       dict(releaseSentNs=30000000), dict(sentNs=-1)):
+            bad = deepcopy(self.run_data)
+            bad["raw"]["phases"]["switch"]["inputs"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(bad, self.req)
+        for change in (dict(matchedNs=19), dict(originNs=0), dict(settled=1)):
+            bad = deepcopy(self.run_data)
+            bad["raw"]["phases"]["switch"].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(bad, self.req)
+        self.raw["phases"]["switch"]["state"]["objects"].pop("cancel")
+        with self.assertRaises(ValueError):
+            verify(self.run_data, self.req)
+
+    def test_mismatched_identity_time_and_write_duration_are_rejected(self):
+        first = self.raw["paint"]["frames"][0]
+        for changes in (dict(pid=100), dict(xid=202), dict(startNs=False), dict(endNs=first["startNs"]),
+                        dict(endNs=first["endNs"] + 9000000), dict(previousWriteNs=1)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                bad = deepcopy(self.run_data)
+                bad["raw"]["paint"]["frames"][0].update(changes)
+                verify(bad, self.req)
+        for changes in (dict(openedNs=210000000), dict(closedNs=610000000), dict(method="quick-sync-render"),
+                        dict(frames=[])):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                bad = deepcopy(self.run_data)
+                bad["raw"]["paint"].update(changes)
+                verify(bad, self.req)
+
+    def test_missing_or_injected_trace_cannot_change_measurement_scope(self):
+        with self.assertRaises(ValueError):
+            verify(self.run_data, {k: v for k, v in self.req.items() if k != "paint"})
+        self.raw.pop("paint")
+        with self.assertRaises(ValueError):
+            verify(self.run_data, self.req)
+        with self.assertRaises(ValueError):
+            planning.check(dict(sample_plan()["config"], paint=1))
+
+    def test_changed_metric_or_input_outside_the_phase_is_invalid(self):
+        for target in ("intervalsMs", "repaintsMs", "frameIndices"):
+            bad = deepcopy(self.run_data)
+            bad["scroll"][target][0] += 1
+            with self.assertRaises(ValueError):
+                verify(bad, self.req)
+        self.raw["phases"]["selection"]["inputs"][1]["releasedNs"] = 140000000
+        with self.assertRaises(ValueError):
+            verify(self.run_data, self.req)
+
+    def test_missing_frames_cannot_be_filled_from_window_updates(self):
+        self.raw["paint"]["frames"] = self.raw["paint"]["frames"][:5]
+        self.run_data.update(derive(self.raw))
+        self.assertEqual(self.run_data["resize"]["intervalsMs"], [])
+        self.assertIsNone(observation_summary([self.run_data])["resize.repaintP95Ms"]["median"])
+
+    def test_report_exposes_one_frame_gaps_and_excludes_unmeasured_final_write(self):
+        plan = sample_plan()
+        plan["config"].update(paint=True, runs=1, batches=1)
+        slot = next(slots(plan["config"]))
+        req = request(plan, slot, "painted")
+        with TemporaryDirectory() as root:
+            root = Path(root)
+            path = slot_path(root, slot)
+            out = path / "try-1"
+            out.mkdir(parents=True)
+            write(out / "request.json", req)
+            for count, complete in ((17, True), (2, False)):
+                self.raw["paint"]["frames"] = self.raw["paint"]["frames"][:count]
+                self.run_data.update(derive(self.raw))
+                write(out / "run.json", self.run_data)
+                stamp = sha256((out / "run.json").read_bytes()).hexdigest()
+                write(path / "accepted.json", dict(attempt=1, sha256=stamp))
+                report = summarize(root, plan)
+                self.assertTrue(report["complete"])
+                self.assertFalse(report["precisionOk"])
+                self.assertEqual(report["applicationFrames"]["complete"], complete)
+                group = report["groups"]["gtk3-modern"]
+                self.assertEqual(group["diagnostics"]["paint"]["writes"], count - 1)
+                self.assertEqual(group["diagnostics"]["paint"]["writeP95Us"], 5)
+            self.assertEqual({row["action"] for row in report["applicationFrames"]["gaps"]},
+                             {"selection", "resize", "scroll", "switch"})
+
+    def test_in_memory_channel_is_opt_in_and_rejects_partial_data(self):
+        raw = {}
+        original = {paint.FD: "1"}
+        with paint.channel(original, None, raw) as (env, descriptors):
+            self.assertNotIn(paint.FD, env)
+            self.assertFalse(descriptors)
+        self.assertNotIn("paint", raw)
+        with paint.channel(original, "widgets-update", raw) as (env, descriptors):
+            self.assertEqual(tuple(map(str, descriptors)), (env[paint.FD],))
+            os.write(descriptors[0], paint.RECORD.pack(100, 201, 12, 45, 0))
+        self.assertEqual(original[paint.FD], "1")
+        self.assertEqual(raw["paint"]["frames"][0]["startNs"], 12)
+        with self.assertRaises(OSError):
+            os.fstat(descriptors[0])
+        for bad in (b"", b"partial"):
+            with self.assertRaises(ValueError):
+                paint.decode(bad)
 
 
 class TimingTests(unittest.TestCase):
