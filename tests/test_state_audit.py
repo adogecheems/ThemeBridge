@@ -92,6 +92,46 @@ class Audit(unittest.TestCase):
                                          complete=True, environment=self.environment, options=self.options, issues={}))
         return folder
 
+    def test_supplement_cannot_fall_back_to_ordinary_replay(self):
+        for field in ("controller", "settled"):
+            with self.subTest(field=field):
+                write(self.folder/"result.json", dict(self.data, **{field: {}}))
+                self.assertEqual(self.replay()["status"], "error")
+                self.assertFalse(self.accepted)
+        write(self.folder/"result.json", self.data)
+        write(self.folder/"controller.json", {})
+        self.assertEqual(self.replay()["status"], "error")
+        self.assertFalse(self.accepted)
+
+    def test_offline_driver_identity_exit_and_verified_frames(self):
+        driver = sources.settled_replay
+        folder = self.root/"cases"/sources.matrix.case_key(self.options)/"run-2"
+        folder.mkdir(parents=True)
+        write(self.root/"plan.json", {"cases": {sources.matrix.case_key(self.options): self.options}})
+        write(self.root/"build.json", self.stamp)
+        write(folder/"request.json", self.options)
+        (folder/driver.SCRIPT.name).write_bytes(driver.SOURCE)
+        identity = driver.provenance(folder, self.options, self.stamp)
+        data = dict(self.data, controller=identity)
+        write(folder/"controller.json", identity)
+        write(folder/"result.json", data)
+        record = dict(status=0, run=data["run"], resultSha256=sources.digest(folder/"result.json"))
+        write(folder/"exit.json", record)
+        args = self.root, folder, self.options, self.stamp, data
+        with patch.object(driver, "verify_steps") as verify:
+            self.assertEqual(sources.verify_settled(*args), driver.controller()["sha256"])
+            verify.assert_called_once_with(folder, data)
+        with self.assertRaises((KeyError, ValueError)):
+            sources.verify_settled(*args)
+        for name in ("exit.json", "controller.json", "request.json", "result.json", driver.SCRIPT.name):
+            with self.subTest(name=name):
+                path = folder/name
+                original = path.read_bytes()
+                path.write_bytes(b"{}")
+                with self.assertRaises(ValueError):
+                    sources.verify_settled(*args)
+                path.write_bytes(original)
+
     def test_audits_replay_despite_untrusted_previous_summary(self):
         write(self.root/"results.json", dict(passed=0))
         self.assertEqual(self.replay()["status"], "audited")

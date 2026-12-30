@@ -5,6 +5,7 @@ import re
 import subprocess
 
 from themebridge.core import theme_name
+from .. import settled_replay
 from ..frame_changes import review_changes
 from ..workspace import joint, matrix, review
 from ..workspace.exercise import plan, report
@@ -67,6 +68,22 @@ def special_case(section, folder, case, stamp):
     return data
 
 
+def verify_settled(root, folder, case, stamp, data):
+    """允许从另一工作树只读复核。只采用复核工具自带的驱动，不执行证据目录的程序。"""
+    script = settled_replay.SCRIPT.name
+    if not ("controller" in data or "settled" in data or (folder/"controller.json").exists()
+            or (folder/script).exists()):
+        return None
+    require(folder.parent == root/"cases"/matrix.case_key(case), "补采目录与计划不符")
+    identity = settled_replay.check_files(folder, case, stamp)
+    require(data["controller"] == identity and read_json(root/"build.json") == stamp
+            and read_json(folder/"request.json") == case, "补采报告、原构建或请求不符")
+    require(read_json(folder/"exit.json") == dict(status=0, resultSha256=digest(folder/"result.json"),
+                                                  run=data["run"]), "补采退出记录不符")
+    settled_replay.verify_steps(folder, data)
+    return identity["sha256"]
+
+
 def replay(root, cases, stamp, runs, consume, *, section="matrix"):
     """仅末轮完整并通过逐帧复核的案可提供状态。失败记录保留，绝不回退。"""
     require(section in (*joint.MATRICES, *SPECIAL), "未知回放专项")
@@ -91,6 +108,9 @@ def replay(root, cases, stamp, runs, consume, *, section="matrix"):
                 require(data.get("timingVersion") == 1, key, "计时版本不符")
             register(runs, data["run"])
             if not special:
+                driver = verify_settled(root, folder, case, stamp, data)
+                if driver:
+                    row["controller"] = driver
                 changes = review_changes(folder, data)
                 row["changes"] = dict(status=changes["status"], pairs=[
                     pair for pair in changes["pairs"] if pair["status"] != "pass" or pair["same"]])
