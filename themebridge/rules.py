@@ -133,28 +133,34 @@ def label(value, path="name", limit=40):
     return value
 
 
-LIGHTING = {"button": ("gradient", "outerShadow"), "entry": ("innerShadow",)}
+CONTROL_EFFECTS = {"button": ("gradient", "outerShadow"), "entry": ("innerShadow",), "switch": ()}
 SHADOW_LIMITS = {"x": (-8, 8), "y": (-8, 8), "blur": (0, 12)}
 
 
 def validate_controls(controls, path="controls", *, source=False):
     """源文件按明暗模式声明完整效果，部署快照仅携带已解析的控件。"""
-    keys(controls, (), path, (*LIGHTING, "navigation") if source else LIGHTING)
+    keys(controls, (), path, (*CONTROL_EFFECTS, "navigation") if source else CONTROL_EFFECTS)
     if not source and not controls:
         raise ValueError(f"缺少字段 {path}.button")
-    for control, effects in LIGHTING.items():
+    for control, effects in CONTROL_EFFECTS.items():
         if control not in controls:
             continue
         group = controls[control]
         section = f"{path}.{control}"
-        if control == "button":
-            keys(group, (), section, ("background", *effects))
+        if control == "switch":
+            keys(group, ("transition",), section)
+        elif control == "button":
+            keys(group, (), section, ("background", "transition", *effects))
             if not source and not group:
                 raise ValueError(f"缺少字段 {section}.background")
         else:
             keys(group, (), section, effects)
             if not group:
                 raise ValueError(f"{section} 需要内阴影字段")
+        if "transition" in group:
+            duration = group["transition"]
+            if type(duration) is not int or not 0 <= duration <= 2000:
+                raise ValueError(f"{section}.transition 应为 0 到 2000 之间的整数毫秒")
         if "background" in group:
             validate_colors(group["background"], section + ".background", (), MODES)
         for effect in effects:

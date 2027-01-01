@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from .navigation import resolve_navigation
-from .rules import (LIGHTING, MODES, NUMBERS, field_path, identifier, keys, label, validate_controls,
+from .rules import (CONTROL_EFFECTS, MODES, NUMBERS, field_path, identifier, keys, label, validate_controls,
                     validate_palette, validate_parameters, validate_tokens, validate_version)
 
 
@@ -29,7 +29,7 @@ def _controls(data, path):
 
 def _resolve_controls(defaults, overrides, palette, explicit):
     result = {}
-    for control, effects in LIGHTING.items():
+    for control, effects in CONTROL_EFFECTS.items():
         base = defaults.get(control, {})
         delta = overrides.get(control, {})
         fields = {}
@@ -39,6 +39,8 @@ def _resolve_controls(defaults, overrides, palette, explicit):
             background.update(delta.get("background", {}))
             if background:
                 fields["background"] = background
+        if "transition" in delta or "transition" in base:
+            fields["transition"] = delta.get("transition", base.get("transition"))
         for effect in effects:
             modes = base.get(effect, {}) | delta.get(effect, {})
             if modes:

@@ -162,7 +162,7 @@ QString validateControls(QJsonValue value, Style &candidate)
     auto controls = value.toObject();
     if (controls.isEmpty())
         return "controls.button";
-    for (const auto &key : {QStringLiteral("button"), QStringLiteral("entry")}) {
+    for (const auto &key : {QStringLiteral("button"), QStringLiteral("entry"), QStringLiteral("switch")}) {
         const auto control = controls.take(key);
         if (control.isUndefined())
             continue;
@@ -179,9 +179,18 @@ QString validateControls(QJsonValue value, Style &candidate)
                 if (!error.isEmpty())
                     return error;
             }
+        } else if (key == "switch" && !group.contains("transition")) {
+            return path + ".transition";
         } else if (group.isEmpty()) {
             return path;
         }
+        if (key != "entry" && group.contains("transition")) {
+            const int duration = group.take("transition").toInt(-1);
+            if (duration < 0 || duration > 2000)
+                return path + ".transition";
+        }
+        if (key == "switch" && !group.isEmpty())
+            return path + '.' + group.constBegin().key();
         for (auto it = group.constBegin(); it != group.constEnd(); ++it) {
             const auto field = path + '.' + it.key();
             if (key == "button" ? (it.key() != "gradient" && it.key() != "outerShadow") : it.key() != "innerShadow")
