@@ -599,8 +599,10 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
         if (auto area = qobject_cast<QAbstractScrollArea *>(obj)) {
             if (event->type() == QEvent::ParentChange)
                 restoreSurface(area);
-            else if (!area->property("_themeBridgePalette").isValid()) {
+            else {
                 WidgetNavigation::install(area);
+                if (area->property("_themeBridgePalette").isValid())
+                    return QProxyStyle::eventFilter(obj, event);
                 polishSurface(area, true);
                 if (ThemeBridgeExtension::navigation(area)) {
                     auto view = static_cast<QAbstractItemView *>(area);

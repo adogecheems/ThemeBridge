@@ -2,11 +2,13 @@
 #pragma once
 
 #include <QListView>
+#include <QPointer>
 #include <QPersistentModelIndex>
 #include <QStyleOptionViewItem>
 #include <QJsonObject>
 
 namespace WidgetNavigation {
+class SettingsLayout;
 struct Boxes {
     QRect row, icon, label, focus;
     QSize request;
@@ -17,9 +19,11 @@ class Settings final : public QObject
 {
     QListView *view;
     bool horizontal;
+    QPointer<SettingsLayout> form;
     QJsonObject values, states;
     int originalSpacing;
     QSize originalMinimum;
+    QPointer<QAbstractItemDelegate> originalDelegate, delegate;
     int spacing() const;
     bool keyboard = false;
     bool dispatching = false;
