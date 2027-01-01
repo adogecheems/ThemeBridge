@@ -109,6 +109,8 @@ def identity(cases):
     for framework in sorted({case["framework"] for case in cases}):
         folder = FRONTENDS[framework]
         builds[framework] = dict(common, frontend=fingerprints[folder])
+        if folder == "gtk4":
+            builds[framework]["columnEngine"] = fingerprint(ROOT / "engines/themebridge-gtk/navigation")
         binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
         if folder in ("quick", "widgets"):
             builds[framework]["executable"] = sha256(binary.read_bytes()).hexdigest()

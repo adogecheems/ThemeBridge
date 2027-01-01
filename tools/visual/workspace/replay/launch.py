@@ -64,6 +64,11 @@ high-contrast={str(contrast).lower()}
     folder = FRONTENDS[framework]
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
+    loader = ROOT / "engines/themebridge-gtk/navigation"
+    if folder == "gtk4":
+        manifest["columnEngine"] = fingerprint(loader)
+        if not (native or contrast):
+            env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=version, THEMEBRIDGE_GTK_COLUMNS="1")
     if "navigation" in options:
         from ...navigation_profile import VARIABLE, runtime, settings_layout, encode
         env[VARIABLE], manifest["navigation"] = runtime(options)
@@ -71,7 +76,6 @@ high-contrast={str(contrast).lower()}
         env["THEMEBRIDGE_SETTINGS_LAYOUT"] = form
         manifest["settingsLayout"] = sha256(form.encode()).hexdigest()
         if folder in ("gtk3", "gtk4"):
-            loader = ROOT / "engines/themebridge-gtk/navigation"
             if not (loader / "sitecustomize.py").is_file():
                 raise ValueError("此构建缺少 GTK 导航加载器")
             env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=version)
