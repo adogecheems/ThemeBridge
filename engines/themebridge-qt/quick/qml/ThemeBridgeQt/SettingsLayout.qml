@@ -9,7 +9,9 @@ Item {
     id: layout
     required property T.Page page
     readonly property var sizes: NavigationInput.layout
+    readonly property bool unified: sizes.version === 2
     readonly property T.DialogButtonBox footer: page.footer
+    readonly property Item toolbar: page.header instanceof T.ToolBar ? page.header : null
     // 仅处理含页脚按钮组、滚动区、受管导航和成组字段的页面。
     // 卡片可以直接承载列布局，也可以由 Loader 按需创建。
     readonly property var forms: {
@@ -30,7 +32,7 @@ Item {
                             continue
                         const rows = card.contentItem.children.filter(isAction)
                         if (rows.length)
-                            cards.push({card, rows, scroll})
+                            cards.push({card, rows, scroll, column, split})
                     }
                 }
             }
@@ -46,12 +48,57 @@ Item {
     }
 
     // 仅调节隐式尺寸和下界。保留控件自有内容、高字号和应用指定的额外高度。
-    component ControlSize: Binding {
+    component ControlSize: Item {
+        id: sizing
         required property var modelData
-        target: modelData
-        property: "implicitHeight"
-        value: Math.max(layout.sizes.controlHeight, modelData.implicitContentHeight
-                        + modelData.topPadding + modelData.bottomPadding)
+        readonly property Item control: modelData
+        readonly property bool button: layout.unified && control instanceof T.Button
+        readonly property bool field: layout.unified && control instanceof T.TextField
+        readonly property bool choice: layout.unified && (control instanceof T.RadioButton
+                                                          || control instanceof T.CheckBox)
+        readonly property bool suffix: layout.unified && (control instanceof T.ComboBox
+                                                           || control instanceof T.SpinBox)
+        Binding {
+            target: sizing.control
+            property: "implicitHeight"
+            value: Math.max(layout.sizes.controlHeight,
+                            (sizing.field ? sizing.control.contentHeight : sizing.control.implicitContentHeight)
+                            + sizing.control.topPadding + sizing.control.bottomPadding)
+        }
+        Binding {
+            target: sizing.control
+            when: sizing.suffix
+            property: "implicitWidth"
+            value: Math.max(sizing.control instanceof T.ComboBox ? layout.sizes.comboWidth : layout.sizes.spinWidth,
+                            sizing.control.implicitBackgroundWidth, sizing.control.implicitContentWidth
+                            + sizing.control.leftPadding + sizing.control.rightPadding)
+        }
+        Binding {
+            target: sizing.control
+            when: sizing.button || sizing.field || sizing.choice
+            property: "topPadding"
+            value: layout.sizes.buttonPaddingY
+        }
+        Binding {
+            target: sizing.control
+            when: sizing.button || sizing.field || sizing.choice
+            property: "bottomPadding"
+            value: layout.sizes.buttonPaddingY
+        }
+        Binding {
+            target: sizing.control
+            when: sizing.button
+            property: "horizontalPadding"
+            value: layout.sizes.buttonPadding
+        }
+        Binding {
+            target: sizing.control
+            when: sizing.button
+            property: "implicitWidth"
+            value: Math.max(sizing.control.implicitBackgroundWidth,
+                            Math.ceil(sizing.control.implicitContentWidth)
+                            + sizing.control.leftPadding + sizing.control.rightPadding)
+        }
     }
 
     Instantiator {
@@ -60,7 +107,27 @@ Item {
             id: group
             required property var modelData
             readonly property Item card: modelData.card
+            readonly property Item title: card.contentItem.children[0]
+            Binding {
+                target: group.modelData.column
+                when: layout.unified
+                property: "spacing"
+                value: layout.sizes.columnSpacing
+            }
             Binding { target: group.card; property: "padding"; value: layout.sizes.actionPadding }
+            Binding { target: group.card; property: "verticalPadding"; when: layout.unified; value: 0 }
+            Binding {
+                target: group.title?.Layout ?? null
+                when: layout.unified && group.title instanceof T.Label
+                property: "minimumHeight"
+                value: layout.sizes.groupTitleHeight
+            }
+            Binding {
+                target: group.title
+                when: layout.unified && group.title instanceof T.Label
+                property: "verticalAlignment"
+                value: Text.AlignVCenter
+            }
             Binding { target: group.card.contentItem; property: "spacing"; value: 0 }
             Instantiator {
                 model: group.modelData.rows
@@ -69,6 +136,9 @@ Item {
                     required property var modelData
                     readonly property Item action: modelData
                     readonly property bool grouped: action instanceof RowLayout
+                    readonly property bool buttonGroup: layout.unified && grouped
+                        && action.children.filter(item => item instanceof T.AbstractButton).length > 1
+                        && action.children.every(item => item instanceof T.Label || item instanceof T.AbstractButton)
                     Binding {
                         target: entry.action.Layout
                         property: "minimumHeight"
@@ -77,7 +147,7 @@ Item {
                     Binding {
                         target: entry.action
                         property: "spacing"
-                        value: layout.sizes.actionSpacing
+                        value: entry.buttonGroup ? layout.sizes.buttonSpacing : layout.sizes.actionSpacing
                     }
                     Binding {
                         target: entry.action.Layout
@@ -94,7 +164,9 @@ Item {
                     Instantiator {
                         model: entry.grouped ? entry.action.children.filter(item =>
                             item instanceof T.Button || item instanceof T.ComboBox
-                            || item instanceof T.SpinBox || item instanceof T.TextField) : []
+                            || item instanceof T.SpinBox || item instanceof T.TextField
+                            || (layout.unified && (item instanceof T.RadioButton || item instanceof T.CheckBox
+                                || (item instanceof T.Slider && item.horizontal)))) : []
                         delegate: ControlSize {}
                     }
                 }
@@ -103,6 +175,19 @@ Item {
     }
 
     readonly property bool managed: forms.length > 0
+    Binding {
+        target: layout.forms[0]?.split ?? null
+        when: layout.unified && layout.managed
+        property: "spacing"
+        value: layout.sizes.columnSpacing
+    }
+    Binding {
+        target: layout.toolbar
+        when: layout.unified && layout.managed && !!layout.toolbar
+        property: "implicitHeight"
+        value: Math.max(layout.sizes.barHeight, layout.toolbar?.implicitContentHeight
+                        + layout.toolbar?.topPadding + layout.toolbar?.bottomPadding)
+    }
     Binding { target: layout.footer; property: "spacing"; when: layout.managed; value: layout.sizes.buttonSpacing }
     Binding { target: layout.footer; property: "padding"; when: layout.managed; value: layout.sizes.actionPadding }
     Instantiator {
