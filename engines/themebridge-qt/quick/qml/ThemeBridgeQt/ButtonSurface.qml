@@ -8,6 +8,7 @@ Rectangle {
     required property T.AbstractButton control
     property bool flat: false
     property bool primary: false
+    property var form: null
     property bool selected: control.checked
 
     property bool clickedWhileFocused: false
@@ -63,8 +64,14 @@ Rectangle {
 
     implicitHeight: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
     implicitWidth: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
-    radius: compact ? ThemeBridge.compactRadius : ThemeBridge.radius
+    radius: form?.radius ?? (compact ? ThemeBridge.compactRadius : ThemeBridge.radius)
     color: {
+        if (form && (primary || !selected)) {
+            const base = primary ? form.accent : form.button
+            const ink = primary ? form.onAccent : form.text
+            const mix = !control.enabled ? 0 : control.down ? 2 : control.hovered ? 1 : 0
+            return mix ? Qt.tint(base, Qt.alpha(ink, mix * (primary ? 0.10 : 0.08))) : base
+        }
         if (primary) {
             if (!control.enabled)
                 return ThemeBridge.highContrast ? ThemeBridge.primary : ThemeBridge.accent
@@ -91,9 +98,10 @@ Rectangle {
         return flat ? "transparent" : ThemeBridge.button
     }
     opacity: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
-    border.width: showFocus && !(primary && ThemeBridge.nativeControls) ? ThemeBridge.focusWidth : ThemeBridge.highContrast ? 1 : 0
+    readonly property bool outlined: form ? form.stroke > 1 : ThemeBridge.highContrast
+    border.width: showFocus && !(primary && ThemeBridge.nativeControls) ? ThemeBridge.focusWidth : outlined ? form?.stroke ?? 1 : 0
     // 内圈覆盖按钮当前底色，不能让半透明描边直接透出窗口底色。
-    border.color: !showFocus ? ThemeBridge.text
+    border.color: !showFocus ? form?.border ?? ThemeBridge.text
                   : selected && ThemeBridge.highContrast ? ThemeBridge.selectedText
                   : Qt.tint(color, ThemeBridge.focus)
 
