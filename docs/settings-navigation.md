@@ -1,0 +1,45 @@
+# 在七个框架的真实设置页检查导航
+
+迭代 10 在隔离进程中接入设置导航、配套表单和页脚。可以检查同一份主题声明在真实控件上的执行结果，日常预览与桌面导入仍保留原有边界。这里的“标准”和“宽间隔”指[测试主题](../tests/fixtures/settings.tbtheme)的两个导航变体。两个变体的控件最小高度都是 40，表单单行高度都是 60。测试窗口其余部分继续使用 Adwaita 柔和。
+
+## 快速复现
+
+先按[构建说明](../tools/BUILD.md)准备完整引擎和 Kirigami 扩展，再构建综合样例。实窗回放需要 Xvfb、xauth、xvfb-run、XTest、xrandr 和独立会话总线。每次使用一个新目录。
+
+```sh
+python3 tools/build.py --kirigami on
+python3 tools/build.py --check --kirigami on
+tools/visual/workspace/widgets/build
+tools/visual/workspace/quick/build
+python3 -m tools.visual.workspace.replay --framework qt6 --layout classic \
+    --scenario settings --navigation-theme tests/fixtures/settings.tbtheme \
+    --navigation-variant wide --output build/settings-one
+python3 -m tools.visual.workspace.replay --audit build/settings-one
+```
+
+这段回放从首选项开始，按 Tab 到达横排、纵排导航，单击网络项，修改通知并应用，逐帧检查焦点、草稿、目标窗口和插件。单案回放成功只说明操作和记录完整。颜色与位置需另查。
+
+## 七端对照
+
+```sh
+python3 -m tools.visual.navigation_check build/settings-light
+python3 -m tools.visual.navigation_check build/settings-dark --dark --scale 2
+python3 -m tools.visual.navigation_check build/settings-rtl --scale 2 --rtl --large-text
+python3 -m tools.visual.navigation_check build/settings-contrast --high-contrast
+python3 -m tools.visual.navigation_check build/settings-light --audit
+```
+
+每组预先生成七端、两种布局和两种间隔共 28 案。每案单独启动，不改现有用户的设置。复核沿用原始计划和本轮全部画面。发现缺项、不同构建、真实偏差或缺少跨框架读数时命令返回非零，详见各组的 `measurements.json`。
+
+- `failures` 记录无法采集或验证的案例，保留原始错误和操作日志。
+- `cases` 保存焦点内外逐像素取色、鼠标点击、图标、文字、行距、基线、两行中心距和操作按钮。横排和纵排各用真实指针探测四边的最内点与相邻外点，每案检查 16 次悬停变化。选中并悬停时，四边应恢复为填充色。单行区域按实际分配核查，大字号引起的最小请求变化单独复核。
+- `pairs` 检查只把水平间隔从 8 改为 12 的影响。固定宽度内应只移动文字。按内容申请自然宽度时，父容器也可能重新分配空间，保留坐标以便核对。
+- `crossFramework` 分别列出同布局内的整窗坐标、相对位置、尺寸和缺失基线。`baselines` 另列逻辑读数与取整后的物理像素。标题栏、应用结构、字体排版差异仍需逐项解释。某端没有基线读数时不能用行高代替。
+
+## 运行边界
+
+[参数编译](../tools/visual/navigation_profile.py)复用版本 2 主题解析和 18 种状态的求值。行高使用共享基础值，加上本变体的控件高度相对基础高度的增量。回放器只向隔离子进程传递求值结果，复查时按原始请求重算两份摘要。选择官方原生参照时禁止加载导航规则。
+
+[GTK 后端](../engines/themebridge-gtk/navigation/README.md)在 PyGObject 宿主加载，按图文切换组的结构接管。Qt Widgets 使用样式插件处理单选导航列表，Quick 和 Kirigami 复用成组图文委托。自定模板、其他用途的列表与普通按钮需要单独核对。未启用时保持原有引擎路径。这里未提供向原生 GTK 二进制程序自动加载新规则的桌面部署。
+
+除上述检查外，还需要核对不同宿主默认值、不同版本与回退、实际应用、[性能](visual-roadmap.md#性能预算)和[两人两轮盲测](../AGENTS.md#主题与框架盲测)。若录制过的控件结构变动，应保留旧构建和证据，在新构建下重新采集。

@@ -1,6 +1,6 @@
 # 设置导航的状态和键鼠反馈
 
-[设置导航](navigation.md)的水平与纵向排列共用一份状态声明。把下面的对象放到 `defaults.controls.navigation` 中的 `states` 字段。在 `variants.wide.controls.navigation.states` 中可按同样的结构单独改写字段。当前只供离线检查，尚未接入桌面引擎。
+[设置导航](navigation.md)的水平与纵向排列共用一份状态声明。把下面的对象放到 `defaults.controls.navigation` 中的 `states` 字段。在 `variants.wide.controls.navigation.states` 中可按同样的结构单独改写字段。可离线检查，也可在[七端隔离设置页](settings-navigation.md)核对实际交互反馈。日常桌面尚未启用该字段。
 
 ```json
 {
