@@ -54,8 +54,11 @@ Basic.ComboBox {
         inputMethodHints: combo.inputMethodHints
         selectByMouse: combo.selectTextByMouse
         color: combo.palette.text
-        selectionColor: combo.palette.highlight
-        selectedTextColor: combo.palette.highlightedText
+        // 弹出列表沿用行选区。编辑器单独取色，保留应用显式提供的选区色。
+        selectionColor: combo.palette.highlight !== ThemeBridge.selected ? combo.palette.highlight
+                        : activeFocus ? ThemeBridge.textSelection : ThemeBridge.retainedSelection
+        selectedTextColor: combo.palette.highlightedText !== ThemeBridge.controlSelectedText
+                           ? combo.palette.highlightedText : ThemeBridge.highContrast ? ThemeBridge.accentText : color
         clip: true
     }
 

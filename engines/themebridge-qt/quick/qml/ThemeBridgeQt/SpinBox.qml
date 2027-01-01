@@ -20,8 +20,8 @@ Basic.SpinBox {
         font: spin.font
         color: spin.enabled ? ThemeBridge.controlText : ThemeBridge.disabled
         horizontalAlignment: TextInput.AlignHCenter
-        selectionColor: ThemeBridge.selected
-        selectedTextColor: ThemeBridge.controlSelectedText
+        selectionColor: activeFocus ? ThemeBridge.textSelection : ThemeBridge.retainedSelection
+        selectedTextColor: ThemeBridge.highContrast ? ThemeBridge.accentText : color
         readOnly: !spin.editable
         validator: spin.validator
         inputMethodHints: spin.inputMethodHints

@@ -199,8 +199,9 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
         palette.setColor(QPalette::Highlight, c.cells.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
     } else if (role == Surface::Selection) {
-        palette.setColor(QPalette::Highlight, c.selected);
-        palette.setColor(QPalette::HighlightedText, c.selectedText);
+        palette.setColor(QPalette::Highlight, c.textSelection);
+        palette.setColor(QPalette::Inactive, QPalette::Highlight, c.retainedSelection);
+        palette.setColor(QPalette::HighlightedText, c.highContrast ? c.accentText : palette.text().color());
     } else if (role == Surface::Track) {
         palette.setColor(QPalette::Base, c.track);
         palette.setColor(QPalette::Dark, c.highContrast ? c.text : c.track);

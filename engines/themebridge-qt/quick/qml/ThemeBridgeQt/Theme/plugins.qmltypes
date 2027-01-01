@@ -129,6 +129,8 @@ Module {
         Property { name: "selected"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectedHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectedText"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "textSelection"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "retainedSelection"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accent"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accentHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accentPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
