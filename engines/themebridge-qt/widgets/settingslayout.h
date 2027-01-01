@@ -2,14 +2,22 @@
 #pragma once
 #include "../common/navigation.h"
 #include <QBoxLayout>
+#include <QApplication>
+#include <QLineEdit>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QCheckBox>
+#include <QRadioButton>
 #include <QPushButton>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QPointer>
-#include <QVBoxLayout>
+#include <QMainWindow>
+#include <QSplitter>
+#include <QToolBar>
+#include <QScrollArea>
+#include <QComboBox>
+#include <QAbstractSpinBox>
 #include <functional>
 
 namespace WidgetNavigation {
@@ -49,10 +57,36 @@ class SettingsLayout final : public QObject
         control->setMinimumHeight(minimum);
     }
 
+    void manage(QWidget *widget)
+    {
+        const char *key = "_themeBridgeSettingsControl";
+        if (metric("version") != 2 || widget->testAttribute(Qt::WA_StyleSheetTarget)
+            || widget->property(key).isValid()) return;
+        changes.append([guard = QPointer<QWidget>(widget), key] {
+            if (!guard || !guard->property(key).toBool()) return;
+            guard->setProperty(key, {});
+            QEvent change(QEvent::StyleChange);
+            QApplication::sendEvent(guard, &change);
+        });
+        widget->setProperty(key, true);
+        // 清理控件构造阶段缓存的宿主尺寸和分组标题占位。
+        QEvent change(QEvent::StyleChange);
+        QApplication::sendEvent(widget, &change);
+    }
+
+    void control(QWidget *widget)
+    {
+        if (qobject_cast<QComboBox *>(widget) || qobject_cast<QAbstractSpinBox *>(widget)
+            || qobject_cast<QPushButton *>(widget) || qobject_cast<QLineEdit *>(widget)
+            || qobject_cast<QRadioButton *>(widget))
+            manage(widget);
+    }
+
     void form(QGroupBox *group)
     {
         if (auto form = qobject_cast<QFormLayout *>(group->layout())) {
             if (form->rowCount() < 2) return;
+            manage(group);
             int row = metric("actionHeight");
             int field = metric("controlHeight");
             int padding = metric("actionPadding");
@@ -70,8 +104,10 @@ class SettingsLayout final : public QObject
                 if (auto item = form->itemAt(i, QFormLayout::LabelRole))
                     if (auto label = item->widget()) height(label, row);
                 if (auto item = form->itemAt(i, QFormLayout::FieldRole))
-                    if (auto control = item->widget())
-                        height(control, qobject_cast<QCheckBox *>(control) ? row : field);
+                    if (auto widget = item->widget()) {
+                        control(widget);
+                        height(widget, qobject_cast<QCheckBox *>(widget) ? row : field);
+                    }
             }
             return;
         }
@@ -90,6 +126,7 @@ class SettingsLayout final : public QObject
             }
         }
         if (!fields) return;
+        manage(group);
         int pad = metric("actionPadding");
         for (int i = 0; i < rows->count(); ++i) {
             auto item = rows->itemAt(i);
@@ -107,6 +144,7 @@ class SettingsLayout final : public QObject
             int content = field;
             for (int j = 0; j < row->count(); ++j) {
                 auto child = row->itemAt(j);
+                if (auto widget = child->widget()) control(widget);
                 content = qMax(content, child->sizeHint().height());
                 content = qMax(content, child->minimumSize().height());
             }
@@ -121,24 +159,117 @@ class SettingsLayout final : public QObject
         margins(rows, {pad, 0, pad, 0});
     }
 
+    void columns(QWidget *page, QWidget *content, QLayout *columns)
+    {
+        margins(page->layout(), {});
+        spacing(page->layout(), 0);
+        spacing(columns, metric("columnSpacing"));
+        if (auto scroll = qobject_cast<QScrollArea *>(content)) {
+            if (scroll->frameShape() == QFrame::StyledPanel) {
+                changes.append([guard = QPointer<QScrollArea>(scroll), old = scroll->frameStyle()] {
+                    if (guard && guard->frameShape() == QFrame::NoFrame) guard->setFrameStyle(old);
+                });
+                scroll->setFrameShape(QFrame::NoFrame);
+            }
+            auto body = scroll->widget() ? scroll->widget()->layout() : nullptr;
+            if (body && body->count() >= 2) {
+                auto list = qobject_cast<QListView *>(body->itemAt(0)->widget());
+                if (list && list->viewMode() == QListView::IconMode) {
+                    margins(body, {});
+                    spacing(body, 0);
+                }
+            }
+        }
+    }
+
+    QPointer<QToolBar> header;
+    QPointer<QWidget> pane;
+    int oldHeight = 0, barHeight = 0;
+
+    // 只接管设置页显示期间的固定顶栏。多个顶栏或游离工具条由窗口自行布局。
+    void chrome(QWidget *page)
+    {
+        auto window = qobject_cast<QMainWindow *>(page->window());
+        if (!window || !window->centralWidget() || !window->centralWidget()->isAncestorOf(page)) return;
+        for (auto tool : window->findChildren<QToolBar *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (window->toolBarArea(tool) != Qt::TopToolBarArea || tool->isMovable() || tool->isFloating()) continue;
+            if (header) {
+                header = nullptr;
+                break;
+            }
+            header = tool;
+        }
+        if (header) {
+            oldHeight = header->minimumHeight();
+            barHeight = qBound(oldHeight, metric("barHeight"), header->maximumHeight());
+        }
+        auto parent = page->parentWidget();
+        if (parent && qobject_cast<QSplitter *>(parent->parentWidget())) {
+            pane = parent;
+            pane->installEventFilter(this);
+        }
+        if (!header && !pane) return;
+        page->installEventFilter(this);
+        if (page->isVisible()) activate(true);
+    }
+
+    void alignPane()
+    {
+        if (!pane || !static_cast<QWidget *>(parent())->isVisible()) return;
+        auto split = qobject_cast<QSplitter *>(pane->parentWidget());
+        if (!split || !split->isRightToLeft() || split->orientation() != Qt::Horizontal) return;
+        // 分隔条隐藏后，部分 Qt 版本仍把独占视口的 RTL 栏放到右边界之外。
+        // 依据两层实测内容框对齐，保留多栏时的拖动位置和应用请求的宽度。
+        const auto available = split->contentsRect();
+        if (pane->size() == available.size() && pane->x() > available.x() && pane->y() == available.y())
+            pane->move(available.topLeft());
+    }
+
+    void activate(bool active)
+    {
+        if (header && header->minimumHeight() == (active ? oldHeight : barHeight))
+            header->setMinimumHeight(active ? barHeight : oldHeight);
+        if (active) alignPane();
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == parent() && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
+            activate(event->type() == QEvent::Show);
+        if (object == pane && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+            alignPane();
+        return false;
+    }
+
 public:
-    SettingsLayout(QWidget *page, QWidget *content) : QObject(page)
+    SettingsLayout(QWidget *page, QWidget *content, QLayout *split) : QObject(page)
     {
         // 保留原有控件树、Tab 顺序与滚动视口。应用的上限和长文字请求优先。
         int pad = metric("actionPadding");
         if (!page->layout()) return;
-        margins(page->layout(), {pad, pad, pad, pad});
-        spacing(page->layout(), metric("actionSpacing"));
+        const bool v2 = metric("version") == 2;
+        if (v2) {
+            columns(page, content, split);
+            chrome(page);
+        } else {
+            margins(page->layout(), {pad, pad, pad, pad});
+            spacing(page->layout(), metric("actionSpacing"));
+        }
         for (auto group : content->findChildren<QGroupBox *>())
             form(group);
         for (auto buttons : page->findChildren<QDialogButtonBox *>(QString(), Qt::FindDirectChildrenOnly)) {
             spacing(buttons->layout(), metric("buttonSpacing"));
-            for (auto button : buttons->buttons()) height(button, metric("controlHeight"));
+            if (v2) margins(buttons->layout(), {pad, pad, pad, pad});
+            for (auto button : buttons->buttons()) {
+                control(button);
+                height(button, metric("controlHeight"));
+            }
         }
     }
 
     void restore()
     {
+        activate(false);
         for (const auto &change : changes) change();
         delete this;
     }
