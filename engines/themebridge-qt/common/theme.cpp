@@ -7,6 +7,8 @@
 #endif
 #include "theme.h"
 #include "profile.h"
+#include "profile_rules.h"
+#include <QJsonDocument>
 #include <QIcon>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -71,6 +73,93 @@ QColor primaryFill(const QColor &accent, bool highContrast)
     return QColor(channel(r), channel(g), channel(b));
 }
 
+// 对已合并的逐状态颜色求值。强调色和系统高对比度变化时无需重新导入主题。
+void resolveSettings(const QJsonObject &page, ThemeBridgeColors &c)
+{
+    const auto controls = page.value("controls").toObject();
+    const auto navigation = controls.value("navigation").toObject();
+    const auto patches = navigation.value("states").toObject();
+    const auto metrics = page.value("metrics").toObject();
+    const auto weights = page.value("mix").toObject();
+    const auto mode = c.dark ? QStringLiteral("dark") : QStringLiteral("light");
+    auto palette = page.value("palette").toObject().value(mode).toObject();
+    if (!palette.contains("accent")) {
+        palette.insert("accent", c.accent.name());
+        palette.insert("ink", c.ink.name());
+    }
+    auto color = [&palette](const char *key) { return QColor(palette.value(key).toString()); };
+    const int selected = weights.value("selected").toInt();
+    const int hover = weights.value("hover").toInt();
+    const int both = weights.value("selectedHover").toInt();
+    const bool relaxed = page.value("drawingStyle").toString() == "relaxed";
+    const QColor paper = c.dark ? Qt::black : Qt::white;
+    const QColor ink = c.dark ? Qt::white : Qt::black;
+    QJsonObject states;
+    bool separateIcon = false;
+    for (auto key : ThemeBridgeRules::navigationStates) {
+        const QString state = QString::fromLatin1(key);
+        const auto flags = state.split('+');
+        const bool active = flags.contains("selected");
+        const bool muted = flags.contains("disabled") || flags.contains("inactive");
+        const bool over = flags.contains("hover"), down = flags.contains("pressed");
+        QJsonObject paint;
+        if (c.highContrast) {
+            const auto bg = active ? ink : paper, fg = active ? paper : ink;
+            paint = {{"fill", mix(bg, fg, down ? 25 : over ? 12 : 0).name()},
+                     {"text", mix(fg, bg, muted ? 35 : 0).name()}, {"focus", fg.name()}, {"border", fg.name()}};
+        } else {
+            int weight = active ? selected : 0;
+            if (over) weight = active ? both : hover;
+            if (down) weight = active ? qBound(0, 2 * both - selected, 100) : (hover + selected + 1) / 2;
+            const auto tint = color(relaxed && over && !active ? "text" : "accent");
+            auto text = color(muted ? "muted" : "text");
+            if (active && !muted) text = mix(text, color("ink"), weights.value("selectedText").toInt());
+            paint = {{"fill", mix(color("window"), tint, weight).name()}, {"text", text.name()},
+                     {"focus", palette.value("ink")}, {"border", palette.value("border")}};
+        }
+        paint.insert("icon", paint.value("text"));
+        if (!c.highContrast) {
+            const auto patch = patches.value(state).toObject();
+            for (auto it = patch.constBegin(); it != patch.constEnd(); ++it) {
+                const auto value = it.value().toString();
+                paint.insert(it.key(), value.startsWith('@') ? palette.value(value.mid(1)) : it.value());
+            }
+        }
+        separateIcon |= paint.value("icon") != paint.value("text");
+        states.insert(state, paint);
+    }
+    if (!separateIcon) {
+        for (auto it = states.begin(); it != states.end(); ++it) {
+            auto paint = it.value().toObject();
+            paint.remove("icon");
+            it.value() = paint;
+        }
+    }
+    c.settingsNavigation.insert("version", separateIcon ? 2 : 1);
+    for (auto key : ThemeBridgeRules::orientations)
+        c.settingsNavigation.insert(key, QJsonObject{{"values", navigation.value(key)}, {"states", states}});
+
+    auto layout = QJsonDocument::fromJson(ThemeBridgeRules::settingsLayout).object();
+    const int extra = metrics.value("controlHeight").toInt() - layout.value("controlHeight").toInt();
+    layout.insert("actionHeight", layout.value("actionHeight").toInt() + extra);
+    for (auto key : {"controlHeight", "barHeight"}) layout.insert(key, metrics.value(key));
+    QJsonObject paint;
+    if (c.highContrast) {
+        paint = {{"window", paper.name()}, {"card", paper.name()}, {"button", paper.name()},
+                 {"text", ink.name()}, {"border", ink.name()}, {"accent", ink.name()},
+                 {"onAccent", paper.name()}, {"stroke", 2}};
+    } else {
+        const auto background = controls.value("button").toObject().value("background").toObject();
+        paint = {{"window", palette.value("window")}, {"card", palette.value("base")},
+                 {"button", background.contains(mode) ? background.value(mode) : palette.value("button")},
+                 {"text", palette.value("text")}, {"border", palette.value("border")},
+                 {"accent", primaryFill(color("accent"), false).name()}, {"onAccent", "#ffffff"}, {"stroke", 1}};
+    }
+    for (auto key : {"radius", "cardRadius"}) paint.insert(key, metrics.value(key));
+    layout.insert("paint", paint);
+    c.settingsLayout = layout;
+}
+
 QString readKey(GSettings *settings, const char *key)
 {
     auto text = g_settings_get_string(settings, key);
@@ -123,7 +212,9 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.muted = QColor::fromRgb(colors.muted);
     c.button = QColor::fromRgb(colors.button);
     c.border = QColor::fromRgb(colors.border);
-    c.fallbackReason = ThemeBridgeProfile::load(style, c);
+    QJsonObject page;
+    c.fallbackReason = ThemeBridgeProfile::load(style, c, page);
+    if (!page.isEmpty()) resolveSettings(page, c);
     if (highContrast)
         c.fallbackReason = "high-contrast";
     resolveDrawing(c);
@@ -463,6 +554,7 @@ void ThemeBridgeTheme::refresh()
         }
     }
     if (current.selection == next.selection && current.variant == next.variant && current.styleId == next.styleId
+        && current.settingsNavigation == next.settingsNavigation && current.settingsLayout == next.settingsLayout
         && current.requestedTheme == next.requestedTheme && current.fallbackReason == next.fallbackReason
         && current.validationField == next.validationField && current.pushButton == next.pushButton
         && current.requestedDrawingStyle == next.requestedDrawingStyle

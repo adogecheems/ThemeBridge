@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compile the shared GNOME design tokens into checked-in GTK and Qt inputs."""
 import argparse
+import json
 from pathlib import Path
 import re
 import sys
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GTK = Path("engines/themebridge-gtk/src")
 QT = Path("engines/themebridge-qt/common")
 sys.path.insert(0, str(ROOT))
-from themebridge import navigation, navigation_states, rules, visual
+from themebridge import navigation, navigation_runtime, navigation_states, rules, visual
 from themebridge.capabilities import API_VERSION, DEFAULT_DRAWING, DRAWING_STYLES
 from themebridge.catalog import ACCENTS, COLORS, METRICS, MIX, load_catalog, validate_tokens
 from themebridge.custom_gtk import render_tokens, suggested_color
@@ -119,6 +120,9 @@ def render_rules():
                        ("navigationInks", navigation_states.FIELDS), ("orientations", navigation.ORIENTATIONS)):
         values = ", ".join(f'"{key}"' for key in keys)
         lines.append(f"inline constexpr const char *{name}[] = {{{values}}};")
+    layout = navigation_runtime.layout_for({"metrics": visual.NATIVE_METRICS})
+    template = json.dumps(layout, separators=(",", ":"))
+    lines.append(f'inline constexpr auto settingsLayout = R"({template})";')
     lines += ["", "struct Number { const char *group, *key; int lower, upper; int Style::*member; };",
               "inline constexpr Number numbers[] = {"]
     for group, fields in rules.NUMBERS.items():

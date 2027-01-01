@@ -320,7 +320,7 @@ QString ThemeBridgeProfile::path()
     return root.isEmpty() ? QString() : root + "/themebridge/.themebridge-integration.json";
 }
 
-QString ThemeBridgeProfile::load(ThemeBridgeTokens::Style &style, ThemeBridgeColors &c)
+QString ThemeBridgeProfile::load(ThemeBridgeTokens::Style &style, ThemeBridgeColors &c, QJsonObject &page)
 {
     QFile file(path());
     const QFileInfo info(file);
@@ -345,8 +345,6 @@ QString ThemeBridgeProfile::load(ThemeBridgeTokens::Style &style, ThemeBridgeCol
     const auto record = doc.object();
     const auto selection = record.value("selection").toObject();
     c.requestedTheme = selection.value("style").toString();
-    if (c.highContrast)
-        return "high-contrast";
     auto &field = c.validationField;
     const auto error = checkTokens(data, field);
     if (!error.isEmpty())
@@ -409,6 +407,10 @@ QString ThemeBridgeProfile::load(ThemeBridgeTokens::Style &style, ThemeBridgeCol
     field = validateFields(obj, candidate);
     if (!field.isEmpty())
         return "invalid";
+    if (obj.value("controls").toObject().contains("navigation"))
+        page = selection.value("profile").toObject();
+    // 保留已验证的导航几何，高对比度不向其余控件发布自定义色板。
+    if (c.highContrast) return "high-contrast";
     c.selection = selection;
     c.styleId = id;
     c.requestedDrawingStyle = drawing.toString();

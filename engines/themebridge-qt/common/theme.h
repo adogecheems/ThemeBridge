@@ -32,6 +32,7 @@ struct ThemeBridgeColors
     static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QJsonObject selection;
+    QJsonObject settingsNavigation, settingsLayout;
     QVariantMap lighting;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false, layered = false;
