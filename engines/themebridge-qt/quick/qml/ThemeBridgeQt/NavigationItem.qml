@@ -61,6 +61,19 @@ Rectangle {
     Binding { when: row.managed; target: row.control.contentItem; property: "visible"; value: false }
     Binding { when: row.managed; target: row.control.background; property: "visible"; value: false }
     Binding { when: row.managed; target: row.control.Layout; property: "minimumWidth"; value: row.request(NavigationInput.minimumAdvance(label.text, label.font)) }
+    // 图标在上时以自然宽度并排。保留应用显式指定的首选宽度和窄窗收缩。
+    Binding {
+        target: row.control.Layout
+        property: "fillWidth"
+        when: row.managed && row.stacked
+        value: false
+    }
+    Binding {
+        target: row.control.parent.Layout
+        property: "fillWidth"
+        when: row.managed && row.first && row.stacked && row.control.parent.parent instanceof ColumnLayout
+        value: false
+    }
     // 一个布局仅由首项设置容器参数。Loader 卸载时恢复原绑定。
     Binding { target: row.pane; property: "padding"; when: row.managed && row.first && !!row.pane; value: 0 }
     Binding { target: row.control.parent; property: "spacing"; when: row.managed && row.first; value: row.sizes.rowGap }

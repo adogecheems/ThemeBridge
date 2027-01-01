@@ -10,6 +10,7 @@ Module {
         isSingleton: true
         exportMetaObjectRevisions: [256]
         Property { name: "profile"; type: "QVariantMap"; isReadonly: true }
+        Property { name: "layout"; type: "QVariantMap"; isReadonly: true }
         Property { name: "keyboard"; type: "bool"; isReadonly: true; notify: "keyboardChanged" }
         Signal { name: "keyboardChanged" }
         Method { name: "minimumAdvance"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
