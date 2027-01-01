@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QApplication>
+#include <QDialog>
+#include <QAccessible>
+#include <QInputMethodEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QCheckBox>
@@ -161,11 +164,63 @@ QJsonArray edges(List *list)
     return readings;
 }
 
+// 按实际列表窗口和输入控件核对开合、焦点与提交，查询沿用 Qt 公共接口。
+QJsonObject interact(QScrollArea *area, QComboBox *combo, QLineEdit *field, QPushButton *apply)
+{
+    area->ensureWidgetVisible(combo);
+    combo->setFocus(Qt::TabFocusReason);
+    QTest::qWait(30);
+    const QRect source(combo->mapToGlobal(QPoint()), combo->size());
+    int accepts = 0;
+    const auto activation = QObject::connect(apply, &QPushButton::clicked, [&] { ++accepts; });
+    QTest::keyClick(combo, Qt::Key_Down, Qt::AltModifier);
+    QTest::qWait(50);
+    auto view = combo->view();
+    const QRect panel(view->viewport()->mapToGlobal(QPoint()), view->viewport()->size());
+    const int row = view->sizeHintForRow(0);
+    const bool open = view->isVisible() && QApplication::activePopupWidget() == view->window();
+    QTest::keyClick(view, Qt::Key_End);
+    QTest::keyClick(view, Qt::Key_Escape);
+    QTest::qWait(30);
+    const bool canceled = !view->isVisible() && combo->hasFocus() && combo->currentIndex() == 0;
+    auto accessible = QAccessible::queryAccessibleInterface(combo);
+    const bool semantic = accessible && accessible->role() == QAccessible::ComboBox
+        && !accessible->text(QAccessible::Name).isEmpty();
+    QTest::keyClick(combo, Qt::Key_Down, Qt::AltModifier);
+    QTest::qWait(30);
+    QTest::keyClick(view, Qt::Key_End);
+    QTest::keyClick(view, Qt::Key_Return);
+    QTest::qWait(30);
+    const bool chosen = !view->isVisible() && combo->hasFocus() && combo->currentIndex() == 1;
+
+    area->ensureWidgetVisible(field);
+    field->setFocus(Qt::TabFocusReason);
+    const auto old = field->text();
+    QInputMethodEvent composition(QStringLiteral("ce"), {});
+    QApplication::sendEvent(field, &composition);
+    const bool pending = field->text() == old;
+    QInputMethodEvent confirm;
+    confirm.setCommitString(QStringLiteral("测"));
+    QApplication::sendEvent(field, &confirm);
+    const bool committed = field->hasFocus() && field->text() == old + QStringLiteral("测");
+    const bool withinPopup = accepts == 0;
+    QTest::keyClick(field, Qt::Key_Return);
+    QObject::disconnect(activation);
+    combo->insertSeparator(2);
+    combo->addItem("Other");
+    combo->setItemData(3, QSize(64, 18), Qt::SizeHintRole);
+    return {{"default", withinPopup && accepts == 1}, {"open", open}, {"canceled", canceled},
+            {"chosen", chosen}, {"buddy", semantic}, {"pending", pending}, {"commit", committed},
+            {"width", view->window()->width()}, {"height", row}, {"total", panel.height()},
+            {"overlap", panel.intersected(source).height()},
+            {"hints", view->sizeHintForRow(2) < row && view->sizeHintForRow(3) == 18}};
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     if (app.style()->objectName().toLower() != "themebridgeqt") return 2;
-    QWidget window;
+    QDialog window;
     auto outer = new QVBoxLayout(&window);
     auto layout = new QHBoxLayout;
     outer->addLayout(layout, 1);
@@ -195,7 +250,7 @@ int main(int argc, char **argv)
     rows->addLayout(row);
     auto controls = new QHBoxLayout;
     auto combo = new QComboBox;
-    combo->addItem("FTP");
+    combo->addItems({"FTP", "SFTP"});
     auto spin = new QSpinBox;
     auto title = new QLabel("Server");
     title->setBuddy(combo);
@@ -221,6 +276,8 @@ int main(int argc, char **argv)
     auto buttons = new QDialogButtonBox;
     auto apply = buttons->addButton("Apply", QDialogButtonBox::AcceptRole);
     auto cancel = buttons->addButton("Cancel", QDialogButtonBox::RejectRole);
+    // 固定对话框的默认动作，防止焦点经过其他按钮时临时更换。
+    for (auto button : {trailing, cancel, apply}) button->setAutoDefault(false);
     apply->setDefault(true);
     outer->addWidget(buttons);
     if (host) trailing->setMinimumHeight(41);
@@ -282,6 +339,8 @@ int main(int argc, char **argv)
                                        feedback->x() - slider->geometry().right() - 1};
     // 应用在接管后调整过的属性应当保留；其余请求和布局能够恢复。
     field->setMinimumHeight(45);
+    if (qEnvironmentVariableIsSet("SAMPLE_PAINT"))
+        output["popup"] = interact(area, combo, field, apply);
     side->style()->unpolish(side);
     output["restored"] = QJsonArray{outer->contentsMargins().left(), area->frameWidth() > 0,
                                     field->minimumHeight(), buttons->layout()->spacing(),
