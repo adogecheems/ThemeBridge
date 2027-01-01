@@ -89,31 +89,63 @@ bool settingsList(const QListView *list)
 }
 }
 
+// 一个 QApplication 只有一个正在工作的样式。切换时先归还旧视图，再按新规则安装。
+static ThemeBridgeNavigation::Page current;
+
+const QJsonObject &currentLayout()
+{
+    return current.layout;
+}
+
+void publish(const ThemeBridgeColors &colors, bool refresh)
+{
+    const auto next = ThemeBridgeNavigation::resolve(colors);
+    if (next.navigation == current.navigation && next.layout == current.layout) return;
+    QList<QPointer<QListView>> views;
+    if (refresh) {
+        for (auto widget : QApplication::allWidgets())
+            if (auto view = qobject_cast<QListView *>(widget)) views.append(view);
+        current = {};
+        for (const auto &view : views)
+            if (auto settings = lookup(view)) settings->restore();
+    }
+    current = next;
+    for (const auto &view : views) {
+        if (!view) continue;
+        install(view);
+        view->updateGeometry();
+        view->viewport()->update();
+    }
+}
+
 Settings *lookup(const QWidget *widget)
 {
-    if (!widget || ThemeBridgeNavigation::profile().isEmpty()) return nullptr;
+    if (!widget) return nullptr;
     return static_cast<Settings *>(widget->property(key).value<QObject *>());
 }
 
 const QJsonObject *controlLayout(const QWidget *widget)
 {
-    const auto &layout = ThemeBridgeNavigation::settingsLayout();
+    const auto &layout = current.layout;
     return widget && layout.value("version").toInt() == 2
         && widget->property("_themeBridgeSettingsControl").toBool() ? &layout : nullptr;
 }
 
 const Surface *settingsPaint()
 {
-    const auto &layout = ThemeBridgeNavigation::settingsLayout();
+    const auto &layout = current.layout;
     if (layout.isEmpty()) return nullptr;
-    static const auto paint = layout.value("paint").toObject();
+    static QJsonObject previous;
+    static Surface surface{};
+    const auto paint = layout.value("paint").toObject();
     if (paint.isEmpty()) return nullptr;
-    auto color = [](const char *key) { return QColor(paint.value(key).toString()); };
-    static const Surface surface{
-        color("window"), color("card"), color("text"), color("button"), color("border"),
-        color("accent"), color("onAccent"), paint.value("radius").toInt(),
-        paint.value("cardRadius").toInt(), paint.value("stroke").toInt()
-    };
+    if (paint != previous) {
+        auto color = [&paint](const char *key) { return QColor(paint.value(key).toString()); };
+        surface = {color("window"), color("card"), color("text"), color("button"), color("border"),
+                   color("accent"), color("onAccent"), paint.value("radius").toInt(),
+                   paint.value("cardRadius").toInt(), paint.value("stroke").toInt()};
+        previous = paint;
+    }
     return &surface;
 }
 
@@ -135,7 +167,7 @@ QColor Surface::background(bool primary, bool hover, bool pressed) const
 
 void install(QWidget *widget)
 {
-    if (ThemeBridgeNavigation::profile().isEmpty() || lookup(widget)) return;
+    if (current.navigation.isEmpty() || lookup(widget)) return;
     auto list = qobject_cast<QListView *>(widget);
     if (!settingsList(list)) return;
     auto settings = new Settings(list);
@@ -184,7 +216,7 @@ Settings::Settings(QListView *list)
     : QObject(list), view(list), horizontal(list->viewMode() == QListView::ListMode),
       originalSpacing(list->spacing()), originalMinimum(list->minimumSize())
 {
-    const auto row = ThemeBridgeNavigation::profile().value(horizontal ? "horizontal" : "vertical").toObject();
+    const auto row = current.navigation.value(horizontal ? "horizontal" : "vertical").toObject();
     values = row.value("values").toObject();
     states = row.value("states").toObject();
     view->setProperty(key, QVariant::fromValue<QObject *>(this));
@@ -207,7 +239,7 @@ Settings::Settings(QListView *list)
         delegate = new SettingsDelegate(this);
         view->setItemDelegate(delegate);
     }
-    if (horizontal && !ThemeBridgeNavigation::settingsLayout().isEmpty()) {
+    if (horizontal && !current.layout.isEmpty()) {
         auto parent = view->parentWidget();
         QWidget *content = nullptr;
         QLayout *columns = nullptr;

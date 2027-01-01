@@ -8,7 +8,11 @@
 #include <QJsonObject>
 #include <QColor>
 
+struct ThemeBridgeColors;
+
 namespace WidgetNavigation {
+void publish(const ThemeBridgeColors &colors, bool refresh);
+const QJsonObject &currentLayout();
 class SettingsLayout;
 struct Surface {
     QColor window, card, text, button, border, accent, onAccent;

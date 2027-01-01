@@ -70,6 +70,7 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
         }
         if (active != this)
             return;
+        WidgetNavigation::publish(colors(), true);
         QApplication::setPalette(standardPalette());
         if (previous != colors().styleId || contrast != colors().highContrast) {
             contrast = colors().highContrast;
@@ -86,6 +87,7 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
 
 void ThemeBridgeBase::polish(QApplication *app)
 {
+    WidgetNavigation::publish(colors(), false);
     QProxyStyle::polish(app);
     syncPlatformPalette = app->startingUp();
     if (!appliedFont && (appliedFont = desktop.desktopFont())) {

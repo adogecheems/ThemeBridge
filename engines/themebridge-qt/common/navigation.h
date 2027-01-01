@@ -6,9 +6,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include "tokens.h"
+#include "theme.h"
 
-// 仅用于隔离验收。两个适配器读取同一份已求值的数据，未启用时保留原有样式。
+// 隔离回放显式提供规则。普通窗口从校验后的选择快照读取，随桌面外观变化更新。
 namespace ThemeBridgeNavigation {
 inline bool validRow(const QJsonObject &row, int version)
 {
@@ -45,7 +45,7 @@ inline bool validRow(const QJsonObject &row, int version)
     return true;
 }
 
-inline const QJsonObject &profile()
+inline const QJsonObject &replayProfile()
 {
     static const QJsonObject data = []() -> QJsonObject {
         const QByteArray encoded = qgetenv("THEMEBRIDGE_NAVIGATION");
@@ -77,11 +77,11 @@ inline bool validSurface(const QJsonObject &paint)
     return radius >= 4 && radius <= card && card <= 256 && (stroke == 1 || stroke == 2);
 }
 
-inline const QJsonObject &settingsLayout()
+inline const QJsonObject &replayLayout()
 {
     static const QJsonObject layout = []() -> QJsonObject {
         const QByteArray raw = qgetenv("THEMEBRIDGE_SETTINGS_LAYOUT");
-        if (raw.isEmpty() || profile().isEmpty())
+        if (raw.isEmpty() || replayProfile().isEmpty())
             return {};
         const auto obj = raw.size() <= 1024 ? QJsonDocument::fromJson(raw).object() : QJsonObject();
         const int version = obj.value("version").toInt();
@@ -112,5 +112,17 @@ inline const QJsonObject &settingsLayout()
         return {};
     }();
     return layout;
+}
+
+struct Page
+{
+    QJsonObject navigation, layout;
+};
+
+inline Page resolve(const ThemeBridgeColors &colors)
+{
+    if (qEnvironmentVariableIsSet("THEMEBRIDGE_NAVIGATION"))
+        return {replayProfile(), replayLayout()};
+    return {colors.settingsNavigation, colors.settingsLayout};
 }
 }

@@ -31,7 +31,7 @@ namespace WidgetNavigation {
 class SettingsLayout final : public QObject
 {
     QVector<std::function<void()>> changes;
-    const QJsonObject &layout = ThemeBridgeNavigation::settingsLayout();
+    const QJsonObject layout = currentLayout();
 
     int metric(const char *field) const { return layout.value(field).toInt(); }
 

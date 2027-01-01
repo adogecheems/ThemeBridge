@@ -9,10 +9,11 @@ Module {
         isCreatable: false
         isSingleton: true
         exportMetaObjectRevisions: [256]
-        Property { name: "profile"; type: "QVariantMap"; isReadonly: true }
-        Property { name: "layout"; type: "QVariantMap"; isReadonly: true }
+        Property { name: "profile"; type: "QVariantMap"; isReadonly: true; notify: "profileChanged" }
+        Property { name: "layout"; type: "QVariantMap"; isReadonly: true; notify: "profileChanged" }
         Property { name: "keyboard"; type: "bool"; isReadonly: true; notify: "keyboardChanged" }
         Signal { name: "keyboardChanged" }
+        Signal { name: "profileChanged" }
         Method { name: "minimumAdvance"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
         Method { name: "suffixWidth"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
     }
