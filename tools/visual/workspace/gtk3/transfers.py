@@ -37,18 +37,22 @@ class Transfers(Page):
         self.table.connect("motion-notify-event", self.hover)
         self.table.connect("leave-notify-event", self.clear_hover)
         self.table.connect("button-release-event", self.release)
-        for index, title in enumerate(("名称", "进度", "大小 (MiB)", "状态"), 1):
+        # 列顺序与模型字段独立，大小和进度仍按数值排序。
+        for index, title in ((1, "名称"), (3, "大小"), (2, "进度"), (4, "状态")):
             if app.modern and index == 3:
                 continue
             if index == 2:
                 cell = Gtk.CellRendererProgress()
                 col = Gtk.TreeViewColumn(title, cell, value=index)
+                col.set_cell_data_func(cell, self.format_number, (index, "%"))
                 self.progress = col
             else:
                 cell = Gtk.CellRendererText()
                 if index == 1:
                     cell.set_property("ellipsize", Pango.EllipsizeMode.END)
                 col = Gtk.TreeViewColumn(title, cell, text=index)
+                if index == 3:
+                    col.set_cell_data_func(cell, self.format_number, (index, " MiB"))
             col.set_sort_column_id(index)
             col.set_resizable(True)
             col.set_expand(index in (1, 2))
@@ -239,9 +243,15 @@ class Transfers(Page):
                 if grip:
                     records["splitter"] = grip
 
+    @staticmethod
+    def format_number(column, cell, model, iterator, field):
+        index, suffix = field
+        cell.set_property("text", f"{model[iterator][index]}{suffix}")
+
     def values(self):
         rows = self.selected()
-        values = dict(filter=self.search.get_text(), selected=[row["id"] for row in rows],
+        headers = [col.get_title() for col in self.table.get_columns() if col.get_visible()]
+        values = dict(transferColumns=headers, filter=self.search.get_text(), selected=[row["id"] for row in rows],
                       scroll=self.table.get_visible_rect().y, scrollRaw=self.viewport.get_vadjustment().get_value(),
                       filterCategory=self.category,
                       detail="history" if self.tabs.get_current_page() == 1 else "summary")

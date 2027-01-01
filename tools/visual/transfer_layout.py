@@ -32,6 +32,13 @@ def geometry(steps):
                 resized=all(isclose(w, widths[0] - 52) for w in widths[2:]))
 
 
+def column_order(steps, layout):
+    """首帧和清空过滤后都从实际可见表头取数，拒绝缺失字段。"""
+    expected = ["名称", "进度", "状态"] if layout == "modern" else ["名称", "大小", "进度", "状态"]
+    titles = [step["state"]["values"].get("transferColumns") for step in (steps[0], steps[-1])]
+    return dict(columns=titles, columnsAligned=all(row == expected for row in titles))
+
+
 def inspect(root):
     plan = matrix.read_plan(root)
     if plan["cases"] != matrix.get_plan({"scenario": "columns"})["cases"]:
@@ -43,10 +50,12 @@ def inspect(root):
         if not attempts:
             raise ValueError(f"尚未执行 {key}")
         report = matrix.verify_case(attempts[-1], case, stamp)
-        rows[key] = dict(path=str(attempts[-1]), frames=len(report["steps"]), **geometry(report["steps"]))
+        steps = report["steps"]
+        rows[key] = dict(path=str(attempts[-1]), frames=len(steps),
+                         **column_order(steps, case["layout"]), **geometry(steps))
     return dict(commit=stamp["commit"], height=NATIVE_METRICS["controlHeight"], records=rows,
                 totals={field: sum(r[field] for r in rows.values())
-                        for field in ("frames", "headerAligned", "rowAligned", "pitchAligned", "resized")})
+                        for field in ("frames", "columnsAligned", "headerAligned", "rowAligned", "pitchAligned", "resized")})
 
 
 if __name__ == "__main__":

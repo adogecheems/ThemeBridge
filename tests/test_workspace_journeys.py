@@ -3,7 +3,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
-from tools.visual.transfer_layout import geometry
+from tools.visual.transfer_layout import column_order, geometry
 from tools.visual.workspace import matrix, review
 from tools.visual.workspace.replay import journeys
 from tools.visual.workspace.replay.audit import verify_input
@@ -42,6 +42,16 @@ class JourneyTests(TestCase):
         classic = journeys.scenario("panels", "classic", "qt6")["steps"]
         self.assertIn("splitter", [step.get("target") for step in classic])
         self.assertIn("overflow", [step.get("target") for step in classic])
+
+    def test_transfer_columns_verify_visible_order_and_reset(self):
+        for layout, names in (("modern", ["名称", "进度", "状态"]),
+                              ("classic", ["名称", "大小", "进度", "状态"])):
+            steps = [dict(state=dict(values={"transferColumns": names.copy()})) for _ in range(2)]
+            self.assertTrue(column_order(steps, layout)["columnsAligned"])
+            steps[-1]["state"]["values"]["transferColumns"].reverse()
+            self.assertFalse(column_order(steps, layout)["columnsAligned"])
+            steps[-1]["state"]["values"].clear()
+            self.assertFalse(column_order(steps, layout)["columnsAligned"])
 
     def test_table_pitch_is_distinct_from_hit_height(self):
         steps = []
