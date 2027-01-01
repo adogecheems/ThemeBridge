@@ -1,8 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
+import re
 import warnings
 
 from gtk_navigation import GTK4, Gtk, H, V, _children, _class, _round_text
+
+
+def _validate_paint(paint):
+    fields = {"window", "card", "text", "button", "border", "accent", "onAccent"}
+    if not isinstance(paint, dict) or paint.keys() != fields | {"radius", "cardRadius", "stroke"}:
+        raise ValueError("设置页绘制字段不符")
+    for key in fields:
+        if not isinstance(paint[key], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", paint[key]):
+            raise ValueError(f"设置页 paint.{key} 颜色无效")
+    if (any(type(paint[k]) is not int for k in ("radius", "cardRadius", "stroke"))
+            or not 4 <= paint["radius"] <= paint["cardRadius"] <= 256 or paint["stroke"] not in (1, 2)):
+        raise ValueError("设置页圆角或描边尺寸无效")
 
 
 def sheet(layout):
@@ -18,7 +31,10 @@ def sheet(layout):
         value = layout.get(key)
         if type(value) is not int or not int(key.endswith("Height")) <= value <= 4096:
             raise ValueError(f"设置布局 {key} 的尺寸无效")
-    if (len(layout) != len(fields) + 1 or layout["actionHeight"] < layout["controlHeight"]
+    painted = layout["version"] == 2 and "paint" in layout
+    if painted:
+        _validate_paint(layout["paint"])
+    if (len(layout) != len(fields) + 1 + int(painted) or layout["actionHeight"] < layout["controlHeight"]
             or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))):
         raise ValueError("设置布局字段或尺寸不符")
     spacing = "border-spacing: 0;" if GTK4 else ""

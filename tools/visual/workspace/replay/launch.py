@@ -65,9 +65,9 @@ high-contrast={str(contrast).lower()}
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
     if "navigation" in options:
-        from ...navigation_profile import VARIABLE, runtime, settings_layout, encode
+        from ...navigation_profile import VARIABLE, runtime, runtime_layout, encode
         env[VARIABLE], manifest["navigation"] = runtime(options)
-        form = encode(settings_layout(**options["navigation"]))
+        form = encode(runtime_layout(options))
         env["THEMEBRIDGE_SETTINGS_LAYOUT"] = form
         manifest["settingsLayout"] = sha256(form.encode()).hexdigest()
         if folder in ("gtk3", "gtk4"):

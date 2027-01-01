@@ -9,7 +9,7 @@ import sys
 
 import cairo
 
-from .navigation_profile import read_theme, runtime, settings_layout
+from .navigation_profile import read_theme, runtime, runtime_layout
 from .workspace.replay.audit import audit
 from .workspace.replay.display import FRAME_NS
 from .workspace.replay.session import FRONTENDS, ROOT, run_case, write
@@ -201,7 +201,7 @@ def measure(folder, report):
     if options.get("navigationProbe") == "pixels":
         readings["hitDifferences"] = hit_differences(report["navigationHits"], compiled)
         errors.extend(readings["hitDifferences"])
-    form = settings_layout(**options["navigation"])
+    form = runtime_layout(options)
     fields = items["network"]["state"]["objects"]
     # 旧样例按分区换页，优先在已切入网络页的同一帧核对两行和按钮。
     boxes = {name: fields[name]["rect"] for name in ANCHORS}
