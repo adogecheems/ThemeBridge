@@ -96,7 +96,7 @@ Module {
         Property { name: "cardRadius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "controlHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "barHeight"; type: "int"; isReadonly: true; notify: "changed" }
-        Property { name: "indicatorSize"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "indicatorSize"; type: "int"; isReadonly: true; isConstant: true }
         Property { name: "switchWidth"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "switchHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "window"; type: "QColor"; isReadonly: true; notify: "changed" }

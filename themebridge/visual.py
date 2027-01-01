@@ -17,7 +17,7 @@ LAYOUT = dict(
     smallSpacing=4, mediumSpacing=6, largeSpacing=8,
     toolbarSpacing=6, buttonSpacing=6, buttonPadding=16,
     navigationInset=6, navigationPadding=14, navigationSpacing=8, navigationHeight=36, navigationGap=2,
-    iconSize=16, focusWidth=2,
+    iconSize=16, indicatorSize=20, focusWidth=2,
     actionHeight=54, actionPadding=14, actionSpacing=12,
 )
 NATIVE_STATES = dict(hover=7, selected=25, selectedHover=32)
