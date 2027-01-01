@@ -2,12 +2,12 @@
 """为每一种外观编译一份供 GTK 和 Qt 后端共同读取的完整导航规则。"""
 from .navigation import ORIENTATIONS
 from .navigation_states import STATES, evaluate
-from .visual import LAYOUT, NATIVE_METRICS
+from .visual import LAYOUT, NATIVE_METRICS, suggested_color
 
 
 def layout_for(selected):
     height = selected["metrics"]["controlHeight"]
-    layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing")}
+    layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing", "indicatorSize")}
     # 页头使用主题工具条高度。分栏之间的留白已包含在两组导航自身的外距中。
     # 单个文本按钮的内距包含边线。固定标题行可以容纳大字号，超出仍允许自然增长。
     return dict(layout, version=2, controlHeight=height,
@@ -17,6 +17,24 @@ def layout_for(selected):
                 buttonPadding=LAYOUT["buttonPadding"] + 1, buttonPaddingY=LAYOUT["smallSpacing"],
                 actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
 
+
+def compile_settings(selected, accent, mode, high_contrast):
+    """整页采用同一套已解析颜色和尺寸，布局单独查询保留旧字段。"""
+    sizes = layout_for(selected)
+    colors = selected["palette"][mode]
+    metrics = selected["metrics"]
+    if high_contrast:
+        window, text = ("#ffffff", "#000000") if mode == "light" else ("#000000", "#ffffff")
+        paint = dict(window=window, card=window, button=window, text=text, border=text,
+                     accent=text, onAccent=window, stroke=2)
+    else:
+        primary = suggested_color(colors.get("accent", accent["fill"]))
+        background = selected.get("controls", {}).get("button", {}).get("background", {})
+        paint = dict(window=colors["window"], card=colors["base"], text=colors["text"],
+                     button=background.get(mode, colors["button"]), border=colors["border"],
+                     accent=primary, onAccent="#ffffff", stroke=1)
+    paint.update(radius=metrics["radius"], cardRadius=metrics["cardRadius"])
+    return dict(sizes, paint=paint)
 
 
 def compile_navigation(selected, accent, mode, high_contrast):

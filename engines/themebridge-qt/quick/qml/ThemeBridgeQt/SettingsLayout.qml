@@ -139,6 +139,37 @@ Item {
                     readonly property bool fullRow: layout.unified && !grouped
                     readonly property bool suffixGroup: layout.unified && grouped && action.children.length > 2
                         && action.children[0] instanceof T.Label
+                    // 只收窄原生轮廓放得下的单行滑块读数。应用给定的布局约束优先。
+                    readonly property T.Label suffix: {
+                        if (!suffixGroup) return null
+                        const children = action.children
+                        const slider = children[children.length - 2]
+                        const value = children[children.length - 1]
+                        return slider instanceof T.Slider && slider.horizontal && value instanceof T.Label
+                               ? value : null
+                    }
+                    Loader {
+                        active: !!entry.suffix
+                        sourceComponent: Item {
+                            id: reading
+                            readonly property T.Label label: entry.suffix
+                            property bool automatic: false
+                            Component.onCompleted: automatic = !!label && label.Layout.preferredWidth < 0
+                            readonly property real advance: automatic && label && label.wrapMode === Text.NoWrap
+                                && label.effectiveHorizontalAlignment === Text.AlignLeft
+                                && label.elide === Text.ElideNone && !label.text.includes("<")
+                                ? NavigationInput.suffixWidth(label.text, label.font) : -1
+                            Binding {
+                                target: reading.label?.Layout ?? null
+                                when: !!reading.label && reading.advance > 0
+                                    && reading.advance + reading.label.leftPadding
+                                       + reading.label.rightPadding < reading.label.implicitWidth
+                                property: "preferredWidth"
+                                value: reading.advance + (reading.label?.leftPadding ?? 0)
+                                       + (reading.label?.rightPadding ?? 0)
+                            }
+                        }
+                    }
                     // 可独立点击的行占满整张卡片，内容仍与后续表单标题对齐。
                     Binding {
                         target: entry.action.Layout

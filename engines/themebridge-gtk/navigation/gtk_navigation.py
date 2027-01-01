@@ -82,8 +82,12 @@ def _sheet(name, row, version):
         fields = {"fill", "text", "border", "focus"}
         if version == 2:
             fields.add("icon")
-        if set(colors) != fields or any(not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[k]) for k in fields):
-            raise ValueError(f"{name}.{state} 的颜色无效")
+        if fields != set(colors):
+            mismatch = ", ".join(sorted(fields ^ set(colors)))
+            raise ValueError(f"{name}.{state} 的颜色字段不符 {mismatch}")
+        for key in fields:
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[key]):
+                raise ValueError(f"{name}.{state}.{key} 的颜色无效")
         # 从外边界向内分层，焦点与普通描边重叠时焦点在上。
         rings = []
         if "focus" in state:

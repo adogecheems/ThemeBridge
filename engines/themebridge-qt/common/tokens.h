@@ -86,6 +86,7 @@ inline constexpr int navigationSpacing = 8;
 inline constexpr int navigationHeight = 36;
 inline constexpr int navigationGap = 2;
 inline constexpr int iconSize = 16;
+inline constexpr int indicatorSize = 20;
 inline constexpr int focusWidth = 2;
 inline constexpr int actionHeight = 54;
 inline constexpr int actionPadding = 14;

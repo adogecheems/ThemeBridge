@@ -9,7 +9,7 @@ import sys
 
 import cairo
 
-from .navigation_profile import read_theme, runtime, settings_layout
+from .navigation_profile import read_theme, runtime, runtime_layout
 from .workspace.replay.audit import audit
 from .workspace.replay.display import FRAME_NS
 from .workspace.replay.session import FRONTENDS, ROOT, run_case, write
@@ -113,6 +113,58 @@ def geometry(row, other, stacked, rtl):
                 clip=row.get("clip"), hit=row.get("hit"))
 
 
+def group_bounds(group, title_height, *, separate=False):
+    """独立标题和列表必须实际衔接。缺测或移位时保留原始差异。"""
+    body = group["rect"]
+    if group.get("type") != "GtkListBox":
+        if separate:
+            raise ValueError("独立标题分组未找到原生列表")
+        return body
+    title = group.get("headingRect")
+    if not title:
+        raise ValueError("列表分组缺少标题实测边界")
+    if group.get("headingClip", title) != title:
+        raise ValueError("列表分组标题被裁切")
+    x, y, width, height = title
+    if height != title_height or [x, y + height, width] != body[:3]:
+        raise ValueError(f"标题 {title} 与列表 {body} 的实测宽度、衔接或标题高度不符")
+    return [x, y, width, height + body[3]]
+
+
+def surface_probes(image, boxes, navigation, layout, scale, rtl):
+    """以实测外框定位非文字区域。分组边界逐层读取，颜色取自当前变体。"""
+    result = {}
+    paint = layout["paint"]
+
+    def record(name, x, y, role):
+        px, py = math.floor(x * scale), math.floor(y * scale)
+        result[name] = dict(pointPx=[px, py], actual=point(image, px, py), expected=paint[role])
+
+    nx, ny, nw, nh = navigation
+    x, y, width, height = boxes["group"]
+    title = layout["groupTitleHeight"]
+    if height <= title:
+        raise ValueError("分组内容区不可见")
+    record("sidebar", nx + nw / 2, y + title / 2, "window")
+    record("title", x + width / 2, y + title / 2, "window")
+    card = [x, y + title, width, height - title]
+    for i, colors in enumerate(edges(image, card, scale, paint["stroke"])):
+        color = paint["border" if i < paint["stroke"] * scale else "card"]
+        for edge, actual in zip(("left", "right", "top", "bottom"), colors):
+            result[f"card.{edge}.{i}"] = dict(actual=actual, expected=color)
+    left, top, w, h = boxes["footer"]
+    line = left + w * (0.75 if rtl else 0.25)
+    record("footer", line, top + h / 2, "card")
+    for i in range(paint["stroke"] * scale + 1):
+        record(f"footer.top.{i}", line, top + i / scale,
+               "border" if i < paint["stroke"] * scale else "card")
+    for name in ("browse", "cancel", "apply", "path", "connections", "protocol"):
+        left, top, w, h = boxes[name]
+        # 顶沿下方避开圆角、文字、输入光标和步进按钮分隔线。
+        record(name, left + w / 3, top + paint["stroke"] + 3, "accent" if name == "apply" else "button")
+    return result
+
+
 def measure(folder, report):
     options = report["options"]
     scale = options["scale"]
@@ -170,7 +222,7 @@ def measure(folder, report):
         for part in ("text", "icon"):
             detail = ink(image, row[part], scale, paint, part)
             sample[part + "Ink"] = detail
-            check(detail["foregroundPixels"] > 0, f"{name} {part} 未检测到前景色 {paint['text']}")
+            check(detail["foregroundPixels"] > 0, f"{name} {part} 未检测到前景色 {paint.get(part, paint['text'])}")
         width = values["focusWidth"]
         sample["edges"] = edges(image, row["rect"], scale, width)
         for index, pixels in enumerate(sample["edges"]):
@@ -183,7 +235,7 @@ def measure(folder, report):
     if options.get("navigationProbe") == "pixels":
         readings["hitDifferences"] = hit_differences(report["navigationHits"], compiled)
         errors.extend(readings["hitDifferences"])
-    form = settings_layout(**options["navigation"])
+    form = runtime_layout(options)
     fields = items["network"]["state"]["objects"]
     # 旧样例按分区换页，优先在已切入网络页的同一帧核对两行和按钮。
     boxes = {name: fields[name]["rect"] for name in ANCHORS}
@@ -201,7 +253,22 @@ def measure(folder, report):
         check(box is not None, f"{name} 表单控件没有可见读数")
         if name in fields and fields[name].get("clip", box) != box:
             errors.append(f"{name} 表单控件被裁切")
-    readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space)
+    group = fields.get("group", {})
+    if all_boxes["group"] is not None:
+        try:
+            all_boxes["group"] = group_bounds(group, form["groupTitleHeight"],
+                                              separate=FRONTENDS[options["framework"]] == "gtk4")
+        except ValueError as error:
+            errors.append(str(error))
+    readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space,
+                            groupParts={k: group[k] for k in ("type", "rect", "headingRect", "headingClip")
+                                        if k in group})
+    if all(all_boxes.values()) and "paint" in form:
+        readings["surfaces"] = surface_probes(image, all_boxes, fields["nav.general"]["rect"],
+                                               form, scale, options["rtl"])
+        for name, sample in readings["surfaces"].items():
+            check(matches(sample["actual"], sample["expected"]),
+                  f"{name} 实窗颜色 {sample['actual']}，预期 {sample['expected']}")
     return dict(measurements=readings, differences=errors, frames=len(report["steps"]),
                 hitEvents=len(report.get("navigationHits", ())))
 

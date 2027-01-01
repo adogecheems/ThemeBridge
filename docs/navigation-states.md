@@ -83,3 +83,16 @@ PY
 | `enter press disable release enable` | 禁用撤销按下，松开无效，启用后恢复悬停 |
 
 `keyboard` 表示键盘焦点移入，`pointer` 表示切回鼠标且指针位置未改变。按下期间切换输入方式、收到 `cancel`、失去焦点 `blur` 或窗口失活都会撤销按下。`blur` 另会清除键盘焦点。可传 `selected=True` 从已有选区开始。该回放针对单个导航项，其他项之间的焦点路由由调用方提供。
+
+## 七端单项颜色对照
+
+在[已构建的真实设置页](settings-navigation.md)依次执行以下检查。每组包含原始主题、只改选中图标、只改选中文字。每种布局下的横排焦点、纵排焦点和鼠标选中状态分别保留原图、图文区域摘要与基线。正常模式下目标区域须出现指定前景色，另一部分的原始像素不应改变。高对比度下，两项覆盖都应被系统配色接替。
+
+```sh
+python3 -m tools.visual.navigation_ink build/ink-light
+python3 -m tools.visual.navigation_ink build/ink-dark --dark --scale 2 --rtl --large-text
+python3 -m tools.visual.navigation_ink build/ink-contrast --high-contrast
+python3 -m tools.visual.navigation_ink build/ink-light --audit
+```
+
+单次试跑可加 `--framework qt6 --layout classic`。输出的 `ink.json` 会单列缺帧、回退或其他错误。此处只核对样例中可着色的单色符号，其他原色图像需独立复核。

@@ -14,6 +14,7 @@ Module {
         Property { name: "keyboard"; type: "bool"; isReadonly: true; notify: "keyboardChanged" }
         Signal { name: "keyboardChanged" }
         Method { name: "minimumAdvance"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
+        Method { name: "suffixWidth"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
     }
     Component {
         name: "NavigationText"
@@ -109,7 +110,7 @@ Module {
         Property { name: "cardRadius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "controlHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "barHeight"; type: "int"; isReadonly: true; notify: "changed" }
-        Property { name: "indicatorSize"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "indicatorSize"; type: "int"; isReadonly: true; isConstant: true }
         Property { name: "switchWidth"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "switchHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "window"; type: "QColor"; isReadonly: true; notify: "changed" }

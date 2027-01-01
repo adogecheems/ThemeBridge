@@ -108,6 +108,15 @@ def snapshot(app):
     records = {}
     for name, widget in objects.items():
         if record := describe(widget, native, frame, focus):
+            if name == "group" and isinstance(widget, Gtk.ListBox):
+                # 标题与列表是同级控件。保留两者的实际分配，不改变列表命中和可见性。
+                title = widget.get_prev_sibling()
+                if isinstance(title, Gtk.Label) and title.has_css_class("heading"):
+                    heading = describe(title, native, frame, focus)
+                    if heading:
+                        record["headingRect"] = heading["rect"]
+                        if "clip" in heading:
+                            record["headingClip"] = heading["clip"]
             if name == "expand" and app.adw and isinstance(widget, app.adw.ExpanderRow):
                 # 展开后整行还包含嵌套的发送与开关。只在实际标题行内点击。
                 row = next((child for child in descend(widget) if isinstance(child, app.adw.ActionRow)

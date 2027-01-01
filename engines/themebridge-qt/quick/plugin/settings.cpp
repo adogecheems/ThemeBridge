@@ -7,6 +7,7 @@
 #include "../../common/lighting.h"
 #include <QTextBoundaryFinder>
 #include <QFontMetricsF>
+#include <QPainterPath>
 #include "navigationtext.h"
 #include <QQuickImageProvider>
 #include <QQuickPaintedItem>
@@ -125,6 +126,23 @@ public:
     const QVariantMap &profile() const { return navigation; }
     QVariantMap layout() const { return ThemeBridgeNavigation::settingsLayout().toVariantMap(); }
     bool keyboard() const { return keyboardMode; }
+    Q_INVOKABLE qreal suffixWidth(const QString &text, const QFont &font) const
+    {
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+        const auto line = ThemeBridgeGlyphs::shape(font, QFontMetricsF(font).fontDpi(), text);
+        if (line.layout) {
+            QPainterPath glyphs;
+            glyphs.addText(QPointF(), font, text);
+            const auto ink = glyphs.boundingRect();
+            if (!ink.isEmpty() && ink.left() >= 0 && ink.right() <= line.width)
+                return line.width;
+        }
+#else
+        Q_UNUSED(text)
+        Q_UNUSED(font)
+#endif
+        return -1;
+    }
     Q_INVOKABLE qreal minimumAdvance(const QString &text, const QFont &font) const
     {
         // 与 Text.WordWrap 使用相同的 Unicode 断行边界。字体最大字形可能来自无关字符。

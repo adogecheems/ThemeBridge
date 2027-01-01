@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include "tokens.h"
 
 // 仅用于隔离验收。两个适配器读取同一份已求值的数据，未启用时保留原有样式。
 namespace ThemeBridgeNavigation {
@@ -62,6 +63,20 @@ inline const QJsonObject &profile()
     return data;
 }
 
+inline bool validSurface(const QJsonObject &paint)
+{
+    static const QRegularExpression color(QStringLiteral("\\A#[a-fA-F0-9]{6}\\z"));
+    if (paint.size() != 10)
+        return false;
+    for (const char *key : {"window", "card", "text", "button", "border", "accent", "onAccent"})
+        if (!color.match(paint.value(key).toString()).hasMatch())
+            return false;
+    const int radius = paint.value("radius").toInt(-1);
+    const int card = paint.value("cardRadius").toInt(-1);
+    const int stroke = paint.value("stroke").toInt(-1);
+    return radius >= 4 && radius <= card && card <= 256 && (stroke == 1 || stroke == 2);
+}
+
 inline const QJsonObject &settingsLayout()
 {
     static const QJsonObject layout = []() -> QJsonObject {
@@ -70,7 +85,12 @@ inline const QJsonObject &settingsLayout()
             return {};
         const auto obj = raw.size() <= 1024 ? QJsonDocument::fromJson(raw).object() : QJsonObject();
         const int version = obj.value("version").toInt();
-        bool valid = (obj.size() == 6 && version == 1) || (obj.size() == 13 && version == 2);
+        const bool indicator = obj.contains("indicatorSize");
+        const bool painted = obj.contains("paint");
+        bool valid = (obj.size() == 6 && version == 1)
+            || (version == 2 && obj.size() == 13 + int(indicator) + int(painted)
+                && (!painted || validSurface(obj.value("paint").toObject()))
+                && (!indicator || obj.value("indicatorSize").toInt() == ThemeBridgeVisual::indicatorSize));
         if (version == 2) {
             for (const char *field : {"barHeight", "columnSpacing", "groupTitleHeight", "comboWidth",
                                       "spinWidth", "buttonPadding", "buttonPaddingY"}) {

@@ -1,8 +1,96 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
+import re
 import warnings
 
 from gtk_navigation import GTK4, Gtk, H, V, _children, _class, _round_text
+
+
+def _validate_paint(paint):
+    fields = {"window", "card", "text", "button", "border", "accent", "onAccent"}
+    if not isinstance(paint, dict) or paint.keys() != fields | {"radius", "cardRadius", "stroke"}:
+        raise ValueError("设置页绘制字段不符")
+    for key in fields:
+        if not isinstance(paint[key], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", paint[key]):
+            raise ValueError(f"设置页 paint.{key} 颜色无效")
+    if (any(type(paint[k]) is not int for k in ("radius", "cardRadius", "stroke"))
+            or not 4 <= paint["radius"] <= paint["cardRadius"] <= 256 or paint["stroke"] not in (1, 2)):
+        raise ValueError("设置页圆角或描边尺寸无效")
+
+
+def _surfaces(paint):
+    # 用内描边保留内容区及命中位置。宿主标题既可能是框架的标签，也可能是同级控件。
+    window, card, text = (paint[key] for key in ("window", "card", "text"))
+    border, stroke = paint["border"], paint["stroke"]
+    button, primary, on_primary = (paint[key] for key in ("button", "accent", "onAccent"))
+    radius = paint["radius"]
+    outline = f"inset 0 0 0 {stroke}px {border}" if stroke > 1 else "none"
+    input_focus = ":focus-within" if GTK4 else ":focus"
+    return f"""
+    .tb-settings-page, .tb-settings-page > box, .tb-settings-page scrolledwindow > viewport,
+    headerbar.tb-settings-bar, .tb-settings-bar.top-bar headerbar {{
+        background: {window};
+        color: {text};
+        box-shadow: none;
+    }}
+    .tb-settings-frame, .tb-settings-frame > border, .tb-settings-title {{
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+        color: {text};
+    }}
+    .tb-settings-title {{
+        font-weight: bold;
+    }}
+    .tb-settings-card {{
+        background: {card};
+        color: {text};
+        border-radius: {paint["cardRadius"]}px;
+        box-shadow: inset 0 0 0 {stroke}px {border};
+    }}
+    .tb-settings-list > .tb-settings-row:not(:hover):not(:active) {{
+        background-color: transparent;
+    }}
+    .tb-settings-footer, .tb-settings-footer > revealer > box {{
+        background: {card};
+        color: {text};
+        box-shadow: inset 0 {stroke}px {border};
+    }}
+    button.tb-settings-button, entry.tb-settings-button, spinbutton.tb-settings-button,
+    dropdown.tb-settings-button > button, combobox.tb-settings-button button.combo {{
+        background: {button};
+        color: {text};
+        border-radius: {radius}px;
+        box-shadow: {outline};
+        text-shadow: none;
+    }}
+    spinbutton.tb-settings-button > text, spinbutton.tb-settings-button > entry,
+    spinbutton.tb-settings-button > button:not(:hover):not(:active) {{
+        background: transparent;
+        color: {text};
+    }}
+    entry.tb-settings-button{input_focus}, spinbutton.tb-settings-button{input_focus} {{
+        box-shadow: inset 0 0 0 2px {primary};
+    }}
+    button.tb-settings-button.suggested-action {{
+        background: {primary};
+        color: {on_primary};
+    }}
+    button.tb-settings-button:hover, dropdown.tb-settings-button > button:hover,
+    combobox.tb-settings-button button.combo:hover {{
+        background-color: mix({button}, {text}, 0.08);
+    }}
+    button.tb-settings-button:active, dropdown.tb-settings-button > button:active,
+    combobox.tb-settings-button button.combo:active {{
+        background-color: mix({button}, {text}, 0.16);
+    }}
+    button.tb-settings-button.suggested-action:hover {{
+        background-color: mix({primary}, {on_primary}, 0.10);
+    }}
+    button.tb-settings-button.suggested-action:active {{
+        background-color: mix({primary}, {on_primary}, 0.20);
+    }}
+    """
 
 
 def sheet(layout):
@@ -12,11 +100,16 @@ def sheet(layout):
     if layout["version"] == 2:
         fields += ("barHeight", "columnSpacing", "groupTitleHeight", "comboWidth", "spinWidth",
                    "buttonPadding", "buttonPaddingY")
+        if "indicatorSize" in layout:
+            fields += ("indicatorSize",)
     for key in fields:
         value = layout.get(key)
         if type(value) is not int or not int(key.endswith("Height")) <= value <= 4096:
             raise ValueError(f"设置布局 {key} 的尺寸无效")
-    if (len(layout) != len(fields) + 1 or layout["actionHeight"] < layout["controlHeight"]
+    painted = layout["version"] == 2 and "paint" in layout
+    if painted:
+        _validate_paint(layout["paint"])
+    if (len(layout) != len(fields) + 1 + int(painted) or layout["actionHeight"] < layout["controlHeight"]
             or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))):
         raise ValueError("设置布局字段或尺寸不符")
     spacing = "border-spacing: 0;" if GTK4 else ""
@@ -42,8 +135,16 @@ def sheet(layout):
     """
     if layout["version"] == 1:
         return css
+    # 沿用旧契约时保留宿主指示器。新契约用统一外框，保留主题的颜色及符号。
+    indicator = ""
+    if "indicatorSize" in layout:
+        inner = layout["indicatorSize"] - 6
+        if inner < 1:
+            raise ValueError("指示器尺寸不足以容纳描边及图形")
+        if not GTK4:
+            indicator = f"min-height: {inner}px; min-width: {inner}px; padding: 1px; border-width: 2px;"
     # 盒装列表的原生下边框会让相邻行的内容高度相差一个像素。
-    return css + f"""
+    return css + (_surfaces(layout["paint"]) if painted else "") + f"""
     .tb-settings-row, .tb-settings-frame > border, .tb-settings-list {{
         border-width: 0;
     }}
@@ -61,6 +162,7 @@ def sheet(layout):
     .tb-settings-choice > radio, .tb-settings-choice > check,
     .tb-settings-row > check {{
         margin: 0;
+        {indicator}
     }}
     .tb-settings-choice > label, .tb-settings-row > check + label {{
         margin: 0;
@@ -185,12 +287,26 @@ def _minimum(widget, width=-1, height=-1):
     widget.set_size_request(max(width, old_width), max(height, old_height))
 
 
+def _indicator(button, layout):
+    # GTK 4 的样式可以用边框或阴影显示轮廓。对整个原生节点请求最小尺寸，
+    # 不改描边和选中图标。结构变化时保留原生指示器。
+    if not GTK4 or "indicatorSize" not in layout:
+        return
+    icons = [child for child in _children(button) if child.get_css_name() in ("check", "radio")]
+    if len(icons) != 1:
+        warnings.warn(f"GTK 4.{Gtk.get_minor_version()} 单选或复选指示器结构不符，保留原生尺寸")
+        return
+    size = layout["indicatorSize"]
+    _minimum(icons[0], size, size)
+
+
 def _control(control, layout):
     if isinstance(control, Gtk.Scale):
         _minimum(control, height=layout["controlHeight"])
         return
     if isinstance(control, Gtk.CheckButton):
         _class(control, "tb-settings-choice")
+        _indicator(control, layout)
         _minimum(control, height=layout["controlHeight"])
         if GTK4:
             for child in _children(control):
@@ -234,6 +350,8 @@ def _footer(bar, layout):
 def _page(page, layout):
     # 只处理设置分栏及紧邻页面栈的页头。共享的页头在切出该页时恢复。
     parent = page.get_parent()
+    if "paint" in layout:
+        _class(page, "tb-settings-page")
     for column in _children(page):
         if (isinstance(column, Gtk.Box) and column.get_orientation() == H
                 and any(_form_groups(column))):
@@ -303,6 +421,9 @@ def _group_title(container, layout):
         if not isinstance(title, Gtk.Label) or not title.has_css_class("heading"):
             return
     if isinstance(title, Gtk.Label):
+        if "paint" in layout:
+            _class(title, "tb-settings-title")
+            _class(container.get_child() if isinstance(container, Gtk.Frame) else container, "tb-settings-card")
         _minimum(title, height=layout["groupTitleHeight"])
 
 
@@ -332,6 +453,8 @@ def apply(group, layout):
         for row, content, tail in rows:
             _class(row, "tb-settings-row")
             _minimum(row, height=layout["actionHeight"])
+            if layout["version"] == 2 and isinstance(content, Gtk.CheckButton):
+                _indicator(content, layout)
             if layout["version"] == 2 and isinstance(content, Gtk.CheckButton) and row != content:
                 # 列表行的内距放在复选按钮本体上，内距也接受原生点击。
                 _class(row, "tb-settings-check-row")

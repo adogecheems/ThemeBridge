@@ -5,6 +5,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSpinBox>
+#include <QSlider>
 #include <QPushButton>
 #include <QDialogButtonBox>
 #include <QBoxLayout>
@@ -203,6 +204,15 @@ int main(int argc, char **argv)
     controls->addWidget(combo);
     controls->addWidget(spin);
     rows->addLayout(controls);
+    auto scaling = new QHBoxLayout;
+    auto slider = new QSlider(Qt::Horizontal);
+    auto caption = new QLabel("Size");
+    caption->setBuddy(slider);
+    auto feedback = new QLabel("9%");
+    scaling->addWidget(caption);
+    scaling->addWidget(slider);
+    scaling->addWidget(feedback);
+    rows->addLayout(scaling);
     form->addStretch();
     area->setWidget(body);
     area->setWidgetResizable(true);
@@ -249,6 +259,12 @@ int main(int argc, char **argv)
     output["fields"] = QJsonArray{combo->width(), spin->width(), combo->height(), spin->height(),
                                       spin->x() - combo->geometry().right() - 1,
                                       check->x(), group->width() - check->width()};
+    const int initial = feedback->width();
+    feedback->setText("100%");
+    QTest::qWait(20);
+    const auto bounds = feedback->fontMetrics().tightBoundingRect(feedback->text());
+    output["feedback"] = QJsonArray{initial, feedback->width(), bounds.width(),
+                                       feedback->x() - slider->geometry().right() - 1};
     // 应用在接管后调整过的属性应当保留；其余请求和布局能够恢复。
     field->setMinimumHeight(45);
     side->style()->unpolish(side);
