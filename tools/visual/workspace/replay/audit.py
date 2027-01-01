@@ -19,6 +19,12 @@ def audit(output, report=None):
     options = validate.read_json(output / "request.json")
     if report["options"] != options or report.get("error"):
         raise ValueError("请求和实际结果不一致")
+    if "navigation" in options:
+        from ...navigation_profile import runtime
+        if report["build"].get("navigation") != runtime(options)[1]:
+            raise ValueError("实际导航参数与请求不符")
+    elif "navigation" in report.get("build", {}):
+        raise ValueError("缺少导航参数请求")
     scenario = scenario_for(manifest, options)
     data = validate.read_json(output / "data.json")
     if data != validate.read_json(validate.ROOT / "data.json"):

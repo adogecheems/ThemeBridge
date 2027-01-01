@@ -24,9 +24,20 @@ def main():
         parser.add_argument("--" + key, choices=plan["environment"][key + "s"], type=type(default), default=default)
     for option in ("high-contrast", "large-text", "rtl", "animations", "native"):
         parser.add_argument("--" + option, action="store_true")
+    parser.add_argument("--navigation-theme", type=Path, help="只为隔离样例加载导航定义")
+    parser.add_argument("--navigation-variant", help="该定义中的导航变体，默认 standard")
     args = vars(parser.parse_args())
+    theme = args.pop("navigation_theme")
+    variant = args.pop("navigation_variant")
+    if variant and not theme:
+        parser.error("--navigation-variant 需要 --navigation-theme")
     output, existing = args.pop("output"), args.pop("audit")
     try:
+        if theme:
+            if existing or args["native"]:
+                parser.error("原生参照和离线复查不能指定导航主题")
+            from ...navigation_profile import read_theme
+            args["navigation"] = dict(theme=read_theme(theme), variant=variant or "standard")
         if existing:
             result = audit(existing)
         else:

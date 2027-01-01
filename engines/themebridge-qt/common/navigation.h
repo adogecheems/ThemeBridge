@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QByteArray>
+#include <QDebug>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+
+// 仅用于隔离验收。两个适配器读取同一份已求值的数据，未启用时保留原有样式。
+namespace ThemeBridgeNavigation {
+inline bool validRow(const QJsonObject &row)
+{
+    const QJsonObject sizes = row.value("values").toObject();
+    const QJsonObject states = row.value("states").toObject();
+    if (row.size() != 2 || sizes.size() != 13 || states.size() != 18)
+        return false;
+    for (const char *key : {"inset", "gap", "iconSize", "minHeight", "minWidth", "rowGap",
+                            "focusWidth", "focusInset", "stroke", "radius", "margin",
+                            "paddingX", "paddingY"}) {
+        const int n = sizes.value(key).toInt(-1);
+        if (n < 0 || n > 4096)
+            return false;
+    }
+    for (const char *key : {"minHeight", "iconSize", "focusWidth"})
+        if (sizes.value(key).toInt() < 1)
+            return false;
+    static const QRegularExpression color(QStringLiteral("\\A#[a-fA-F0-9]{6}\\z"));
+    for (bool selected : {false, true}) {
+        for (const char *key : {"", "hover", "pressed", "focus", "hover+focus", "pressed+focus",
+                                "disabled", "inactive", "disabled+inactive"}) {
+            const QString state = selected ? (*key ? QStringLiteral("selected+") + key
+                                                   : QStringLiteral("selected"))
+                                           : (*key ? QString::fromLatin1(key) : QStringLiteral("normal"));
+            const QJsonObject paint = states.value(state).toObject();
+            if (paint.size() != 4)
+                return false;
+            for (const char *field : {"fill", "text", "border", "focus"})
+                if (!color.match(paint.value(field).toString()).hasMatch())
+                    return false;
+        }
+    }
+    return true;
+}
+
+inline const QJsonObject &profile()
+{
+    static const QJsonObject data = []() -> QJsonObject {
+        const QByteArray encoded = qgetenv("THEMEBRIDGE_NAVIGATION");
+        if (encoded.isEmpty())
+            return {};
+        const auto obj = encoded.size() <= 65536 ? QJsonDocument::fromJson(encoded).object() : QJsonObject();
+        if (obj.size() == 3 && obj.value("version").toInt() == 1
+            && validRow(obj.value("horizontal").toObject()) && validRow(obj.value("vertical").toObject()))
+            return obj;
+        qWarning("ThemeBridge 导航参数无效或版本不受支持，本次进程停用导航接管");
+        return {};
+    }();
+    return data;
+}
+}
