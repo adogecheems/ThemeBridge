@@ -111,6 +111,8 @@ Page {
             compare(card.verticalPadding, 0)
             compare(title.height, formSize.groupTitleHeight)
             compare(choice.y, formSize.groupTitleHeight)
+            compare(choice.width, card.width)
+            compare(choice.horizontalPadding, formSize.actionPadding)
             compare(combo.width, formSize.comboWidth)
             compare(amount.width, formSize.spinWidth)
             compare(first.height, formSize.controlHeight)

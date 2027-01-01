@@ -87,9 +87,9 @@ Item {
         }
         Binding {
             target: sizing.control
-            when: sizing.button
+            when: sizing.button || sizing.choice
             property: "horizontalPadding"
-            value: layout.sizes.buttonPadding
+            value: sizing.choice ? 0 : layout.sizes.buttonPadding
         }
         Binding {
             target: sizing.control
@@ -136,9 +136,29 @@ Item {
                     required property var modelData
                     readonly property Item action: modelData
                     readonly property bool grouped: action instanceof RowLayout
-                    readonly property bool buttonGroup: layout.unified && grouped
-                        && action.children.filter(item => item instanceof T.AbstractButton).length > 1
-                        && action.children.every(item => item instanceof T.Label || item instanceof T.AbstractButton)
+                    readonly property bool fullRow: layout.unified && !grouped
+                    readonly property bool suffixGroup: layout.unified && grouped && action.children.length > 2
+                        && action.children[0] instanceof T.Label
+                    // 可独立点击的行占满整张卡片，内容仍与后续表单标题对齐。
+                    Binding {
+                        target: entry.action.Layout
+                        when: entry.fullRow
+                        property: "leftMargin"
+                        value: -layout.sizes.actionPadding
+                    }
+                    Binding {
+                        target: entry.action.Layout
+                        when: entry.fullRow
+                        property: "rightMargin"
+                        value: -layout.sizes.actionPadding
+                    }
+                    // 扁平行布局中，先分隔标题和控件组，再使用组内间距。
+                    Binding {
+                        target: entry.grouped ? entry.action.children[0]?.Layout ?? null : null
+                        when: entry.suffixGroup
+                        property: "rightMargin"
+                        value: layout.sizes.actionSpacing - layout.sizes.buttonSpacing
+                    }
                     Binding {
                         target: entry.action.Layout
                         property: "minimumHeight"
@@ -147,7 +167,7 @@ Item {
                     Binding {
                         target: entry.action
                         property: "spacing"
-                        value: entry.buttonGroup ? layout.sizes.buttonSpacing : layout.sizes.actionSpacing
+                        value: entry.suffixGroup ? layout.sizes.buttonSpacing : layout.sizes.actionSpacing
                     }
                     Binding {
                         target: entry.action.Layout
@@ -159,7 +179,7 @@ Item {
                         target: entry.action
                         when: !entry.grouped
                         property: "horizontalPadding"
-                        value: 0
+                        value: entry.fullRow ? layout.sizes.actionPadding : 0
                     }
                     Instantiator {
                         model: entry.grouped ? entry.action.children.filter(item =>
