@@ -240,17 +240,20 @@ int main(int argc, char **argv)
     auto natural = side->sizeHintForColumn(0);
     output["column"] = QJsonArray{side->visualItemRect(side->item(0)).width(), natural};
     output["form"] = QJsonArray{check->height(), field->height(),
-        field->geometry().center().y() - check->geometry().center().y(), row->spacing(),
+        field->geometry().center().y() - check->geometry().center().y(),
+        field->x() - label->geometry().right() - 1,
         buttons->layout()->spacing(), qMax(apply->x() - cancel->geometry().right(),
                                                 cancel->x() - apply->geometry().right()) - 1,
         buttons->x(), window.height() - buttons->y() - buttons->height(),
         window.height() - apply->mapTo(&window, QPoint(0, apply->height())).y()};
-    output["fields"] = QJsonArray{combo->width(), spin->width(), combo->height(), spin->height()};
+    output["fields"] = QJsonArray{combo->width(), spin->width(), combo->height(), spin->height(),
+                                      spin->x() - combo->geometry().right() - 1,
+                                      check->x(), group->width() - check->width()};
     // 应用在接管后调整过的属性应当保留；其余请求和布局能够恢复。
     field->setMinimumHeight(45);
     side->style()->unpolish(side);
     output["restored"] = QJsonArray{outer->contentsMargins().left(), area->frameWidth() > 0,
                                     field->minimumHeight(), buttons->layout()->spacing(),
-                                    buttons->layout()->contentsMargins().bottom()};
+                                    buttons->layout()->contentsMargins().bottom(), row->count()};
     puts(QJsonDocument(output).toJson(QJsonDocument::Compact).constData());
 }
