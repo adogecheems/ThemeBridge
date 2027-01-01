@@ -2,6 +2,7 @@
 #pragma once
 #include <QtWidgets>
 #include <functional>
+#include <optional>
 
 using Object = QJsonObject;
 using Array = QJsonArray;
@@ -18,7 +19,7 @@ struct Frame {
     QWidget *window;
     Object objects, values;
     QString focus;
-    const QPoint cursor = QCursor::pos();
+    QPointF cursor;
 
     void add(const QString &id, QWidget *widget, QRect area = {}, bool selected = false,
              bool current = false, QStringList states = {})
@@ -30,7 +31,9 @@ struct Frame {
         const QRect visible = region.intersected(widget->visibleRegion().boundingRect());
         if (visible.isEmpty()) return;
         const QPoint offset = widget->mapTo(window, QPoint());
-        const bool over = visible.contains(widget->mapFromGlobal(cursor)) && widget->underMouse();
+        // QRect 包含最后一个整像素。先向下取整再测半开区间，不能把半像素四舍五入到相邻控件。
+        const auto cell = QPoint(qFloor(cursor.x()), qFloor(cursor.y()));
+        const bool over = visible.contains(widget->mapFromGlobal(cell)) && widget->underMouse();
         QPoint hit = visible.center();
         if (over) states << "hover";
         if (!widget->isEnabled()) states << "disabled";
@@ -92,6 +95,7 @@ class Recorder : public QObject {
     Object last;
     int sequence = 0;
     QTimer timer;
+    std::optional<QPointF> lastPointer;
 public:
     QString page;
     Object values;
@@ -131,7 +135,10 @@ public:
                 }
             }
             if (QToolTip::isVisible() && window == owner) return;
-            Frame frame{window, {}, values, {}};
+            // 仅在系统整点位置仍对应同一个事件时使用事件的原始精度。
+            const auto position = QCursor::pos();
+            const bool precise = lastPointer && lastPointer->toPoint() == position;
+            Frame frame{window, {}, values, {}, precise ? *lastPointer : QPointF(position)};
             for (auto it = widgets.cbegin(); it != widgets.cend(); ++it)
                 if (pages[it.key()].isEmpty() || pages[it.key()] == page)
                     frame.add(it.key(), it.value());
@@ -163,6 +170,11 @@ public:
                             {"values", frame.values}};
             if (snapshot == last) return;
             last = snapshot;
+            // 附加读数不单独递增序号，避免仅指针平移被当作控件反馈。
+            if (precise) {
+                const auto local = frame.cursor - window->mapToGlobal(QPoint());
+                snapshot["pointerPosition"] = Array{local.x(), local.y()};
+            }
             snapshot["seq"] = ++sequence;
             if (!publish(path, snapshot)) {
                 qCritical() << "无法原子写入状态" << path;
@@ -175,6 +187,17 @@ public:
 
     bool eventFilter(QObject *, QEvent *event) override
     {
+        // Qt 5 在派发 QWidget 事件时会把局部点转为整数，屏幕坐标仍保留小数。
+        if (event->spontaneous() && (event->type() == QEvent::MouseMove
+                || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
+                || event->type() == QEvent::MouseButtonDblClick)) {
+            const auto mouse = static_cast<QMouseEvent *>(event);
+#if QT_VERSION_MAJOR >= 6
+            lastPointer = mouse->globalPosition();
+#else
+            lastPointer = mouse->screenPos();
+#endif
+        }
         // 合并同一轮输入、布局和绘制通知，空闲时不轮询控件。
         switch (event->type()) {
         case QEvent::Paint: case QEvent::Move: case QEvent::Resize: case QEvent::LayoutRequest:

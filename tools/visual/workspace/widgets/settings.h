@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "workspace.h"
+#include <cmath>
 
 // 查询真实列表项和公开样式的子区域，不重写委托的尺寸、绘制与交互。
 class Navigation : public QListWidget {
@@ -53,6 +54,17 @@ public:
             measure("icon", QStyle::SE_ItemViewItemDecoration);
             measure("text", QStyle::SE_ItemViewItemText);
             entry["geometrySource"] = "QStyle::subElementRect";
+            // 只向当前视图的适配器询问已绘制的基线。未接管、未绘制或旧插件不提供读数。
+            auto adapter = property("_themeBridgeSettingsNavigation").value<QObject *>();
+            if (adapter && adapter->parent() == this
+                    && adapter->metaObject()->indexOfMethod("paintedBaseline(int)") >= 0) {
+                double offset = -1;
+                if (QMetaObject::invokeMethod(adapter, "paintedBaseline", Qt::DirectConnection,
+                        Q_RETURN_ARG(double, offset), Q_ARG(int, i)) && std::isfinite(offset) && offset >= 0) {
+                    entry["baseline"] = viewport()->mapTo(frame.window, QPoint()).y() + offset;
+                    entry["baselineSource"] = "paintedBaseline";
+                }
+            }
             frame.objects[id] = entry;
         }
     }
