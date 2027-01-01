@@ -697,10 +697,15 @@ public:
             }
             const int gap = contents.width() > 0 ? Visual::smallSpacing : 0;
             QSize label = contents;
-            if (auto layout = WidgetNavigation::controlLayout(w); layout && type == CT_RadioButton) {
-                auto radio = qstyleoption_cast<const QStyleOptionButton *>(o);
-                if (radio && radio->icon.isNull() && !radio->text.contains('&'))
-                    label = WidgetNavigation::textRequest(w->font(), radio->fontMetrics.fontDpi(), radio->text);
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                auto button = qstyleoption_cast<const QStyleOptionButton *>(o);
+                if (button && button->icon.isNull() && !button->text.contains('&'))
+                    label = WidgetNavigation::textRequest(w->font(), button->fontMetrics.fontDpi(), button->text);
+                int padding = type == CT_CheckBox ? layout->value("actionPadding").toInt() : 0;
+                int gap = label.width() ? layout->value("buttonSpacing").toInt() : 0;
+                s = QSize(label.width() + c.indicatorSize + gap + 2 * padding,
+                          qMax(c.indicatorSize, label.height()) + 2 * layout->value("buttonPaddingY").toInt());
+                break;
             }
             s = QSize(label.width() + c.indicatorSize + gap + 2 * Visual::smallSpacing,
                       qMax(c.indicatorSize, label.height()) + 2 * Visual::smallSpacing);
@@ -766,6 +771,20 @@ public:
                                QSize(colors().switchWidth, colors().switchHeight), o->rect);
         }
         if (o && !isSwitch(w)) {
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                const int side = colors().indicatorSize;
+                const int inset = qobject_cast<const QCheckBox *>(w) ? layout->value("actionPadding").toInt() : 0;
+                const auto frame = o->rect.adjusted(inset, 0, -inset, 0);
+                switch (element) {
+                case SE_CheckBoxIndicator: case SE_RadioButtonIndicator:
+                    return alignedRect(o->direction, Qt::AlignLeading | Qt::AlignVCenter, QSize(side, side), frame);
+                case SE_CheckBoxContents: case SE_RadioButtonContents:
+                    return visualRect(o->direction, frame, frame.adjusted(side + layout->value("buttonSpacing").toInt(), 0, 0, 0));
+                case SE_CheckBoxClickRect: case SE_RadioButtonClickRect:
+                    return o->rect;
+                default: break;
+                }
+            }
             switch (element) {
             case SE_CheckBoxIndicator: case SE_RadioButtonIndicator: {
                 const int size = colors().indicatorSize;
