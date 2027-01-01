@@ -6,7 +6,6 @@
 
 #include <QApplication>
 #include <QCache>
-#include <QSharedPointer>
 #include <QBoxLayout>
 #include <QGroupBox>
 #include <QKeyEvent>
@@ -19,9 +18,7 @@
 #include <QStyledItemDelegate>
 #include <QTextLayout>
 #include <QtMath>
-#ifdef THEMEBRIDGE_NAVIGATION_PANGO
-#include <pango/pangocairo.h>
-#endif
+#include "../common/navigationglyphs.h"
 
 namespace WidgetNavigation {
 namespace {
@@ -236,48 +233,22 @@ int Settings::frame() const
     return qMax(0, metric("margin") + metric("inset") - spacing());
 }
 
-struct TextSize {
-    int width, height;
-    qreal baseline;
-#ifdef THEMEBRIDGE_NAVIGATION_PANGO
-    QSharedPointer<PangoLayout> layout = {};
-#endif
-};
+using TextSize = ThemeBridgeGlyphs::Line;
 
 static TextSize textSize(const QFont &font, int dpi, const QString &text)
 {
 #ifdef THEMEBRIDGE_NAVIGATION_PANGO
-    // 先合并实际文字与回退字体的逻辑行框，再取整。大字下不能先按单个字形取整。
-    auto context = pango_font_map_create_context(pango_cairo_font_map_get_default());
-    // 沿用 Pango 的字形位置取整，行高与基线仍采用非取整度量。
-    auto options = cairo_font_options_create();
-    cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
-    pango_cairo_context_set_font_options(context, options);
-    cairo_font_options_destroy(options);
-    auto layout = pango_layout_new(context);
-    QSharedPointer<PangoLayout> shaped(layout, [](PangoLayout *line) { g_object_unref(line); });
-    auto desc = pango_font_description_new();
-    pango_font_description_set_family(desc, font.family().toUtf8().constData());
-    pango_font_description_set_weight(desc, font.bold() ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
-    pango_font_description_set_style(desc, font.italic() ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
-    qreal pixels = font.pixelSize() > 0 ? font.pixelSize() : font.pointSizeF() * dpi / 72;
-    pango_font_description_set_absolute_size(desc, qRound(pixels * PANGO_SCALE));
-    pango_layout_set_font_description(layout, desc);
-    pango_layout_set_text(layout, text.toUtf8().constData(), -1);
-    int width, height;
-    pango_layout_get_pixel_size(layout, &width, &height);
-    const auto baseline = pango_layout_get_baseline(layout) / qreal(PANGO_SCALE);
-    pango_font_description_free(desc);
-    g_object_unref(context);
-    if (height > 0) return {width, height, baseline, shaped};
+    auto shaped = ThemeBridgeGlyphs::shape(font, dpi, text);
+    if (shaped.layout) return shaped;
 #else
     Q_UNUSED(dpi)
 #endif
     QTextLayout fallback(text, font);
     fallback.beginLayout();
     auto line = fallback.createLine();
-    line.setNumColumns(text.size());
+    if (line.isValid()) line.setNumColumns(text.size());
     fallback.endLayout();
+    if (!line.isValid()) return {};
     return {qCeil(line.naturalTextWidth()), qCeil(line.ascent() + line.descent()), line.ascent()};
 }
 
@@ -318,28 +289,10 @@ static void drawLabel(QPainter *p, const Boxes &box, const QStyleOptionViewItem 
         return box.label.x() + offset;
     };
 #ifdef THEMEBRIDGE_NAVIGATION_PANGO
-    const qreal scale = p->device()->devicePixelRatioF();
-    const int width = qCeil(line.width * scale), height = qCeil(line.height * scale);
-    if (line.layout && width > 0 && height > 0 && qint64(width) * height <= 1024 * 1024) {
-        QImage raster(width, height, QImage::Format_ARGB32_Premultiplied);
-        if (!raster.isNull()) {
-            raster.fill(Qt::transparent);
-            raster.setDevicePixelRatio(scale);
-            auto surface = cairo_image_surface_create_for_data(raster.bits(), CAIRO_FORMAT_ARGB32,
-                                                              width, height, raster.bytesPerLine());
-            auto context = cairo_create(surface);
-            cairo_scale(context, scale, scale);
-            auto ink = p->pen().color();
-            cairo_set_source_rgba(context, ink.redF(), ink.greenF(), ink.blueF(), ink.alphaF());
-            pango_cairo_show_layout(context, line.layout.data());
-            bool drawn = cairo_status(context) == CAIRO_STATUS_SUCCESS;
-            cairo_destroy(context);
-            cairo_surface_destroy(surface);
-            if (drawn) {
-                p->drawImage(QPointF(origin(line.width), box.label.y()), raster);
-                return;
-            }
-        }
+    auto raster = ThemeBridgeGlyphs::raster(line, p->device()->devicePixelRatioF(), p->pen().color());
+    if (!raster.isNull()) {
+        p->drawImage(QPointF(origin(line.width), box.label.y()), raster);
+        return;
     }
 #endif
     p->drawText(QPointF(origin(QFontMetricsF(p->font()).horizontalAdvance(item.text)), box.baseline), item.text);
