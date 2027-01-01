@@ -141,6 +141,17 @@ class ThemeDefinitionTests(unittest.TestCase):
         self.check_errors([("button.gradient", {}), ("button.gradient.light", []),
                            ("entry.innerShadow.dark", None)], "variants.plain.controls.")
 
+    def test_transition_inherits_per_control_and_preserves_explicit_zero(self):
+        self.defaults["controls"] = {"button": {"transition": 2000}, "switch": {"transition": 75}}
+        self.variant["controls"] = {"button": {"transition": 0}}
+        result = resolve_theme(self.data, self.tokens, explicit_controls=True)
+        self.assertEqual(result["plain"]["controls"], self.defaults["controls"])
+        self.assertEqual(result["compact"]["controls"],
+                         {"button": {"transition": 0}, "switch": {"transition": 75}})
+        self.check_errors([("button.transition", -1), ("switch.transition", 2001), ("button.transition", True),
+                           ("switch.transition", 150.0), ("button.transition", None),
+                           ("entry.transition", 20)], "defaults.controls.")
+
     def test_old_layout_reports_unsupported_version_first(self):
         self.data["palette"] = self.data.pop("defaults")["palette"]
         self.data["version"] = 1

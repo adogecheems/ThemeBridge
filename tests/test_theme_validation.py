@@ -108,6 +108,14 @@ class ThemeValidationTests(unittest.TestCase):
         yield STYLE, changed(profile, "version", DELETE), "unsupported-version", "version"
         for override in ({"light": "#aBBcCe"}, {"dark": "#123456"}, {"light": "#000000", "dark": "#ffffff"}):
             yield STYLE, dict(profile, controls={"button": {"background": override}}), "", ""
+        transitions = dict(profile, controls={"button": {"transition": 0}, "switch": {"transition": 2000}})
+        yield STYLE, transitions, "", ""
+        yield STYLE, dict(profile, controls={"switch": {"transition": 100}}), "", ""
+        for field, value in (("button.transition", -1), ("button.transition", 1.0),
+                             ("switch.transition", False), ("switch.transition", 2001),
+                             ("switch.transition", None), ("switch.timing", 1)):
+            path = "controls." + field
+            yield STYLE, changed(transitions, path, value), "invalid", path
         gradient = {"direction": "up", "from": "#abcdef", "to": "#123456", "opacity": 100}
         shadow = {"x": -8, "y": 8, "blur": 12, "color": "#012345", "opacity": 0}
         effects = dict(profile, controls={"button": {"gradient": {"light": gradient}, "outerShadow": {"dark": shadow}},
