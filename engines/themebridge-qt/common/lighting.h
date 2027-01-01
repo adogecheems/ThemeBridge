@@ -40,7 +40,11 @@ inline void shadow(QPainter *p, const QRectF &rect, qreal radius, const QVariant
     // 按物理像素分层平滑阴影边缘。每层权重取该像素中心的正态累积分布，
     // 由剩余透射率计算实际透明度。截断在作者指定的范围，避免改变点击范围。
     const qreal opacity = layer.value("opacity").toInt() / 100.;
-    const auto scale = qBound(qreal(1), p->device()->devicePixelRatioF(), qreal(3));
+    // Quick 的软件画布可报告 DPR 1，同时已经在画笔上施加双倍变换。
+    // 设备变换也包含 Widgets 的窗口缩放，二者使用相同的物理采样间隔。
+    const auto transform = p->deviceTransform();
+    const auto scale = qBound(qreal(1), qMax(std::hypot(transform.m11(), transform.m12()),
+                                             std::hypot(transform.m21(), transform.m22())), qreal(3));
     const int steps = qRound(blur * scale);
     qreal previous = 0;
     for (int step = steps; step >= -steps; --step) {

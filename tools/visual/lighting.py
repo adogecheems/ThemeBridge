@@ -40,6 +40,16 @@ def inputs(root):
     return scenes
 
 
+def shadow_ramp(image, scale):
+    """在投影的中央衰减段逐物理行取样。深浅底色均使用红色分量与绿色分量之差。"""
+    data = image.get_data().cast("I")
+    ramp = []
+    for y in range(56 * scale, 58 * scale):
+        value = data[y * image.get_width() + 93 * scale]
+        ramp.append(((value >> 16) & 255) - ((value >> 8) & 255))
+    return ramp
+
+
 def verify(folder, framework, scene, scale, dark):
     comparison = "contrast-plain" if scene.contrast else "plain"
     reference = folder.parent.parent / comparison / framework
@@ -76,6 +86,9 @@ def verify(folder, framework, scene, scale, dark):
         red, green, _ = sample("button-normal.png", 93, 54)
         if red - green < 70:
             raise ValueError(f"{folder} 按钮下沿外阴影缺失")
+        ramp = shadow_ramp(read_image(folder / "button-normal.png", scale), scale)
+        if any(a <= b for a, b in zip(ramp, ramp[1:])):
+            raise ValueError(f"{folder} 外阴影没有逐物理行衰减 {ramp}")
         # 原控件下边界 53，向下偏移 4，模糊半径 4。边界两侧各留一个像素用于抗锯齿。
         red, green, _ = sample("button-normal.png", 93, 58)
         if red - green < 10:
