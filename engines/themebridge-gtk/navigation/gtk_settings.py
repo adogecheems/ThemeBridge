@@ -71,6 +71,12 @@ def _rows(container):
     return result
 
 
+def has_form(parent):
+    if not isinstance(parent, Gtk.Box):
+        return False
+    return any(_rows(child) for child in _children(parent) if isinstance(child, (Gtk.Frame, Gtk.ListBox)))
+
+
 def _controls(widget):
     if isinstance(widget, Gtk.Box):
         for child in _children(widget):

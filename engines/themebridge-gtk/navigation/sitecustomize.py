@@ -8,13 +8,17 @@ def start():
     payload = os.environ.get("THEMEBRIDGE_NAVIGATION")
     if version not in ("3", "4") or not payload:
         return
-    import gi
     import json
-    gi.require_version("Gtk", version + ".0")
-    gi.require_version("Gdk", version + ".0")
-    from gtk_navigation import install
-    layout = os.environ.get("THEMEBRIDGE_SETTINGS_LAYOUT")
-    install(json.loads(payload), json.loads(layout) if layout else None)
+    try:
+        import gi
+        gi.require_version("Gtk", version + ".0")
+        gi.require_version("Gdk", version + ".0")
+        from gtk_navigation import install
+        layout = os.environ.get("THEMEBRIDGE_SETTINGS_LAYOUT")
+        install(json.loads(payload), json.loads(layout) if layout else None)
+    except (ImportError, ValueError) as error:
+        import warnings
+        warnings.warn(f"GTK {version} 导航入口不可用，沿用原生布局，原因 {error}")
 
 
 start()

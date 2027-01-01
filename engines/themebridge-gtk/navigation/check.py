@@ -139,11 +139,81 @@ def exercise(process, folder, contract, interaction, settings=None):
         display.close()
 
 
+def probes(api, payload):
+    """让失配候选与普通控件在同一窗口中保留原有属性。"""
+    import gi
+    import warnings
+    gi.require_version("Gtk", api + ".0")
+    gi.require_version("Gdk", api + ".0")
+    from gtk_navigation import GTK4, Gtk, H, V, attach
+    Gtk.init() if GTK4 else Gtk.init([])
+    root = Gtk.Box(orientation=V)
+    window = Gtk.Window()
+
+    def add(box, widget):
+        if GTK4 and isinstance(box, Gtk.Box):
+            box.append(widget)
+        elif GTK4:
+            box.set_child(widget)
+        else:
+            box.add(widget)
+
+    def group(axis, style=None):
+        widget = Gtk.Box(orientation=axis, spacing=23)
+        if style:
+            if GTK4:
+                widget.add_css_class(style)
+            else:
+                widget.get_style_context().add_class(style)
+        add(root, widget)
+        return widget
+
+    def toggle(parent, axis):
+        item = Gtk.ToggleButton()
+        pair = Gtk.Box(orientation=axis, spacing=17)
+        add(pair, Gtk.Image())
+        add(pair, Gtk.Label(label="参数"))
+        add(item, pair)
+        add(parent, item)
+        return pair
+
+    add(window, root)
+    ordinary = toggle(group(V), H)
+    toolbar = toggle(group(H, "linked"), V)
+    unrelated = Gtk.Frame()
+    add(unrelated, Gtk.Label(label="说明"))
+    add(root, unrelated)
+    sidebar = group(V, "navigation-sidebar")
+    expected = toggle(sidebar, H)
+    deformed = group(V, "sidebar")
+    intact = toggle(deformed, H)
+    add(deformed, Gtk.ToggleButton(label="自定义条目"))
+    with warnings.catch_warnings(record=True) as messages:
+        warnings.simplefilter("always")
+        invalid = json.loads(payload)
+        del invalid["vertical"]["states"]["hover"]["fill"]
+        verify(attach(window, invalid), False, "缺少状态字段")
+        verify(expected.get_spacing(), 17, "缺字段时未局部接管")
+        verify(attach(window, json.loads(payload), {"version": 1}), False, "缺少设置尺寸")
+        verify(attach(window, json.loads(payload)), True, "公开接入")
+    diagnostics = [str(entry.message) for entry in messages]
+    for text in ("fill", "actionHeight", "保留原生分组"):
+        verify(any(text in entry for entry in diagnostics), True, text + " 诊断")
+    verify(expected.get_spacing(), 8, "受管图文间距")
+    for child in (ordinary, toolbar, intact):
+        verify(child.get_spacing(), 17, "非目标或失配控件")
+    verify(deformed.get_spacing(), 23, "失配组行距")
+    window.destroy()
+    return diagnostics
+
+
 def live(options):
     api = "3" if options.framework == "gtk3" else "4"
     config = Path(os.environ["XDG_CONFIG_HOME"]) / f"gtk-{api}.0"
     config.mkdir(exist_ok=True)
     (config / "settings.ini").write_text("[Settings]\ngtk-font-name=Adwaita Sans 11\ngtk-enable-animations=false\n")
+    (options.output / "fallback.json").write_text(
+        json.dumps(probes(api, options.standard.read_text()), ensure_ascii=False, indent=2))
     workspace = options.workspace
     command = [workspace / f"gtk{api}/run", "--framework", options.framework, "--layout", "modern",
                "--page", "preferences", "--data", workspace / "spec/data.json"]
