@@ -53,6 +53,43 @@ def colors(folder, name, display, obj, fill, focus=None):
     verify(measured, expected, name)
 
 
+def edges(folder, path, display, contract):
+    """首个外部像素和相邻内部像素各做一次真实悬停与点击。"""
+    readings = []
+    for prefix, axis in (("nav", "horizontal"), ("stacked", "vertical")):
+        general = prefix + ".general"
+        network = prefix + ".network"
+        states = contract[axis]["states"]
+        state = read(path, display, lambda s: general in s["objects"])
+        obj = state["objects"][general]
+        x, y, w, h = obj["rect"]
+        cx, cy = x + w / 2, y + h / 2
+        for edge, px, py, dx, dy in (("left", x, cy, -1, 0), ("right", x + w - 1, cy, 1, 0),
+                                     ("top", cx, y, 0, -1), ("bottom", cx, y + h - 1, 0, 1)):
+            for inside in (True, False):
+                name = f"{prefix}-{edge}-" + ("in" if inside else "out")
+                if state["values"]["section"] == "general":
+                    display.move_to(state["objects"][network], state["window"])
+                    display.mouse(1, True)
+                    display.mouse(1, False)
+                    state = read(path, display, lambda s: s["values"]["section"] == "network")
+                hit = [px, py] if inside else [px + dx, py + dy]
+                point = display.move_to({"hit": hit}, state["window"])
+                paint = "hover" if inside else "normal"
+                colors(folder, name, display, obj, states[paint]["fill"])
+                state = read(path, display, lambda s: ("hover" in s["objects"][general]["states"]) == inside)
+                display.mouse(1, True)
+                display.mouse(1, False)
+                expected = "general" if inside else "network"
+                paint = "selected+hover" if inside else "normal"
+                colors(folder, name + "-release", display, obj, states[paint]["fill"])
+                state = read(path, display, lambda s: s["values"]["section"] == expected)
+                verify(state["objects"][general]["rect"], obj["rect"], name + " 真实分配")
+                readings.append(dict(name=name, point=point, rect=obj["rect"],
+                                     flags=state["objects"][general]["states"], selection=expected))
+                (folder / "edges.json").write_text(json.dumps(readings, ensure_ascii=False, indent=2))
+
+
 def exercise(process, folder, contract, interaction, settings=None):
     from tools.visual.workspace.replay.display import Display
     display = Display(process, 1)
@@ -132,9 +169,60 @@ def exercise(process, folder, contract, interaction, settings=None):
                 if key in state["values"]:
                     verify(restored["values"][key], state["values"][key], "关闭路径对话框")
             verify(dialog["objects"]["pathDialog"]["type"], "GtkFileChooserDialog", "文件选择器")
+            edges(folder, path, display, contract)
         else:
             display.capture_frame().write_to_png(str(folder / "layout.png"))
         return {k: rows[k] for k in ("nav.general", "nav.network", "stacked.general", "stacked.network", "browse")}
+    finally:
+        display.close()
+
+
+def clicks(window, button):
+    from types import SimpleNamespace
+    from gi.repository import GLib
+    from tools.visual.workspace.replay.display import Display
+
+    def pump():
+        end = time.monotonic() + .12
+        while time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(.005)
+
+    display = Display(SimpleNamespace(pid=os.getpid()), 1)
+    count = []
+    button.connect("clicked", lambda *_: count.append(button.get_active()))
+    try:
+        window.set_decorated(False)
+        window.present()
+        pump()
+        area = window.get_surface()
+        info = {"width": area.get_width(), "height": area.get_height(), "scale": 1}
+        verify(display.sync(info), True, "独立按钮窗口")
+        pump()
+        ok, bounds = button.compute_bounds(window)
+        verify(ok, True, "目标按钮分配")
+        x, y, w, h = [getattr(bounds, "get_" + k)() for k in ("x", "y", "width", "height")]
+        center = {"hit": [x + w / 2, y + h / 2]}
+        display.move_to(center, info)
+        pump()
+        display.mouse(3, True)
+        display.mouse(3, False)
+        pump()
+        verify(count, [], "次键不提交")
+        display.mouse(1, True)
+        pump()
+        display.move_to({"hit": [x + w, y + h / 2]}, info)
+        pump()
+        display.mouse(1, False)
+        pump()
+        verify(count, [], "移到右边界释放不提交")
+        display.move_to(center, info)
+        pump()
+        display.mouse(1, True)
+        display.mouse(1, False)
+        pump()
+        verify(count, [True], "中心按一下只激活一次")
+        return dict(secondary=0, dragOut=0, primary=len(count))
     finally:
         display.close()
 
@@ -203,6 +291,8 @@ def probes(api, payload):
     for child in (ordinary, toolbar, intact):
         verify(child.get_spacing(), 17, "非目标或失配控件")
     verify(deformed.get_spacing(), 23, "失配组行距")
+    if GTK4:
+        diagnostics.append(clicks(window, expected.get_parent()))
     window.destroy()
     return diagnostics
 
