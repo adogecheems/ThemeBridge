@@ -63,6 +63,15 @@ high-contrast={str(contrast).lower()}
     folder = FRONTENDS[framework]
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
+    if "navigation" in options:
+        from ...navigation_profile import VARIABLE, runtime
+        env[VARIABLE], manifest["navigation"] = runtime(options)
+        if folder in ("gtk3", "gtk4"):
+            loader = ROOT / "engines/themebridge-gtk/navigation"
+            if not (loader / "sitecustomize.py").is_file():
+                raise ValueError("此构建缺少 GTK 导航加载器")
+            env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=version)
+            manifest["navigationLoader"] = fingerprint(loader)
     binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
     if binary.is_file():
         from hashlib import sha256
