@@ -58,6 +58,29 @@ class PreviewTests(unittest.TestCase):
                 launch.assert_called_once_with(cli.BUNDLE, "gtk4", "teal" if override else "green", True, expected)
                 desktop.return_value.write.assert_not_called()
 
+    def test_preview_navigation_switch_uses_standard_selection_channel(self):
+        from themebridge import preview
+        command = ["demo"]
+        profile = preview.CATALOG.profiles["standard"] | {"controls": {"navigation": {}}}
+        desktop = unittest.mock.MagicMock()
+        desktop.high_contrast = False
+        desktop.ui.get_value.return_value.print_.return_value = "false"
+        with (patch.dict(preview.CATALOG.profiles, standard=profile),
+              patch.object(preview, "check_engine"), patch.object(preview, "Desktop", return_value=desktop),
+              patch.object(preview, "_command", return_value=command), patch.object(preview, "_Window"),
+              patch.object(preview, "prepare_theme"), patch.object(preview, "write_preview_selection"),
+              patch.object(preview, "components", return_value={"gtk4": Path("test")}),
+              patch.object(preview.qt_adapter, "environment", side_effect=lambda root, target, env: env),
+              patch.object(preview.gtk_adapter, "preview_environment", return_value={})):
+            for key in ("gtk4", "qt5", "quick", "kirigami"):
+                preview.launch(self.tmp, key, "blue", False, "standard")
+                actual, env, sandbox = preview._Window.call_args.args
+                sandbox.cleanup()
+                expected = ["demo", "--"] if key in ("quick", "kirigami") else ["demo"]
+                self.assertEqual(actual, [*expected, "--navigation-preview"])
+                self.assertNotIn("THEMEBRIDGE_NAVIGATION", env)
+                self.assertEqual(command, ["demo"])
+
     def test_private_settings_and_cleanup(self):
         result = self.tmp / "result"
         # Observe what the launched process actually receives, without a display.

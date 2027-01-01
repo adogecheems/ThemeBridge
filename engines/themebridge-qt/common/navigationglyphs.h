@@ -46,6 +46,8 @@ inline Line shape(const QFont &font, int dpi, const QString &text)
     if (text.isEmpty() || text.size() > 1024 || text.contains(QChar::LineFeed)
         || text.contains(QChar::CarriageReturn) || text.contains(QChar::ParagraphSeparator)
         || text.contains(QChar::LineSeparator) || text.contains(QChar::Null)
+        // 共享排版只带一个字体系列。多系列优先级及禁用字形合并由 Qt 原生处理。
+        || font.families().size() > 1 || !font.kerning() || (font.styleStrategy() & QFont::NoFontMerging)
         || font.capitalization() != QFont::MixedCase || font.underline() || font.overline()
         || font.strikeOut() || font.wordSpacing() != 0 || font.letterSpacing() != 0
         || (font.stretch() != 0 && font.stretch() != QFont::Unstretched)) return {};
@@ -76,7 +78,8 @@ inline Line shape(const QFont &font, int dpi, const QString &text)
     pango_layout_get_pixel_size(layout, &line.width, &line.height);
     line.baseline = pango_layout_get_baseline(layout) / qreal(PANGO_SCALE);
     if (line.width < 1 || line.height < 1 || line.baseline <= 0 || line.baseline > line.height
-        || pango_layout_get_line_count(layout) != 1) return {};
+        || pango_layout_get_line_count(layout) != 1
+        || pango_layout_get_unknown_glyphs_count(layout) != 0) return {};
     return line;
 }
 

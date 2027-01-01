@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QIcon>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSlider>
@@ -196,6 +197,19 @@ int main(int argc, char **argv)
     numbers->setProperty("themeBridgeSwitch", true);
     header->addWidget(numbers);
     top->addLayout(header);
+    const bool navigation = app.arguments().contains("--navigation-preview");
+    if (navigation) {
+        auto sidebar = new QListWidget;
+        sidebar->setProperty("themeBridgeSidebar", true);
+        sidebar->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+        sidebar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+        sidebar->setAccessibleName("导航");
+        new QListWidgetItem(QIcon::fromTheme("document-open-symbolic"), "阅读清单", sidebar);
+        auto archived = new QListWidgetItem(QIcon::fromTheme("folder-symbolic"), "已归档", sidebar);
+        archived->setFlags(Qt::NoItemFlags);
+        sidebar->setCurrentRow(0);
+        top->addWidget(sidebar);
+    }
 
     const QStringList titles = {"设计中的留白", "色彩与构图", "版式的节奏"};
     auto *list = new ReadingList;
@@ -263,7 +277,7 @@ int main(int argc, char **argv)
     // Let the style size the rows after their titles and font are available.
     list->ensurePolished();
     list->fitRows();
-    window.resize(480, 384);
+    window.resize(480, navigation ? 476 : 384);
     window.show();
     return app.exec();
 }

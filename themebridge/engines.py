@@ -14,7 +14,7 @@ OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
 ACTIONS = {"generate": "生成", "preview": "预览", "deploy": "应用", "refresh": "同步",
            "diagnose": "诊断", "export": "导出"}
 STATUS = {"ready": "文件就绪", "missing": "缺少文件", "absent": "未安装"}
-_COMMON = ("button.background", "button.radius", "button.hover", "button.pressed", "entry.focus",
+_COMMON = ("navigation.text", "navigation.icon", "button.background", "button.radius", "button.hover", "button.pressed", "entry.focus",
            "row.selected", "slider.accent", "switch.accent", "search.translucent")
 _QUICK_FILES = tuple(f"{QT_QML}/{file}" for file in
                      ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml",

@@ -91,6 +91,10 @@ def launch(bundle: Path, framework: str, accent: str, dark: bool,
     else:
         raise RuntimeError(f"没有可用的预览程序：{target.name}")
     cmd = _command(bundle, framework, required)
+    if "navigation" in CATALOG.profiles[style].get("controls", {}):
+        # 参数只决定展示哪些控件。颜色和尺寸由样式入口从预览快照解析。
+        separator = ["--"] if target.preview == "quick" else []
+        cmd = [*cmd, *separator, "--navigation-preview"]
     desktop = Desktop()
     font = desktop.ui.get_value("font-name").print_(False)
     animations = desktop.ui.get_value("enable-animations").print_(False)

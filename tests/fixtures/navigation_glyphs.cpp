@@ -30,6 +30,20 @@ int main(int argc, char **argv)
         if (shape(font, 96, "").layout || shape(font, 96, "x\ny").layout
             || shape(font, 96, QString(1025, 'x')).layout || !raster(run, 0, Qt::red).isNull()
             || !raster(run, 100000, Qt::black).isNull()) return 5;
+        if (!shape(font, 96, QString(1024, 'x')).layout) return 8;
+        QFont custom = font;
+        custom.setFamilies({QStringLiteral("Adwaita Sans"), QStringLiteral("Sans Serif")});
+        if (shape(custom, 96, "Ab").layout) return 9;
+        custom = font;
+        custom.setKerning(false);
+        if (shape(custom, 96, "AV").layout) return 10;
+        custom = font;
+        custom.setStyleStrategy(QFont::NoFontMerging);
+        if (shape(custom, 96, QStringLiteral("常规")).layout) return 11;
+        custom = font;
+        custom.setFamily(QStringLiteral("ThemeBridgeMissingFamily"));
+        auto replacement = shape(custom, 96, QStringLiteral("Mixed 常规"));
+        if (!replacement.layout || raster(replacement, 1.5, Qt::blue).isNull()) return 12;
         font.setUnderline(true);
         if (shape(font, 96, "A").layout) return 6;
         font.setUnderline(false);

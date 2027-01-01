@@ -16,6 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CapabilityTests(unittest.TestCase):
+    def test_navigation_is_scoped_to_text_and_symbolic_icons(self):
+        actions = ("navigation.text", "navigation.icon", "navigation.font", "navigation.image")
+        profile = {"style": "sample", "controls": {"navigation": {}}}
+        targets = query(profile, effects=actions)["frameworks"]
+        for key, item in targets.items():
+            limits = item["navigation"]
+            self.assertTrue(limits["declared"])
+            self.assertEqual(limits["preview"], "preview" in item["actions"])
+            self.assertIn("高对比度", limits["highContrast"])
+            self.assertEqual(set(item["unsupportedEffects"]), {"navigation.font", "navigation.image"})
+            if key in ("qt5", "qt6", "quick", "kirigami"):
+                self.assertIn("1024", limits["fontFallback"])
+        self.assertFalse(query({"style": "standard"}, "gtk4")["frameworks"]["gtk4"]["navigation"]["declared"])
+
     def test_effects_have_per_framework_fallbacks(self):
         report = query({"style": "sample", "drawingStyle": "soft"},
                               effects=("search.inset", "button.gradient", "button.hover", "switch.animation"))
