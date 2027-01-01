@@ -10,6 +10,10 @@ Page {
     id: page
     width: 480
     height: 306
+    header: ToolBar {
+        id: bar
+        Label { text: "设置" }
+    }
     footer: DialogButtonBox {
         id: buttons
         spacing: 23
@@ -17,6 +21,8 @@ Page {
         Button { id: done; text: "完成" }
     }
     RowLayout {
+        id: split
+        spacing: 17
         anchors.fill: parent
         ScrollView {
             id: pane
@@ -25,6 +31,8 @@ Page {
             Layout.fillHeight: true
             clip: true
             ColumnLayout {
+                id: body
+                spacing: 21
                 width: parent.width
                 RowLayout {
                     ItemDelegate { text: "主题"; icon.name: "preferences-desktop-theme" }
@@ -37,12 +45,22 @@ Page {
                     contentItem: ColumnLayout {
                         id: form
                         spacing: 19
+                        Label { id: title; text: "视图" }
                         CheckBox { id: choice; text: "显示帮助" }
                         RowLayout {
                             id: option
                             spacing: 25
                             Label { text: "语言" }
                             ComboBox { id: combo; model: ["简体中文", "英语"] }
+                        }
+                        RowLayout {
+                            Label { text: "模式" }
+                            RadioButton { id: first; text: "普通" }
+                            RadioButton { id: second; text: "快捷" }
+                        }
+                        RowLayout {
+                            Label { text: "数量" }
+                            SpinBox { id: amount }
                         }
                         RowLayout {
                             Label { text: "名称" }
@@ -80,6 +98,30 @@ Page {
             compare(buttons.height, done.height + 2 * formSize.actionPadding)
         }
 
+        function test_versioned_geometry() {
+            waitForPolish(form)
+            if (formSize.version !== 2) {
+                compare(split.spacing, 17)
+                compare(body.spacing, 21)
+                return
+            }
+            compare(split.spacing, formSize.columnSpacing)
+            compare(body.spacing, formSize.columnSpacing)
+            compare(bar.height, formSize.barHeight)
+            compare(card.verticalPadding, 0)
+            compare(title.height, formSize.groupTitleHeight)
+            compare(choice.y, formSize.groupTitleHeight)
+            compare(combo.width, formSize.comboWidth)
+            compare(amount.width, formSize.spinWidth)
+            compare(first.height, formSize.controlHeight)
+            compare(second.x - first.x - first.width, formSize.buttonSpacing)
+            compare(done.implicitWidth, Math.ceil(done.implicitContentWidth) + 2 * formSize.buttonPadding)
+            compare(done.topPadding, formSize.buttonPaddingY)
+            combo.Layout.preferredWidth = formSize.comboWidth + 12
+            tryCompare(combo, "width", combo.Layout.preferredWidth)
+            combo.Layout.preferredWidth = -1
+            tryCompare(combo, "width", formSize.comboWidth)
+        }
         function test_unrelated() {
             const icon = other.icon.name
             other.icon.name = ""
@@ -87,6 +129,8 @@ Page {
             compare(form.spacing, 19)
             compare(option.spacing, 25)
             compare(buttons.spacing, 23)
+            compare(split.spacing, 17)
+            compare(body.spacing, 21)
             other.icon.name = icon
         }
         function test_reveal() {

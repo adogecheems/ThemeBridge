@@ -8,7 +8,7 @@ Basic.Page {
     id: root
     readonly property Layers _themeBridgeLayers: Layers {}
     Loader {
-        active: root.footer instanceof T.DialogButtonBox && NavigationInput.layout.version === 1
+        active: root.footer instanceof T.DialogButtonBox && NavigationInput.layout.version > 0
         sourceComponent: SettingsLayout { page: root }
     }
     background: Rectangle {
