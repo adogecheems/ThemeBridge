@@ -3,6 +3,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QPushButton>
 #include <QDialogButtonBox>
 #include <QBoxLayout>
@@ -112,7 +114,12 @@ QJsonObject measure(List *list)
     int clicked = list->currentRow();
     QTest::mouseClick(port, Qt::LeftButton, Qt::NoModifier, row.center());
     auto pointer = sample();
-    return {{"glyph", firstGlyph}, {"art", nextGlyph}, {"scale", image.devicePixelRatio()},
+    auto adapter = list->property("_themeBridgeSettingsNavigation").value<QObject *>();
+    double baseline = -1;
+    if (adapter && adapter->parent() == list)
+        QMetaObject::invokeMethod(adapter, "paintedBaseline", Qt::DirectConnection,
+                                  Q_RETURN_ARG(double, baseline), Q_ARG(int, 0));
+    return {{"baseline", baseline}, {"glyph", firstGlyph}, {"art", nextGlyph}, {"scale", image.devicePixelRatio()},
             {"row", box(row)}, {"second", box(second)}, {"icon", sub(QStyle::SE_ItemViewItemDecoration)},
             {"text", sub(QStyle::SE_ItemViewItemText)}, {"focus", sub(QStyle::SE_ItemViewItemFocusRect)},
             {"pixels", QJsonArray{focus, pointer}}, {"held", held}, {"canceled", canceled},
@@ -185,6 +192,17 @@ int main(int argc, char **argv)
     auto trailing = new QPushButton("Browse");
     row->addWidget(trailing);
     rows->addLayout(row);
+    auto controls = new QHBoxLayout;
+    auto combo = new QComboBox;
+    combo->addItem("FTP");
+    auto spin = new QSpinBox;
+    auto title = new QLabel("Server");
+    title->setBuddy(combo);
+    controls->addWidget(title);
+    controls->addStretch();
+    controls->addWidget(combo);
+    controls->addWidget(spin);
+    rows->addLayout(controls);
     form->addStretch();
     area->setWidget(body);
     area->setWidgetResizable(true);
@@ -216,12 +234,23 @@ int main(int argc, char **argv)
     QTest::qWait(50);
     QJsonObject output{{"qt", qVersion()}, {"horizontal", measure(side)}, {"vertical", measure(top)}};
     output["edge"] = edges(side);
+    output["layout"] = QJsonArray{side->x(), side->y(), layout->spacing(), group->x(),
+                                   area->frameWidth(), top->height(), apply->sizeHint().width(),
+                                   apply->fontMetrics().horizontalAdvance(apply->text())};
     auto natural = side->sizeHintForColumn(0);
     output["column"] = QJsonArray{side->visualItemRect(side->item(0)).width(), natural};
     output["form"] = QJsonArray{check->height(), field->height(),
         field->geometry().center().y() - check->geometry().center().y(), row->spacing(),
         buttons->layout()->spacing(), qMax(apply->x() - cancel->geometry().right(),
                                                 cancel->x() - apply->geometry().right()) - 1,
-        buttons->x(), window.height() - buttons->geometry().bottom() - 1};
+        buttons->x(), window.height() - buttons->y() - buttons->height(),
+        window.height() - apply->mapTo(&window, QPoint(0, apply->height())).y()};
+    output["fields"] = QJsonArray{combo->width(), spin->width(), combo->height(), spin->height()};
+    // 应用在接管后调整过的属性应当保留；其余请求和布局能够恢复。
+    field->setMinimumHeight(45);
+    side->style()->unpolish(side);
+    output["restored"] = QJsonArray{outer->contentsMargins().left(), area->frameWidth() > 0,
+                                    field->minimumHeight(), buttons->layout()->spacing(),
+                                    buttons->layout()->contentsMargins().bottom()};
     puts(QJsonDocument(output).toJson(QJsonDocument::Compact).constData());
 }
