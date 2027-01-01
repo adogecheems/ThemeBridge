@@ -1,0 +1,265 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""回放两个设置导航变体，用原图和控件框分别核对四边、图文间隔与命中。"""
+import argparse
+import itertools
+import json
+from pathlib import Path
+import sys
+
+import cairo
+
+from .navigation_profile import read_theme, runtime, settings_layout
+from .workspace.replay.audit import audit
+from .workspace.replay.session import FRONTENDS, ROOT, run_case, write
+
+LAYOUTS = ("modern", "classic")
+VARIANTS = ("standard", "wide")
+THEME = ROOT / "tests/fixtures/settings.tbtheme"
+
+
+def plan(scale, dark, high_contrast, rtl, large_text):
+    common = dict(accent="blue", style="soft", scale=scale, native=False, animations=False,
+                  high_contrast=high_contrast, rtl=rtl, large_text=large_text,
+                  scheme="prefer-dark" if dark else "default", scenario="settings", page=None)
+    theme = read_theme(THEME)
+    return {f"{variant}/{framework}/{layout}":
+            dict(common, framework=framework, layout=layout,
+                 navigation=dict(theme=theme, variant=variant))
+            for variant, framework, layout in itertools.product(VARIANTS, FRONTENDS, LAYOUTS)}
+
+
+def case_folder(root, key, options):
+    variant, framework, layout = key.split("/")
+    flags = [k.replace("_", "-") for k in ("high_contrast", "large_text", "rtl") if options[k]]
+    condition = "-".join([options["style"], options["accent"], options["scheme"],
+                          f'{options["scale"]}x', *flags])
+    return root / variant / "cases" / framework / layout / "settings" / condition / "run-1"
+
+
+def point(image, x, y):
+    if not (0 <= x < image.get_width() and 0 <= y < image.get_height()):
+        raise ValueError(f"取色点超出窗口 {x}, {y}")
+    start = image.get_stride() * y + 4 * x
+    pixel = int.from_bytes(image.get_data()[start:start+4], sys.byteorder)
+    return f"#{pixel & 0xffffff:06x}"
+
+
+def edges(image, rect, scale, width):
+    """按物理像素逐层检查线外缘、线内与紧邻边线的填充。"""
+    x, y, w, h = [round(v * scale) for v in rect]
+    cx, cy = x + w // 2, y + h // 2
+    if min(w, h) <= 2 * width * scale:
+        raise ValueError("可用区域不足以核对焦点线")
+    return [[point(image, *xy) for xy in ((x+i, cy), (x+w-1-i, cy), (cx, y+i), (cx, y+h-1-i))]
+            for i in range(width * scale + 1)]
+
+
+def matches(actual, expected):
+    return all(abs(int(actual[i:i+2], 16) - int(expected[i:i+2], 16)) <= 1 for i in (1, 3, 5))
+
+
+def geometry(row, other, stacked, rtl):
+    x, y, w, h = row["rect"]
+    ox, oy, ow, _ = other["rect"]
+    ix, iy, iw, ih = row["icon"]
+    tx, ty, tw, th = row["text"]
+    if stacked:
+        gap = ty - iy - ih
+        row_gap = x - ox - ow if rtl else ox - x - w
+    else:
+        gap = ix - tx - tw if rtl else tx - ix - iw
+        row_gap = oy - y - h
+    return dict(rect=row["rect"], icon=row["icon"], text=row["text"],
+                baseline=row.get("baseline"), gap=gap, rowGap=row_gap,
+                relativeBaseline=(row["baseline"] - y if "baseline" in row else None),
+                clip=row.get("clip"), hit=row.get("hit"))
+
+
+def measure(folder, report):
+    options = report["options"]
+    scale = options["scale"]
+    compiled = json.loads(runtime(options)[0])
+    items = {s["step"]: s for s in report["steps"]}
+    errors, readings = [], {}
+
+    def check(ok, message):
+        if not ok:
+            errors.append(message)
+
+    for name, prefix, orientation in (("horizontal", "nav", "horizontal"),
+                                      ("vertical", "stacked", "vertical"),
+                                      ("network", "stacked", "vertical")):
+        step = items[name]
+        pointer = name == "network"
+        key = prefix + (".network" if pointer else ".general")
+        state = step["state"]
+        objects = state["objects"]
+        row = objects[key]
+        values = compiled[orientation]["values"]
+        paint = compiled[orientation]["states"]["selected+hover" if pointer else "selected+focus"]
+        check("selected" in row["states"], name + " 选区未命中")
+        check(state["active"], name + " 窗口失活")
+        if pointer:
+            check("hover" in row["states"], name + " 指针未进入")
+            p = step["input"]["pointPx"]
+            origin = step["originPx"]
+            x, y, w, h = row["rect"]
+            check(all(start * scale <= pixel - off < (start + length) * scale
+                      for pixel, off, start, length in zip(p, origin, (x, y), (w, h))),
+                  name + " 点击坐标未落入记录的导航项")
+            sample = {"clickPx": p, "rect": row["rect"]}
+        else:
+            check(state["focus"] == key, name + " 键盘焦点错误")
+            sample = geometry(row, objects[prefix + ".network"], orientation == "vertical", options["rtl"])
+            for field in ("gap", "rowGap"):
+                check(sample[field] == values[field], f"{name} {field} {sample[field]}，预期 {values[field]}")
+            check(row["icon"][2:] == [values["iconSize"]] * 2, name + " 图标尺寸偏差")
+            check(row["rect"][3] >= values["minHeight"], name + " 小于最小高度")
+            x, y, w, h = row["rect"]
+            ix, iy, iw, ih = row["icon"]
+            if orientation == "horizontal":
+                start = x + w - ix - iw if options["rtl"] else ix - x
+                check(start == values["paddingX"], f"图标内距 {start}，预期 {values['paddingX']}")
+                check(iy - y == (h - ih) // 2, "水平导航图标未居中")
+            else:
+                check(ix - x == (w - iw) // 2, "纵向导航图标未居中")
+            for part in ("text", "icon"):
+                x, y, w, h = row["rect"]
+                a, b, c, d = row[part]
+                check(c > 0 and d > 0 and x <= a <= a+c <= x+w and y <= b <= b+d <= y+h,
+                      f"{name} {part} 越过选区")
+        image = cairo.ImageSurface.create_from_png(str(folder / step["screenshot"]))
+        width = values["focusWidth"]
+        sample["edges"] = edges(image, row["rect"], scale, width)
+        for index, pixels in enumerate(sample["edges"]):
+            expected = paint["fill" if pointer or index == width * scale else "focus"]
+            check(all(matches(pixel, expected) for pixel in pixels),
+                  f"{name} 第 {index} 层四边 {pixels}，预期 {expected}")
+        readings[name] = sample
+    form = settings_layout(**options["navigation"])
+    fields = items["network"]["state"]["objects"]
+    # 旧样例按分区换页，优先在已切入网络页的同一帧核对两行和按钮。
+    boxes = {name: fields[name]["rect"] for name in ("protocol", "connections", "apply", "cancel")}
+    a, b = boxes["protocol"], boxes["connections"]
+    pitch = b[1] + b[3] / 2 - a[1] - a[3] / 2
+    check(pitch == form["actionHeight"], f"单行控件中心距 {pitch}，预期 {form['actionHeight']}")
+    for name in ("apply", "cancel"):
+        check(boxes[name][3] == form["controlHeight"], f"{name} 高度 {boxes[name][3]}，预期 {form['controlHeight']}")
+    left, right = sorted((boxes["apply"], boxes["cancel"]))
+    space = right[0] - left[0] - left[2]
+    check(space == form["buttonSpacing"], f"底部按钮净距 {space}，预期 {form['buttonSpacing']}")
+    readings["form"] = dict(boxes=boxes, pitch=pitch, buttonSpacing=space)
+    return dict(measurements=readings, differences=errors, frames=len(report["steps"]))
+
+
+def compare(a, b):
+    """宽间隔只增加横排图文间隔。容器自然宽可增长，另记整项尺寸。"""
+    errors = []
+    for orientation in ("horizontal", "vertical"):
+        first, second = (sample["measurements"][orientation] for sample in (a, b))
+        if second["gap"] - first["gap"] != (4 if orientation == "horizontal" else 0):
+            errors.append(orientation + " 间隔变化不符")
+        if (first["rowGap"] != second["rowGap"] or first["rect"][3] != second["rect"][3]
+                or first["relativeBaseline"] != second["relativeBaseline"]
+                or first["icon"][2:] != second["icon"][2:] or first["edges"] != second["edges"]):
+            errors.append(orientation + " 其他参数受影响")
+        if orientation == "vertical" and first["rect"][2] != second["rect"][2]:
+            errors.append("纵排宽度受影响")
+    for field in ("pitch", "buttonSpacing"):
+        if a["measurements"]["form"][field] != b["measurements"]["form"][field]:
+            errors.append("单独修改图文间隔影响表单 " + field)
+    return errors
+
+
+def review(root, cases):
+    results, failed, pairs = {}, {}, {}
+    common, builds = {}, {}
+    for key, options in cases.items():
+        folder = case_folder(root, key, options)
+        try:
+            report = audit(folder)
+            if report["options"] != options:
+                raise ValueError("采集条件与计划不符")
+            build = report["build"]
+            framework = options["framework"]
+            for field in ("bundle", "spec"):
+                if common.setdefault(field, build[field]) != build[field]:
+                    raise ValueError(f"跨窗口 {field} 不同")
+            identity = {k: v for k, v in build.items() if k != "navigation"}
+            if builds.setdefault(framework, identity) != identity:
+                raise ValueError("同框架样例、加载器或二进制已变化")
+            results[key] = measure(folder, report)
+        except (OSError, KeyError, ValueError, TypeError, RuntimeError, cairo.Error) as error:
+            failed[key] = str(error)
+    for framework, layout in itertools.product(FRONTENDS, LAYOUTS):
+        key = f"{framework}/{layout}"
+        a, b = (results.get(f"{name}/{key}") for name in VARIANTS)
+        pairs[key] = compare(a, b) if a and b else ["变体对照不完整"]
+    # 单端满足主题约束也可能在另一端出现固定偏差。保留全部原始读数，不能以平均值抵消。
+    comparisons = {}
+    for variant, layout in itertools.product(VARIANTS, LAYOUTS):
+        by_framework = {f: results[f"{variant}/{f}/{layout}"]["measurements"] for f in FRONTENDS
+                        if f"{variant}/{f}/{layout}" in results}
+        if len(by_framework) != len(FRONTENDS):
+            comparisons[f"{variant}/{layout}"] = ["缺少框架"]
+            continue
+        fields = {}
+        for name in ("horizontal", "vertical"):
+            for framework, rows in by_framework.items():
+                r = rows[name]
+                x, y, w, h = r["rect"]
+                values = dict(origin=[x, y], size=[w, h], baseline=r["relativeBaseline"],
+                              icon=[r["icon"][0]-x, r["icon"][1]-y],
+                              text=[r["text"][0]-x, r["text"][1]-y])
+                for field, value in values.items():
+                    fields.setdefault(f"{name}.{field}", {})[framework] = value
+        for framework, rows in by_framework.items():
+            for part, box in rows["form"]["boxes"].items():
+                fields.setdefault("form." + part, {})[framework] = box
+        comparisons[f"{variant}/{layout}"] = {
+            k: v for k, v in fields.items()
+            if None in v.values() or any(x != v["gtk3"] for x in v.values())
+        }
+    differences = sum(bool(r["differences"]) for r in results.values())
+    pair_errors = sum(map(bool, pairs.values()))
+    return dict(cases=results, failures=failed, pairs=pairs, builds=builds, crossFramework=comparisons,
+                counts=dict(planned=len(cases), measured=len(results), failed=len(failed),
+                            frames=sum(r["frames"] for r in results.values()),
+                            differences=differences, pairErrors=pair_errors,
+                            crossFramework=sum(map(bool, comparisons.values()))))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="当前工作树 build/ 下的新目录")
+    parser.add_argument("--audit", action="store_true", help="只复核，沿用原计划")
+    parser.add_argument("--scale", type=int, choices=(1, 2), default=1)
+    for key in ("dark", "high-contrast", "rtl", "large-text"):
+        parser.add_argument("--" + key, action="store_true")
+    args = vars(parser.parse_args())
+    root = args.pop("output").resolve()
+    if not root.is_relative_to((ROOT / "build").resolve()) or root == (ROOT / "build").resolve():
+        parser.error("请在 build/ 下指定独立目录")
+    if args.pop("audit"):
+        request = json.loads((root / "plan.json").read_text())
+        cases = plan(**request["conditions"])
+        if cases != request["cases"]:
+            parser.error("计划不完整或输入已改变")
+    else:
+        cases = plan(**args)
+        root.mkdir(parents=True)
+        write(root / "plan.json", dict(conditions=args, cases=cases))
+        for key, options in cases.items():
+            try:
+                run_case(options, case_folder(root, key, options))
+                print(key, "操作完成", flush=True)
+            except (OSError, ValueError, RuntimeError) as exc:
+                print(key, exc, file=sys.stderr, flush=True)
+    summary = review(root, cases)
+    write(root / "measurements.json", summary)
+    print("导航专项", summary["counts"])
+    return int(any(summary["counts"][key] for key in ("failed", "differences", "pairErrors", "crossFramework")))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
