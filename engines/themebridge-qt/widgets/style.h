@@ -451,7 +451,9 @@ class ThemeBridgeStyle final : public ComplexStyle
         auto tint = c.rows.fill(selected, hover, down);
         if (selected && fileColors(w)) {
             tint.setRgb(149, 149, 149, tint.alpha());
-        } else if (!selected && hover && !down && qRound(tint.alphaF() * 100) == 3) {
+        } else if (!selected && hover && !down && qRound(tint.alphaF() * 100) == 3
+                   && !ThemeBridgeExtension::cardList(w)) {
+            // libadwaita 的普通列表行悬停为 4%，卡片内的行沿用 3%。
             tint.setAlphaF(.04);
         }
         if (!table) return tint;

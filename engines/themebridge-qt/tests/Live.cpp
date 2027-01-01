@@ -133,6 +133,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QPushButton> button;
     std::unique_ptr<QLineEdit> field;
     std::unique_ptr<QListWidget> card;
+    std::unique_ptr<QListWidget> plainList;
     std::unique_ptr<QListWidget> reading;
     std::unique_ptr<QTreeWidget> records;
     std::unique_ptr<QTextEdit> editor;
@@ -164,6 +165,9 @@ int main(int argc, char **argv)
         card->setProperty("themeBridgeCard", true);
         card->addItem("Test");
         card->ensurePolished();
+        plainList = std::make_unique<QListWidget>(button.get());
+        plainList->addItem("Test");
+        plainList->ensurePolished();
         reading = std::make_unique<QListWidget>(button.get());
         reading->setProperty("themeBridgeCard", true);
         reading->viewport()->setAutoFillBackground(false);
@@ -434,6 +438,11 @@ int main(int argc, char **argv)
                                       : tinted ? tint(cardColor, accent, hover ? 12 : 0)
                                       : tint(cardColor, feedback, down ? 8 : hover ? (soft ? 7 : 3) : 0);
                     check("widget row", closeColor(rowPixel(*card, state), flat), true);
+                    if (!layered) {
+                        const auto background = plainList->viewport()->palette().base().color();
+                        const auto plain = tint(background, feedback, down ? 8 : hover ? 4 : 0);
+                        check("widget plain row", closeColor(rowPixel(*plainList, state), plain), true);
+                    }
                     QStyleOptionTab tab;
                     tab.state = QStyle::State_Enabled | QStyle::State_Selected | state;
                     const auto selectedTab = layered ? tint(tabBar, accent, down || hover ? percent : tabWeight)
