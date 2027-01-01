@@ -32,6 +32,14 @@ class ProfileTest(unittest.TestCase):
             for state in row["states"].values():
                 self.assertEqual(set(state), {"fill", "text", "border", "focus"})
 
+    def test_row_metrics(self):
+        self.assertEqual(nav.settings_layout(self.theme, "standard")["actionHeight"], 54)
+        soft = nav.read_theme(FIXTURE.with_name("settings.tbtheme"))
+        for name in ("standard", "wide"):
+            self.assertEqual(nav.settings_layout(soft, name),
+                             dict(version=1, actionHeight=60, controlHeight=40, actionPadding=14,
+                                  actionSpacing=12, buttonSpacing=6))
+
     def test_one_field(self):
         standard = nav.profile(self.theme)
         wide = nav.profile(self.theme, "wide")

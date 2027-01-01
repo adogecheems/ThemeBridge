@@ -58,4 +58,26 @@ inline const QJsonObject &profile()
     }();
     return data;
 }
+
+inline const QJsonObject &settingsLayout()
+{
+    static const QJsonObject layout = []() -> QJsonObject {
+        const QByteArray raw = qgetenv("THEMEBRIDGE_SETTINGS_LAYOUT");
+        if (raw.isEmpty() || profile().isEmpty())
+            return {};
+        const auto obj = raw.size() <= 1024 ? QJsonDocument::fromJson(raw).object() : QJsonObject();
+        bool valid = obj.size() == 6 && obj.value("version").toInt() == 1;
+        for (const char *field : {"actionHeight", "actionPadding", "actionSpacing",
+                                  "controlHeight", "buttonSpacing"}) {
+            const int value = obj.value(field).toInt(-1);
+            valid = valid && value >= 0 && value <= 4096;
+        }
+        if (valid && obj.value("controlHeight").toInt() > 0
+            && obj.value("actionHeight").toInt() >= obj.value("controlHeight").toInt())
+            return obj;
+        qWarning("ThemeBridge 表单布局参数无效，停用表单接管");
+        return {};
+    }();
+    return layout;
+}
 }

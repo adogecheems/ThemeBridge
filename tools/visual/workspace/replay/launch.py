@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """生成专属预览设置，独立核对进程映射和窗口中的活动样式。"""
+from hashlib import sha256
 import os
 from pathlib import Path
 
@@ -64,8 +65,11 @@ high-contrast={str(contrast).lower()}
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
     if "navigation" in options:
-        from ...navigation_profile import VARIABLE, runtime
+        from ...navigation_profile import VARIABLE, runtime, settings_layout, encode
         env[VARIABLE], manifest["navigation"] = runtime(options)
+        form = encode(settings_layout(**options["navigation"]))
+        env["THEMEBRIDGE_SETTINGS_LAYOUT"] = form
+        manifest["settingsLayout"] = sha256(form.encode()).hexdigest()
         if folder in ("gtk3", "gtk4"):
             loader = ROOT / "engines/themebridge-gtk/navigation"
             if not (loader / "sitecustomize.py").is_file():
@@ -74,7 +78,6 @@ high-contrast={str(contrast).lower()}
             manifest["navigationLoader"] = fingerprint(loader)
     binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
     if binary.is_file():
-        from hashlib import sha256
         manifest["executable"] = sha256(binary.read_bytes()).hexdigest()
     return env, manifest, dict(theme=name, font=font, renderer=env["GSK_RENDERER"] if folder.startswith("gtk")
                                else env["QT_QUICK_BACKEND"] if folder == "quick" else "raster")

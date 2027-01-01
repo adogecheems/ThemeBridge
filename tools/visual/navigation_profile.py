@@ -10,6 +10,7 @@ from themebridge.navigation import ORIENTATIONS
 from themebridge.navigation_states import STATES, evaluate
 from themebridge.packages import LIMIT
 from themebridge.rules import ACCENTS, MODES, parse_json
+from themebridge.visual import LAYOUT, NATIVE_METRICS
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIABLE = "THEMEBRIDGE_NAVIGATION"
@@ -23,12 +24,25 @@ def read_theme(theme):
     return parse_json(raw.decode("utf-8-sig"))
 
 
-def profile(theme, variant="standard", *, mode="light", accent="blue", high_contrast=False):
+def resolve(theme, variant):
     tokens = parse_json((ROOT / "tokens.json").read_text(encoding="utf-8"))
     variants = resolve_theme(theme, tokens)
     if variant not in variants:
         raise ValueError(f"未定义变体 {variant!r}")
     selected = variants[variant]
+    return selected, tokens
+
+
+def settings_layout(theme, variant):
+    selected, _ = resolve(theme, variant)
+    height = selected["metrics"]["controlHeight"]
+    layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing")}
+    return dict(layout, version=1, controlHeight=height,
+                actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
+
+
+def profile(theme, variant="standard", *, mode="light", accent="blue", high_contrast=False):
+    selected, tokens = resolve(theme, variant)
     navigation = selected.get("controls", {}).get("navigation")
     if not navigation:
         raise ValueError(f"变体 {variant!r} 未声明 controls.navigation")
@@ -67,10 +81,14 @@ def main():
     parser.add_argument("--accent", choices=ACCENTS, default="blue")
     parser.add_argument("--mode", choices=MODES, default="light")
     parser.add_argument("--high-contrast", action="store_true")
+    parser.add_argument("--settings-layout", action="store_true", help="输出同一变体的单行表单与独立按钮尺寸")
     try:
         args = parser.parse_args()
         args.theme = read_theme(args.theme)
-        print(encode(profile(**vars(args))))
+        if vars(args).pop("settings_layout"):
+            print(encode(settings_layout(args.theme, args.variant)))
+        else:
+            print(encode(profile(**vars(args))))
     except (OSError, ValueError, RecursionError) as exc:
         parser.error(str(exc))
 

@@ -20,10 +20,13 @@ def audit(output, report=None):
     if report["options"] != options or report.get("error"):
         raise ValueError("请求和实际结果不一致")
     if "navigation" in options:
-        from ...navigation_profile import runtime
+        from ...navigation_profile import runtime, settings_layout, encode
+        form = encode(settings_layout(**options["navigation"]))
+        if report["build"].get("settingsLayout") != sha256(form.encode()).hexdigest():
+            raise ValueError("实际表单布局与请求不符")
         if report["build"].get("navigation") != runtime(options)[1]:
             raise ValueError("实际导航参数与请求不符")
-    elif "navigation" in report.get("build", {}):
+    elif {"navigation", "settingsLayout"}.intersection(report.get("build", {})):
         raise ValueError("缺少导航参数请求")
     scenario = scenario_for(manifest, options)
     data = validate.read_json(output / "data.json")
