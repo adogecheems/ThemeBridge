@@ -37,6 +37,7 @@ class SettingsListTests(unittest.TestCase):
                         with self.subTest(major=major, variant=variant, host=host):
                             env = dict(HOME=tmp, PATH=os.environ["PATH"], XDG_RUNTIME_DIR=tmp,
                                        GSETTINGS_BACKEND="memory", DBUS_SESSION_BUS_ADDRESS="disabled:",
+                                       QT_SCALE_FACTOR="2" if variant == "wide" else "1",
                                        QT_PLUGIN_PATH=str(folder), QT_STYLE_OVERRIDE="ThemeBridgeQt",
                                        THEMEBRIDGE_NAVIGATION=encode(data), HOST_SPACING=str(host))
                             env["THEMEBRIDGE_SETTINGS_LAYOUT"] = encode(settings_layout(theme, variant))
@@ -44,6 +45,7 @@ class SettingsListTests(unittest.TestCase):
                                                              text=True, timeout=30)
                             run = json.loads(result)
                             self.assertTrue(run["qt"].startswith(f"{major}."))
+                            self.assertEqual(run["horizontal"]["scale"], 2 if variant == "wide" else 1)
                             self.check_list(data, run)
                             if host:
                                 self.assertEqual(run["column"][0], run["column"][1])
@@ -56,6 +58,16 @@ class SettingsListTests(unittest.TestCase):
             self.assertEqual(result["hits"], [0, 0, -1, -1])
             self.assertEqual([result[k] for k in ("held", "canceled", "clicked")], [0, 0, 1])
             self.assertEqual(result["focus"], result["row"])
+            selected = colors["selected+focus"]
+            transparent, solid, alpha = result["glyph"]
+            self.assertEqual(transparent, selected["fill"])
+            self.assertEqual(solid, selected["text"])
+            self.assertEqual(result["art"][1:], ["#2e3436", "#f08040"])
+            for i in (1, 3, 5):
+                base = int(transparent[i:i+2], 16)
+                text = int(solid[i:i+2], 16)
+                expected = (text * 128 + base * 127) / 255
+                self.assertAlmostEqual(int(alpha[i:i+2], 16), expected, delta=1)
             self.assertEqual(result["pixels"], [colors["selected+focus"]["focus"], colors["selected"]["fill"]])
             x, y, width, height = result["row"]
             icon, text = result["icon"], result["text"]
