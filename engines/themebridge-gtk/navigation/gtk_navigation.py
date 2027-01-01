@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在 GTK 3/4 的图文切换按钮组执行已解析的导航定义。调用方选择 GTK 主版本。"""
 import re
+import warnings
 
 import cairo
 import gi
@@ -131,18 +132,30 @@ def _match(group):
             break
     else:
         return None
-    items = []
-    for button in _children(group):
-        if not isinstance(button, Gtk.ToggleButton) or isinstance(button, Gtk.CheckButton):
+    if name == "vertical":
+        # linked 也用于普通工具栏。独立的关联组不提供导航语义。
+        import gtk_settings
+        if not gtk_settings.has_form(group.get_parent()):
             return None
+    children = _children(group)
+    if not any(isinstance(child, Gtk.ToggleButton) for child in children):
+        return None
+    items = []
+    for button in children:
+        if not isinstance(button, Gtk.ToggleButton) or isinstance(button, Gtk.CheckButton):
+            break
         content = button.get_child()
         if not isinstance(content, Gtk.Box) or content.get_orientation() == axis:
-            return None
+            break
         pair = _children(content)
         if len(pair) != 2 or not isinstance(pair[0], Gtk.Image) or not isinstance(pair[1], Gtk.Label):
-            return None
+            break
         items.append((button, content, *pair))
-    return (name, items) if items else None
+    else:
+        return name, items
+    version = f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}"
+    warnings.warn(f"GTK {version} 导航 {name} 的按钮、图像或标签结构不符，保留原生分组")
+    return None
 
 
 def _refresh(button, *_):
@@ -275,12 +288,16 @@ def _apply(group, contract, settings):
 
 
 def _prepare(contract, settings):
-    if type(contract["version"]) is not int or contract["version"] != 1:
-        raise ValueError("导航输入版本不匹配")
-    css = "".join(_sheet(name, contract[name]) for name in GROUPS)
-    if settings is not None:
-        import gtk_settings
-        css += gtk_settings.sheet(settings)
+    try:
+        if type(contract["version"]) is not int or contract["version"] != 1:
+            raise ValueError("导航输入版本不匹配")
+        css = "".join(_sheet(name, contract[name]) for name in GROUPS)
+        if settings is not None:
+            import gtk_settings
+            css += gtk_settings.sheet(settings)
+    except (KeyError, TypeError, ValueError) as error:
+        warnings.warn(f"GTK {Gtk.get_major_version()} 导航输入无效，沿用原生布局，原因 {error}")
+        return False
     provider = Gtk.CssProvider()
     if GTK4 and hasattr(provider, "load_from_string"):
         provider.load_from_string(css)
@@ -292,6 +309,7 @@ def _prepare(contract, settings):
     else:
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, priority)
         GObject.add_emission_hook(Gtk.Widget, "event", _events3)
+    return True
 
 
 def attach(root, contract, settings=None):
@@ -299,7 +317,8 @@ def attach(root, contract, settings=None):
     window = root.get_root() if GTK4 else root.get_toplevel()
     if not isinstance(window, Gtk.Window):
         raise ValueError("请提供已挂到窗口的 GTK 控件树")
-    _prepare(contract, settings)
+    if not _prepare(contract, settings):
+        return False
 
     def visit(widget):
         _apply(widget, contract, settings)
@@ -307,11 +326,13 @@ def attach(root, contract, settings=None):
             visit(child)
 
     visit(root)
+    return True
 
 
 def install(contract, settings=None):
     """隔离宿主在创建窗口前调用，按组识别后续创建的导航。"""
-    _prepare(contract, settings)
+    if not _prepare(contract, settings):
+        return False
 
     def realized(widget):
         _apply(widget, contract, settings)
@@ -319,3 +340,4 @@ def install(contract, settings=None):
 
     GObject.type_class_ref(Gtk.Widget)
     GObject.add_emission_hook(Gtk.Widget, "realize", realized)
+    return True
