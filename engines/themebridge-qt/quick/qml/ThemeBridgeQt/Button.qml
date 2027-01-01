@@ -5,22 +5,29 @@ import ThemeBridgeQt.Theme
 
 Basic.Button {
     id: root
+    property var _formPaint: null
+    readonly property bool _suggested: highlighted || (_formPaint !== null
+                        && Basic.DialogButtonBox.buttonRole === Basic.DialogButtonBox.ApplyRole)
+    readonly property color _formText: _suggested ? _formPaint?.onAccent ?? ThemeBridge.accentText
+                                                   : _formPaint?.text ?? ThemeBridge.controlText
     padding: 5
     horizontalPadding: text && display !== Basic.AbstractButton.IconOnly ? ThemeBridge.buttonPadding + 1 : padding
     spacing: ThemeBridge.buttonSpacing
     icon.width: ThemeBridge.iconSize
     icon.height: ThemeBridge.iconSize
     font.weight: Font.DemiBold
-    palette.buttonText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
-    palette.windowText: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
-    palette.brightText: !highlighted ? (enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled)
+    palette.buttonText: enabled ? _formText : ThemeBridge.disabled
+    palette.windowText: enabled ? _formText : ThemeBridge.disabled
+    palette.brightText: enabled && _formPaint && _suggested ? _formText
+                        : !highlighted ? (enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled)
                         : enabled ? ThemeBridge.accentText
                         : Qt.tint(ThemeBridge.window, ThemeBridge.accentText.alpha(ThemeBridge.highContrast ? 0.4 : 0.5))
     palette.highlight: ThemeBridge.ink
 
     background: ButtonSurface {
         control: root
+        form: root._formPaint
         flat: root.flat
-        primary: root.highlighted
+        primary: root._suggested
     }
 }

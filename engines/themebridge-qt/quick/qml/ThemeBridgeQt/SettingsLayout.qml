@@ -10,6 +10,7 @@ Item {
     required property T.Page page
     readonly property var sizes: NavigationInput.layout
     readonly property bool unified: sizes.version === 2
+    readonly property var paint: unified && managed ? sizes.paint ?? null : null
     readonly property T.DialogButtonBox footer: page.footer
     readonly property Item toolbar: page.header instanceof T.ToolBar ? page.header : null
     // 仅处理含页脚按钮组、滚动区、受管导航和成组字段的页面。
@@ -60,6 +61,12 @@ Item {
                                                            || control instanceof T.SpinBox)
         Binding {
             target: sizing.control
+            when: !!layout.paint && "_formPaint" in sizing.control
+            property: "_formPaint"
+            value: layout.paint
+        }
+        Binding {
+            target: sizing.control
             property: "implicitHeight"
             value: Math.max(layout.sizes.controlHeight,
                             (sizing.field ? sizing.control.contentHeight : sizing.control.implicitContentHeight)
@@ -108,6 +115,43 @@ Item {
             required property var modelData
             readonly property Item card: modelData.card
             readonly property Item title: card.contentItem.children[0]
+            readonly property bool titled: !!layout.paint && title instanceof T.Label
+            // 同一张卡片中的标题占用自然高度，只将背景退到标题下方。
+            Binding {
+                target: group.card
+                when: !!layout.paint
+                property: "background"
+                value: Rectangle {
+                    color: layout.paint?.card ?? "transparent"
+                    radius: layout.paint?.cardRadius ?? 0
+                    border.color: layout.paint?.border ?? "transparent"
+                    border.width: layout.paint?.stroke ?? 0
+                }
+            }
+            Binding {
+                target: group.card
+                when: group.titled
+                property: "topInset"
+                value: group.title.height
+            }
+            Binding {
+                target: group.title?.Layout ?? null
+                when: group.titled
+                property: "leftMargin"
+                value: -layout.sizes.actionPadding
+            }
+            Binding {
+                target: group.title?.Layout ?? null
+                when: group.titled
+                property: "rightMargin"
+                value: -layout.sizes.actionPadding
+            }
+            Binding {
+                target: group.title
+                when: group.titled
+                property: "font.bold"
+                value: true
+            }
             Binding {
                 target: group.modelData.column
                 when: layout.unified
@@ -137,6 +181,12 @@ Item {
                     readonly property Item action: modelData
                     readonly property bool grouped: action instanceof RowLayout
                     readonly property bool fullRow: layout.unified && !grouped
+                    Binding {
+                        target: entry.action
+                        when: !!layout.paint && !entry.grouped && entry.action instanceof T.CheckBox
+                        property: "spacing"
+                        value: layout.sizes.buttonSpacing
+                    }
                     readonly property bool suffixGroup: layout.unified && grouped && action.children.length > 2
                         && action.children[0] instanceof T.Label
                     // 只收窄原生轮廓放得下的单行滑块读数。应用给定的布局约束优先。
@@ -183,6 +233,13 @@ Item {
                         property: "rightMargin"
                         value: -layout.sizes.actionPadding
                     }
+                    // 显式使用起始边对齐，让布局镜像能将短字段名切换到右侧。
+                    Binding {
+                        target: entry.grouped ? entry.action.children[0] : null
+                        when: !!layout.paint && target instanceof T.Label && target.Layout.fillWidth
+                        property: "horizontalAlignment"
+                        value: Text.AlignLeft
+                    }
                     // 扁平行布局中，先分隔标题和控件组，再使用组内间距。
                     Binding {
                         target: entry.grouped ? entry.action.children[0]?.Layout ?? null : null
@@ -226,6 +283,48 @@ Item {
     }
 
     readonly property bool managed: forms.length > 0
+    // 只接管和受管表单同级的分栏导航，其他常规面板保留原有层次。
+    Instantiator {
+        model: {
+            if (!layout.paint) return []
+            const layers = [layout.page]
+            if (layout.toolbar) layers.push(layout.toolbar)
+            for (const split of new Set(layout.forms.map(form => form.split))) {
+                for (const pane of split.children) {
+                    if (pane instanceof T.Pane && pane.contentItem instanceof ColumnLayout
+                        && pane.contentItem.children.some(child => child._navigationGroup?.length > 1
+                            && child._navigationGroup.every(entry => entry._navigationTemplate)))
+                        layers.push(pane)
+                }
+            }
+            return layers
+        }
+        delegate: Binding {
+            required property var modelData
+            target: modelData
+            property: "background"
+            value: Rectangle { color: layout.paint?.window ?? "transparent" }
+        }
+    }
+    Binding {
+        target: layout.page
+        when: !!layout.paint
+        property: "palette.windowText"
+        value: layout.paint?.text
+    }
+    Binding {
+        target: layout.footer
+        when: !!layout.paint
+        property: "background"
+        value: Rectangle {
+            color: layout.paint?.card ?? "transparent"
+            Rectangle {
+                width: parent.width
+                height: layout.paint?.stroke ?? 0
+                color: layout.paint?.border ?? "transparent"
+            }
+        }
+    }
     Binding {
         target: layout.forms[0]?.split ?? null
         when: layout.unified && layout.managed
