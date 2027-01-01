@@ -63,6 +63,7 @@ class JourneyTests(TestCase):
         report = geometry(steps)
         self.assertTrue(report["headerAligned"] and report["rowAligned"] and report["resized"])
         self.assertFalse(report["pitchAligned"])
+        self.assertEqual(report["pitchOutsideCell"], [1, 1, 1])
         for step in steps:
             step["state"]["objects"]["row.t02"]["rect"][1] -= 1
         self.assertTrue(geometry(steps)["pitchAligned"])

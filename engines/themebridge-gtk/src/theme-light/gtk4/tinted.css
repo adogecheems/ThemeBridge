@@ -44,6 +44,10 @@
   columnview:not(.data-table) > listview > row:not(.separator) {
     min-height: var(--tb-compact-height, var(--themebridge-gtk-token-control-height));
   }
+  /* GtkColumnView 的横线是下一行的顶边，计入整行最小高度。 */
+  columnview:not(.data-table) > listview.separators > row:not(.separator) {
+    min-height: calc(var(--tb-compact-height, var(--themebridge-gtk-token-control-height)) - 1px);
+  }
   columnview:not(.data-table) > listview > row > cell {
     padding-top: 3px;
     padding-bottom: 3px;

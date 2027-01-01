@@ -178,7 +178,10 @@ original = prefs.get_int("sidebar-width")
 sidebar = split.get_child1()
 label = chooser.get_template_child(Gtk.FileChooserWidget, "list_name_renderer")
 tree = chooser.get_template_child(Gtk.FileChooserWidget, "browse_files_tree_view")
-preview, other = Gtk.TreeView(), Gtk.CellRendererText()
+preview, other = Gtk.TreeView(model=Gtk.ListStore(str)), Gtk.CellRendererText()
+preview.get_model().append(["一"])
+preview.get_model().append(["二"])
+preview.set_grid_lines(Gtk.TreeViewGridLines.BOTH)
 preview.append_column(Gtk.TreeViewColumn("文件", other, text=0))
 win.set_preview_widget(preview)
 win.set_preview_widget_active(True)
@@ -196,6 +199,19 @@ def switch(theme, expected):
         assert preview.style_get_property("vertical-separator") != 15
 
 switch("ThemeBridge-pink", (0, 0))
+# 横线计入命中步距，竖线不额外占用高度。动态切换要更新已有列的尺寸请求。
+def row_step(lines):
+    preview.set_grid_lines(lines)
+    loop = GLib.MainLoop()
+    GLib.timeout_add(130, loop.quit)
+    loop.run()
+    return preview.get_background_area(Gtk.TreePath.new_from_indices([1]), None).y
+
+pitch = row_step(Gtk.TreeViewGridLines.BOTH)
+assert pitch > 0
+for mode in (Gtk.TreeViewGridLines.NONE, Gtk.TreeViewGridLines.HORIZONTAL,
+             Gtk.TreeViewGridLines.VERTICAL, Gtk.TreeViewGridLines.BOTH):
+    assert row_step(mode) == pitch, (mode, pitch, row_step(mode))
 natural = sidebar.get_preferred_width()[1]
 assert split.get_position() == natural, (split.get_position(), natural)
 assert prefs.get_int("sidebar-width") == original

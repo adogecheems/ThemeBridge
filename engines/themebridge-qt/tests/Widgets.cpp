@@ -750,10 +750,19 @@ int main(int argc, char **argv)
         check(tableRows.rowHeight(0) == span, "隐藏纵表头后默认行高错误");
         check(tableRows.indexAt(QPoint(2, span - 1)).row() == 0
               && tableRows.indexAt(QPoint(2, span)).row() == 1, "相邻行命中边界有误");
-        tableRows.setRowHeight(0, span + 11);
         tableRows.setShowGrid(true);
         app.processEvents();
-        check(tableRows.rowHeight(0) == span + 11, "启用网格后丢失应用指定的行高");
+        // 可视框扣去网格线，最后一像素仍属于当前行。用实际鼠标事件核对。
+        const auto firstCell = tableRows.visualRect(tableRows.model()->index(0, 0));
+        check(firstCell.height() + 1 == span && tableRows.rowHeight(0) == span, "网格线改变了行步距");
+        for (int y : {span - 1, span}) {
+            QTest::mouseClick(tableRows.viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(2, y));
+            check(tableRows.currentRow() == y / span, "网格线附近的选中行错位");
+        }
+        tableRows.setRowHeight(0, span + 11);
+        tableRows.setShowGrid(false);
+        app.processEvents();
+        check(tableRows.rowHeight(0) == span + 11, "关闭网格后丢失应用指定的行高");
     }
     qInfo().nospace() << "PASS Qt " << qVersion() << " " << argv[1] << " " << shot.size()
                       << " icons, mnemonic, Ctrl+F, sort, selection, tab, grid";

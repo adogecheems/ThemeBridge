@@ -24,8 +24,10 @@ def geometry(steps):
         second = frames[key]["row.t02"]["rect"]
         rows.append(first[3])
         strides.append(second[1] - first[1])
-    # 几何读数按逻辑像素保存。相邻行可能有表格线，单列实际步距。
+    # 一些视图只上报单元格内容区。单独记录未被该读数覆盖的间隔，不把空隙推作已命中。
+    gaps = [stride - row for stride, row in zip(strides, rows)]
     return dict(headerHeights=heights, columnWidths=widths, rowHeights=rows, pitches=strides,
+                pitchOutsideCell=gaps,
                 headerAligned=all(isclose(h, height) for h in heights),
                 rowAligned=all(isclose(h, height) for h in rows),
                 pitchAligned=all(isclose(d, height) for d in strides),
