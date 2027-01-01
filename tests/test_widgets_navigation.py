@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.visual.navigation_profile import encode, profile, read_theme, settings_layout
+from tools.visual.navigation_profile import encode, profile, read_theme, runtime_layout, settings_layout
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures"
@@ -40,13 +40,23 @@ class SettingsListTests(unittest.TestCase):
                                        QT_SCALE_FACTOR="2" if variant == "wide" else "1",
                                        QT_PLUGIN_PATH=str(folder), QT_STYLE_OVERRIDE="ThemeBridgeQt",
                                        THEMEBRIDGE_NAVIGATION=encode(data), HOST_SPACING=str(host))
-                            env["THEMEBRIDGE_SETTINGS_LAYOUT"] = encode(settings_layout(theme, variant))
+                            layout = settings_layout(theme, variant)
+                            if not host:
+                                layout = runtime_layout(dict(native=False, navigation=dict(theme=theme, variant=variant),
+                                                             scheme="default", accent="blue", high_contrast=variant == "wide"))
+                                env["SAMPLE_PAINT"] = "1"
+                            env["THEMEBRIDGE_SETTINGS_LAYOUT"] = encode(layout)
                             result = subprocess.check_output(["xvfb-run", "-a", probe], env=env,
                                                              text=True, timeout=30)
                             run = json.loads(result)
                             self.assertTrue(run["qt"].startswith(f"{major}."))
                             self.assertEqual(run["horizontal"]["scale"], 2 if variant == "wide" else 1)
                             self.check_list(data, run)
+                            if not host:
+                                colors = layout["paint"]
+                                keys = ("window", "window", "card", "border", "border", "card",
+                                        "accent", "button", "button", "button")
+                                self.assertEqual(run["surfaces"], [colors[k] for k in keys])
                             state = data["horizontal"]["states"]
                             self.assertEqual([sample[1:] for sample in run["edge"]],
                                              [[state["normal"]["fill"], 1], [state["hover"]["fill"], 0]] * 2)

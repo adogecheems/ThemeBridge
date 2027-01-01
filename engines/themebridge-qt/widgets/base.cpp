@@ -307,6 +307,8 @@ void updateFieldIcon(QToolButton *button, const ThemeBridgeColors &c)
 void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
 {
     if (w->property("_themeBridgePalette").isValid()) return;
+    // 设置导航的视口与外框共用页面底色，滚动时也要避免宿主卡片透出。
+    if (WidgetNavigation::settingsPaint() && WidgetNavigation::lookup(w)) return;
     const auto role = ThemeBridgeExtension::surfaceFor(w);
     // 列表在构造时可能还未放进侧栏，显示时再为普通浏览区指定底色。
     if (role == Surface::Browse && !showing) return;

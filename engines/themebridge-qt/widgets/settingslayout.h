@@ -7,6 +7,8 @@
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QAbstractSlider>
+#include <QSlider>
+#include <QScrollBar>
 #include <QTextDocument>
 #include <QPainterPath>
 #include "navigation.h"
@@ -78,8 +80,28 @@ class SettingsLayout final : public QObject
         QApplication::sendEvent(widget, &change);
     }
 
+    void background(QWidget *widget, const QColor &fill)
+    {
+        if (!widget || widget->testAttribute(Qt::WA_StyleSheetTarget)) return;
+        const bool custom = widget->testAttribute(Qt::WA_SetPalette);
+        const auto old = custom ? widget->palette() : QPalette();
+        const bool fillBefore = widget->autoFillBackground();
+        auto palette = widget->palette();
+        palette.setColor(QPalette::Window, fill);
+        palette.setColor(QPalette::Base, fill);
+        palette.setColor(QPalette::WindowText, settingsPaint()->text);
+        widget->setPalette(palette);
+        widget->setAutoFillBackground(true);
+        changes.append([guard = QPointer<QWidget>(widget), old, fillBefore, palette] {
+            if (!guard) return;
+            if (guard->autoFillBackground()) guard->setAutoFillBackground(fillBefore);
+            if (guard->palette() == palette) guard->setPalette(old);
+        });
+    }
+
     void control(QWidget *widget)
     {
+        if (settingsPaint() && qobject_cast<QSlider *>(widget)) manage(widget);
         if (qobject_cast<QComboBox *>(widget) || qobject_cast<QAbstractSpinBox *>(widget)
             || qobject_cast<QPushButton *>(widget) || qobject_cast<QLineEdit *>(widget)
             || qobject_cast<QRadioButton *>(widget))
@@ -255,6 +277,8 @@ class SettingsLayout final : public QObject
     }
 
     QPointer<QToolBar> header;
+    QPointer<QLabel> title;
+    Qt::Alignment oldAlignment;
     QPointer<QWidget> pane;
     int oldHeight = 0, barHeight = 0;
 
@@ -272,6 +296,15 @@ class SettingsLayout final : public QObject
             header = tool;
         }
         if (header) {
+            if (settingsPaint()) {
+                for (auto label : header->findChildren<QLabel *>(QString(), Qt::FindDirectChildrenOnly)) {
+                    if (label->buddy() || label->testAttribute(Qt::WA_StyleSheetTarget)
+                        || label->sizePolicy().horizontalPolicy() != QSizePolicy::Expanding) continue;
+                    title = label;
+                    oldAlignment = label->alignment();
+                    break;
+                }
+            }
             oldHeight = header->minimumHeight();
             barHeight = qBound(oldHeight, metric("barHeight"), header->maximumHeight());
         }
@@ -301,6 +334,12 @@ class SettingsLayout final : public QObject
     {
         if (header && header->minimumHeight() == (active ? oldHeight : barHeight))
             header->setMinimumHeight(active ? barHeight : oldHeight);
+        if (header && settingsPaint()) {
+            header->setProperty("_themeBridgeSettingsHeader", active ? QVariant(true) : QVariant());
+            if (title && title->alignment() == (active ? oldAlignment : Qt::AlignCenter))
+                title->setAlignment(active ? Qt::AlignCenter : oldAlignment);
+            header->update();
+        }
         if (active) alignPane();
     }
 
@@ -325,6 +364,13 @@ public:
         const bool v2 = metric("version") == 2;
         if (v2) {
             columns(page, content, split);
+            if (const auto paint = settingsPaint()) {
+                background(page, paint->window);
+                if (auto scroll = qobject_cast<QScrollArea *>(content)) {
+                    background(scroll->viewport(), paint->window);
+                    background(scroll->widget(), paint->window);
+                }
+            }
             chrome(page);
         } else {
             margins(page->layout(), {pad, pad, pad, pad});
@@ -333,6 +379,16 @@ public:
         for (auto group : content->findChildren<QGroupBox *>())
             form(group);
         for (auto buttons : page->findChildren<QDialogButtonBox *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (const auto paint = settingsPaint()) {
+                manage(buttons);
+                background(buttons, paint->card);
+                if (!buttons->testAttribute(Qt::WA_StyledBackground)) {
+                    buttons->setAttribute(Qt::WA_StyledBackground);
+                    changes.append([guard = QPointer<QDialogButtonBox>(buttons)] {
+                        if (guard) guard->setAttribute(Qt::WA_StyledBackground, false);
+                    });
+                }
+            }
             spacing(buttons->layout(), metric("buttonSpacing"));
             if (v2) margins(buttons->layout(), {pad, pad, pad, pad});
             for (auto button : buttons->buttons()) {
