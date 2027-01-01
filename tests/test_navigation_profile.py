@@ -57,7 +57,7 @@ class ProfileTest(unittest.TestCase):
             self.assertEqual(nav.settings_layout(soft, name),
                              dict(version=2, actionHeight=60, controlHeight=40, actionPadding=14,
                                   barHeight=46, columnSpacing=0, groupTitleHeight=36, comboWidth=144,
-                                  spinWidth=136, buttonPadding=17, buttonPaddingY=4,
+                                  spinWidth=136, indicatorSize=20, buttonPadding=17, buttonPaddingY=4,
                                   actionSpacing=12, buttonSpacing=6))
 
     def test_one_field(self):

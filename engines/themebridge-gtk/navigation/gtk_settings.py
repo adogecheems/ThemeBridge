@@ -12,6 +12,8 @@ def sheet(layout):
     if layout["version"] == 2:
         fields += ("barHeight", "columnSpacing", "groupTitleHeight", "comboWidth", "spinWidth",
                    "buttonPadding", "buttonPaddingY")
+        if "indicatorSize" in layout:
+            fields += ("indicatorSize",)
     for key in fields:
         value = layout.get(key)
         if type(value) is not int or not int(key.endswith("Height")) <= value <= 4096:
@@ -42,6 +44,14 @@ def sheet(layout):
     """
     if layout["version"] == 1:
         return css
+    # 沿用旧契约时保留宿主指示器。新契约用统一外框，保留主题的颜色及符号。
+    indicator = ""
+    if "indicatorSize" in layout:
+        inner = layout["indicatorSize"] - 6
+        if inner < 1:
+            raise ValueError("指示器尺寸不足以容纳描边及图形")
+        if not GTK4:
+            indicator = f"min-height: {inner}px; min-width: {inner}px; padding: 1px; border-width: 2px;"
     # 盒装列表的原生下边框会让相邻行的内容高度相差一个像素。
     return css + f"""
     .tb-settings-row, .tb-settings-frame > border, .tb-settings-list {{
@@ -61,6 +71,7 @@ def sheet(layout):
     .tb-settings-choice > radio, .tb-settings-choice > check,
     .tb-settings-row > check {{
         margin: 0;
+        {indicator}
     }}
     .tb-settings-choice > label, .tb-settings-row > check + label {{
         margin: 0;
@@ -185,12 +196,26 @@ def _minimum(widget, width=-1, height=-1):
     widget.set_size_request(max(width, old_width), max(height, old_height))
 
 
+def _indicator(button, layout):
+    # GTK 4 的样式可以用边框或阴影显示轮廓。对整个原生节点请求最小尺寸，
+    # 不改描边和选中图标。结构变化时保留原生指示器。
+    if not GTK4 or "indicatorSize" not in layout:
+        return
+    icons = [child for child in _children(button) if child.get_css_name() in ("check", "radio")]
+    if len(icons) != 1:
+        warnings.warn(f"GTK 4.{Gtk.get_minor_version()} 单选或复选指示器结构不符，保留原生尺寸")
+        return
+    size = layout["indicatorSize"]
+    _minimum(icons[0], size, size)
+
+
 def _control(control, layout):
     if isinstance(control, Gtk.Scale):
         _minimum(control, height=layout["controlHeight"])
         return
     if isinstance(control, Gtk.CheckButton):
         _class(control, "tb-settings-choice")
+        _indicator(control, layout)
         _minimum(control, height=layout["controlHeight"])
         if GTK4:
             for child in _children(control):
@@ -332,6 +357,8 @@ def apply(group, layout):
         for row, content, tail in rows:
             _class(row, "tb-settings-row")
             _minimum(row, height=layout["actionHeight"])
+            if layout["version"] == 2 and isinstance(content, Gtk.CheckButton):
+                _indicator(content, layout)
             if layout["version"] == 2 and isinstance(content, Gtk.CheckButton) and row != content:
                 # 列表行的内距放在复选按钮本体上，内距也接受原生点击。
                 _class(row, "tb-settings-check-row")

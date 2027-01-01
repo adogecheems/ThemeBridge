@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include "tokens.h"
 
 // 仅用于隔离验收。两个适配器读取同一份已求值的数据，未启用时保留原有样式。
 namespace ThemeBridgeNavigation {
@@ -70,7 +71,10 @@ inline const QJsonObject &settingsLayout()
             return {};
         const auto obj = raw.size() <= 1024 ? QJsonDocument::fromJson(raw).object() : QJsonObject();
         const int version = obj.value("version").toInt();
-        bool valid = (obj.size() == 6 && version == 1) || (obj.size() == 13 && version == 2);
+        const bool indicator = obj.contains("indicatorSize");
+        bool valid = (obj.size() == 6 && version == 1)
+            || (version == 2 && obj.size() == (indicator ? 14 : 13)
+                && (!indicator || obj.value("indicatorSize").toInt() == ThemeBridgeVisual::indicatorSize));
         if (version == 2) {
             for (const char *field : {"barHeight", "columnSpacing", "groupTitleHeight", "comboWidth",
                                       "spinWidth", "buttonPadding", "buttonPaddingY"}) {

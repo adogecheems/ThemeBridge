@@ -54,6 +54,7 @@ $tb-navigation-spacing: 8px;
 $tb-navigation-height: 36px;
 $tb-navigation-gap: 2px;
 $tb-icon-size: 16px;
+$tb-indicator-size: 20px;
 $tb-focus-width: 2px;
 $tb-action-height: 54px;
 $tb-action-padding: 14px;

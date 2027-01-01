@@ -7,7 +7,7 @@ from .visual import LAYOUT, NATIVE_METRICS
 
 def layout_for(selected):
     height = selected["metrics"]["controlHeight"]
-    layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing")}
+    layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing", "indicatorSize")}
     # 页头使用主题工具条高度。分栏之间的留白已包含在两组导航自身的外距中。
     # 单个文本按钮的内距包含边线。固定标题行可以容纳大字号，超出仍允许自然增长。
     return dict(layout, version=2, controlHeight=height,
