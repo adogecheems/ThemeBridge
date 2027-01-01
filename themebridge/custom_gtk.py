@@ -216,6 +216,15 @@ def _button_mix(color, percent, gtk3):
 def _button_css(profile, mode, *, gtk3=False):
     controls = profile.get("controls", {})
     effects = _lighting_css(controls, mode, gtk3)
+    # 保留模板已有的过渡属性与缓动，只替换明确声明的时长。
+    button_time = controls.get("button", {}).get("transition")
+    if button_time is not None:
+        target = _TEXT_BUTTON + ":not(.default):not(.heading):not(.image-button)"
+        for parent in ("box", "grid"):
+            effects += f"{parent}:not(.linked) > {target} {{ transition-duration: {button_time}ms; }}\n"
+    switch_time = controls.get("switch", {}).get("transition")
+    if switch_time is not None:
+        effects += f"switch:not(:disabled) {{ transition-duration: {switch_time}ms; }}\n"
     color = controls.get("button", {}).get("background", {}).get(mode)
     if color is None:
         return effects

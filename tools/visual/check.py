@@ -69,7 +69,7 @@ def prepare(home, root, frameworks):
     compile_probes(home, frameworks)
 
 
-def settings(home, accent, dark, theme, contrast):
+def settings(home, accent, dark, theme, contrast, *, animations=False):
     # 沿用 preview.launch 的键文件和主题路径。各窗口启动后只读取本次快照。
     path = home / "config/glib-2.0/settings/keyfile"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +79,7 @@ accent-color='{accent}'
 color-scheme='{scheme}'
 gtk-theme='{theme}'
 font-name='{FONT}'
-enable-animations=false
+enable-animations={str(animations).lower()}
 [org/gnome/desktop/a11y/interface]
 high-contrast={str(contrast).lower()}
 """)

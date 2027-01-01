@@ -142,6 +142,15 @@ class GtkProfileTests(unittest.TestCase):
                     self.assertIn(":not(:disabled)", css)
                     self.assertNotIn("entry", css)
 
+    def test_transition_scope_and_zero(self):
+        profile = load_catalog(ROOT).profiles["standard"]
+        themed = profile | {"controls": {"button": {"transition": 0}, "switch": {"transition": 810}}}
+        for css in (gtk3_overrides(themed, False), render_tokens(themed)):
+            self.assertIn("switch:not(:disabled) { transition-duration: 810ms; }", css)
+            self.assertIn(":not(.image-button) { transition-duration: 0ms; }", css)
+            self.assertNotIn("entry { transition-duration", css)
+        self.assertNotIn("transition-duration:", render_tokens(profile))
+
     def test_lighting_layers_stay_scoped_and_keep_focus_and_press_feedback(self):
         original = load_catalog(ROOT).profiles["standard"]
         shadow = dict(color="#554433", x=1, y=3, blur=5, opacity=50)

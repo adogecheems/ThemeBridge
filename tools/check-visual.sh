@@ -13,6 +13,9 @@ if [[ "${1:-}" == --apps ]]; then
 elif [[ "${1:-}" == --files ]]; then
     module=tools.visual.files
     shift
+elif [[ "${1:-}" == --transitions ]]; then
+    module=tools.visual.transitions
+    shift
 elif [[ "${1:-}" == --lighting ]]; then
     module=tools.visual.lighting
     shift

@@ -32,7 +32,12 @@ class CapabilityTests(unittest.TestCase):
             self.assertNotIn("button.hover", missing)
             self.assertIn("button.background", target["effects"])
             self.assertEqual("search.inset" in missing, key in ("qt5", "qt6", "quick", "kirigami"))
-            self.assertEqual("switch.animation" in missing, key in ("qt5", "qt6"))
+            self.assertNotIn("switch.animation", missing)
+            for effect in ("button.transition", "switch.transition"):
+                self.assertIn(effect, target["effects"])
+            self.assertIn("终态", target["transitionFallback"])
+            self.assertEqual("switch.transition" in target.get("transitionLimits", {}),
+                             key in ("gtk3", "gtk4", "libadwaita"))
             self.assertTrue(target["fallback"])
 
     def test_kirigami_has_platform_effects_and_its_own_fallback(self):

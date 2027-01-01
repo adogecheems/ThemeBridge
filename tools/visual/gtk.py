@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import monotonic
 
 import cairo
 import gi
@@ -90,7 +91,8 @@ def configure():
         name = settings.get_property("gtk-theme-name")
         result = dict(highContrast=name.startswith("HighContrast"),
                       dark=name.endswith("-dark") or name == "HighContrastInverse", theme=name)
-    settings.set_property("gtk-enable-animations", False)
+    animate = bool(os.environ.get("TB_VISUAL_TRANSITIONS")) and ui.get_boolean("enable-animations")
+    settings.set_property("gtk-enable-animations", animate)
     settings.set_property("gtk-cursor-blink", False)
     settings.set_property("gtk-font-name", ui.get_string("font-name"))
     return result
@@ -274,6 +276,28 @@ def capture_states(win, controls, x11, display, xtest, *, scene=None):
     xtest.XTestFakeMotionEvent(display, 0, 1, 1, 0)
     win.set_focus(None)
     settle()
+    if os.getenv("TB_VISUAL_TRANSITIONS"):
+        # 由同一个帧时钟驱动动画和截图，避免长 sleep 期间阻塞事件循环。
+        for key in ("button", "switch"):
+            index = list(controls).index(key)
+            widget = controls[key]
+            capture(win, index, key + "-before", scale)
+            start = monotonic()
+            if key == "button":
+                xtest.XTestFakeMotionEvent(display, 0, WIDTH // 2 * scale, HEIGHT // 2 * scale, 0)
+            else:
+                widget.set_active(False)
+            settle()
+            if key == "button" and not widget.get_state_flags() & Gtk.StateFlags.PRELIGHT:
+                raise RuntimeError("普通按钮未悬停")
+            if key == "switch" and widget.get_active():
+                raise RuntimeError("开关未进入关闭状态")
+            for name, limit in (("first", 0), ("middle", 160), ("late", 390), ("end", 1050)):
+                while 1000 * (monotonic() - start) < limit:
+                    settle()
+                elapsed = round(1000 * (monotonic() - start))
+                capture(win, index, f"{key}-{name}-{elapsed}", scale)
+        return
     if scene:
         capture(win, 0, scene, scale)
         if scene == "layers":
@@ -407,7 +431,7 @@ def main():
                     win.destroy()
             print(json.dumps(info))
             return
-        for details in ([False] if search else [False, True]):
+        for details in ([False] if search or os.getenv("TB_VISUAL_TRANSITIONS") else [False, True]):
             win, controls = sample(details)
             try:
                 capture_states(win, controls, x11, display, xtest)

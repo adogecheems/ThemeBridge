@@ -50,8 +50,8 @@ Rectangle {
         HandleShadow { visible: track.control.enabled && !ThemeBridge.highContrast }
 
         Behavior on x {
-            enabled: !track.control.down
-            NumberAnimation { duration: ThemeBridge.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: ThemeBridge.buttonEasing }
+            enabled: !track.control.down && ThemeBridge.switchTransition > 0
+            NumberAnimation { duration: ThemeBridge.switchTransition; easing.type: Easing.BezierSpline; easing.bezierCurve: ThemeBridge.buttonEasing }
         }
     }
 }

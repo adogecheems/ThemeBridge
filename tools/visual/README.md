@@ -23,6 +23,12 @@ tools/check-visual.sh --apps --high-contrast --audit build/apps-hc --output buil
 
 已构建 Kirigami 插件时，另需 KF6 Kirigami QML 模块。控件、阅读清单、焦点和改色检查默认覆盖可用的 Kirigami。未安装插件时默认检查原六个框架，控件与阅读清单报告会在 `uninstalledFrameworks` 中记录缺项。显式选择 `--framework kirigami` 时必须安装。空文件、损坏的链接、意外回退到 Kirigami 默认平台都会报错。
 
+### 按钮和开关过渡
+
+执行 `tools/check-visual.sh --transitions --output build/TB-61/transitions`，可加 `--framework gtk3 qt5` 指定范围。隔离用户与 Xvfb 内分别加载省略时长、两项 800 毫秒、仅按钮为 0、仅开关为 0，以及系统关闭动画的个人主题。每次保留相同的红色按钮外阴影。GTK 用 XTest，Qt 用 QTest 将指针移入普通按钮，再通过开关的公共属性切换到关闭状态。
+
+每次输入保存操作前、首帧和约 160、390、1050 毫秒的原尺寸画布。文件名记录实际取样时间，`results.json` 保存每帧相对起终帧的 RGB 通道绝对差总和。800 毫秒组在两次中途取样时都应区别于起终帧，缺省组在 390 毫秒时已稳定。关闭后首帧应达到终态，最终图与缺省组逐像素相同，外阴影仍可检出。GTK 的轨道着色和原生滑块位移可以有不同节奏。本项覆盖单次触发和启动时读取的系统偏好。
+
 ### 按钮和输入框光影
 
 ```sh
