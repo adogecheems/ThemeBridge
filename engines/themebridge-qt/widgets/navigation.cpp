@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "navigation.h"
+#include "symbols.h"
 #include "settingslayout.h"
 #include "../common/navigation.h"
 
@@ -323,7 +324,7 @@ void Settings::paint(const QStyleOptionViewItem &item, QPainter *p) const
     layer(b.row, metric("stroke"), 0, color("fill"), color("border"));
     if (focus)
         layer(b.focus, metric("focusWidth"), metric("focusInset"), Qt::transparent, color("focus"));
-    item.icon.paint(p, b.icon, Qt::AlignCenter, QIcon::Normal);
+    ThemeBridgeSymbols::paintNavigation(item.icon, p, b.icon, color("text"));
     p->setFont(item.font);
     p->setPen(color("text"));
     auto align = horizontal ? QStyle::visualAlignment(item.direction, Qt::AlignLeft) : Qt::AlignHCenter;
