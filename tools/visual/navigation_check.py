@@ -16,6 +16,8 @@ from .workspace.replay.session import FRONTENDS, ROOT, run_case, write
 
 LAYOUTS = ("modern", "classic")
 VARIANTS = ("standard", "wide")
+ANCHORS = ("protocol", "connections", "apply", "cancel")
+FORM = (*ANCHORS, "notify", "auto", "manual", "volume", "path", "browse", "group", "footer")
 THEME = ROOT / "tests/fixtures/settings.tbtheme"
 
 
@@ -184,7 +186,7 @@ def measure(folder, report):
     form = settings_layout(**options["navigation"])
     fields = items["network"]["state"]["objects"]
     # 旧样例按分区换页，优先在已切入网络页的同一帧核对两行和按钮。
-    boxes = {name: fields[name]["rect"] for name in ("protocol", "connections", "apply", "cancel")}
+    boxes = {name: fields[name]["rect"] for name in ANCHORS}
     a, b = boxes["protocol"], boxes["connections"]
     pitch = b[1] + b[3] / 2 - a[1] - a[3] / 2
     check(pitch == form["actionHeight"], f"单行控件中心距 {pitch}，预期 {form['actionHeight']}")
@@ -193,7 +195,13 @@ def measure(folder, report):
     left, right = sorted((boxes["apply"], boxes["cancel"]))
     space = right[0] - left[0] - left[2]
     check(space == form["buttonSpacing"], f"底部按钮净距 {space}，预期 {form['buttonSpacing']}")
-    readings["form"] = dict(boxes=boxes, pitch=pitch, buttonSpacing=space)
+    # 宽度可随内容区自然伸缩，因此四个定位点用于单字段对照，全表用于同一变体的跨框架对照。
+    all_boxes = {name: fields.get(name, {}).get("rect") for name in FORM}
+    for name, box in all_boxes.items():
+        check(box is not None, f"{name} 表单控件没有可见读数")
+        if name in fields and fields[name].get("clip", box) != box:
+            errors.append(f"{name} 表单控件被裁切")
+    readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space)
     return dict(measurements=readings, differences=errors, frames=len(report["steps"]),
                 hitEvents=len(report.get("navigationHits", ())))
 
@@ -289,16 +297,23 @@ def review(root, cases):
                 for field, value in values.items():
                     fields.setdefault(f"{name}.{field}", {})[framework] = value
         for framework, rows in by_framework.items():
-            for part, box in rows["form"]["boxes"].items():
+            for part, box in rows["form"]["allBoxes"].items():
                 fields.setdefault("form." + part, {})[framework] = box
         comparisons[f"{variant}/{layout}"] = {
             k: v for k, v in fields.items()
             if None in v.values() or any(x != v["gtk3"] for x in v.values())
         }
+    breakdown = {
+        group: sum(not isinstance(items, dict) or any(k.startswith(prefix) for k in items)
+                   for items in comparisons.values())
+        for group, prefix in (("navigation", ("horizontal.", "vertical.")),
+                              ("anchors", tuple("form." + key for key in ANCHORS)),
+                              ("form", "form."))
+    }
     differences = sum(bool(r["differences"]) for r in results.values())
     pair_errors = sum(map(bool, pairs.values()))
     return dict(cases=results, failures=failed, pairs=pairs, builds=builds, crossFramework=comparisons,
-                baselines=baselines,
+                baselines=baselines, crossDifferences=breakdown,
                 counts=dict(planned=len(cases), measured=len(results), failed=len(failed),
                             frames=sum(r["frames"] for r in results.values()),
                             hitEvents=sum(r["hitEvents"] for r in results.values()),
