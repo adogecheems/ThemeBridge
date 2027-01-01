@@ -79,7 +79,6 @@ class SettingsLayout final : public QObject
         if (!rows) return;
         auto action = metric("actionHeight");
         auto field = metric("controlHeight");
-        int leading = (action - field) / 2;
         bool fields = false;
         for (int i = 0; i < rows->count(); ++i) {
             auto row = qobject_cast<QHBoxLayout *>(rows->itemAt(i)->layout());
@@ -103,10 +102,20 @@ class SettingsLayout final : public QObject
             auto label = qobject_cast<QLabel *>(row->itemAt(0)->widget());
             if (!label || !label->buddy() || row->indexOf(label->buddy()) < 0) continue;
             spacing(row, metric("actionSpacing"));
-            margins(row, {0, leading, 0, action - field - leading});
-            for (int column = 1; column < row->count(); ++column)
-                if (auto widget = row->itemAt(column)->widget())
-                    if (!qobject_cast<QLabel *>(widget)) height(widget, field);
+            // 大字模式的按钮可能要求更高的文字框。先满足这一行最高的自然请求，
+            // 再平分剩余留白，防止每行的多余像素逐行累计。
+            int content = field;
+            for (int j = 0; j < row->count(); ++j) {
+                auto child = row->itemAt(j);
+                content = qMax(content, child->sizeHint().height());
+                content = qMax(content, child->minimumSize().height());
+            }
+            // 让整行控件共享中心。奇数自然高度向上补足一像素，行高不足时仍可增高。
+            if (content < action && (action - content) % 2) ++content;
+            for (int j = 0; j < row->count(); ++j)
+                if (auto child = row->itemAt(j)->widget()) height(child, content);
+            int remaining = qMax(0, action - content);
+            margins(row, {0, remaining / 2, 0, remaining - remaining / 2});
         }
         spacing(rows, 0);
         margins(rows, {pad, 0, pad, 0});

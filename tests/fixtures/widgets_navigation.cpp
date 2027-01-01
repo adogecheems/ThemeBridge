@@ -150,6 +150,8 @@ int main(int argc, char **argv)
     auto row = new QHBoxLayout;
     row->addWidget(label);
     row->addWidget(field);
+    auto trailing = new QPushButton("Browse");
+    row->addWidget(trailing);
     rows->addLayout(row);
     form->addStretch();
     area->setWidget(body);
@@ -160,6 +162,7 @@ int main(int argc, char **argv)
     auto apply = buttons->addButton("Apply", QDialogButtonBox::AcceptRole);
     auto cancel = buttons->addButton("Cancel", QDialogButtonBox::RejectRole);
     outer->addWidget(buttons);
+    if (host) trailing->setMinimumHeight(41);
     outer->setContentsMargins(host, host, host, host);
     buttons->layout()->setSpacing(host);
     rows->setSpacing(host);
