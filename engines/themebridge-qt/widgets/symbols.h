@@ -32,19 +32,10 @@ inline QColor inkFor(QRgb fill, const ThemeBridgeColors &c, QStyle::State state,
     return c.text;
 }
 
-inline QPixmap symbol(const QIcon &icon, QSize size, qreal dpr, const ThemeBridgeColors &c,
-                      QStyle::State state, bool primary = false, bool action = true)
+template <typename Ink>
+inline QPixmap tintSymbol(const QIcon &icon, QSize size, qreal dpr, QIcon::State on,
+                          const QString &key, Ink resolve)
 {
-    if (icon.isNull() || !(state & QStyle::State_Enabled)
-        || size.width() > 32 || size.height() > 32)
-        return {};
-    if (size.isEmpty()) size = QSize(16,16);
-    const auto on = state & QStyle::State_On ? QIcon::On : QIcon::Off;
-    const auto flags = state & (QStyle::State_On | QStyle::State_Selected
-                               | QStyle::State_MouseOver | QStyle::State_Sunken);
-    const auto key = QStringLiteral("ThemeBridgeQt/symbol/%1/%2/%3x%4/%5/%6/%7/%8/%9")
-        .arg(icon.cacheKey()).arg(c.variant).arg(size.width()).arg(size.height())
-        .arg(dpr).arg(int(flags)).arg(c.highContrast).arg(primary).arg(action);
     QPixmap glyph;
     if (QPixmapCache::find(key, &glyph))
         return glyph;
@@ -54,8 +45,6 @@ inline QPixmap symbol(const QIcon &icon, QSize size, qreal dpr, const ThemeBridg
         QPixmapCache::insert(key, QPixmap());
         return QPixmap();
     };
-    const auto name = icon.name();
-    if (!action && !name.endsWith(QLatin1String("-symbolic"))) return original();
     glyph = QPixmap(size * dpr);
     glyph.setDevicePixelRatio(dpr);
     glyph.fill(Qt::transparent);
@@ -74,12 +63,6 @@ inline QPixmap symbol(const QIcon &icon, QSize size, qreal dpr, const ThemeBridg
     if (!fill || (qAlpha(image.pixel(0, 0)) && qAlpha(image.pixel(image.width()-1, 0))
         && qAlpha(image.pixel(0, image.height()-1)) && qAlpha(image.pixel(image.width()-1, image.height()-1))))
         return original();
-    auto ink = inkFor(fill, c, state, action);
-    if (!ink.isValid()) return original();
-    if (primary || (c.highContrast && (state & (QStyle::State_On | QStyle::State_Selected))))
-        ink = c.accentText;
-    else if (c.highContrast)
-        ink = c.text;
     // Allow two channel values of rounding error from premultiplied alpha.
     for (int y = 0; y < image.height(); ++y) {
         const auto line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
@@ -93,12 +76,54 @@ inline QPixmap symbol(const QIcon &icon, QSize size, qreal dpr, const ThemeBridg
                 return original();
         }
     }
+    auto ink = resolve(fill);
+    if (!ink.isValid()) return original();
     QPainter tint(&glyph);
     tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
     tint.fillRect(QRect(QPoint(), size), ink);
     tint.end();
     QPixmapCache::insert(key, glyph);
     return glyph;
+}
+
+inline QPixmap symbol(const QIcon &icon, QSize size, qreal dpr, const ThemeBridgeColors &c,
+                      QStyle::State state, bool primary = false, bool action = true)
+{
+    if (icon.isNull() || !(state & QStyle::State_Enabled)
+        || size.width() > 32 || size.height() > 32)
+        return {};
+    if (size.isEmpty()) size = QSize(16,16);
+    const auto on = state & QStyle::State_On ? QIcon::On : QIcon::Off;
+    const auto flags = state & (QStyle::State_On | QStyle::State_Selected
+                               | QStyle::State_MouseOver | QStyle::State_Sunken);
+    const auto key = QStringLiteral("ThemeBridgeQt/symbol/%1/%2/%3x%4/%5/%6/%7/%8/%9")
+        .arg(icon.cacheKey()).arg(c.variant).arg(size.width()).arg(size.height())
+        .arg(dpr).arg(int(flags)).arg(c.highContrast).arg(primary).arg(action);
+    if (!action && !icon.name().endsWith(QLatin1String("-symbolic"))) return {};
+    return tintSymbol(icon, size, dpr, on, key, [&](QRgb fill) {
+        auto ink = inkFor(fill, c, state, action);
+        if (!ink.isValid()) return ink;
+        if (primary || (c.highContrast && (state & (QStyle::State_On | QStyle::State_Selected))))
+            return c.accentText;
+        if (c.highContrast) return c.text;
+        return ink;
+    });
+}
+
+inline void paintNavigation(const QIcon &icon, QPainter *p, const QRect &box, const QColor &text)
+{
+    // 各状态的文字与单色符号用同一支笔。普通图标、多色插画仍按原样绘制。
+    if (icon.name().endsWith(QLatin1String("-symbolic"))) {
+        const auto dpr = p->device()->devicePixelRatioF();
+        const auto key = QStringLiteral("ThemeBridgeQt/navigation/%1/%2x%3/%4/%5")
+            .arg(icon.cacheKey()).arg(box.width()).arg(box.height()).arg(dpr).arg(text.rgba());
+        const auto glyph = tintSymbol(icon, box.size(), dpr, QIcon::Off, key, [text](QRgb) { return text; });
+        if (!glyph.isNull()) {
+            p->drawPixmap(box.topLeft(), glyph);
+            return;
+        }
+    }
+    icon.paint(p, box, Qt::AlignCenter, QIcon::Normal);
 }
 
 inline void recolor(QIcon &icon, QSize size, QPainter *p, const ThemeBridgeColors &c,
