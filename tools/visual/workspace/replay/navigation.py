@@ -23,19 +23,6 @@ def points(rect, scale):
         yield edge, False, [ix + dx, iy + dy]
 
 
-def _region(image, rect, scale):
-    # 逐行复制原始像素，避免二次绘制、插值或图像缩放。
-    x, y, w, h = [round(v * scale) for v in rect]
-    if x < 0 or y < 0 or min(w, h) <= 0 or x+w > image.get_width() or y+h > image.get_height():
-        raise ValueError("导航范围超出窗口")
-    data, stride = image.get_data(), image.get_stride()
-    pixels = bytearray()
-    for row in range(y, y+h):
-        start = row * stride + x * 4
-        pixels.extend(data[start:start+w*4])
-    return cairo.ImageSurface.create_for_data(pixels, cairo.FORMAT_RGB24, w, h)
-
-
 def _background(image, scale):
     # 取样点在左右内距中，避开文字、图标、圆角与焦点线。
     data = image.get_data()
@@ -48,20 +35,47 @@ def _background(image, scale):
     return colors
 
 
+SAMPLE_MS = 120
+TRACE_MS = (24, 64, SAMPLE_MS, 240)
+
+
 def _pixels(driver, previous, before, key, obj, scale, px, edge, events):
-    # 固定等待一帧以上，无论是否正确都保存同一时点的快照和原图，不重试挑帧。
-    time.sleep(.12)
-    state = driver.read()
-    if (not state or state["seq"] < previous["seq"] or not state["active"]
-            or state["page"] != before["page"] or state["window"] != before["window"]
-            or state["values"] != before["values"] or state["objects"][key]["rect"] != obj["rect"]):
-        raise ValueError("命中取色期间窗口、目标或设置改变")
-    image = _region(driver.display.capture_frame(), obj["rect"], scale)
-    path = driver.output / f"hit-{len(events):02}.png"
-    image.write_to_png(str(path))
-    events.append(dict(key=key, edge=edge, pointPx=px, seq=state["seq"], before=previous["seq"],
-                       hover="hover" in state["objects"][key]["states"], colors=_background(image, scale),
-                       screenshot=path.name, sha256=sha256(path.read_bytes()).hexdigest()))
+    # 输入回读后计时。只截目标原始区域；全部采完再编码，避免 PNG 操作干扰后续采集。
+    start = time.monotonic_ns()
+    trace = driver.options.get("navigationTrace")
+    region = [round(value * scale) for value in obj["rect"]]
+    frames = []
+    xid = driver.display.xid
+    for delay in TRACE_MS if trace else (SAMPLE_MS,):
+        left = start + delay * 1_000_000 - time.monotonic_ns()
+        if left > 0:
+            time.sleep(left / 1e9)
+        state = driver.read()
+        observed = time.monotonic_ns()
+        if (not state or state["seq"] < previous["seq"] or not state["active"]
+                or state["page"] != before["page"] or state["window"] != before["window"]
+                or state["values"] != before["values"] or state["objects"][key]["rect"] != obj["rect"]
+                or xid != driver.display.xid):
+            raise ValueError("命中取色期间窗口、目标或设置改变")
+        image = driver.display.capture_frame(region_px=region)
+        sample = dict(targetMs=delay, stateNs=observed-start, captureNs=driver.display.request_ns-start,
+                      seq=state["seq"], hover="hover" in state["objects"][key]["states"],
+                      colors=_background(image, scale))
+        if "pointerPosition" in state:
+            sample["pointerPosition"] = state["pointerPosition"]
+        frames.append((sample, image))
+    for sample, image in frames:
+        delay = sample["targetMs"]
+        suffix = "" if delay == SAMPLE_MS else f"-{delay}"
+        path = driver.output / f"hit-{len(events):02}{suffix}.png"
+        image.write_to_png(str(path))
+        sample.update(screenshot=path.name, sha256=sha256(path.read_bytes()).hexdigest())
+    # 固定用第 120 毫秒的记录判定，不因晚到的帧合格而将失败改判。
+    event = dict(next(s for s, _ in frames if s["targetMs"] == SAMPLE_MS),
+                 key=key, edge=edge, pointPx=px, before=previous["seq"])
+    if trace:
+        event["trace"] = [s for s, _ in frames]
+    events.append(event)
 
 
 def probe(driver):
@@ -101,6 +115,23 @@ def probe(driver):
                 time.sleep(.01)
 
 
+def _verify_frame(sample, path, rect, scale, delay, last_ns):
+    if (not isinstance(sample, dict) or sample.get("screenshot") != path.name
+            or path.is_symlink() or not path.is_file()
+            or sha256(path.read_bytes()).hexdigest() != sample.get("sha256")):
+        raise ValueError(f"{path.name} 命中原图缺失或已更改")
+    image = cairo.ImageSurface.create_from_png(str(path))
+    if ([image.get_width(), image.get_height()] != [round(v*scale) for v in rect[2:]]
+            or sample.get("colors") != _background(image, scale)):
+        raise ValueError(f"{path.name} 命中原图尺寸或取色不符")
+    if (type(sample.get("hover")) is not bool or type(sample.get("seq")) is not int
+            or sample.get("targetMs") != delay or type(sample.get("stateNs")) is not int
+            or type(sample.get("captureNs")) is not int
+            or not max(last_ns, delay * 1_000_000) <= sample["stateNs"] <= sample["captureNs"]):
+        raise ValueError(f"{path.name} 命中采集时点或状态无效")
+    return sample["captureNs"]
+
+
 def verify(report, output=None):
     steps = {s["step"]: s for s in report["steps"]}
     network = steps["network"]
@@ -116,18 +147,28 @@ def verify(report, output=None):
             if not entry or (entry.get("key"), entry.get("edge"), entry.get("pointPx")) != (key, edge, px):
                 raise ValueError(f"{key} {edge} 命中位置或记录不符")
             if report["options"].get("navigationProbe") == "pixels":
-                path = output / f"hit-{number:02}.png"
+                if output is None:
+                    raise ValueError("命中复核需要原图目录")
+                if type(entry.get("before")) is not int or entry["before"] < previous:
+                    raise ValueError(f"{key} {edge} 快照顺序无效")
+                samples = entry.get("trace", [entry])
+                delays = TRACE_MS if report["options"].get("navigationTrace") else (SAMPLE_MS,)
+                if (not isinstance(samples, list) or len(samples) != len(delays)
+                        or ("trace" in entry) != bool(report["options"].get("navigationTrace"))):
+                    raise ValueError(f"{key} {edge} 取样记录数量不符")
+                last_ns, seq = 0, entry["before"]
+                for sample, delay in zip(samples, delays):
+                    suffix = "" if delay == SAMPLE_MS else f"-{delay}"
+                    path = output / f"hit-{number:02}{suffix}.png"
+                    last_ns = _verify_frame(sample, path, obj["rect"], scale, delay, last_ns)
+                    if sample["seq"] < seq:
+                        raise ValueError("快照序号回退")
+                    seq = sample["seq"]
+                    if delay == SAMPLE_MS and any(entry.get(k) != v for k, v in sample.items()):
+                        raise ValueError("主取样记录与原帧不符")
                 number += 1
-                if (entry.get("screenshot") != path.name or not path.is_file()
-                        or sha256(path.read_bytes()).hexdigest() != entry.get("sha256")):
-                    raise ValueError(f"{key} {edge} 原图缺失或已更改")
-                image = cairo.ImageSurface.create_from_png(str(path))
-                if ([image.get_width(), image.get_height()] != [round(v*scale) for v in obj["rect"][2:]]
-                        or entry.get("colors") != _background(image, scale)):
-                    raise ValueError(f"{key} {edge} 原图尺寸或取色不符")
-                if (type(entry.get("hover")) is not bool or type(entry.get("seq")) is not int
-                        or type(entry.get("before")) is not int or not previous <= entry["before"] <= entry["seq"]):
-                    raise ValueError(f"{key} {edge} 快照时序或悬停字段无效")
+                previous = seq
+                continue
             elif entry.get("hover") is not inside or type(entry.get("seq")) is not int or entry["seq"] <= previous:
                 raise ValueError(f"{key} {edge} 缺少进入或移出反馈")
             previous = entry["seq"]

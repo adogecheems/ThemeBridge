@@ -410,14 +410,21 @@ def execute(output, report):
     shutil.copyfile(WORKSPACE / "spec/data.json", data)
     sizes = validate.read_json(data)["window"]
     framework = options["framework"]
+    # 导航连续落点可能被 QSaveFile 在慢磁盘上的同步刷写阻塞。
+    # 在此会话的私有运行目录内原子交换快照，退出后原样归档最后一份。
+    state_path = output / "state.json"
+    if options.get("navigationProbe"):
+        state_path = Path(env["XDG_RUNTIME_DIR"]) / "workspace-state.json"
+        report["stateTransport"] = "private-runtime"
     cmd = [WORKSPACE / FRONTENDS[framework] / "run", "--framework", framework,
            "--layout", options["layout"], "--page", scenario["start"],
-           "--data", data, "--state", output / "state.json"]
+           "--data", data, "--state", state_path]
     with subprocess.Popen(cmd, env=env) as process:
         display = None
         try:
             display = Display(process, options["scale"])
             driver = Driver(process, display, output, report, manifest, sizes)
+            driver.state_path = state_path
             report.update(pid=process.pid, topLevelMoves=display.moves)
             try:
                 driver.run(scenario)

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """独立量取原图，错位的四边、输入方向和单项覆盖不能漏报。"""
+from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import cairo
@@ -69,7 +71,6 @@ class NavigationChecks(unittest.TestCase):
         self.assertFalse(check.matches("#fd0200", "#ff0100"))
 
     def test_no_substitution_when_missing(self):
-        from tempfile import TemporaryDirectory
         with TemporaryDirectory() as tmp:
             report = check.review(Path(tmp), check.plan(1, False, False, False, False))
             self.assertEqual(report["counts"]["failed"], 28)
@@ -101,18 +102,13 @@ class NavigationChecks(unittest.TestCase):
             verify(report)
 
     def test_pointer_color_and_snapshot_must_both_match(self):
-        from tools.visual.workspace.replay.navigation import _region, _background
-        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 190, 100)
+        from tools.visual.workspace.replay.navigation import _background
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 164, 72)
         ctx = cairo.Context(image)
         ctx.set_source_rgb(0, 0, 1)
-        ctx.rectangle(10, 12, 164, 72)
-        ctx.fill()
-        cropped = _region(image, [5, 6, 82, 36], 2)
-        self.assertEqual((cropped.get_width(), cropped.get_height()), (164, 72))
-        colors = _background(cropped, 2)
+        ctx.paint()
+        colors = _background(image, 2)
         self.assertEqual(colors, ["#0000ff"] * 2)
-        with self.assertRaises(ValueError):
-            _region(image, [20, 6, 82, 36], 2)
         profile = dict(horizontal=dict(states=dict(hover=dict(fill="#0000ff"), normal=dict(fill="#ffffff"))))
         inside = dict(key="nav.general", edge="left", before=12, seq=13, hover=True, colors=colors)
         outside = dict(inside, before=13, seq=14, hover=False, colors=["#ffffff"] * 2)
@@ -121,3 +117,61 @@ class NavigationChecks(unittest.TestCase):
         self.assertIn("快照", check.hit_differences([inside, outside], profile)[0])
         outside.update(hover=False, seq=14, colors=colors)
         self.assertIn("实窗颜色", check.hit_differences([inside, outside], profile)[0])
+        delayed = dict(inside, targetMs=120, captureNs=137_000_000)
+        self.assertIn("迟于", check.hit_differences([delayed], profile)[0])
+
+    def test_trace_frames_are_not_interchangeable(self):
+        from tools.visual.workspace.replay.navigation import TARGETS, TRACE_MS, points, verify
+        cases = check.plan(2, False, False, False, False, trace=True)
+        self.assertTrue(all(o["navigationTrace"] and o["navigationProbe"] == "pixels" for o in cases.values()))
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 80, 50)
+        rect = [10, 5, 40, 25]
+        events = []
+        report = dict(options=next(iter(cases.values())), navigationHits=events, steps=[
+            dict(step="network", state=dict(seq=1, objects={k: dict(rect=rect) for k in TARGETS}),
+                 originPx=[0, 0]),
+            dict(step="modify", input=dict(beforeSeq=17))])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for key in TARGETS:
+                for edge, hover, pos in points(rect, 2):
+                    trace = []
+                    for delay in TRACE_MS:
+                        suffix = "" if delay == 120 else f"-{delay}"
+                        path = root / f"hit-{len(events):02}{suffix}.png"
+                        image.write_to_png(str(path))
+                        trace.append(dict(screenshot=path.name, sha256=sha256(path.read_bytes()).hexdigest(),
+                                          targetMs=delay, stateNs=delay*1_000_000, captureNs=delay*1_000_000+1,
+                                          seq=len(events)+2, hover=hover, colors=["#000000"] * 2))
+                    events.append(dict(trace[2], trace=trace, key=key, edge=edge, before=len(events)+1,
+                                       pointPx=[v*2 for v in pos]))
+            verify(report, root)
+            first = events[0]
+            first["trace"][2]["hover"] = False
+            with self.assertRaisesRegex(ValueError, "主取样"):
+                verify(report, root)
+            first["hover"] = False
+            verify(report, root)
+            states = dict(normal=dict(fill="#000000"), hover=dict(fill="#000000"))
+            profile = dict(horizontal=dict(states=states), vertical=dict(states=states))
+            self.assertEqual(len(check.hit_differences(events, profile)), 1)
+            early = first["trace"][1]
+            for key, bad, error in (("targetMs", 63, "时点"), ("stateNs", 10, "时点"),
+                                    ("captureNs", 0, "时点"), ("seq", 1, "回退"),
+                                    ("colors", ["#ffffff"], "取色"), ("sha256", "", "更改")):
+                with self.subTest(key=key):
+                    value, early[key] = early[key], bad
+                    with self.assertRaisesRegex(ValueError, error):
+                        verify(report, root)
+                    early[key] = value
+            first["trace"].pop()
+            with self.assertRaisesRegex(ValueError, "数量"):
+                verify(report, root)
+
+    def test_capture_region_cannot_escape_window(self):
+        from types import SimpleNamespace
+        from tools.visual.workspace.replay.display import Display
+        display = SimpleNamespace(size=[80, 60])
+        for region in ([-1, 0, 10, 10], [40, 50, 40, 11], [1, 0, 80, 25], [1, 1, 0, 2]):
+            with self.assertRaisesRegex(ValueError, "区域"):
+                Display.capture_frame(display, region_px=region)

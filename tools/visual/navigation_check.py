@@ -11,6 +11,7 @@ import cairo
 
 from .navigation_profile import read_theme, runtime, settings_layout
 from .workspace.replay.audit import audit
+from .workspace.replay.display import FRAME_NS
 from .workspace.replay.session import FRONTENDS, ROOT, run_case, write
 
 LAYOUTS = ("modern", "classic")
@@ -18,11 +19,13 @@ VARIANTS = ("standard", "wide")
 THEME = ROOT / "tests/fixtures/settings.tbtheme"
 
 
-def plan(scale, dark, high_contrast, rtl, large_text, pixel_probe=False):
+def plan(scale, dark, high_contrast, rtl, large_text, pixel_probe=False, trace=False):
     common = dict(accent="blue", style="soft", scale=scale, native=False, animations=False,
                   navigationProbe="pixels" if pixel_probe else True,
                   high_contrast=high_contrast, rtl=rtl, large_text=large_text,
                   scheme="prefer-dark" if dark else "default", scenario="settings", page=None)
+    if trace:
+        common.update(navigationProbe="pixels", navigationTrace=True)
     theme = read_theme(THEME)
     return {f"{variant}/{framework}/{layout}":
             dict(common, framework=framework, layout=layout,
@@ -203,6 +206,8 @@ def hit_differences(events, compiled):
         row = compiled["horizontal" if event["key"].startswith("nav.") else "vertical"]
         fill = row["states"]["hover" if inside else "normal"]["fill"]
         label = f'{event["key"]} {event["edge"]} {"内" if inside else "外"}'
+        if "targetMs" in event and event["captureNs"] - event["targetMs"] * 1_000_000 > FRAME_NS:
+            errors.append(f"{label} 命中采集迟于目标时点超过一帧")
         if event["hover"] != inside or event["seq"] <= event["before"]:
             errors.append(f"{label} 快照未确认悬停变化")
         if not all(matches(color, fill) for color in event["colors"]):
@@ -306,6 +311,7 @@ def main():
     parser.add_argument("output", type=Path, help="当前工作树 build/ 下的新目录")
     parser.add_argument("--audit", action="store_true", help="只复核，沿用原计划")
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--trace", action="store_true", help="按 24、64、120、240 毫秒记录悬停原图及快照")
     parser.add_argument("--pixel-probe", action="store_true", help="逐点保留原图，对照状态与悬停色")
     for key in ("dark", "high-contrast", "rtl", "large-text"):
         parser.add_argument("--" + key, action="store_true")

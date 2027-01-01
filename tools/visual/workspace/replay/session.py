@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -94,6 +95,10 @@ def run_case(options, output, *, timeout=150):
                     except subprocess.TimeoutExpired:
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
+        if options.get("navigationProbe"):
+            snapshot = Path(env["XDG_RUNTIME_DIR"]) / "workspace-state.json"
+            if snapshot.is_file() and not snapshot.is_symlink():
+                shutil.copyfile(snapshot, output / "state.json")
     result = output / "result.json"
     data = json.loads(result.read_text()) if result.is_file() else {"options": options, "steps": []}
     if status == -1 or not result.is_file() or status and "error" not in data:

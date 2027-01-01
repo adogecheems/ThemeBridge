@@ -44,6 +44,7 @@ python3 -m tools.visual.navigation_check build/settings-dark --dark --scale 2
 python3 -m tools.visual.navigation_check build/settings-rtl --scale 2 --rtl --large-text
 python3 -m tools.visual.navigation_check build/settings-contrast --high-contrast
 python3 -m tools.visual.navigation_check build/settings-pixels --scale 2 --pixel-probe
+python3 -m tools.visual.navigation_check build/settings-trace --scale 2 --trace
 python3 -m tools.visual.navigation_check build/settings-light --audit
 ```
 
@@ -51,7 +52,8 @@ python3 -m tools.visual.navigation_check build/settings-light --audit
 
 - `failures` 记录无法采集或验证的案例，保留原始错误和操作日志。
 - `cases` 保存焦点内外逐像素取色、鼠标点击、图标、文字、行距、基线、两行中心距和操作按钮。横排和纵排各用真实指针探测四边的最内点与相邻外点，每案检查 16 次悬停变化。选中并悬停时，四边应恢复为填充色。本样例的文字和符号图标均应出现声明的前景色。另量取各自区域中相对填充色达到一半通道色差的墨迹范围，用于复核字形位置，不能替代基线。单行区域按实际分配核查，大字号引起的最小请求变化单独复核。
-- `--pixel-probe` 会在每次指针移入和移出后固定等待 120 毫秒，保留导航项原始像素、两侧内距的取色与同期快照。复核按坐标和哈希重读原图。控件上报与可见反馈单独记录，任一不符都计入差异。此模式用于静态设置页，不能测量动画或响应时间。
+- `--pixel-probe` 会在每次指针移入和移出后固定等待 120 毫秒，保留导航项原始像素、两侧内距的取色与同期快照。复核按坐标和哈希重读原图。控件上报与可见反馈单独记录，任一不符都计入差异。静态取色比目标时点迟一帧以上也计入差异。此模式用于静态设置页，不能测量动画或响应时间。
+- `--trace` 在同一落点分别记录第 24、64、120 和 240 毫秒的原图、状态序号和实际采集时间。只用第 120 毫秒判断，末帧不能替换迟到或错误的反馈。导航检查使用隔离会话专用的运行目录在进程间交换快照，减少同步写盘对界面线程的干扰。退出后将最后一份快照保存在原始记录旁。
 - `pairs` 检查只把水平间隔从 8 改为 12 的影响。固定宽度内应只移动文字。按内容申请自然宽度时，父容器也可能重新分配空间，保留坐标以便核对。
 - `crossFramework` 分别列出同布局内的整窗坐标、相对位置、尺寸和缺失基线。`baselines` 另列逻辑读数与取整后的物理像素。标题栏、应用结构、字体排版差异仍需逐项解释。某端没有基线读数时不能用行高代替。
 

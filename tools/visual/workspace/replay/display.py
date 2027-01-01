@@ -186,13 +186,18 @@ class Display(x11.Window):
         self.origin = [attrs.x, attrs.y]
         return True
 
-    def capture_frame(self, *, target_ns=None):
+    def capture_frame(self, *, target_ns=None, region_px=None):
         """在校验后的指定时点取像素。编码单独计时，不让 PNG 写盘延迟按下帧。"""
-        width, height = self.size
+        left, top, width, height = 0, 0, *self.size
+        if region_px is not None:
+            left, top, width, height = region_px
+            if (left < 0 or top < 0 or min(width, height) < 1 or left + width > self.size[0]
+                    or top + height > self.size[1]):
+                raise ValueError("取色区域超出活动窗口")
         self.request_ns = time.monotonic_ns()
         if target_ns is not None and not 0 <= self.request_ns - target_ns <= FRAME_NS:
             raise TimeoutError(f"错过采样时点，偏差 {(self.request_ns-target_ns)/1e6:.3f} 毫秒")
-        raw = self.x.XGetImage(self.display, self.xid, 0, 0, width, height, c.c_ulong(-1), 2)
+        raw = self.x.XGetImage(self.display, self.xid, left, top, width, height, c.c_ulong(-1), 2)
         if not raw:
             raise RuntimeError("未读到窗口画面")
         try:
