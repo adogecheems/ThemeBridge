@@ -158,6 +158,35 @@ def _match(group):
     return None
 
 
+def _inside4(button, window, pos):
+    ok, rect = button.compute_bounds(window)
+    if not ok:
+        return False
+    x, y = pos
+    return (rect.get_x() <= x < rect.get_x() + rect.get_width()
+            and rect.get_y() <= y < rect.get_y() + rect.get_height())
+
+
+def _boundary4(window, pos, gesture=None):
+    # GTK 4 的圆角命中包含右边和下边。保持分配与绘制不变，按整项半开区间
+    # 校准真实悬停，并在原生按钮收到越界按下或释放前由捕获手势接管该序列。
+    hit = window.pick(*pos, Gtk.PickFlags.DEFAULT)
+    if not hit:
+        return
+    button = hit.get_ancestor(Gtk.ToggleButton)
+    if not getattr(button, "_tb_state", None):
+        return
+    inside = _inside4(button, window, pos)
+    if gesture and not inside:
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+    if inside != bool(button.get_state_flags() & Gtk.StateFlags.PRELIGHT):
+        if inside:
+            button.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+        else:
+            button.unset_state_flags(Gtk.StateFlags.PRELIGHT)
+    return button if inside else None
+
+
 def _refresh(button, *_):
     window = button.get_root() if GTK4 else button.get_toplevel()
     if not isinstance(window, Gtk.Window):
@@ -177,7 +206,8 @@ def _refresh(button, *_):
             # 指针被手势抓取时 GTK 4 在越界之后仍置 ACTIVE 和 PRELIGHT。
             pointer = getattr(window, "_tb_pointer", None)
             hit = window.pick(*pointer, Gtk.PickFlags.DEFAULT) if pointer else button
-            if not hit or (hit != button and not hit.is_ancestor(button)):
+            if (not hit or (hit != button and not hit.is_ancestor(button))
+                    or pointer and not _inside4(button, window, pointer)):
                 flags &= ~(Gtk.StateFlags.ACTIVE | Gtk.StateFlags.PRELIGHT)
         if flags & Gtk.StateFlags.ACTIVE:
             parts.append("pressed")
@@ -221,11 +251,30 @@ def _events4(controller, *args):
         if getattr(window, "_tb_pointer", None) == args:
             return
         window._tb_pointer = args
+        _boundary4(window, args)
         focus = window.get_focus()
         if getattr(focus, "_tb_state", None) and focus.get_state_flags() & Gtk.StateFlags.ACTIVE:
             _refresh(focus)
+    elif isinstance(controller, Gtk.GestureClick):
+        window._tb_pointer = args[1:]
+        controller._tb_pressed = _boundary4(window, args[1:], controller)
     _input(window, isinstance(controller, Gtk.EventControllerKey))
     return False
+
+
+def _release4(controller, count, x, y):
+    button = getattr(controller, "_tb_pressed", None)
+    controller._tb_pressed = None
+    if not button:
+        return
+    window = controller.get_widget()
+    window._tb_pointer = (x, y)
+    inside = _boundary4(window, (x, y)) == button
+    # 原生按钮对上沿存在悬停和释放判定不一致。只在受管按钮按下且仍在同项时
+    # 提交一次原生点击信号，捕获阶段结束序列以避免重复激活。
+    controller.set_state(Gtk.EventSequenceState.CLAIMED)
+    if inside and button.is_sensitive():
+        button.emit("clicked")
 
 
 def _watch(window):
@@ -238,6 +287,9 @@ def _watch(window):
                 controller = cls.new()
                 controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
                 controller.connect(signal, _events4)
+                if cls == Gtk.GestureClick:
+                    controller.set_button(Gdk.BUTTON_PRIMARY)
+                    controller.connect("released", _release4)
                 window.add_controller(controller)
 
 
