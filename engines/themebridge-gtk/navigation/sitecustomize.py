@@ -13,7 +13,8 @@ def start():
     gi.require_version("Gtk", version + ".0")
     gi.require_version("Gdk", version + ".0")
     from gtk_navigation import install
-    install(json.loads(payload))
+    layout = os.environ.get("THEMEBRIDGE_SETTINGS_LAYOUT")
+    install(json.loads(payload), json.loads(layout) if layout else None)
 
 
 start()

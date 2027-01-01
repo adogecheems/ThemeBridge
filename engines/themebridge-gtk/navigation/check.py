@@ -53,7 +53,7 @@ def colors(folder, name, display, obj, fill, focus=None):
     verify(measured, expected, name)
 
 
-def exercise(process, folder, contract, interaction):
+def exercise(process, folder, contract, interaction, settings=None):
     from tools.visual.workspace.replay.display import Display
     display = Display(process, 1)
     path = folder / "state.json"
@@ -73,7 +73,32 @@ def exercise(process, folder, contract, interaction):
         time.sleep(.18)
         state = snapshot("nav.general")
         rows = state["objects"]
-        if interaction:
+        if settings:
+            display.capture_frame().write_to_png(str(folder / "form.png"))
+            (folder / "form.json").write_text(json.dumps(state, ensure_ascii=False, indent=2))
+            metrics = settings["controlHeight"]
+            for key in ("browse", "apply", "cancel"):
+                verify(rows[key]["rect"][3], metrics, key + " 高度")
+            buttons = sorted(rows[key]["rect"] for key in ("apply", "cancel"))
+            a, b = buttons
+            verify(b[0] - a[0] - a[2], settings["buttonSpacing"], "按钮间距")
+            centers = [rows[key]["rect"][1] + rows[key]["rect"][3] / 2
+                       for key in ("protocol", "connections")]
+            verify(centers[1] - centers[0], settings["actionHeight"], "设置行中心距")
+            move(rows["manual"])
+            click()
+            read(path, display, lambda s: s["values"].get("draftMode", s["values"].get("mode")) == "manual")
+            display.resize(540, 720)
+            narrow = read(path, display, lambda s: s["window"]["width"] == 540 and "apply" in s["objects"])
+            (folder / "narrow.json").write_text(json.dumps(narrow, ensure_ascii=False, indent=2))
+            display.capture_frame().write_to_png(str(folder / "narrow.png"))
+            for key in ("apply", "cancel", "nav.general", "nav.network"):
+                obj = narrow["objects"][key]
+                verify(obj.get("clip", obj["rect"]), obj["rect"], "窄窗可见性 " + key)
+            move(narrow["objects"]["apply"])
+            click()
+            read(path, display, lambda s: s["page"] != "preferences")
+        elif interaction:
             target = rows["nav.network"]
             states = contract["horizontal"]["states"]
             colors(folder, "normal", display, target, states["normal"]["fill"])
@@ -123,7 +148,9 @@ def live(options):
     command = [workspace / f"gtk{api}/run", "--framework", options.framework, "--layout", "modern",
                "--page", "preferences", "--data", workspace / "spec/data.json"]
     cases = {}
-    for variant in ("standard", "wide", "metrics", "host"):
+    for variant in ("standard", "wide", "metrics", "host", "settings"):
+        if variant == "settings" and not options.settings:
+            continue
         folder = options.output / variant
         folder.mkdir()
         contract = json.loads(options.standard.read_text())
@@ -136,11 +163,17 @@ def live(options):
                 ".linked button, .sidebar button, .navigation-sidebar button, scrolledwindow box > button "
                 "{ min-height: 61px; padding: 9px 24px; margin: 3px; }\n"
                 ".linked, .sidebar, .navigation-sidebar { padding: 12px; }\n")
+        if variant == "settings":
+            (config / "gtk.css").unlink()
         env = dict(os.environ, PYTHONPATH=str(ENGINE), THEMEBRIDGE_GTK_API=api,
                    THEMEBRIDGE_NAVIGATION=json.dumps(contract))
+        settings = None
+        if variant == "settings":
+            env["THEMEBRIDGE_SETTINGS_LAYOUT"] = options.settings.read_text()
+            settings = json.loads(env["THEMEBRIDGE_SETTINGS_LAYOUT"])
         with subprocess.Popen([*command, "--state", folder / "state.json"], env=env) as process:
             try:
-                cases[variant] = exercise(process, folder, contract, variant == "standard")
+                cases[variant] = exercise(process, folder, contract, variant == "standard", settings)
             finally:
                 process.terminate()
     (options.output / "controls.json").write_text(json.dumps(cases, ensure_ascii=False, indent=2))
@@ -166,7 +199,8 @@ def live(options):
     verify(changed["nav.general"]["icon"], [x + 18, y + 10, 20, 20], "自定义图标")
     verify(changed["nav.network"]["rect"][1] - y - h, 5, "自定义行距")
     verify(h, 40, "自定义行高")
-    print(options.framework, "导航布局、键鼠、宿主干扰和文件选择器复测通过")
+    extra = "，表单尺寸和窄窗应用通过" if options.settings else ""
+    print(options.framework, "导航布局、键鼠、宿主干扰和文件选择器复测通过" + extra)
 
 
 def main():
@@ -174,6 +208,7 @@ def main():
     parser.add_argument("framework", choices=("gtk3", "gtk4", "libadwaita"))
     parser.add_argument("standard", type=Path, help="已求值的标准导航 JSON")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--settings", type=Path, help="附加设置行和页脚的布局 JSON")
     parser.add_argument("--workspace", type=Path, default=ROOT / "tools/visual/workspace")
     args = parser.parse_args()
     if os.environ.get("TB_ISOLATED_NAVIGATION") == str(Path.home()):

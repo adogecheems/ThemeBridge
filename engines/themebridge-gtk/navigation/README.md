@@ -22,6 +22,14 @@ python3 engines/themebridge-gtk/navigation/check.py gtk4 build/TB-155/standard.j
 python3 engines/themebridge-gtk/navigation/check.py libadwaita build/TB-155/standard.json build/TB-155/libadwaita
 ```
 
+将布局单独导出，并在检查器末尾增加 `--settings build/TB-155/form.json`，可再验一次单行设置和页脚。
+
+```sh
+python3 -m tools.visual.navigation_profile tests/fixtures/settings.tbtheme --settings-layout > build/TB-155/form.json
+```
+
+`THEMEBRIDGE_SETTINGS_LAYOUT` 仅在导航引擎启用时生效，对应显式接口的可选参数 `settings`。引擎沿识别出的导航组向上查找有操作栏的表单容器，在其中识别 GTK 3 带标题和控件的框架、GTK 4 盒装列表、libadwaita 的操作行。设置项用整行的最小请求，允许分隔线和内容同占一行，多行内容保留自然高度。独立文字按钮按 `controlHeight` 请求高度，页脚同组之间按 `buttonSpacing` 排列。在 libadwaita 上检查 `AdwActionRow` 的头部和后缀容器类型与样式角色，内部层级变动时给出 GTK 版本与原因并跳过该分组。
+
 检查器验证标准、只改横排间隔、同时改图标尺寸及内距与行高、外加宿主样式四种条件。宿主对照要求普通浏览按钮受影响，受管的四项分配、文字、图标和基线全部稳定。标准条件还采集悬停、按住、移出释放、点击、键盘焦点四边及回到鼠标的画面，核验文件选择器打开、取消、路径与回焦。输出目录内的 `controls.json` 保留控件原始读数，子目录保留窗口图和状态。
 
 普通设置页的侧栏按内容请求自然宽度。间隔增加时，宿主可同时增加侧栏宽度。使用固定宽度且有剩余空间的容器单独核对文字起点、行宽和命中范围。
