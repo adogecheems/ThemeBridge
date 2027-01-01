@@ -23,7 +23,8 @@ Module {
         Property { name: "text"; type: "QString"; notify: "textChanged" }
         Property { name: "font"; type: "QFont"; notify: "fontChanged" }
         Property { name: "color"; type: "QColor"; notify: "colorChanged" }
-        Property { name: "themeBridgePaintedText"; type: "bool"; isReadonly: true; isConstant: true }
+        Property { name: "themeBridgePaintedText"; type: "bool"; isReadonly: true; notify: "paintedChanged" }
+        Signal { name: "paintedChanged" }
         Signal { name: "textChanged" }
         Signal { name: "fontChanged" }
         Signal { name: "colorChanged" }
