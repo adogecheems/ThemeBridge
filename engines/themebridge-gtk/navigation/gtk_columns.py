@@ -49,6 +49,9 @@ class Resize:
         self.saved = field.get_fixed_width(), field.get_expand()
         self.last = None
         self.parent = field.get_column_view()
+        self.header = drag.get_widget()
+        self.native = self.header.get_native()
+        self.initial_x = self.header.compute_bounds(self.native)[1].get_x()
         self.scroll = self.parent.get_hadjustment()
         self.offset = self.scroll.get_value() if self.scroll else 0
         self.handlers = [drag.connect_after("drag-update", self.update),
@@ -61,13 +64,20 @@ class Resize:
         if (not header or not field.get_resizable() or not field.get_visible() or not self.title.get_mapped()
                 or self.title.get_parent() != header or field.get_column_view() != self.parent
                 or self.parent.get_hadjustment() != self.scroll or not isfinite(dx)
+                or header != self.header or header.get_native() != self.native
                 or (self.scroll and not isclose(self.scroll.get_value(), self.offset))):
             self.finish(drag)
             return
         # GtkColumnView 把经过嵌套变换的坐标截断为整数。例如 x=410 可回读为
         # 409.99997。用按下时的实际分配和手势相对位移重建宽度，避免逐帧累积误差。
         actual = field.get_fixed_width()
-        request = self.width + self.direction * dx
+        # 列的自然宽度之和超过视口时，GTK 会在右起布局中移动整个表头。
+        # 将偏移换回同一原生窗口的坐标系，避免扩展列耗尽余量后累积局部位移。
+        valid, box = header.compute_bounds(self.native)
+        if not valid:
+            self.finish(drag)
+            return
+        request = self.width + self.direction * (dx + box.get_x() - self.initial_x)
         if actual < 0 or (actual == self.saved[0] and self.last is None):
             return
         minimum = self.title.measure(Gtk.Orientation.HORIZONTAL, -1).minimum
