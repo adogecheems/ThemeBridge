@@ -6,6 +6,7 @@
 #include <QFormLayout>
 #include <QDialogButtonBox>
 #include "extensions.h"
+#include "navigation.h"
 #include <QStackedWidget>
 #include <QStyleOption>
 #include <QScrollArea>
@@ -328,6 +329,7 @@ void ThemeBridgeBase::polish(QWidget *w)
             QApplication::setPalette(standardPalette());
     }
     QProxyStyle::polish(w);
+    WidgetNavigation::install(w);
     polishSurface(w);
     // Item views set State_MouseOver only when their viewport receives hover events.
     if (auto view = qobject_cast<QAbstractItemView *>(w); view && !view->viewport()->testAttribute(Qt::WA_Hover)) {
@@ -418,6 +420,7 @@ void ThemeBridgeBase::unpolish(QWidget *w)
     if (keyboardView == w) keyboardView.clear();
     if (externalFocus(w))
         focusFrame->setWidget(nullptr);
+    if (auto nav = WidgetNavigation::lookup(w)) nav->restore();
     restoreSurface(w);
     w->setProperty("_themeBridgePageBar", {});
     if (auto view = qobject_cast<QAbstractItemView *>(w))
@@ -597,6 +600,7 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
             if (event->type() == QEvent::ParentChange)
                 restoreSurface(area);
             else if (!area->property("_themeBridgePalette").isValid()) {
+                WidgetNavigation::install(area);
                 polishSurface(area, true);
                 if (ThemeBridgeExtension::navigation(area)) {
                     auto view = static_cast<QAbstractItemView *>(area);

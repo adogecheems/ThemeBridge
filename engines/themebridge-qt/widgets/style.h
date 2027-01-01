@@ -3,6 +3,7 @@
 
 #include "complex.h"
 #include "extensions.h"
+#include "navigation.h"
 #include <QStackedWidget>
 #include <QButtonGroup>
 #include <QHeaderView>
@@ -581,6 +582,7 @@ public:
                 return Visual::toolbarSpacing;
             return Visual::layoutSpacing;
         case PM_DefaultFrameWidth:
+            if (auto nav = WidgetNavigation::lookup(w)) return nav->frame();
             if (colors().nativeControls && ThemeBridgeExtension::navigation(w)) return Visual::navigationInset;
             if (flushList(w)) return colors().nativeControls && !colors().highContrast ? 0 : 1;
             if (ThemeBridgeExtension::card(w)) {
@@ -601,6 +603,11 @@ public:
     QSize sizeFromContents(ContentsType type, const QStyleOption *o, const QSize &contents,
                            const QWidget *w = nullptr) const override
     {
+        if (type == CT_ItemViewItem) {
+            if (auto nav = WidgetNavigation::lookup(w))
+                if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o))
+                    return nav->boxes(*item).request;
+        }
         QSize s = ComplexStyle::sizeFromContents(type, o, contents, w);
         const auto &c = colors();
         const int height = compactControl(w) ? c.compactHeight : c.controlHeight;
@@ -714,6 +721,17 @@ public:
     QRect subElementRect(SubElement element, const QStyleOption *o,
                          const QWidget *w = nullptr) const override
     {
+        if (element == SE_ItemViewItemText || element == SE_ItemViewItemDecoration
+            || element == SE_ItemViewItemFocusRect) {
+            if (auto nav = WidgetNavigation::lookup(w)) {
+                if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o)) {
+                    auto boxes = nav->boxes(*item);
+                    if (element == SE_ItemViewItemText) return boxes.label;
+                    if (element == SE_ItemViewItemDecoration) return boxes.icon;
+                    return boxes.focus;
+                }
+            }
+        }
         if (o && isSwitch(w) && element == SE_CheckBoxIndicator) {
             return alignedRect(o->direction, Qt::AlignLeading | Qt::AlignVCenter,
                                QSize(colors().switchWidth, colors().switchHeight), o->rect);
@@ -952,6 +970,7 @@ public:
                 p->fillRect(r.left() + 7, r.center().y(), qMax(0, r.width() - 14), 1, c.border);
             return;
         case PE_PanelItemViewRow:
+            if (WidgetNavigation::lookup(w)) return;
             if (ThemeBridgeExtension::navigation(w)) return;
             if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o);
                 item && ThemeBridgeExtension::table(w) && ((item->state & (State_Selected | State_MouseOver))
@@ -981,6 +1000,7 @@ public:
                 return paintItem(*item, p, w);
             break;
         case PE_Frame:
+            if (WidgetNavigation::lookup(w)) return;
             if (ThemeBridgeExtension::card(w)) return paintCard(o, p, w);
             break;
         default: break;
@@ -1137,6 +1157,9 @@ public:
             if (ThemeBridgeExtension::card(w)) return paintCard(o, p, w);
             break;
         case CE_ItemViewItem:
+            if (auto nav = WidgetNavigation::lookup(w))
+                if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o))
+                    return nav->paint(*item, p);
             if (auto *item = qstyleoption_cast<const QStyleOptionViewItem *>(o)) {
                 if (ThemeBridgeExtension::navigation(w) && !(item->features & QStyleOptionViewItem::HasCheckIndicator)
                     && item->backgroundBrush.style() == Qt::NoBrush)
