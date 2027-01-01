@@ -66,11 +66,15 @@ def validate_version(version):
         raise ValueError(f"version 不受支持，请使用整数 {VERSION}")
 
 
+def _validate_color(value, path):
+    if not isinstance(value, str) or not re.fullmatch(RGB, value):
+        raise ValueError(f"{path} 应为 #RRGGBB")
+
+
 def validate_colors(colors, path, required, optional=()):
     keys(colors, required, path, optional)
     for name, value in colors.items():
-        if not isinstance(value, str) or not re.fullmatch(RGB, value):
-            raise ValueError(f"{path}.{name} 应为 #RRGGBB")
+        _validate_color(value, f"{path}.{name}")
 
 
 def validate_palette(palette, path="palette"):
@@ -129,6 +133,55 @@ def label(value, path="name", limit=40):
     return value
 
 
+LIGHTING = {"button": ("gradient", "outerShadow"), "entry": ("innerShadow",)}
+SHADOW_LIMITS = {"x": (-8, 8), "y": (-8, 8), "blur": (0, 12)}
+
+
+def validate_controls(controls, path="controls", *, source=False):
+    """源文件按明暗模式声明完整效果，部署快照仅携带已解析的控件。"""
+    keys(controls, (), path, (*LIGHTING, "navigation") if source else LIGHTING)
+    if not source and not controls:
+        raise ValueError(f"缺少字段 {path}.button")
+    for control, effects in LIGHTING.items():
+        if control not in controls:
+            continue
+        group = controls[control]
+        section = f"{path}.{control}"
+        if control == "button":
+            keys(group, (), section, ("background", *effects))
+            if not source and not group:
+                raise ValueError(f"缺少字段 {section}.background")
+        else:
+            keys(group, effects, section)
+        if "background" in group:
+            validate_colors(group["background"], section + ".background", (), MODES)
+        for effect in effects:
+            if effect not in group:
+                continue
+            field = f"{section}.{effect}"
+            modes = group[effect]
+            keys(modes, (), field, MODES)
+            if not modes:
+                raise ValueError(f"{field} 需要至少一种明暗模式")
+            for mode, layer in modes.items():
+                location = f"{field}.{mode}"
+                limits = {"opacity": (0, 100)}
+                if effect == "gradient":
+                    keys(layer, ("from", "to", "direction", *limits), location)
+                    for stop in ("from", "to"):
+                        _validate_color(layer[stop], f"{location}.{stop}")
+                    if layer.get("direction") not in ("up", "down", "left", "right"):
+                        raise ValueError(f"{location}.direction 应为 up、down、left 或 right")
+                else:
+                    limits.update(SHADOW_LIMITS)
+                    keys(layer, ("color", *limits), location)
+                    _validate_color(layer["color"], location + ".color")
+                for key, (lower, upper) in limits.items():
+                    value = layer.get(key)
+                    if type(value) is not int or not lower <= value <= upper:
+                        raise ValueError(f"{location}.{key} 应为 {lower} 到 {upper} 之间的整数")
+
+
 def validate_profile(profile, expected_style=None):
     """检查交给引擎的个人主题配置。"""
     if isinstance(profile, dict) and "version" in profile:
@@ -148,7 +201,4 @@ def validate_profile(profile, expected_style=None):
     validate_parameters(profile)
     validate_palette(profile["palette"])
     if "controls" in profile:
-        controls = profile["controls"]
-        keys(controls, ("button",), "controls")
-        keys(controls["button"], ("background",), "controls.button")
-        validate_colors(controls["button"]["background"], "controls.button.background", (), MODES)
+        validate_controls(profile["controls"])

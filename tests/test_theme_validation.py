@@ -108,6 +108,21 @@ class ThemeValidationTests(unittest.TestCase):
         yield STYLE, changed(profile, "version", DELETE), "unsupported-version", "version"
         for override in ({"light": "#aBBcCe"}, {"dark": "#123456"}, {"light": "#000000", "dark": "#ffffff"}):
             yield STYLE, dict(profile, controls={"button": {"background": override}}), "", ""
+        gradient = {"direction": "up", "from": "#abcdef", "to": "#123456", "opacity": 100}
+        shadow = {"x": -8, "y": 8, "blur": 12, "color": "#012345", "opacity": 0}
+        effects = dict(profile, controls={"button": {"gradient": {"light": gradient}, "outerShadow": {"dark": shadow}},
+                                         "entry": {"innerShadow": {"light": shadow.copy()}}})
+        yield STYLE, effects, "", ""
+        yield STYLE, dict(profile, controls={"entry": effects["controls"]["entry"]}), "", ""
+        for field, value in (("button.gradient.light.from", "#bad"), ("button.gradient.light.to", DELETE),
+                             ("button.gradient.light.direction", "north"), ("button.gradient.light.opacity", False),
+                             ("button.outerShadow.dark.blur", 13), ("button.outerShadow.dark.x", -9),
+                             ("entry.innerShadow.light.opacity", 95.0), ("entry.innerShadow.light.color", 0),
+                             ("entry.innerShadow.light.y", 9), ("entry.innerShadow.dark", {}),
+                             ("entry.innerShadow.dim", shadow), ("entry.innerShadow", {})):
+            path = "controls." + field
+            expected = path + ".color" if field == "entry.innerShadow.dark" else path
+            yield STYLE, changed(effects, path, value), "invalid", expected
         controls = dict(profile, controls={"button": {"background": {"light": "#abcdef"}}})
         for field, value in (("controls", []), ("controls.button", DELETE), ("controls.button", None),
                              ("controls.button.background", DELETE), ("controls.button.background", []),
