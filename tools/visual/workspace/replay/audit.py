@@ -83,8 +83,8 @@ def audit(output, report=None):
     if report["options"] != options or report.get("error"):
         raise ValueError("请求和实际结果不一致")
     if "navigation" in options:
-        from ...navigation_profile import runtime, settings_layout, encode
-        form = encode(settings_layout(**options["navigation"]))
+        from ...navigation_profile import runtime, runtime_layout, encode
+        form = encode(runtime_layout(options))
         if report["build"].get("settingsLayout") != sha256(form.encode()).hexdigest():
             raise ValueError("实际表单布局与请求不符")
         if report["build"].get("navigation") != runtime(options)[1]:

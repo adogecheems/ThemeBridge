@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from themebridge.definition import resolve_theme
-from themebridge.navigation_runtime import compile_navigation, layout_for
+from themebridge.navigation_runtime import compile_navigation, compile_settings, layout_for
 from themebridge.packages import LIMIT
 from themebridge.rules import ACCENTS, MODES, parse_json
 
@@ -34,6 +34,14 @@ def resolve(theme, variant):
 def settings_layout(theme, variant):
     selected, _ = resolve(theme, variant)
     return layout_for(selected)
+
+def runtime_layout(options):
+    if options["native"]:
+        raise ValueError("原生参照不能载入表单规则")
+    selected, tokens = resolve(**options["navigation"])
+    mode = "dark" if options["scheme"] == "prefer-dark" else "light"
+    return compile_settings(selected, tokens["accents"][options["accent"]], mode, options["high_contrast"])
+
 
 def profile(theme, variant="standard", *, mode="light", accent="blue", high_contrast=False):
     selected, tokens = resolve(theme, variant)
@@ -67,12 +75,14 @@ def main():
     parser.add_argument("--accent", choices=ACCENTS, default="blue")
     parser.add_argument("--mode", choices=MODES, default="light")
     parser.add_argument("--high-contrast", action="store_true")
-    parser.add_argument("--settings-layout", action="store_true", help="输出同一变体的单行表单与独立按钮尺寸")
+    parser.add_argument("--settings-layout", action="store_true", help="输出同一变体的表单布局与绘制规则")
     try:
         args = parser.parse_args()
         args.theme = read_theme(args.theme)
         if vars(args).pop("settings_layout"):
-            print(encode(settings_layout(args.theme, args.variant)))
+            selected, tokens = resolve(args.theme, args.variant)
+            print(encode(compile_settings(selected, tokens["accents"][args.accent],
+                                          args.mode, args.high_contrast)))
         else:
             print(encode(profile(**vars(args))))
     except (OSError, ValueError, RecursionError) as exc:

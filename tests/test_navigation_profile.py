@@ -60,6 +60,24 @@ class ProfileTest(unittest.TestCase):
                                   spinWidth=136, indicatorSize=20, buttonPadding=17, buttonPaddingY=4,
                                   actionSpacing=12, buttonSpacing=6))
 
+    def test_form_paint_depends_on_the_theme_and_system_contrast(self):
+        options = dict(self.options, navigation=dict(theme=nav.read_theme(FIXTURE.with_name("settings.tbtheme")),
+                                                     variant="standard"))
+        layout = nav.runtime_layout(options)
+        paint = layout.pop("paint")
+        self.assertEqual(layout, nav.settings_layout(**options["navigation"]))
+        self.assertEqual(paint["window"], "#fafafb")
+        self.assertEqual(paint["card"], "#ffffff")
+        self.assertEqual((paint["radius"], paint["cardRadius"], paint["stroke"]), (9, 12, 1))
+        self.assertEqual(nav.runtime_layout(dict(options, scheme="prefer-dark"))["paint"]["window"], "#222226")
+        for scheme, paper, ink in (("default", "#ffffff", "#000000"), ("prefer-dark", "#000000", "#ffffff")):
+            contrast = nav.runtime_layout(dict(options, high_contrast=True, scheme=scheme))["paint"]
+            self.assertEqual([contrast[k] for k in ("window", "card", "button", "onAccent")], [paper] * 4)
+            self.assertEqual([contrast[k] for k in ("text", "border", "accent")], [ink] * 3)
+            self.assertEqual(contrast["stroke"], 2)
+        with self.assertRaises(ValueError):
+            nav.runtime_layout(dict(options, native=True))
+
     def test_one_field(self):
         standard = nav.profile(self.theme)
         wide = nav.profile(self.theme, "wide")
