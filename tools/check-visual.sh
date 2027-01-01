@@ -16,6 +16,9 @@ elif [[ "${1:-}" == --files ]]; then
 elif [[ "${1:-}" == --buttons ]]; then
     module=tools.visual.buttons
     shift
+elif [[ "${1:-}" == --contrast-rows ]]; then
+    module=tools.visual.contrast_rows
+    shift
 elif [[ "${1:-}" == --focus ]]; then
     module=tools.visual.reading_focus
     shift

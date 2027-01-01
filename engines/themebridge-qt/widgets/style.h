@@ -944,7 +944,7 @@ public:
                     const bool selected = (o->state & State_Selected)
                         || (view->selectionModel() && view->selectionModel()->isSelected(view->currentIndex()));
                     const auto outline = fileColors(view) ? (c.dark ? QColor(206, 206, 206, 128) : QColor(99, 99, 99, 128))
-                        : c.highContrast && selected ? c.accentText : c.focus;
+                        : c.highContrast && selected && !qobject_cast<const QListView *>(view) ? c.accentText : c.focus;
                     return surface(p, rect, table ? c.compactRadius : c.radius,
                                    Qt::transparent, outline, Visual::focusWidth);
                 }
@@ -1236,9 +1236,15 @@ public:
                 // 委托可能将按下时的鼠标焦点也标记为键盘焦点。
                 if (c.nativeControls && !c.highContrast && pressed(item, w))
                     copy.state &= ~State_HasFocus;
-                if (!copy.icon.isNull() && ThemeBridgeExtension::symbols(w)) ThemeBridgeSymbols::adapt(copy, p, c);
-                copy.palette.setColor(QPalette::Highlight, c.selected);
-                copy.palette.setColor(QPalette::HighlightedText, c.controlSelectedText);
+                const bool contrastRow = c.highContrast && qobject_cast<const QListView *>(w);
+                if (!copy.icon.isNull() && ThemeBridgeExtension::symbols(w)) {
+                    const auto state = copy.state;
+                    if (contrastRow) copy.state &= ~(State_Selected | State_On);
+                    ThemeBridgeSymbols::adapt(copy, p, c);
+                    copy.state = state;
+                }
+                copy.palette.setColor(QPalette::Highlight, contrastRow ? c.rows.selected : c.selected);
+                copy.palette.setColor(QPalette::HighlightedText, contrastRow ? c.text : c.controlSelectedText);
                 if (copy.palette.text().color() == c.text)
                     copy.palette.setColor(QPalette::Text, c.controlText);
                 return ComplexStyle::drawControl(ce, &copy, p, w);

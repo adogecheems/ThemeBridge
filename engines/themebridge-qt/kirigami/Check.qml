@@ -16,6 +16,14 @@ ApplicationWindow {
     property int step: 0
 
     Frame { id: frame }
+    K.AbstractCard {
+        id: customCard
+        background: Rectangle { color: "#684456"; radius: 7; border.width: 3; border.color: "#ccaacc" }
+    }
+    K.AbstractCard {
+        id: wideCard
+        Component.onCompleted: background.borderWidth = 4
+    }
     Pane {
         id: sidebar
         width: 250
@@ -82,6 +90,9 @@ ApplicationWindow {
         check(inherited.K.Theme.backgroundColor === ThemeBridge.bar, "继承")
         check(disabled.K.Theme.textColor === ThemeBridge.disabled, "禁用文字")
         check(K.Units.cornerRadius === frame.background.radius, "圆角")
+        check(Qt.colorEqual(customCard.background.color, "#684456") && customCard.background.radius === 7
+              && customCard.background.border.width === 3 && customCard.background.opacity === 1, "自绘卡片")
+        check(wideCard.background.border.width === 4 && wideCard.background.opacity === 1, "应用自定卡片边线")
         const actionHeight = expected === "soft" ? 60 : 54
         check(navigation.height === 38 && navigation.background.height === 36
               && navigation.leftPadding === 20 && navigation.spacing === 8, "导航项")

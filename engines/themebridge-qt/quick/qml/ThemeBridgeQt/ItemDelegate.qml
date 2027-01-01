@@ -19,8 +19,10 @@ Basic.ItemDelegate {
     spacing: surface?.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
     icon.width: ThemeBridge.iconSize
     icon.height: ThemeBridge.iconSize
-    palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
-    palette.highlightedText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
+    readonly property color _selectedInk: ThemeBridge.highContrast && background instanceof OptionRow
+                                          && !background.navigation ? ThemeBridge.text : ThemeBridge.controlSelectedText
+    palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? _selectedInk : ThemeBridge.controlText
+    palette.highlightedText: enabled ? _selectedInk : ThemeBridge.disabled
     // 只识别成组的图文导航。单个展开按钮、混合表单和视图单元沿用原有委托。
     readonly property bool _navigationCandidate: (NavigationInput.profile.version === 1 || NavigationInput.profile.version === 2)
         && hasGraphic && !!text && (display === T.AbstractButton.TextBesideIcon

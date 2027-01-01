@@ -25,5 +25,5 @@ Rectangle {
     color: (navigation ? ThemeBridge.navigation : ThemeBridge.rows)
            .fill(selected, control.enabled && control.hovered, control.enabled && control.down)
     border.width: control.visualFocus ? ThemeBridge.focusWidth : 0
-    border.color: selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : Qt.tint(color, ThemeBridge.focus)
+    border.color: navigation && selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : Qt.tint(color, ThemeBridge.focus)
 }
