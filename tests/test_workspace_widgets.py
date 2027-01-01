@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
+from tools.visual.workspace.scroll import scroll_history, wait_scroll
 from tools.visual.workspace.spec import validate
 from tools.visual.workspace.widgets.check import BUNDLE, Driver, HERE, PLAN
 
@@ -60,6 +62,33 @@ class WidgetTests(unittest.TestCase):
         step = next(s for s in PLAN["scenarios"]["handoff"]["steps"] if s["id"] == "edit")
         with self.assertRaisesRegex(RuntimeError, "notify"):
             driver.send({"focus": "nav.network"}, step)
+
+    def test_scroll_requires_valid_selection_and_exact_cancel_position(self):
+        steps = {s["id"]: s for s in PLAN["scenarios"]["handoff"]["steps"]}
+        first = dict(status="ready", active=True, page="transfers", seq=1, objects={"list": {}},
+                     values=dict(scroll=90, selected=["t01", "t03"]))
+        final = first | dict(seq=3, values=first["values"] | dict(scroll=270))
+        wrong = final | dict(seq=2, values=final["values"] | dict(selected=[]))
+        read = Mock(side_effect=[first, first, wrong, wrong, final, final])
+
+        def wait(poll, *, timeout):
+            self.assertEqual(timeout, 3)
+            for _ in range(5):
+                self.assertIsNone(poll())
+            return poll()
+
+        with patch("tools.visual.workspace.scroll.time") as clock:
+            clock.monotonic.side_effect = [0, 0, .20, .40, 1, 1.15, 1.75]
+            saved = wait_scroll(SimpleNamespace(wait=wait), read, steps["scroll"], {}, timeout=3)
+        self.assertIs(saved, final)
+        history = {"scroll": saved}
+        cancel = steps["cancel"]
+        current = final | dict(seq=4, objects={"preferences": {}, "list": {}}, focus="preferences",
+                               values=final["values"] | dict(filter="sync", notify=True, draftNotify=True))
+        self.assertTrue(validate.matches(current, cancel["expect"], history, cancel["sample"]))
+        current["values"]["scroll"] = 269
+        self.assertFalse(validate.matches(current, cancel["expect"], history, cancel["sample"]))
+        self.assertRegex(scroll_history(history, current), r"scroll.*270.*269")
 
     def test_notification_must_not_hide_load_button(self):
         driver = Driver.__new__(Driver)

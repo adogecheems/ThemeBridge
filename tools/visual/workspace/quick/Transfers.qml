@@ -29,12 +29,43 @@ Item {
         scroll: Math.max(0, list.contentY - list.originY), detail: tabs.currentIndex ? "history" : "summary",
         category: record?.category ?? "", transferStatus: record?.status ?? "", filterCategory: category
     })
-    function select(key, modifiers) {
+    // 当前行跟随显示顺序，业务选区仍使用稳定的传输标识。
+    function activateRow(index, modifiers, keyboard) {
+        if (index < 0 || index >= rows.length) return
+        const key = rows[index].id
+        let item
+        if (workspaceClassic) {
+            // 整行只有一个键盘入口。点击任意列都把焦点交给名称列。
+            table.selectionModel.setCurrentIndex(table.index(index, 0), ItemSelectionModel.NoUpdate)
+            if (keyboard) {
+                table.positionViewAtRow(index, TableView.Contain)
+                table.forceLayout()
+            }
+            item = table.itemAtCell(Qt.point(0, index))
+        } else {
+            modern.currentIndex = index
+            if (keyboard) modern.positionViewAtIndex(index, ListView.Contain)
+            item = modern.currentItem
+        }
+        item?.forceActiveFocus(keyboard ? Qt.TabFocusReason : Qt.MouseFocusReason)
+        if (keyboard && (modifiers & Qt.ControlModifier)) return
+
         const keep = modifiers & Qt.ControlModifier
         selection = !keep ? [key] : selection.includes(key)
             ? selection.filter(k => k !== key) : selection.concat([key])
         current = selection.includes(key) ? key : selection[0] ?? ""
-        if (!workspaceClassic && narrow && current) showDetails = true
+        if (!workspaceClassic && narrow && current && !keyboard) {
+            showDetails = true
+            back.forceActiveFocus(Qt.MouseFocusReason)
+        }
+    }
+    // 滚轮和调整窗口可把活动委托移出视口，保留选区和方向键起点。
+    function releaseClipped(view) {
+        if (!view.activeFocus) return
+        const item = view.Window.window.activeFocusItem
+        if (item?.parent === view.contentItem &&
+                (item.y + item.height <= view.contentY || item.y >= view.contentY + view.height))
+            item.focus = false
     }
     function contextFor(key) {
         if (!selection.includes(key)) selection = [key]
@@ -137,11 +168,13 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.SplitHCursor
                         hoverEnabled: true
-                        property real start
-                        onPressed: event => start = event.x
+                        // 把起点和当前位置都换到静止的表头坐标，避免手柄重排时重复累计位移。
+                        property real anchor
+                        onPressed: event => anchor = columns.first - mapToItem(columns, event.x, event.y).x
                         onPositionChanged: event => {
                             if (pressed)
-                                root.nameWidth = Math.max(columns.width * 0.25, columns.first + event.x - start)
+                                root.nameWidth = Math.max(columns.width * 0.25,
+                                                          anchor + mapToItem(columns, event.x, event.y).x)
                         }
                     }
                 }
@@ -159,15 +192,21 @@ Item {
                     objectName: "tb:list"
                     clip: true
                     model: workspaceClassic ? [] : root.rows
+                    Keys.onUpPressed: event => root.activateRow(currentIndex - 1, event.modifiers, true)
+                    Keys.onDownPressed: event => root.activateRow(currentIndex + 1, event.modifiers, true)
+                    onContentYChanged: root.releaseClipped(modern)
+                    onHeightChanged: root.releaseClipped(modern)
                     ScrollBar.vertical: ScrollBar {}
                     delegate: ItemDelegate {
                         id: row
+                        required property int index
                         required property var modelData
                         width: modern.width
                         objectName: "tb:row." + modelData.id
+                        Accessible.name: modelData.name
                         highlighted: root.selection.includes(modelData.id)
                         readonly property bool rowSelected: highlighted
-                        onClicked: root.select(modelData.id, rowPoint.keys)
+                        onClicked: root.activateRow(index, rowPoint.keys, false)
                         PointHandler {
                             id: rowPoint
                             property int keys
@@ -200,6 +239,13 @@ Item {
                     objectName: "tb:list"
                     clip: true
                     pointerNavigationEnabled: false
+                    // 键盘连续移动时，同步定位到下一行再交出焦点，避免代理仍在屏外。
+                    animate: false
+                    selectionModel: ItemSelectionModel { model: table.model }
+                    Keys.onUpPressed: event => root.activateRow(currentRow - 1, event.modifiers, true)
+                    Keys.onDownPressed: event => root.activateRow(currentRow + 1, event.modifiers, true)
+                    onContentYChanged: root.releaseClipped(table)
+                    onHeightChanged: root.releaseClipped(table)
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
                     columnWidthProvider: column => [columns.first, width - columns.first - width / 3,
@@ -219,7 +265,8 @@ Item {
                         highlighted: rowSelected
                         text: !record ? "" : column === 0 ? record.name : column === 1 ?
                             record.progress + "%" : column === 2 ? record.sizeMiB + " MiB" : root.statusLabel(record.status)
-                        onClicked: root.select(record.id, cellPoint.keys)
+                        onClicked: root.activateRow(row, cellPoint.keys, false)
+                        TableView.onPooled: focus = false
                         PointHandler {
                             id: cellPoint
                             property int keys
@@ -257,6 +304,7 @@ Item {
             SplitView.minimumHeight: tabs.implicitHeight
             header: RowLayout {
                 ToolButton {
+                    id: back
                     objectName: "tb:back"
                     visible: !workspaceClassic && root.narrow
                     text: "返回"

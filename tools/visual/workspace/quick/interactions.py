@@ -3,6 +3,15 @@
 import time
 
 
+def leading_rows(state, previous=None):
+    rows = sorted((obj["rect"][1], name[4:]) for name, obj in state["objects"].items()
+                  if name.startswith("row."))
+    if len(rows) >= 2 and rows[0][0] < rows[1][0]:
+        pair = rows[0][1], rows[1][1]
+        if pair != previous:
+            return pair
+
+
 def probe(scenario, layout, read, record, window, button, key, wait):
     def point(name):
         now = read()
@@ -30,7 +39,47 @@ def probe(scenario, layout, read, record, window, button, key, wait):
         return now
 
     page = read()["page"]
-    if scenario == "transfer-actions":
+    if scenario == "handoff":
+        # 继续使用原筛选。前两项在原始模型里不相邻。
+        def check_row(step, target, selected):
+            name = "row." + target
+            state = wait({"page": page, "focus": name, "values": {"selected": selected}}, [name])
+            focused = [k for k, obj in state["objects"].items()
+                       if k.startswith("row.") and "focused" in obj["states"]]
+            if focused != [name]:
+                raise RuntimeError("没有唯一的活动传输行")
+            record("extra-" + step, state)
+            return state
+
+        window.move(*point("list"))
+        for _ in range(8):
+            button(4)
+        wait({"page": page, "values": {"scroll": 0}}, ["row.t01", "row.t03"], .25)
+        click("row.t01")
+        check_row("first", "t01", ["t01"])
+        key(0xff54)  # Down
+        check_row("down", "t03", ["t03"])
+        key(0xff52)  # Up
+        check_row("up", "t01", ["t01"])
+        key(0xffe3, True)
+        click("row.t03")
+        key(0xff52)
+        key(0xffe3, False)
+        before = leading_rows(check_row("multi", "t01", ["t01", "t03"]))
+        if before != ("t01", "t03"):
+            raise RuntimeError(f"排序前的传输行不符，读到 {before}")
+        click("sortName")
+        # 排序前后选区相同，先等视口中实际出现新的行顺序。
+        sorted_rows = wait({"page": page, "values": {"selected": ["t01", "t03"], "scroll": 0}}, ["list"],
+                           condition=lambda state: leading_rows(state, before))
+        first, second = leading_rows(sorted_rows)
+        click("row." + first)
+        active = check_row("sorted-first", first, [first])
+        if leading_rows(active) != (first, second):
+            raise RuntimeError("选中首行时列表顺序又发生变化")
+        key(0xff54)
+        check_row("sorted", second, [second])
+    elif scenario == "transfer-actions":
         before = point("columnGrip")
         drag("columnGrip", 65, 0)
         if point("columnGrip")[0] <= before[0]:

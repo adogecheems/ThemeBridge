@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """传输列表的筛选、排序和多选使用 GTK 模型。记录标识与可见行号分离。"""
-from ui import Gdk, Gio, GObject, Gtk, H, V, Page, box, column, descend, label, scroll
+from ui import Gdk, Gio, GLib, GObject, Gtk, H, V, Page, box, column, descend, label, scroll
 
 STATUS = {"running": "传输中", "paused": "已暂停", "done": "已完成"}
 
@@ -42,6 +42,9 @@ class Transfers(Page):
             factory.connect("bind", self.bind, name)
             factory.connect("unbind", self.unbind, name)
             field = Gtk.ColumnViewColumn(title=title, factory=factory, expand=name != "sizeMiB", resizable=True)
+            # 手动拖过的列沿用用户指定的宽度，余下空间交给其他可伸展列。
+            if field.get_expand():
+                field.connect("notify::fixed-width", self.adjust_expand)
             field.set_sorter(Gtk.CustomSorter.new(self.compare, name))
             self.table.append_column(field)
         self.sorted.set_sorter(self.table.get_sorter())
@@ -76,6 +79,10 @@ class Transfers(Page):
         self.context.add_css_class("menu")
         self.context.connect("closed", lambda *_: self.table.grab_focus())
         self.changed()
+
+    @staticmethod
+    def adjust_expand(field, _):
+        field.set_expand(field.get_fixed_width() < 0)
 
     def tab(self, name):
         self.tabs.set_visible_child_name(name)
@@ -144,6 +151,8 @@ class Transfers(Page):
     @staticmethod
     def compare(a, b, key):
         x, y = a.data[key], b.data[key]
+        if isinstance(x, str):
+            return GLib.utf8_collate(x, y)
         return (x > y) - (x < y)
 
     def accept(self, item):

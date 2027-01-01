@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "workspace.h"
+#include "paint.h"
+#include <memory>
 #include "transfers.h"
 #include "settings.h"
 #include "files.h"
@@ -9,7 +11,11 @@
 
 int main(int argc, char **argv)
 {
-    QApplication app(argc, argv);
+    const int fd = qEnvironmentVariableIntValue("THEMEBRIDGE_WORKSPACE_FRAME_FD");
+    std::unique_ptr<QApplication> process;
+    if (fd >= 3) process = std::make_unique<PaintApplication>(argc, argv, fd);
+    else process = std::make_unique<QApplication>(argc, argv);
+    auto &app = *process;
     if (qEnvironmentVariableIntValue("THEMEBRIDGE_WORKSPACE_RTL") == 1)
         app.setLayoutDirection(Qt::RightToLeft);
     QCommandLineParser parser;
@@ -44,6 +50,10 @@ int main(int argc, char **argv)
         || data["transfers"].toArray().isEmpty() || data["devices"].toArray().isEmpty())
         return fail("invalid-data", "仅支持版本 1 的完整工作区数据");
     Workspace window(data, framework, layout, path);
+    auto timed = fd >= 3 ? static_cast<PaintApplication *>(process.get()) : nullptr;
+    if (timed) timed->target = &window;
     window.start(page);
-    return app.exec();
+    const int result = app.exec();
+    if (timed) timed->target = nullptr;
+    return result;
 }

@@ -10,6 +10,7 @@ from themebridge import preview, qt_adapter
 from themebridge.engines import REGISTRY
 from tools.visual import x11
 from tools.visual.check import settings
+from tools.visual.workspace.scroll import scroll_history, wait_scroll
 from tools.visual.workspace.spec import validate
 from tools.visual.workspace.widgets.checks import verify_extra
 
@@ -154,16 +155,7 @@ class Driver(x11.Window):
                 result = self.until(lambda s: validate.matches(s, step["expect"], history, step["sample"]),
                                     step["id"])
                 if step["action"] == "scroll":
-                    # 逐个滚轮事件均会更新偏移，待列表静止后再记录跨页比较值。
-                    deadline = time.monotonic() + 3
-                    while time.monotonic() < deadline:
-                        time.sleep(.15)
-                        after = self.read()
-                        if after["values"]["scroll"] == result["values"]["scroll"]:
-                            break
-                        result = after
-                    else:
-                        raise RuntimeError("滚动未停止")
+                    result = wait_scroll(self, self.read, step, history, timeout=3)
                 history[step["id"]] = result
                 if capture:
                     dest = self.path.parent / (step["id"] + ".png")
@@ -172,6 +164,9 @@ class Driver(x11.Window):
                     validate.write_state(dest.with_suffix(".json"), result)
             except Exception:
                 print("失败步骤", step["id"], flush=True)
+                last = self.read()
+                if last:
+                    print(scroll_history(history, last), flush=True)
                 raise
 
 

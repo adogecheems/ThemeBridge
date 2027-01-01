@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """只通过 XTest 和真实窗口驱动操作。不向样例传递预期值或目标状态。"""
+from collections import deque
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -11,7 +12,8 @@ import traceback
 from uuid import uuid4
 
 from ..spec import validate
-from .display import Display, hit_point, prepare_display
+from . import journeys
+from .display import FRAME_NS, Display, hit_point, prepare_display
 from .launch import configure, mapped_files, verify_load
 from .session import FRONTENDS, WORKSPACE, write
 
@@ -24,7 +26,15 @@ def scenario_for(manifest, options):
     if options.get("page"):
         page = options["page"]
         return {"start": page, "before": {"page": page}, "steps": []}
-    return manifest["scenarios"][options["scenario"]]
+    if options["scenario"] in journeys.PAGES:
+        return journeys.scenario(options["scenario"], options["layout"], options["framework"])
+    scenario = manifest["scenarios"][options["scenario"]]
+    if not options.get("sizes") or options["scenario"] == "handoff":
+        return scenario
+    # 先在原始页面验证收窄和还原。实际业务动作仍按共享清单执行。
+    steps = [{"id": "window-" + size, "action": "resize", "size": size,
+              "expect": scenario["before"], "sample": []} for size in ("small", "wide")]
+    return dict(scenario, steps=steps + scenario["steps"])
 
 
 def check_identity(state, previous, process, options):
@@ -47,6 +57,8 @@ def reached(step, state, history, sizes):
         actual = [state["window"][k] for k in ("width", "height")]
         if actual != sizes[step["size"]]:
             return False
+    if "observe" in step and not journeys.observed(step["observe"], state, history, step.get("vector")):
+        return False
     for name in step["sample"]:
         hit_point(state["objects"][name], state["window"])
     return True
@@ -62,6 +74,8 @@ class Driver:
         self.history = {}
         self.start = time.monotonic()
         self.active = None
+        self.pending_frames = deque()
+        self.defer = False
 
     def read(self):
         if self.process.poll() is not None:
@@ -91,7 +105,14 @@ class Driver:
             self.display.key("Tab")
             # 有些中间焦点没有业务标识。等待上一个按键反馈，允许经过这些控件。
             # 未收到有效反馈前不连发。可重复的容器焦点由上面的业务标识区分。
-            end = time.monotonic() + .90
+            focus = previous["focus"]
+            profiles = {}
+            if self.manifest:
+                profiles = (self.manifest["layouts"][previous["layout"]]
+                            | self.manifest["pages"][previous["page"]]["objects"])
+            grouped = focus is None or profiles.get(focus) in ("surface", "popup")
+            # 导航等独立控件未反馈时不能再发下一次 Tab，否则负载恢复后会越过目标。
+            end = time.monotonic() + (.90 if grouped else 6)
             while True:
                 time.sleep(.012)
                 state = self.read()
@@ -100,11 +121,10 @@ class Driver:
                 if time.monotonic() > end:
                     if not state or not state["active"]:
                         raise RuntimeError("按 Tab 时操作窗口失活或更换")
+                    if not grouped or previous["focus"] == target:
+                        raise RuntimeError(f"按 Tab 后无焦点反馈 {previous['focus']}")
                     break
             focus = state["focus"]
-            if focus == target and focus == previous["focus"] and state["seq"] == previous["seq"]:
-                # 输入前已处在目标上时，原快照不能证明 Tab 已被执行。
-                raise RuntimeError(f"按 Tab 后无焦点反馈 {target}")
             visited.append(focus)
             if focus == target:
                 return visited
@@ -116,13 +136,84 @@ class Driver:
                 break
         raise RuntimeError(f"键盘无法到达 {target}，焦点顺序 {visited}")
 
+    def timed_click(self, target, state):
+        # 高负载下移动、按下和释放会在应用队列中积压。先确认同一控件收到按下，
+        # 再完成点击。从实际释放计时，保留从按下到反馈的全部耗时。
+        event = self.report["pendingInput"]
+        point = self.display.move_to(state["objects"][target], state["window"])
+        event["pointPx"] = point
+        time.sleep(.035)
+        event["pressSentNs"] = time.monotonic_ns()
+        self.display.mouse(1, True)
+        event["pressCompletedNs"] = time.monotonic_ns()
+        deadline = event["pressCompletedNs"] + 900_000_000
+        try:
+            while time.monotonic_ns() < deadline:
+                current = self.read()
+                if (not current or not current["active"] or current["window"] != state["window"]
+                        or current["page"] != state["page"] or target not in current["objects"]):
+                    raise RuntimeError(f"点击期间窗口或目标已变更 {target}")
+                obj = current["objects"][target]
+                if current["seq"] > state["seq"] and "pressed" in obj["states"]:
+                    # 复查按下时的同一像素仍在目标可命中区。
+                    hit = [(p-o)/self.display.scale for p, o in zip(point, self.display.origin)]
+                    hit_point(dict(obj, hit=hit), current["window"])
+                    event["pressObservedNs"] = time.monotonic_ns()
+                    if event["pressObservedNs"] > deadline:
+                        break
+                    event["pressSeq"] = current["seq"]
+                    left = event["pressCompletedNs"] + 40_000_000 - event["pressObservedNs"]
+                    if left > 0:
+                        time.sleep(left / 1e9)
+                    return {}
+                time.sleep(.005)
+            raise TimeoutError(f"点击期间未收到按下反馈 {target}")
+        finally:
+            event["releaseSentNs"] = time.monotonic_ns()
+            self.display.mouse(1, False)
+
     def send(self, step, state):
         action, target = step["action"], step.get("target")
+        if action == "leave-tooltip":
+            # GTK 的工具提示有自己的 X 窗口。只在原窗口仍匹配时移往先前可见的只读框。
+            owner = self.history["close"]
+            if "tooltip" not in state["objects"] or not self.display.sync(owner["window"]):
+                raise ValueError("提示已消失或所属主窗口不可用")
+            point = self.display.move_to(owner["objects"][target], owner["window"])
+            return {"owner": self.display.xid, "pointPx": point}
         if target:
             obj = state["objects"].get(target)
             if obj is None or ("disabled" in obj["states"] and action != "release-at"):
                 raise ValueError(f"目标 {target} 不可见或已禁用")
             hit_point(obj, state["window"])
+        if action == "click" and "atMs" in step:
+            return self.timed_click(target, state)
+        if action == "drag":
+            return journeys.drag(self.display, state, target, step["vector"])
+        if action == "activate":
+            # 部分原生表格单击仅切换选中行，激活动作需要双击。
+            gesture = "double-click" if state["framework"] in ("gtk4", "libadwaita", "qt5", "qt6") else "click"
+            return {"gesture": gesture, "pointPx": self.display.pointer(dict(step, action=gesture), state)}
+        if action == "day":
+            # 在日历左半侧的中间周选择一格，避开标题和初始日期。
+            x, y, w, h = obj["rect"]
+            pos = self.display.move_to(dict(obj, hit=[x + w * .24, y + h * .60]), state["window"])
+            self.display.mouse(1, True)
+            time.sleep(.07)
+            self.display.mouse(1, False)
+            return {"pointPx": pos}
+        if action in ("clear", "select-all"):
+            if state["focus"] != target:
+                raise ValueError("清空操作前输入焦点已变化")
+            self.display.key_event("Control_L", True)
+            try:
+                self.display.key("a")
+            finally:
+                self.display.key_event("Control_L", False)
+            if action == "select-all":
+                return {"keys": ["Ctrl+a"]}
+            self.display.key("BackSpace")
+            return {"keys": ["Ctrl+a", "BackSpace"]}
         if action == "tab-to":
             return {"tabs": self.tab_to(target)}
         if action in ("type", "key"):
@@ -142,13 +233,19 @@ class Driver:
     def collect(self, step, event, started):
         deadline = started + (20 if step["id"] == "ready" else 6)
         target = started + step["atMs"] / 1000 if "atMs" in step else None
-        if target:
-            deadline = target + 1 / 60
+        if target is not None:
+            deadline = target + FRAME_NS / 1e9
         # 高负载下会连续收到数个相同的中间偏移，需覆盖滚轮惯性并在读帧后复查。
         scrolling = step.get("action") == "scroll"
-        delay = .55 if scrolling else .10
+        delay = max(.55 if scrolling else .10, step.get("settleMs", 0) / 1000)
         stable, since = None, None
+        unmatched = None
         while time.monotonic() < deadline:
+            if target and unmatched:
+                info = self.state_path.stat()
+                if unmatched == (info.st_ino, info.st_mtime_ns):
+                    time.sleep(.002)
+                    continue
             state = self.read()
             now = time.monotonic()
             if state and reached(step, state, self.history, self.sizes):
@@ -157,13 +254,17 @@ class Driver:
                     stable, since = observed, now
                 if scrolling and state["values"].get("scrollMoving"):
                     since = now
-                if target and now >= target or not target and now - since >= delay:
+                if target is not None or now - since >= delay:
                     if self.record(step, event, state, started, target):
                         return
                     stable, since = None, None
+                    continue
             else:
                 stable, since = None, None
+                unmatched = self.last_file if state else None
             time.sleep(.002 if target else .015)
+        if target:
+            event["missedNs"] = time.monotonic_ns()
         label = "错过采样时点" if target else "窗口或预期状态超时"
         raise TimeoutError(f'{step["id"]} {label}，预期 {step["expect"]}，取样 {step["sample"]}')
 
@@ -173,16 +274,38 @@ class Driver:
         if not self.history:
             self.mapped = mapped_files(self.process.pid)
         verify_load(self.options, theme, state, self.mapped)
-        moment = time.monotonic()
-        if target and moment - target > 1 / 60:
-            raise TimeoutError(f'{step["id"]} 采样晚了 {(moment - target)*1000:.2f} 毫秒')
+        if target is not None:
+            # 反馈已到时先完成窗口和插件核实，留出读帧时点。快照有更新就重验，
+            # 不用旧状态取图，也不在截止前反复查询整棵 X 窗口树。
+            target_ns = event["completedNs"] + step["atMs"] * 1_000_000
+            while True:
+                remaining = target_ns - time.monotonic_ns()
+                if remaining > 0:
+                    time.sleep(min(.004, remaining / 1e9))
+                info = self.state_path.stat()
+                if (info.st_ino, info.st_mtime_ns) != self.last_file:
+                    return False
+                if remaining <= 4_000_000:
+                    break
+        else:
+            target_ns = None
         instant = timestamp()
-        surface = self.display.capture_frame()
+        moment = time.monotonic()
+        try:
+            surface = self.display.capture_frame(target_ns=target_ns)
+        except TimeoutError:
+            event["missedNs"] = self.display.request_ns
+            raise
         captured = time.monotonic()
+        if target is not None:
+            moment = self.display.request_ns / 1e9
         load = verify_load(self.options, theme, state, mapped_files(self.process.pid))
         path = self.output / f'{len(self.history):02}-{step["id"]}.png'
-        surface.write_to_png(str(path))
+        origin, size, xid = self.display.origin, self.display.size, self.display.xid
+        encoded = None
         if step.get("action") == "scroll":
+            # 滚动惯性可能在读取图像后继续，保留写盘后的二次检查。
+            encoded = self.encode(surface, path)
             latest = self.read()
             if (not latest or latest["values"].get("scrollMoving")
                     or latest["values"].get("scroll") != state["values"].get("scroll")):
@@ -191,29 +314,69 @@ class Driver:
         evidence = dict(run=self.report["run"], build=self.report["build"],
                         framework=state["framework"], layout=state["layout"], page=state["page"],
                         scenario=self.options["scenario"], step=step["id"], timestamp=instant, load=load,
-                        state=state, originPx=self.display.origin, sizePx=self.display.size, screenshot=path.name,
-                        xid=self.display.xid, sha256=sha256(path.read_bytes()).hexdigest(),
+                        state=state, originPx=origin, sizePx=size, screenshot=path.name, xid=xid,
                         input=event, elapsedMs=round((moment - self.start) * 1000, 3),
                         responseMs=round((moment - started) * 1000, 3), captureMs=round((captured - moment) * 1000, 3))
+        if encoded is not None:
+            evidence["encodeMs"] = encoded
+        if target is not None:
+            evidence["requestNs"] = self.display.request_ns
+            evidence["responseMs"] = round((self.display.request_ns - event["completedNs"]) / 1e6, 3)
         self.history[step["id"]] = state
-        self.report["steps"].append(evidence)
-        write(self.output / "result.json", self.report)
+        # 悬停、按下和移出释放之间不编码或写盘，避免提示窗抢先弹出或拖长按住时间。
+        self.pending_frames.append((surface, path, evidence))
+        if not self.defer:
+            self.flush()
         return True
+
+    @staticmethod
+    def encode(surface, path):
+        start = time.monotonic_ns()
+        surface.write_to_png(str(path))
+        return round((time.monotonic_ns() - start) / 1e6, 3)
+
+    def flush(self):
+        while self.pending_frames:
+            surface, path, evidence = self.pending_frames.popleft()
+            if "encodeMs" not in evidence:
+                evidence["encodeMs"] = self.encode(surface, path)
+            evidence["sha256"] = sha256(path.read_bytes()).hexdigest()
+            self.report["steps"].append(evidence)
+            write(self.output / "result.json", self.report)
+
+    def begin(self, previous, step, state):
+        passive = step["action"] == "wait" and "target" not in step
+        if not state:
+            raise RuntimeError(f'{step["id"]} 输入前窗口不可用')
+        event = dict(action=step["action"], target=step.get("target"), beforeSeq=state["seq"],
+                     attemptedAt=timestamp(), dispatched=False)
+        if not reached(previous, state, self.history, self.sizes):
+            # 等待本身不发送输入。只接受同窗同页中从已取到的上一步自然进入指定结果。
+            earlier = self.history[previous["id"]]
+            if not (passive and state["window"] == earlier["window"] and state["page"] == earlier["page"]
+                    and state["seq"] > earlier["seq"] and reached(step, state, self.history, self.sizes)):
+                raise RuntimeError(f'{step["id"]} 输入前状态已改变，上一结果为 {previous["id"]}')
+            event["alreadyReached"] = True
+        return event
 
     def run(self, scenario):
         previous = {"id": "ready", "expect": scenario["before"], "sample": []}
         self.active = previous
         self.collect(previous, {}, self.start)
-        for step in scenario["steps"]:
+        steps = scenario["steps"]
+        for index, step in enumerate(steps):
             self.active = step
             state = self.read()
-            if not state or not reached(previous, state, self.history, self.sizes):
-                raise RuntimeError(f'{step["id"]} 输入前状态已改变，上一结果为 {previous["id"]}')
-            event = dict(action=step["action"], target=step.get("target"), beforeSeq=state["seq"],
-                         attemptedAt=timestamp(), dispatched=False)
+            event = self.begin(previous, step, state)
+            event["beforeXid"] = self.display.xid
             self.report["pendingInput"] = event
-            event.update(self.send(step, state), dispatched=True)
-            self.collect(step, event, time.monotonic())
+            details = self.send(step, state)
+            completed = time.monotonic_ns()
+            event.update(details, dispatched=True, completedNs=completed)
+            following = steps[index + 1]["action"] if index + 1 < len(steps) else None
+            self.defer = following in ("wait", "release-at") or (
+                step["action"] == "hover" and following == "press")
+            self.collect(step, event, completed / 1e9)
             self.report.pop("pendingInput")
             if self.options.get("navigationProbe") and step["id"] == "network":
                 from .navigation import probe
@@ -261,6 +424,8 @@ def execute(output, report):
             except Exception:
                 driver.failure()
                 raise
+            finally:
+                driver.flush()
         finally:
             if display:
                 display.close()
@@ -275,7 +440,7 @@ def execute(output, report):
 
 def main(output):
     options = validate.read_json(output / "request.json")
-    report = dict(version=1, run=uuid4().hex, options=options, start=timestamp(), complete=False, steps=[])
+    report = dict(version=1, timingVersion=1, run=uuid4().hex, options=options, start=timestamp(), complete=False, steps=[])
     try:
         execute(output, report)
         from .audit import audit

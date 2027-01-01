@@ -119,7 +119,8 @@
     "controls": {
       "objects": {
         "action": "button", "linkedLeft": "toggle", "linkedRight": "toggle", "disabled": "disabled", "readonly": "readonly",
-        "menuButton": "button", "menuPopup": "popup", "submenu": "popup", "popover": "popup", "calendar": "surface",
+        "menuButton": "button", "menuPopup": "popup", "submenuTrigger": "button", "infoTrigger": "button",
+        "submenu": "popup", "popover": "popup", "calendar": "surface",
         "colorButton": "button", "colorDialog": "popup", "fontButton": "button", "fontDialog": "popup", "tooltip": "surface",
         "notification": "surface", "load": "button", "spinner": "progress", "empty": "surface", "failure": "surface"
       },
