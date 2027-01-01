@@ -1,0 +1,27 @@
+# 隔离 GTK 设置导航
+
+宿主选择 GTK 3 或 GTK 4，初始化图形显示后，在创建窗口前调用 `gtk_navigation.install(contract)`。也可以为已组装的窗口调用一次 `gtk_navigation.attach(window, contract)`。两种入口都接受 TB-158 已求值的同一份版本 1 导航输入。主题导入和桌面部署各用自己的入口。
+
+自动回放只对子进程指定本目录的 `PYTHONPATH`、`THEMEBRIDGE_GTK_API=3` 或 `4` 以及 `THEMEBRIDGE_NAVIGATION` 的 JSON。普通 GTK 4 和 libadwaita 都使用 4。Python 的 `sitecustomize` 在该进程挂接公开的 `realize` 信号，页面晚于主窗口创建时也可生效。禁用 Python site 的宿主需显式调用接口。
+
+## 识别范围
+
+只接管纵排的 `sidebar`、`navigation-sidebar` 和横排的 `linked` 图文切换组。组内的直接子项必须全是切换按钮，每项内的盒子按另一方向依次排列图像和文字。任意一项不匹配时整组沿用原样。动态替换已经接管的组内结构、无语义标记的自绘和原生二进制应用的加载另测。
+
+尺寸、圆角、描边、选区和焦点线来自输入表。外距和内缩都计入组内边距，每项分配给真实按钮，由按钮处理点击和键盘操作。图文间隔由内容盒执行，行距由按钮组执行。小尺寸、换行和最小自然宽由当前字体的 Pango 布局参与计算。GTK 3 的导航标签取与 GTK 4 相同的分数字体度量，其余标签沿用各自的排版器配置。GTK 4 手势抓取时会保留按下标志，使用窗口的实际指针位置复核按下着色。切换输入设备只改变焦点线显示，控件仍接收原生事件。
+
+## 隔离复验
+
+在集成工作树根目录生成标准输入。复用综合工作区的临时用户、隔离总线、Xvfb 和真实 XTest 输入。可通过 `--workspace` 指定固定的综合样例源码目录。
+
+```sh
+mkdir -p build/TB-155
+python3 -m tools.visual.navigation_profile tests/fixtures/navigation.tbtheme > build/TB-155/standard.json
+python3 engines/themebridge-gtk/navigation/check.py gtk3 build/TB-155/standard.json build/TB-155/gtk3
+python3 engines/themebridge-gtk/navigation/check.py gtk4 build/TB-155/standard.json build/TB-155/gtk4
+python3 engines/themebridge-gtk/navigation/check.py libadwaita build/TB-155/standard.json build/TB-155/libadwaita
+```
+
+检查器验证标准、只改横排间隔、同时改图标尺寸及内距与行高、外加宿主样式四种条件。宿主对照要求普通浏览按钮受影响，受管的四项分配、文字、图标和基线全部稳定。标准条件还采集悬停、按住、移出释放、点击、键盘焦点四边及回到鼠标的画面，核验文件选择器打开、取消、路径与回焦。输出目录内的 `controls.json` 保留控件原始读数，子目录保留窗口图和状态。
+
+普通设置页的侧栏按内容请求自然宽度。间隔增加时，宿主可同时增加侧栏宽度。使用固定宽度且有剩余空间的容器单独核对文字起点、行宽和命中范围。
