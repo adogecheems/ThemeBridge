@@ -48,7 +48,7 @@ Item {
     TestCase {
         name: "Navigation"
         when: windowShown
-        readonly property bool managed: NavigationInput.profile.version === 1
+        readonly property bool managed: (NavigationInput.profile.version === 1 || NavigationInput.profile.version === 2)
         function surface(button) {
             const loader = button.children.find(child => child instanceof Loader)
             return loader?.item ?? null

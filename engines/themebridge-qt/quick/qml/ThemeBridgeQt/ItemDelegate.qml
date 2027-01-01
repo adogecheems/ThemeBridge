@@ -22,7 +22,7 @@ Basic.ItemDelegate {
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
     palette.highlightedText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
     // 只识别成组的图文导航。单个展开按钮、混合表单和视图单元沿用原有委托。
-    readonly property bool _navigationCandidate: NavigationInput.profile.version === 1
+    readonly property bool _navigationCandidate: (NavigationInput.profile.version === 1 || NavigationInput.profile.version === 2)
         && hasGraphic && !!text && (display === T.AbstractButton.TextBesideIcon
                                     || display === T.AbstractButton.TextUnderIcon)
         && (parent instanceof ColumnLayout || parent instanceof RowLayout)

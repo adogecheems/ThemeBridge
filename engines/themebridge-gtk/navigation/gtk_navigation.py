@@ -27,8 +27,11 @@ STATES = tuple(
 )
 
 
-def _sheet(name, row):
+def _sheet(name, row, version):
     values = row["values"]
+    if (set(row) != {"values", "states"} or set(values) != set(LENGTHS)
+            or set(row["states"]) != set(STATES)):
+        raise ValueError(f"{name} 导航尺寸或状态集合不符")
     for key in LENGTHS:
         size = values[key]
         minimum = int(key in ("iconSize", "minHeight", "focusWidth"))
@@ -76,8 +79,10 @@ def _sheet(name, row):
     """
     for state in STATES:
         colors = row["states"][state]
-        if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[key])
-               for key in ("fill", "text", "border", "focus")):
+        fields = {"fill", "text", "border", "focus"}
+        if version == 2:
+            fields.add("icon")
+        if set(colors) != fields or any(not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[k]) for k in fields):
             raise ValueError(f"{name}.{state} 的颜色无效")
         # 从外边界向内分层，焦点与普通描边重叠时焦点在上。
         rings = []
@@ -99,6 +104,7 @@ def _sheet(name, row):
             box-shadow: {shadow};
         }}
         {selector}, {selector} > box > * {{ color: {colors['text']}; }}
+        {selector} > box > image {{ color: {colors.get('icon', colors['text'])}; }}
         """
     return css
 
@@ -368,9 +374,10 @@ def _apply(group, contract, settings):
 
 def _prepare(contract, settings):
     try:
-        if type(contract["version"]) is not int or contract["version"] != 1:
+        if (set(contract) != {"version", *GROUPS} or type(contract["version"]) is not int
+                or contract["version"] not in (1, 2)):
             raise ValueError("导航输入版本不匹配")
-        css = "".join(_sheet(name, contract[name]) for name in GROUPS)
+        css = "".join(_sheet(name, contract[name], contract["version"]) for name in GROUPS)
         if settings is not None:
             import gtk_settings
             css += gtk_settings.sheet(settings)

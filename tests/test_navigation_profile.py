@@ -32,6 +32,24 @@ class ProfileTest(unittest.TestCase):
             for state in row["states"].values():
                 self.assertEqual(set(state), {"fill", "text", "border", "focus"})
 
+    def test_two_foregrounds_preserve_old_wire_format_when_identical(self):
+        node = self.theme["defaults"]["controls"]["navigation"]
+        original = nav.profile(self.theme)
+        for field in ("icon", "text"):
+            node["states"] = {"selected": {field: "#6a228d"}}
+            changed = nav.profile(self.theme)
+            self.assertEqual(changed["version"], 2)
+            for orientation in ORIENTATIONS:
+                for state, paint in changed[orientation]["states"].items():
+                    before = original[orientation]["states"][state]
+                    expected = dict(before, icon=before["text"])
+                    if "selected" in state:
+                        expected[field] = "#6a228d"
+                    self.assertEqual(paint, expected)
+            self.assertEqual(nav.profile(self.theme, high_contrast=True)["version"], 1)
+        node["states"] = {"focus": dict(text="#113355", icon="#113355")}
+        self.assertEqual(nav.profile(self.theme)["version"], 1)
+
     def test_row_metrics(self):
         self.assertEqual(nav.settings_layout(self.theme, "standard")["actionHeight"], 54)
         soft = nav.read_theme(FIXTURE.with_name("settings.tbtheme"))
