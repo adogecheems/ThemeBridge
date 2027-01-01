@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.visual.navigation_profile import encode, profile, read_theme
+from tools.visual.navigation_profile import encode, profile, read_theme, settings_layout
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures"
@@ -20,7 +20,7 @@ class SettingsListTests(unittest.TestCase):
     def test_navigation(self):
         if not shutil.which("xvfb-run") or not shutil.which("xauth"):
             self.skipTest("需独立 Xvfb 及 xauth")
-        theme = read_theme(FIXTURES / "navigation.tbtheme")
+        theme = read_theme(FIXTURES / "settings.tbtheme")
         for major in (5, 6):
             folder = BUNDLE / f"qt{major}"
             if not (folder / "styles" / f"libthemebridgeqt{major}.so").is_file():
@@ -39,11 +39,13 @@ class SettingsListTests(unittest.TestCase):
                                        GSETTINGS_BACKEND="memory", DBUS_SESSION_BUS_ADDRESS="disabled:",
                                        QT_PLUGIN_PATH=str(folder), QT_STYLE_OVERRIDE="ThemeBridgeQt",
                                        THEMEBRIDGE_NAVIGATION=encode(data), HOST_SPACING=str(host))
+                            env["THEMEBRIDGE_SETTINGS_LAYOUT"] = encode(settings_layout(theme, variant))
                             result = subprocess.check_output(["xvfb-run", "-a", probe], env=env,
                                                              text=True, timeout=30)
                             run = json.loads(result)
                             self.assertTrue(run["qt"].startswith(f"{major}."))
                             self.check_list(data, run)
+                            self.assertEqual(run["form"], [60, 40, 60, 12, 6, 6, 14, 14])
 
     def check_list(self, data, run):
         for orientation in ("horizontal", "vertical"):

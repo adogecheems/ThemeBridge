@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QApplication>
+#include <QLabel>
+#include <QLineEdit>
+#include <QCheckBox>
+#include <QPushButton>
+#include <QDialogButtonBox>
 #include <QBoxLayout>
 #include <QGroupBox>
 #include <QJsonDocument>
@@ -82,7 +87,9 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     if (app.style()->objectName().toLower() != "themebridgeqt") return 2;
     QWidget window;
-    auto layout = new QHBoxLayout(&window);
+    auto outer = new QVBoxLayout(&window);
+    auto layout = new QHBoxLayout;
+    outer->addLayout(layout, 1);
     auto side = new List;
     layout->addWidget(side);
     auto area = new QScrollArea;
@@ -93,11 +100,30 @@ int main(int argc, char **argv)
     top->setMovement(QListView::Static);
     top->setResizeMode(QListView::Adjust);
     form->addWidget(top);
-    form->addWidget(new QGroupBox, 1);
+    auto group = new QGroupBox;
+    form->addWidget(group);
+    auto rows = new QVBoxLayout(group);
+    auto check = new QCheckBox("Notify");
+    rows->addWidget(check);
+    auto field = new QLineEdit;
+    auto label = new QLabel("Destination");
+    label->setBuddy(field);
+    auto row = new QHBoxLayout;
+    row->addWidget(label);
+    row->addWidget(field);
+    rows->addLayout(row);
+    form->addStretch();
     area->setWidget(body);
     area->setWidgetResizable(true);
     layout->addWidget(area, 1);
     int host = qEnvironmentVariableIntValue("HOST_SPACING");
+    auto buttons = new QDialogButtonBox;
+    auto apply = buttons->addButton("Apply", QDialogButtonBox::AcceptRole);
+    auto cancel = buttons->addButton("Cancel", QDialogButtonBox::RejectRole);
+    outer->addWidget(buttons);
+    outer->setContentsMargins(host, host, host, host);
+    buttons->layout()->setSpacing(host);
+    rows->setSpacing(host);
     QPixmap glyph(32, 32);
     glyph.fill(Qt::red);
     for (auto list : {side, top}) {
@@ -113,5 +139,10 @@ int main(int argc, char **argv)
     window.activateWindow();
     QTest::qWait(50);
     QJsonObject output{{"qt", qVersion()}, {"horizontal", measure(side)}, {"vertical", measure(top)}};
+    output["form"] = QJsonArray{check->height(), field->height(),
+        field->geometry().center().y() - check->geometry().center().y(), row->spacing(),
+        buttons->layout()->spacing(), qMax(apply->x() - cancel->geometry().right(),
+                                                cancel->x() - apply->geometry().right()) - 1,
+        buttons->x(), window.height() - buttons->geometry().bottom() - 1};
     puts(QJsonDocument(output).toJson(QJsonDocument::Compact).constData());
 }

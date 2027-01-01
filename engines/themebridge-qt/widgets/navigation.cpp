@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "navigation.h"
+#include "settingslayout.h"
 #include "../common/navigation.h"
 
 #include <QApplication>
@@ -15,6 +16,9 @@
 #include <QStyledItemDelegate>
 #include <QTextLayout>
 #include <QtMath>
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+#include <pango/pangocairo.h>
+#endif
 
 namespace WidgetNavigation {
 namespace {
@@ -28,6 +32,21 @@ QLayout *container(QLayout *layout, const QListView *list)
         if (auto child = container(layout->itemAt(i)->layout(), list)) return child;
     return nullptr;
 }
+
+// 标准委托会直接返回模型的 SizeHintRole，绕过 CT_ItemViewItem。
+// 只替换这种委托的尺寸请求，沿用原生编辑、信号和绘制入口。
+class SettingsDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto item = option;
+        initStyleOption(&item, index);
+        if (auto nav = lookup(option.widget)) return nav->boxes(item).request;
+        return QStyledItemDelegate::sizeHint(option, index);
+    }
+};
 
 bool settingsList(const QListView *list)
 {
@@ -45,7 +64,7 @@ bool settingsList(const QListView *list)
         auto index = model->index(row, list->modelColumn(), list->rootIndex());
         if (!index.data(Qt::DecorationRole).isValid() || index.data().toString().isEmpty()
             || index.data(Qt::CheckStateRole).isValid() || index.data(Qt::BackgroundRole).isValid()
-            || index.data(Qt::SizeHintRole).isValid() || list->indexWidget(index))
+            || list->indexWidget(index))
             return false;
     }
     if (list->property("themeBridgeSidebar").toBool()) return true;
@@ -108,16 +127,40 @@ Settings::Settings(QListView *list)
     values = row.value("values").toObject();
     states = row.value("states").toObject();
     view->setProperty(key, QVariant::fromValue<QObject *>(this));
+    if (horizontal && metric("rowGap") % 2)
+        qWarning("ThemeBridge 列表的原生间隔成对分配，奇数行距暂时少一个逻辑像素");
+    if (metric("margin") + metric("inset") < spacing())
+        qWarning("ThemeBridge 列表的行距占用超过外距，无法保持原点");
     view->setSpacing(spacing());
+    auto index = view->model()->index(0, view->modelColumn(), view->rootIndex());
+    if (index.data(Qt::SizeHintRole).isValid()) {
+        originalDelegate = view->itemDelegate();
+        delegate = new SettingsDelegate(this);
+        view->setItemDelegate(delegate);
+    }
+    if (horizontal && !ThemeBridgeNavigation::settingsLayout().isEmpty()) {
+        auto parent = view->parentWidget();
+        QWidget *content = nullptr;
+        if (auto split = qobject_cast<QSplitter *>(parent)) {
+            content = split->widget(1);
+            parent = split->parentWidget();
+        } else if (auto layout = container(parent ? parent->layout() : nullptr, view)) {
+            if (layout->count() > 1) content = layout->itemAt(1)->widget();
+        }
+        if (content && parent && parent->layout()) form = new SettingsLayout(parent, content);
+    }
     view->installEventFilter(this);
     view->viewport()->installEventFilter(this);
 }
 
 void Settings::restore()
 {
+    if (form) form->restore();
     view->removeEventFilter(this);
     view->viewport()->removeEventFilter(this);
     view->setProperty(key, {});
+    if (delegate && view->itemDelegate() == delegate)
+        view->setItemDelegate(originalDelegate);
     view->setSpacing(originalSpacing);
     view->setMinimumSize(originalMinimum);
     delete this;
@@ -132,6 +175,36 @@ int Settings::spacing() const
 int Settings::frame() const
 {
     return qMax(0, metric("margin") + metric("inset") - spacing());
+}
+
+static int lineHeight(const QStyleOptionViewItem &item, int fallback)
+{
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+    // 用实际文本选出回退字体，避免 Qt 5 分别取整上升和下降高度。
+    const auto font = item.font;
+    auto context = pango_font_map_create_context(pango_cairo_font_map_get_default());
+    // 先合并逻辑行框，最后统一向外取整，避免字库自行对每段度量取整。
+    auto options = cairo_font_options_create();
+    cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
+    pango_cairo_context_set_font_options(context, options);
+    cairo_font_options_destroy(options);
+    auto layout = pango_layout_new(context);
+    auto desc = pango_font_description_new();
+    pango_font_description_set_family(desc, font.family().toUtf8().constData());
+    pango_font_description_set_weight(desc, font.bold() ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_font_description_set_style(desc, font.italic() ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
+    qreal pixels = font.pixelSize() > 0 ? font.pixelSize() : font.pointSizeF() * item.fontMetrics.fontDpi() / 72;
+    pango_font_description_set_absolute_size(desc, pixels * PANGO_SCALE);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, item.text.toUtf8().constData(), -1);
+    int height;
+    pango_layout_get_pixel_size(layout, nullptr, &height);
+    pango_font_description_free(desc);
+    g_object_unref(layout);
+    g_object_unref(context);
+    if (height > 0) return height;
+#endif
+    return fallback;
 }
 
 Boxes Settings::boxes(const QStyleOptionViewItem &item) const
@@ -149,7 +222,7 @@ Boxes Settings::boxes(const QStyleOptionViewItem &item) const
     textLine.setNumColumns(item.text.size());
     layout.endLayout();
     int width = qCeil(textLine.naturalTextWidth());
-    int line = qRound(textLine.ascent() + textLine.descent());
+    int line = lineHeight(item, qRound(textLine.ascent() + textLine.descent()));
     int contentHeight = horizontal ? qMax(side, line) : before + line;
     int contentWidth = horizontal ? before + width : qMax(side, width);
     Boxes b;
