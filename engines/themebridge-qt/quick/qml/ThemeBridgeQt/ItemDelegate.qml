@@ -1,22 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
 import QtQuick.Controls.Basic as Basic
+import QtQuick.Controls.impl
+import QtQuick.Layouts
+import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
 
 Basic.ItemDelegate {
     id: root
-    leftInset: surface.navigation ? ThemeBridge.navigationInset : ThemeBridge.nativeControls ? 0 : ThemeBridge.smallSpacing
+    leftInset: surface?.navigation ? ThemeBridge.navigationInset : ThemeBridge.nativeControls ? 0 : ThemeBridge.smallSpacing
     rightInset: leftInset
-    topInset: surface.navigation ? ThemeBridge.navigationGap / 2 : !ThemeBridge.nativeControls ? 1 : 0
+    topInset: surface?.navigation ? ThemeBridge.navigationGap / 2 : !ThemeBridge.nativeControls ? 1 : 0
     bottomInset: topInset
     readonly property bool hasGraphic: !!icon.name || !!icon.source.toString()
-    horizontalPadding: surface.navigation ? ThemeBridge.navigationPadding
+    horizontalPadding: surface?.navigation ? ThemeBridge.navigationPadding
                        + (hasGraphic ? ThemeBridge.navigationInset : ThemeBridge.navigationSpacing) : ThemeBridge.actionPadding
-    verticalPadding: ThemeBridge.nativeControls && !surface.navigation ? 2 : 7
-    spacing: surface.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
+    verticalPadding: ThemeBridge.nativeControls && !surface?.navigation ? 2 : 7
+    spacing: surface?.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
     icon.width: ThemeBridge.iconSize
     icon.height: ThemeBridge.iconSize
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
     palette.highlightedText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
+    // 只识别成组的图文导航。单个展开按钮、混合表单和视图单元沿用原有委托。
+    readonly property bool _navigationCandidate: NavigationInput.profile.version === 1
+        && hasGraphic && !!text && (display === T.AbstractButton.TextBesideIcon
+                                    || display === T.AbstractButton.TextUnderIcon)
+        && (parent instanceof ColumnLayout || parent instanceof RowLayout)
+    readonly property var _navigationGroup: {
+        if (!_navigationCandidate)
+            return []
+        const rows = []
+        for (const child of parent.children) {
+            if (child instanceof T.ItemDelegate) {
+                if (!child._navigationCandidate || child.display !== display)
+                    return []
+                rows.push(child)
+            } else if (child instanceof T.Control || child instanceof Text) {
+                return []
+            }
+        }
+        return rows.length > 1 ? rows : []
+    }
+
+    readonly property bool _navigationTemplate: contentItem instanceof IconLabel
+                                               && background instanceof OptionRow
+    readonly property bool themeBridgeNavigationFallback: _navigationGroup.length > 0 && !_navigationTemplate
+    onThemeBridgeNavigationFallbackChanged: {
+        if (themeBridgeNavigationFallback)
+            console.warn("ThemeBridge 导航模板已替换，整组沿用原有委托")
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: root._navigationGroup.length > 0 && root._navigationGroup.every(item => item._navigationTemplate)
+        sourceComponent: NavigationItem { control: root }
+    }
+
     background: OptionRow {
         id: surface
         control: root
