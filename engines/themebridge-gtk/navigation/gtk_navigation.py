@@ -228,7 +228,7 @@ def _watch(window):
                 window.add_controller(controller)
 
 
-def _apply(group, contract):
+def _apply(group, contract, settings):
     if not isinstance(group, Gtk.Box) or getattr(group, "_tb_navigation", False):
         return
     result = _match(group)
@@ -269,12 +269,18 @@ def _apply(group, contract):
         button.connect("notify::active", _refresh)
         _refresh(button)
     _watch(group.get_root() if GTK4 else group.get_toplevel())
+    if settings is not None:
+        import gtk_settings
+        gtk_settings.apply(group, settings)
 
 
-def _prepare(contract):
+def _prepare(contract, settings):
     if type(contract["version"]) is not int or contract["version"] != 1:
         raise ValueError("导航输入版本不匹配")
     css = "".join(_sheet(name, contract[name]) for name in GROUPS)
+    if settings is not None:
+        import gtk_settings
+        css += gtk_settings.sheet(settings)
     provider = Gtk.CssProvider()
     if GTK4 and hasattr(provider, "load_from_string"):
         provider.load_from_string(css)
@@ -288,27 +294,27 @@ def _prepare(contract):
         GObject.add_emission_hook(Gtk.Widget, "event", _events3)
 
 
-def attach(root, contract):
+def attach(root, contract, settings=None):
     """在 GTK 完成初始化后，为已有窗口接入一次指定的导航定义。"""
     window = root.get_root() if GTK4 else root.get_toplevel()
     if not isinstance(window, Gtk.Window):
         raise ValueError("请提供已挂到窗口的 GTK 控件树")
-    _prepare(contract)
+    _prepare(contract, settings)
 
     def visit(widget):
-        _apply(widget, contract)
+        _apply(widget, contract, settings)
         for child in _children(widget):
             visit(child)
 
     visit(root)
 
 
-def install(contract):
+def install(contract, settings=None):
     """隔离宿主在创建窗口前调用，按组识别后续创建的导航。"""
-    _prepare(contract)
+    _prepare(contract, settings)
 
     def realized(widget):
-        _apply(widget, contract)
+        _apply(widget, contract, settings)
         return True
 
     GObject.type_class_ref(Gtk.Widget)
