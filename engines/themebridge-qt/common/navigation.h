@@ -9,7 +9,7 @@
 
 // 仅用于隔离验收。两个适配器读取同一份已求值的数据，未启用时保留原有样式。
 namespace ThemeBridgeNavigation {
-inline bool validRow(const QJsonObject &row)
+inline bool validRow(const QJsonObject &row, int version)
 {
     const QJsonObject sizes = row.value("values").toObject();
     const QJsonObject states = row.value("states").toObject();
@@ -33,7 +33,8 @@ inline bool validRow(const QJsonObject &row)
                                                    : QStringLiteral("selected"))
                                            : (*key ? QString::fromLatin1(key) : QStringLiteral("normal"));
             const QJsonObject paint = states.value(state).toObject();
-            if (paint.size() != 4)
+            if (paint.size() != (version == 2 ? 5 : 4)
+                || (version == 2 && !color.match(paint.value("icon").toString()).hasMatch()))
                 return false;
             for (const char *field : {"fill", "text", "border", "focus"})
                 if (!color.match(paint.value(field).toString()).hasMatch())
@@ -50,8 +51,10 @@ inline const QJsonObject &profile()
         if (encoded.isEmpty())
             return {};
         const auto obj = encoded.size() <= 65536 ? QJsonDocument::fromJson(encoded).object() : QJsonObject();
-        if (obj.size() == 3 && obj.value("version").toInt() == 1
-            && validRow(obj.value("horizontal").toObject()) && validRow(obj.value("vertical").toObject()))
+        const auto version = obj.value("version").toInt();
+        if (obj.size() == 3 && (version == 1 || version == 2)
+            && validRow(obj.value("horizontal").toObject(), version)
+            && validRow(obj.value("vertical").toObject(), version))
             return obj;
         qWarning("ThemeBridge 导航参数无效或版本不受支持，本次进程停用导航接管");
         return {};

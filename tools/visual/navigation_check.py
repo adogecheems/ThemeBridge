@@ -65,7 +65,7 @@ def matches(actual, expected):
     return all(abs(int(actual[i:i+2], 16) - int(expected[i:i+2], 16)) <= 1 for i in (1, 3, 5))
 
 
-def ink(image, rect, scale, paint):
+def ink(image, rect, scale, paint, part="text"):
     """仅测本样例的纯色文字和符号图标。墨迹边界独立于行框，不能据此推算基线。"""
     x, y, w, h = [round(value * scale) for value in rect]
     if x < 0 or y < 0 or x + w > image.get_width() or y + h > image.get_height():
@@ -75,7 +75,7 @@ def ink(image, rect, scale, paint):
     def channels(value):
         return tuple(int(value[i:i+2], 16) for i in (1, 3, 5))
 
-    fg, bg = channels(paint["text"]), channels(paint["fill"])
+    fg, bg = channels(paint.get(part, paint["text"])), channels(paint["fill"])
     threshold = max(abs(a-b) for a, b in zip(fg, bg))
     if not threshold:
         raise ValueError("选中项图文与填充色相同")
@@ -168,7 +168,7 @@ def measure(folder, report):
                       f"{name} {part} 越过选区")
         image = cairo.ImageSurface.create_from_png(str(folder / step["screenshot"]))
         for part in ("text", "icon"):
-            detail = ink(image, row[part], scale, paint)
+            detail = ink(image, row[part], scale, paint, part)
             sample[part + "Ink"] = detail
             check(detail["foregroundPixels"] > 0, f"{name} {part} 未检测到前景色 {paint['text']}")
         width = values["focusWidth"]

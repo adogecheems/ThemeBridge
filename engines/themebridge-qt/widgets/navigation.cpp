@@ -421,7 +421,7 @@ void Settings::paint(const QStyleOptionViewItem &item, QPainter *p) const
     layer(b.row, metric("stroke"), 0, color("fill"), color("border"));
     if (focus)
         layer(b.focus, metric("focusWidth"), metric("focusInset"), Qt::transparent, color("focus"));
-    ThemeBridgeSymbols::paintNavigation(item.icon, p, b.icon, color("text"));
+    ThemeBridgeSymbols::paintNavigation(item.icon, p, b.icon, color(paint.contains("icon") ? "icon" : "text"));
     p->setFont(labelFont(item));
     p->setPen(color("text"));
     drawLabel(p, b, item, horizontal);

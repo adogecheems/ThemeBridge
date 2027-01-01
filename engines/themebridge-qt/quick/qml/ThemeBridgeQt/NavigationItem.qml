@@ -92,7 +92,7 @@ Rectangle {
         y: Math.floor((row.height - (row.stacked ? row.offset + label.height : height)) / 2)
         name: row.control.icon.name
         source: row.control.icon.source
-        color: row.paint.text
+        color: row.paint.icon ?? row.paint.text
     }
     Text {
         id: label

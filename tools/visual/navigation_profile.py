@@ -6,11 +6,9 @@ from hashlib import sha256
 from pathlib import Path
 
 from themebridge.definition import resolve_theme
-from themebridge.navigation import ORIENTATIONS
-from themebridge.navigation_states import STATES, evaluate
+from themebridge.navigation_runtime import compile_navigation, layout_for
 from themebridge.packages import LIMIT
 from themebridge.rules import ACCENTS, MODES, parse_json
-from themebridge.visual import LAYOUT, NATIVE_METRICS
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIABLE = "THEMEBRIDGE_NAVIGATION"
@@ -35,33 +33,15 @@ def resolve(theme, variant):
 
 def settings_layout(theme, variant):
     selected, _ = resolve(theme, variant)
-    height = selected["metrics"]["controlHeight"]
-    layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing")}
-    # 页头使用主题工具条高度。分栏之间的留白已包含在两组导航自身的外距中。
-    # 单个文本按钮的内距包含边线。固定标题行可以容纳大字号，超出仍允许自然增长。
-    return dict(layout, version=2, controlHeight=height,
-                barHeight=selected["metrics"]["barHeight"], columnSpacing=0,
-                groupTitleHeight=LAYOUT["layoutSpacing"] * 3,
-                comboWidth=LAYOUT["iconSize"] * 9, spinWidth=LAYOUT["iconSize"] * 8 + LAYOUT["largeSpacing"],
-                buttonPadding=LAYOUT["buttonPadding"] + 1, buttonPaddingY=LAYOUT["smallSpacing"],
-                actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
-
+    return layout_for(selected)
 
 def profile(theme, variant="standard", *, mode="light", accent="blue", high_contrast=False):
     selected, tokens = resolve(theme, variant)
-    navigation = selected.get("controls", {}).get("navigation")
-    if not navigation:
+    if "navigation" not in selected.get("controls", {}):
         raise ValueError(f"变体 {variant!r} 未声明 controls.navigation")
     if accent not in tokens["accents"]:
         raise ValueError(f"未定义强调色 {accent!r}")
-    result = {"version": 1}
-    for orientation in ORIENTATIONS:
-        row = navigation[orientation]
-        states = {state: evaluate(row, selected, tokens["accents"][accent], state,
-                                  mode=mode, high_contrast=high_contrast)["values"]
-                  for state in STATES}
-        result[orientation] = {"values": row["values"], "states": states}
-    return result
+    return compile_navigation(selected, tokens["accents"][accent], mode, high_contrast)
 
 
 def encode(data):

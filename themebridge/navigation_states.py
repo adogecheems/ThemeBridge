@@ -5,7 +5,7 @@ import re
 from .rules import FIXED, MODES, RGB, ROLES, field_path, keys, validate_colors
 from .visual import press_weight, pressed_weight
 
-FIELDS = ("fill", "text", "border", "focus")
+FIELDS = ("fill", "text", "icon", "border", "focus")
 FLAGS = ("selected", "hover", "pressed", "focus", "disabled", "inactive")
 # 按下时使用独立反馈。失活或禁用时仍保留选区。
 STATES = tuple(
@@ -148,9 +148,13 @@ def evaluate(row, variant, accent, state="normal", *, mode="light", high_contras
     flags = set(state.split("+"))
     if high_contrast:
         values = _contrast(mode, flags)
+        values["icon"] = values["text"]
         sources = {key: [f"highContrast.{mode}.{state}.{key}"] for key in FIELDS}
     else:
         values, sources, palette, origins = _base_colors(variant, accent, mode, flags)
+        # 两个前景色共用基础色，随后独立接收状态覆盖。
+        values["icon"] = values["text"]
+        sources["icon"] = list(sources["text"])
         patch = row["states"][state]
         for key, color in patch["values"].items():
             sources[key] = list(patch["sources"][key])
@@ -159,7 +163,7 @@ def evaluate(row, variant, accent, state="normal", *, mode="light", high_contras
                 color = palette[role]
                 sources[key].append(origins[role])
             values[key] = color
-    visible = dict(fill=True, text=True, border=row["values"]["stroke"] > 0, focus="focus" in flags)
+    visible = dict(fill=True, text=True, icon=True, border=row["values"]["stroke"] > 0, focus="focus" in flags)
     return dict(state=state, values=values, sources=sources, visible=visible)
 
 
