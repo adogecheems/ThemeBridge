@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from themebridge import core
-from themebridge.engines import available_frameworks
+from themebridge.engines import REGISTRY, available_frameworks
 from themebridge.preview import write_preview_selection
 from themebridge.rules import MODES
 from . import check
@@ -97,11 +97,12 @@ def verify(folder, framework, scene, scale, dark):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--framework", choices=REGISTRY, nargs="+")
     parser.add_argument("--scheme", choices=MODES, nargs="+", default=MODES)
     parser.add_argument("--scale", choices=(1, 2), type=int, nargs="+", default=(1, 2))
     args = parser.parse_args()
     home, root = Path.home(), args.output.absolute()
-    frameworks = available_frameworks(core.BUNDLE)
+    frameworks = tuple(dict.fromkeys(args.framework or available_frameworks(core.BUNDLE)))
     check.prepare_output(home, root)
     check.compile_probes(home, frameworks)
     scenes = inputs(root)

@@ -155,10 +155,11 @@ class GtkProfileTests(unittest.TestCase):
             self.assertIn(f"inset -2px 3px {blur}px alpha(#554433, 0.5)", css)
             self.assertIn(f"box-shadow: 1px 3px {blur}px alpha(#554433, 0.5)", css)
             self.assertIn("linear-gradient(to left, alpha(#112233, 0.8), alpha(#334455, 0.8))", css)
-            self.assertRegex(css, r":active \{ background-image: linear-gradient\(to left, [^;]*#334455[^;]*#112233")
+            self.assertRegex(css, r":active \{ [^}]*linear-gradient\(to left, [^;]*#334455[^;]*#112233")
             self.assertIn(":not(.search)", css)
             self.assertIn(":not(.toggle)", css)
             self.assertIn("box-shadow: none;", css)
+        self.assertIn("background-origin: border-box;", gtk3_overrides(profile, False))
         self.assertIn("inset 0 0 0 1px alpha(@accent_color, 0.5)", gtk3_overrides(profile, False))
         self.assertIn("prefers-contrast: no-preference", render_tokens(profile))
         gradient["opacity"] = shadow["opacity"] = 0

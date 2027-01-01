@@ -194,6 +194,9 @@ def _lighting_css(controls, mode, gtk3):
                 if percent:
                     stops = [_button_mix(color, percent, gtk3) for color in stops]
                 colors = ", ".join(f"alpha({color}, {gradient['opacity'] / 100})" for color in stops)
+                if gtk3:
+                    # GTK 3 的透明边框占一圈逻辑像素，按整个按钮计算色标，保留原有边框和焦点。
+                    declarations.append("background-origin: border-box;")
                 declarations.append(f"background-image: linear-gradient(to {direction}, {colors});")
             if outer.get("opacity"):
                 cast = "none" if state == ":active" else shadow(outer)
