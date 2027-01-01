@@ -16,6 +16,19 @@ Module {
         Method { name: "minimumAdvance"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
     }
     Component {
+        name: "NavigationText"
+        prototype: "QQuickPaintedItem"
+        exports: ["ThemeBridgeQt.Theme/NavigationText 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "text"; type: "QString"; notify: "textChanged" }
+        Property { name: "font"; type: "QFont"; notify: "fontChanged" }
+        Property { name: "color"; type: "QColor"; notify: "colorChanged" }
+        Property { name: "themeBridgePaintedText"; type: "bool"; isReadonly: true; isConstant: true }
+        Signal { name: "textChanged" }
+        Signal { name: "fontChanged" }
+        Signal { name: "colorChanged" }
+    }
+    Component {
         name: "ButtonFocus"
         prototype: "QObject"
         exports: ["ThemeBridgeQt.Theme/ButtonFocus 1.0"]
