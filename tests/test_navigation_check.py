@@ -18,6 +18,21 @@ class NavigationChecks(unittest.TestCase):
         self.assertEqual(len(folders), 28)
         self.assertIn(Path("wide/cases/gtk4/classic/settings/soft-blue-default-1x/run-1"), folders)
 
+    def test_heading_and_list_are_two_observed_widgets(self):
+        body = dict(type="GtkListBox", rect=[94, 200, 1026, 360])
+        title = [94, 164, 1026, 36]
+        frame = dict(type="GtkFrame", rect=[94, 164, 1026, 396])
+        self.assertEqual(check.group_bounds(dict(body, headingRect=title), 36),
+                         check.group_bounds(frame, 36))
+        self.assertEqual(body["rect"], [94, 200, 1026, 360])
+        with self.assertRaises(ValueError):
+            check.group_bounds(frame, 36, separate=True)
+        for fields in ({}, dict(headingRect=title, headingClip=[94, 165, 1026, 35]),
+                       dict(headingRect=[94, 163, 1026, 36]), dict(headingRect=[94, 165, 1026, 36]),
+                       dict(headingRect=[94, 165, 1026, 35]), dict(headingRect=[94, 164, 1025, 36])):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                check.group_bounds(dict(body, **fields), 36)
+
     def test_horizontal_and_vertical(self):
         first = dict(rect=[6, 6, 82, 36], icon=[20, 16, 16, 16], text=[44, 13, 30, 22], baseline=30)
         other = dict(rect=[6, 44, 82, 36])

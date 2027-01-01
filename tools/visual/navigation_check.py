@@ -113,6 +113,24 @@ def geometry(row, other, stacked, rtl):
                 clip=row.get("clip"), hit=row.get("hit"))
 
 
+def group_bounds(group, title_height, *, separate=False):
+    """独立标题和列表必须实际衔接。缺测或移位时保留原始差异。"""
+    body = group["rect"]
+    if group.get("type") != "GtkListBox":
+        if separate:
+            raise ValueError("独立标题分组未找到原生列表")
+        return body
+    title = group.get("headingRect")
+    if not title:
+        raise ValueError("列表分组缺少标题实测边界")
+    if group.get("headingClip", title) != title:
+        raise ValueError("列表分组标题被裁切")
+    x, y, width, height = title
+    if height != title_height or [x, y + height, width] != body[:3]:
+        raise ValueError(f"标题 {title} 与列表 {body} 的实测宽度、衔接或标题高度不符")
+    return [x, y, width, height + body[3]]
+
+
 def measure(folder, report):
     options = report["options"]
     scale = options["scale"]
@@ -201,7 +219,16 @@ def measure(folder, report):
         check(box is not None, f"{name} 表单控件没有可见读数")
         if name in fields and fields[name].get("clip", box) != box:
             errors.append(f"{name} 表单控件被裁切")
-    readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space)
+    group = fields.get("group", {})
+    if all_boxes["group"] is not None:
+        try:
+            all_boxes["group"] = group_bounds(group, form["groupTitleHeight"],
+                                              separate=FRONTENDS[options["framework"]] == "gtk4")
+        except ValueError as error:
+            errors.append(str(error))
+    readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space,
+                            groupParts={k: group[k] for k in ("type", "rect", "headingRect", "headingClip")
+                                        if k in group})
     return dict(measurements=readings, differences=errors, frames=len(report["steps"]),
                 hitEvents=len(report.get("navigationHits", ())))
 
