@@ -33,7 +33,7 @@ T.HeaderViewDelegate {
         id: section
         readonly property bool horizontal: root.orientation === Qt.Horizontal
         implicitWidth: ThemeBridge.compactHeight
-        implicitHeight: ThemeBridge.compactHeight - (horizontal ? 2 : 6)
+        implicitHeight: ThemeBridge.compactHeight
         color: root.palette.base
         Rectangle {
             anchors.fill: parent

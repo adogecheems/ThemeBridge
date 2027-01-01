@@ -111,7 +111,9 @@
   treeview.view > header > button {
     background-color: var(--view-bg-color);
     border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-    min-height: calc(var(--themebridge-gtk-token-control-height) - 8px);
+    min-height: calc(var(--themebridge-gtk-token-control-height) - 7px);
+    padding-top: 3px;
+    padding-bottom: 3px;
   }
   columnview > header > button > box,
   treeview.view > header > button > box {
@@ -125,11 +127,16 @@
     background-color: var(--themebridge-gtk-pressed);
   }
   columnview:not(.data-table) > listview > row > cell {
-    padding-top: calc((var(--themebridge-gtk-token-control-height) - 26px) / 2);
-    padding-bottom: calc((var(--themebridge-gtk-token-control-height) - 26px) / 2);
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  filechooser columnview:not(.data-table) > listview > row > cell {
+    padding-top: 0;
+    padding-bottom: 0;
   }
   /* GTK 4 exposes the complete row, so round it once, outside its cells. */
   columnview:not(.data-table) > listview > row:not(.separator) {
+    min-height: var(--themebridge-gtk-token-control-height);
     border-radius: var(--themebridge-gtk-token-radius);
   }
   columnview > listview > row.activatable:hover:not(:selected):not(:disabled) {

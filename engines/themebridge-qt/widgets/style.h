@@ -7,6 +7,7 @@
 #include <QStackedWidget>
 #include <QButtonGroup>
 #include <QHeaderView>
+#include <QCalendarWidget>
 #include <QTreeView>
 #include <QTableView>
 #include <QStatusBar>
@@ -38,6 +39,14 @@ namespace Visual = ThemeBridgeVisual;
 
 class ThemeBridgeStyle final : public ComplexStyle
 {
+    static bool dataRows(const QWidget *w)
+    {
+        // 保留整格编辑器和日历的网格尺寸。按行选取的表格允许应用自行开关网格线。
+        if (!ThemeBridgeExtension::table(w)) return false;
+        auto grid = qobject_cast<const QTableView *>(w);
+        return !grid || !grid->showGrid() || grid->selectionBehavior() == QAbstractItemView::SelectRows;
+    }
+
     static bool keyboardFocus(const QStyleOption *o)
     {
         return (o->state & State_HasFocus) && (o->state & State_KeyboardFocusChange);
@@ -544,7 +553,16 @@ public:
         case PM_MessageBoxIconSize: return 3 * Visual::iconSize;
         case PM_ButtonMargin: return Visual::buttonPadding;
         case PM_ButtonDefaultIndicator: return 0;
-        case PM_HeaderMargin: return Visual::mediumSpacing;
+        case PM_HeaderDefaultSectionSizeVertical:
+            // QTableView 构造纵表头时就读取默认行高，此时还没有应用设置的
+            // 选取方式和网格线。仅提供缺省值，保留指定节高和按内容扩展的委托。
+            if (auto header = qobject_cast<const QHeaderView *>(w);
+                header && ThemeBridgeExtension::table(header->parentWidget())
+                && !qobject_cast<const QCalendarWidget *>(header->parentWidget()->parentWidget()))
+                return qMax(colors().compactHeight, ComplexStyle::pixelMetric(metric, o, w));
+            break;
+        case PM_HeaderMargin:
+            return ThemeBridgeExtension::heading(w) ? Visual::smallSpacing : Visual::mediumSpacing;
         case PM_HeaderMarkSize: return Visual::iconSize;
         case PM_HeaderGripMargin: return Visual::smallSpacing;
         case PM_TreeViewIndentation: return Visual::iconSize + Visual::smallSpacing;
@@ -714,7 +732,7 @@ public:
         }
         case CT_HeaderSection:
             if (ThemeBridgeExtension::heading(w))
-                s.setHeight(qMax(c.compactHeight - 2, s.height()));
+                s.setHeight(qMax(c.compactHeight, s.height()));
             break;
         case CT_ItemViewItem:
             if (ThemeBridgeExtension::navigation(w)) {
@@ -735,9 +753,9 @@ public:
                 }
                 s.setHeight(qMax(c.compactHeight + (grouped ? -5 : 4), s.height() + 8));
                 s.rwidth() += 18;
-            } else if (ThemeBridgeExtension::table(w) && ThemeBridgeExtension::card(w)) {
-                s.setHeight(qMax(c.compactHeight - 6, s.height()));
-                s.rwidth() += 8;
+            } else if (dataRows(w)) {
+                s.setHeight(qMax(c.compactHeight, s.height()));
+                if (ThemeBridgeExtension::card(w)) s.rwidth() += 8;
             } else if (ThemeBridgeExtension::cardList(w)) {
                 s.setHeight(qMax(s.height(), c.controlHeight + (c.nativeControls ? -8 : 10)));
                 s.rwidth() += 24;

@@ -3,6 +3,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
+from tools.visual.transfer_layout import geometry
 from tools.visual.workspace import matrix, review
 from tools.visual.workspace.replay import journeys
 from tools.visual.workspace.replay.audit import verify_input
@@ -41,6 +42,27 @@ class JourneyTests(TestCase):
         classic = journeys.scenario("panels", "classic", "qt6")["steps"]
         self.assertIn("splitter", [step.get("target") for step in classic])
         self.assertIn("overflow", [step.get("target") for step in classic])
+
+    def test_table_pitch_is_distinct_from_hit_height(self):
+        steps = []
+        for index, name in enumerate(("ready", "select", "drag", "sort", "reverse", "clear")):
+            objects = {"sortName": dict(rect=[0, 0, 300 if index < 2 else 248, 34]),
+                       "row.t01": dict(rect=[0, 34, 300, 34]),
+                       "row.t02": dict(rect=[0, 69, 300, 34])}
+            steps.append(dict(step=name, state=dict(objects=objects)))
+        report = geometry(steps)
+        self.assertTrue(report["headerAligned"] and report["rowAligned"] and report["resized"])
+        self.assertFalse(report["pitchAligned"])
+        for step in steps:
+            step["state"]["objects"]["row.t02"]["rect"][1] -= 1
+        self.assertTrue(geometry(steps)["pitchAligned"])
+        steps[-1]["state"]["objects"]["sortName"]["rect"] = [0, 0, 300, 33]
+        report = geometry(steps)
+        self.assertFalse(report["headerAligned"])
+        self.assertFalse(report["resized"])
+        del steps[2]["state"]["objects"]["row.t02"]
+        with self.assertRaises(KeyError):
+            geometry(steps)
 
     def test_detail_return_preserves_both_scroll_axes(self):
         steps = journeys.scenario("panels", "modern", "qt5")["steps"]

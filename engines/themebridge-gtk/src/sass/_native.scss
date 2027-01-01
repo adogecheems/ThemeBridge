@@ -1,4 +1,5 @@
 @use 'modules' as *;
+@use 'sass:math';
 @use 'accent';
 @use 'widgets/file-chooser';
 
@@ -221,9 +222,16 @@ paned.horizontal > box#sidebar:not(.view):not(.background):not(.osd) {
 
 @include file-chooser.native;
 
+// 单行渲染器在基准字号下请求 27 像素。额外留白与内容相加，
+// 文字换行、放大字号和自定义单元格仍可撑高整行。
+treeview.view:not(.source-list) {
+  -GtkTreeView-vertical-separator: math.max(2, math.div($control_height - 27px, 1px));
+}
+
 // 与 GtkColumnView 的表头对齐，列标题与列表使用相同底色。
 treeview.view header button {
   background-color: gtkcolor(tb_browse);
+  min-height: $control_height - 6px;
   padding: 3px 6px;
   border: none;
   border-left: 1px solid transparent;

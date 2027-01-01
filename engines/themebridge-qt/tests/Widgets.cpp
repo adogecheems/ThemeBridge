@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A stock Widgets UI. All content lives in memory and all styling comes from the plugin.
+#include "../common/tokens.h"
 #include <QAction>
 #include <QApplication>
 #include <QButtonGroup>
@@ -735,8 +736,25 @@ int main(int argc, char **argv)
     check(records->viewport()->palette().base() == app.palette().base(),
           "A multi-select list looks like navigation");
     check(grid->showGrid() && grid->frameWidth() <= 1, "Grid editor acquired card margins");
-    if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS"))
+    if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS")) {
         checkDetails(app, dark);
+        QTableWidget tableRows(2, 2);
+        tableRows.setHorizontalHeaderLabels({"名称", "状态"});
+        tableRows.setSelectionBehavior(QAbstractItemView::SelectRows);
+        tableRows.verticalHeader()->hide();
+        tableRows.setShowGrid(false);
+        tableRows.show();
+        app.processEvents();
+        const int span = ThemeBridgeVisual::controlHeight;
+        check(tableRows.horizontalHeader()->height() >= span, "表头小于紧凑控件");
+        check(tableRows.rowHeight(0) == span, "隐藏纵表头后默认行高错误");
+        check(tableRows.indexAt(QPoint(2, span - 1)).row() == 0
+              && tableRows.indexAt(QPoint(2, span)).row() == 1, "相邻行命中边界有误");
+        tableRows.setRowHeight(0, span + 11);
+        tableRows.setShowGrid(true);
+        app.processEvents();
+        check(tableRows.rowHeight(0) == span + 11, "启用网格后丢失应用指定的行高");
+    }
     qInfo().nospace() << "PASS Qt " << qVersion() << " " << argv[1] << " " << shot.size()
                       << " icons, mnemonic, Ctrl+F, sort, selection, tab, grid";
 }

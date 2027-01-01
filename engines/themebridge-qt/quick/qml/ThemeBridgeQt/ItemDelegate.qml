@@ -61,6 +61,7 @@ Basic.ItemDelegate {
         control: root
         selected: root.checked || root.highlighted
         implicitHeight: navigation ? ThemeBridge.navigationHeight
+                        : root.ListView.view ? ThemeBridge.compactHeight
                         : ThemeBridge.nativeControls && root.hasGraphic ? actionHeight
                         : ThemeBridge.controlHeight + (ThemeBridge.nativeControls ? -8 : 2)
     }
