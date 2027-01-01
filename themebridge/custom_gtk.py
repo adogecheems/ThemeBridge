@@ -178,9 +178,12 @@ def _lighting_css(controls, mode, gtk3):
         entry = ("entry:not(.search):not(.flat):not(.osd):not(.error):not(.warning):not(.success)"
                  ":not(:disabled):not(:drop(active))")
         inset = "inset " + shadow(inner)
-        css += rule(entry, [f"box-shadow: {inset};"])
+        # GTK 3 从边框内缘绘制内阴影。把 _entries.scss 的 1px 透明边框计入原有
+        # 纵横内距，保持文字起点、总高度及点击区域，焦点环另绘于内阴影上方。
+        geometry = ["border-width: 0;", "padding: 1px 9px;"] if gtk3 else []
+        css += rule(entry, [*geometry, f"box-shadow: {inset};"])
         if gtk3:
-            css += rule(entry + ":focus", [f"box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.5), {inset};"])
+            css += rule(entry + ":focus", [f"box-shadow: inset 0 0 0 2px alpha(@accent_color, 0.5), {inset};"])
 
     if gradient.get("opacity") or outer.get("opacity"):
         target = _TEXT_BUTTON + ":not(.default):not(.heading):not(.image-button)"

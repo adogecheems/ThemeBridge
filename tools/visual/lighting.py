@@ -101,9 +101,11 @@ def verify(folder, framework, scene, scale, dark):
             if red - green > 50:
                 raise ValueError(f"{folder} 按下后仍残留外阴影")
     if scene.name in ("innerShadow", "all"):
-        red, green, _ = sample("entry-normal.png", 40, 21)
-        if red - green < 70:
-            raise ValueError(f"{folder} 输入框上沿内阴影缺失")
+        outside = sample("entry-normal.png", 40, 18)
+        first = sample("entry-normal.png", 40, 19)
+        inside = sample("entry-normal.png", 40, 21)
+        if outside[0] - outside[1] > 5 or any(c[0] - c[1] < 70 for c in (first, inside)):
+            raise ValueError(f"{folder} 输入框内阴影应在上沿开始，实测 {outside} {first} {inside}")
     return changed
 
 
