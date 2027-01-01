@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在隔离 Xvfb 下让真实 GTK 设置页接收键鼠输入，保存原图及原始分配。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[3]
+ENGINE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from tools.visual.workspace.replay.session import private_desktop
+
+
+def verify(actual, expected, detail):
+    if actual != expected:
+        raise AssertionError(f"{detail} 实测 {actual}，预期 {expected}")
+
+
+def read(path, display, condition):
+    end = time.monotonic() + 8
+    state = {}
+    while time.monotonic() < end:
+        time.sleep(.04)
+        if path.exists():
+            state = json.loads(path.read_text())
+            verify(state["status"], "ready", "宿主启动")
+            if display.sync(state["window"]) and state["active"] and condition(state):
+                return state
+    raise TimeoutError(f"{path} 未到达目标状态，焦点为 {state.get('focus')}")
+
+
+def colors(folder, name, display, obj, fill, focus=None):
+    x, y, width, height = map(int, obj["rect"])
+    points = [(x + 8, y + 10)]
+    for edge in (0, 1):
+        points.extend([(x + edge, y + height // 2), (x + width - 1 - edge, y + height // 2),
+                       (x + width // 2, y + edge), (x + width // 2, y + height - 1 - edge)])
+    expected = [fill] + [focus or fill] * 8
+    for _ in range(25):
+        time.sleep(.04)
+        frame = display.capture_frame()
+        pixels = frame.get_data()
+        measured = []
+        for xx, yy in points:
+            offset = yy * frame.get_stride() + xx * 4
+            measured.append("#" + bytes(pixels[offset:offset + 3])[::-1].hex())
+        if measured == expected:
+            break
+    frame.write_to_png(str(folder / (name + ".png")))
+    verify(measured, expected, name)
+
+
+def exercise(process, folder, contract, interaction):
+    from tools.visual.workspace.replay.display import Display
+    display = Display(process, 1)
+    path = folder / "state.json"
+
+    def snapshot(target):
+        return read(path, display, lambda state: target in state["objects"])
+
+    def move(obj):
+        display.move_to(obj, state["window"])
+
+    def click():
+        display.mouse(1, True)
+        display.mouse(1, False)
+
+    try:
+        state = snapshot("nav.general")
+        time.sleep(.18)
+        state = snapshot("nav.general")
+        rows = state["objects"]
+        if interaction:
+            target = rows["nav.network"]
+            states = contract["horizontal"]["states"]
+            colors(folder, "normal", display, target, states["normal"]["fill"])
+            move(target)
+            colors(folder, "hover", display, target, states["hover"]["fill"])
+            display.mouse(1, True)
+            colors(folder, "pressed", display, target, states["pressed"]["fill"])
+            move(rows["browse"])
+            colors(folder, "leave", display, target, states["normal"]["fill"])
+            display.mouse(1, False)
+            verify(snapshot("nav.network")["values"]["section"], "general", "移出释放")
+            move(target)
+            click()
+            colors(folder, "selected-hover", display, target, states["selected+hover"]["fill"])
+            move(rows["browse"])
+            display.key("Up")
+            display.key("Down")
+            state = read(path, display, lambda s: s["focus"] == "nav.network"
+                         and s["values"]["section"] == "network")
+            focus = states["selected+focus"]
+            colors(folder, "keyboard", display, target, focus["fill"], focus["focus"])
+            move(target)
+            colors(folder, "pointer", display, target, states["selected+hover"]["fill"])
+            move(state["objects"]["browse"])
+            click()
+            dialog = snapshot("pathDialog")
+            display.capture_frame().write_to_png(str(folder / "chooser.png"))
+            display.key("Escape")
+            restored = read(path, display, lambda s: s["focus"] == "browse" and "pathDialog" not in s["objects"])
+            for key in ("path", "draftPath"):
+                if key in state["values"]:
+                    verify(restored["values"][key], state["values"][key], "关闭路径对话框")
+            verify(dialog["objects"]["pathDialog"]["type"], "GtkFileChooserDialog", "文件选择器")
+        else:
+            display.capture_frame().write_to_png(str(folder / "layout.png"))
+        return {k: rows[k] for k in ("nav.general", "nav.network", "stacked.general", "stacked.network", "browse")}
+    finally:
+        display.close()
+
+
+def live(options):
+    api = "3" if options.framework == "gtk3" else "4"
+    config = Path(os.environ["XDG_CONFIG_HOME"]) / f"gtk-{api}.0"
+    config.mkdir(exist_ok=True)
+    (config / "settings.ini").write_text("[Settings]\ngtk-font-name=Adwaita Sans 11\ngtk-enable-animations=false\n")
+    workspace = options.workspace
+    command = [workspace / f"gtk{api}/run", "--framework", options.framework, "--layout", "modern",
+               "--page", "preferences", "--data", workspace / "spec/data.json"]
+    cases = {}
+    for variant in ("standard", "wide", "metrics", "host"):
+        folder = options.output / variant
+        folder.mkdir()
+        contract = json.loads(options.standard.read_text())
+        if variant == "wide":
+            contract["horizontal"]["values"]["gap"] = 12
+        if variant == "metrics":
+            contract["horizontal"]["values"].update(iconSize=20, paddingX=18, rowGap=5, minHeight=40)
+        if variant == "host":
+            (config / "gtk.css").write_text(
+                ".linked button, .sidebar button, .navigation-sidebar button, scrolledwindow box > button "
+                "{ min-height: 61px; padding: 9px 24px; margin: 3px; }\n"
+                ".linked, .sidebar, .navigation-sidebar { padding: 12px; }\n")
+        env = dict(os.environ, PYTHONPATH=str(ENGINE), THEMEBRIDGE_GTK_API=api,
+                   THEMEBRIDGE_NAVIGATION=json.dumps(contract))
+        with subprocess.Popen([*command, "--state", folder / "state.json"], env=env) as process:
+            try:
+                cases[variant] = exercise(process, folder, contract, variant == "standard")
+            finally:
+                process.terminate()
+    (options.output / "controls.json").write_text(json.dumps(cases, ensure_ascii=False, indent=2))
+    baseline = cases["standard"]
+    for name in ("nav.general", "nav.network", "stacked.general", "stacked.network"):
+        for field in ("rect", "icon", "text", "baseline"):
+            verify(cases["host"][name][field], baseline[name][field], f"宿主干扰 {name}.{field}")
+    if baseline["browse"]["rect"][3] == cases["host"]["browse"]["rect"][3]:
+        raise AssertionError("普通按钮未受宿主干扰")
+    for variant, gap in (("standard", 8), ("wide", 12)):
+        items = cases[variant]
+        first = items["nav.general"]
+        x, y, w, h = first["rect"]
+        verify(h, 36, "行高")
+        verify(items["nav.network"]["rect"][1] - y - h, 2, "行距")
+        verify(first["icon"], [x + 14, y + 10, 16, 16], "图标分配")
+        verify(first["text"][0], x + 30 + gap, "图文间隔")
+        verify(first["baseline"], baseline["nav.general"]["baseline"], "基线")
+        stacked = items["stacked.general"]
+        verify(stacked["text"][1] - stacked["icon"][1], 24, "纵排间隔")
+    changed = cases["metrics"]
+    x, y, _, h = changed["nav.general"]["rect"]
+    verify(changed["nav.general"]["icon"], [x + 18, y + 10, 20, 20], "自定义图标")
+    verify(changed["nav.network"]["rect"][1] - y - h, 5, "自定义行距")
+    verify(h, 40, "自定义行高")
+    print(options.framework, "导航布局、键鼠、宿主干扰和文件选择器复测通过")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("framework", choices=("gtk3", "gtk4", "libadwaita"))
+    parser.add_argument("standard", type=Path, help="已求值的标准导航 JSON")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--workspace", type=Path, default=ROOT / "tools/visual/workspace")
+    args = parser.parse_args()
+    if os.environ.get("TB_ISOLATED_NAVIGATION") == str(Path.home()):
+        live(args)
+        return
+    if not args.output.resolve().is_relative_to((ROOT / "build").resolve()):
+        parser.error("请在工作树的 build 下指定新目录")
+    args.output.mkdir(parents=True)
+    with private_desktop() as (env, prefix):
+        env.update(GSETTINGS_BACKEND="memory", TB_ISOLATED_NAVIGATION=env["HOME"])
+        subprocess.run([*prefix, sys.executable, *sys.argv], check=True, env=env, timeout=65)
+
+
+if __name__ == "__main__":
+    main()

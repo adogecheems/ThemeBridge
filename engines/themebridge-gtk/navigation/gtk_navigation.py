@@ -1,0 +1,315 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""在 GTK 3/4 的图文切换按钮组执行已解析的导航定义。调用方选择 GTK 主版本。"""
+import re
+
+import cairo
+import gi
+
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GObject, Gtk, Pango, PangoCairo
+
+
+GTK4 = Gtk.get_major_version() == 4
+H = Gtk.Orientation.HORIZONTAL
+V = Gtk.Orientation.VERTICAL
+GROUPS = {
+    "horizontal": (V, {"sidebar", "navigation-sidebar"}),
+    "vertical": (H, {"linked"}),
+}
+LENGTHS = ("margin", "inset", "minWidth", "minHeight", "paddingX", "paddingY", "rowGap",
+           "gap", "iconSize", "stroke", "radius", "focusInset", "focusWidth")
+STATES = tuple(
+    "+".join(filter(None, (selection, interaction))) or "normal"
+    for selection in ("", "selected")
+    for interaction in ("", "hover", "pressed", "focus", "hover+focus", "pressed+focus",
+                        "disabled", "inactive", "disabled+inactive")
+)
+
+
+def _sheet(name, row):
+    values = row["values"]
+    for key in LENGTHS:
+        size = values[key]
+        minimum = int(key in ("iconSize", "minHeight", "focusWidth"))
+        if type(size) is not int or not minimum <= size <= 4096:
+            raise ValueError(f"{name}.{key} 的尺寸无效")
+    outer = values["inset"] + values["margin"]
+    stroke = values["stroke"]
+    safe = max(stroke, values["focusInset"] + values["focusWidth"])
+    px = max(values["paddingX"], safe)
+    py = max(values["paddingY"], safe)
+    width = max(0, values["minWidth"] - 2 * px)
+    height = max(0, values["minHeight"] - 2 * py)
+    group = ".tb-navigation-" + name
+    item = group + " > button.tb-navigation-item"
+    # GTK 内容区的最小请求不含边框和内距。焦点使用内阴影，不改变分配。
+    reset = """
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        outline: none;
+        opacity: 1;
+        text-shadow: none;
+        transition: none;
+        animation: none;
+    """
+    spacing = "border-spacing: 0;" if GTK4 else ""
+    effect = "" if GTK4 else "-gtk-icon-effect: none;"
+    css = f"""
+    {group}, {item}, {item} > box, {item} > box > * {{ {reset} {spacing} }}
+    {group} {{ padding: {outer}px; }}
+    {item} {{
+        min-width: {width}px;
+        min-height: {height}px;
+        border-radius: {values['radius']}px;
+        padding: {py}px {px}px;
+    }}
+    {item} > box > image {{
+        -gtk-icon-shadow: none;
+        {effect}
+    }}
+    """
+    for state in STATES:
+        colors = row["states"][state]
+        if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[key])
+               for key in ("fill", "text", "border", "focus")):
+            raise ValueError(f"{name}.{state} 的颜色无效")
+        # 从外边界向内分层，焦点与普通描边重叠时焦点在上。
+        rings = []
+        if "focus" in state:
+            inset = values["focusInset"]
+            if inset:
+                if stroke:
+                    rings.append((min(inset, stroke), "border"))
+                if inset > stroke:
+                    rings.append((inset, "fill"))
+            rings.append((inset + values["focusWidth"], "focus"))
+        if stroke:
+            rings.append((stroke, "border"))
+        shadow = ", ".join(f"inset 0 0 0 {end}px {colors[field]}" for end, field in rings) or "none"
+        selector = f"{item}.tb-{state.replace('+', '-')}"
+        css += f"""
+        {selector} {{
+            background-color: {colors['fill']};
+            box-shadow: {shadow};
+        }}
+        {selector}, {selector} > box > * {{ color: {colors['text']}; }}
+        """
+    return css
+
+
+def _children(widget):
+    if not GTK4:
+        return widget.get_children() if isinstance(widget, Gtk.Container) else []
+    children = []
+    child = widget.get_first_child()
+    while child:
+        children.append(child)
+        child = child.get_next_sibling()
+    return children
+
+
+def _class(widget, name, enabled=True):
+    if GTK4:
+        (widget.add_css_class if enabled else widget.remove_css_class)(name)
+    else:
+        context = widget.get_style_context()
+        (context.add_class if enabled else context.remove_class)(name)
+
+
+def _match(group):
+    if GTK4:
+        classes = group.get_css_classes()
+    else:
+        classes = group.get_style_context().list_classes()
+    for name, (axis, roles) in GROUPS.items():
+        if group.get_orientation() == axis and roles.intersection(classes):
+            break
+    else:
+        return None
+    items = []
+    for button in _children(group):
+        if not isinstance(button, Gtk.ToggleButton) or isinstance(button, Gtk.CheckButton):
+            return None
+        content = button.get_child()
+        if not isinstance(content, Gtk.Box) or content.get_orientation() == axis:
+            return None
+        pair = _children(content)
+        if len(pair) != 2 or not isinstance(pair[0], Gtk.Image) or not isinstance(pair[1], Gtk.Label):
+            return None
+        items.append((button, content, *pair))
+    return (name, items) if items else None
+
+
+def _refresh(button, *_):
+    window = button.get_root() if GTK4 else button.get_toplevel()
+    if not isinstance(window, Gtk.Window):
+        return
+    flags = button.get_state_flags()
+    parts = ["selected"] if button.get_active() else []
+    disabled = not button.is_sensitive()
+    inactive = bool(flags & Gtk.StateFlags.BACKDROP)
+    if disabled or inactive:
+        if disabled:
+            parts.append("disabled")
+        if inactive:
+            parts.append("inactive")
+    else:
+        pressed = bool(flags & Gtk.StateFlags.ACTIVE)
+        if GTK4 and pressed and not getattr(window, "_tb_keyboard", False):
+            # 指针被手势抓取时 GTK 4 在越界之后仍置 ACTIVE 和 PRELIGHT。
+            pointer = getattr(window, "_tb_pointer", None)
+            hit = window.pick(*pointer, Gtk.PickFlags.DEFAULT) if pointer else button
+            if not hit or (hit != button and not hit.is_ancestor(button)):
+                flags &= ~(Gtk.StateFlags.ACTIVE | Gtk.StateFlags.PRELIGHT)
+        if flags & Gtk.StateFlags.ACTIVE:
+            parts.append("pressed")
+        elif flags & Gtk.StateFlags.PRELIGHT:
+            parts.append("hover")
+        keyboard = getattr(window, "_tb_keyboard", window.get_focus_visible())
+        if flags & Gtk.StateFlags.FOCUSED and keyboard:
+            parts.append("focus")
+    name = "tb-" + ("-".join(parts) or "normal")
+    previous = getattr(button, "_tb_state", None)
+    if previous != name:
+        if previous:
+            _class(button, previous, False)
+        _class(button, name)
+        button._tb_state = name
+
+
+def _input(window, keyboard):
+    if getattr(window, "_tb_keyboard", None) != keyboard:
+        window._tb_keyboard = keyboard
+        focus = window.get_focus()
+        if getattr(focus, "_tb_state", None):
+            _refresh(focus)
+
+
+def _events3(widget, event):
+    window = widget.get_toplevel()
+    if getattr(window, "_tb_navigation_events", False):
+        kind = event.get_event_type()
+        if kind == Gdk.EventType.KEY_PRESS:
+            _input(window, True)
+        elif kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.MOTION_NOTIFY,
+                      Gdk.EventType.ENTER_NOTIFY, Gdk.EventType.TOUCH_BEGIN):
+            _input(window, False)
+    return True
+
+
+def _events4(controller, *args):
+    window = controller.get_widget()
+    if isinstance(controller, Gtk.EventControllerMotion):
+        if getattr(window, "_tb_pointer", None) == args:
+            return
+        window._tb_pointer = args
+        focus = window.get_focus()
+        if getattr(focus, "_tb_state", None) and focus.get_state_flags() & Gtk.StateFlags.ACTIVE:
+            _refresh(focus)
+    _input(window, isinstance(controller, Gtk.EventControllerKey))
+    return False
+
+
+def _watch(window):
+    if not getattr(window, "_tb_navigation_events", False):
+        window._tb_navigation_events = True
+        if GTK4:
+            for cls, signal in ((Gtk.EventControllerKey, "key-pressed"),
+                                (Gtk.EventControllerMotion, "motion"),
+                                (Gtk.GestureClick, "pressed")):
+                controller = cls.new()
+                controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+                controller.connect(signal, _events4)
+                window.add_controller(controller)
+
+
+def _apply(group, contract):
+    if not isinstance(group, Gtk.Box) or getattr(group, "_tb_navigation", False):
+        return
+    result = _match(group)
+    if not result:
+        return
+    name, items = result
+    v = contract[name]["values"]
+    _class(group, "tb-navigation-" + name)
+    group._tb_navigation = True
+    group.set_spacing(v["rowGap"])
+    for button, box, image, label in items:
+        _class(button, "tb-navigation-item")
+        box.set_spacing(v["gap"])
+        box.set_hexpand(False)
+        box.set_halign(Gtk.Align.FILL)
+        box.set_valign(Gtk.Align.FILL if name == "horizontal" else Gtk.Align.CENTER)
+        image.set_pixel_size(v["iconSize"])
+        image.set_valign(Gtk.Align.CENTER)
+        image.set_halign(Gtk.Align.CENTER)
+        label.set_hexpand(True)
+        label.set_xalign(0 if name == "horizontal" else 0.5)
+        label.set_valign(Gtk.Align.CENTER)
+        if GTK4:
+            label.set_wrap(True)
+            label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        else:
+            # GTK 3 默认逐字取整上升和下降高度，改用与 GTK 4 相同的分数字体度量。
+            context = label.get_pango_context()
+            options = PangoCairo.context_get_font_options(context)
+            options = options.copy() if options else cairo.FontOptions()
+            options.set_hint_metrics(cairo.HINT_METRICS_OFF)
+            PangoCairo.context_set_font_options(context, options)
+            label.set_line_wrap(True)
+            label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        if not GTK4:
+            button.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+        button.connect("state-flags-changed", _refresh)
+        button.connect("notify::active", _refresh)
+        _refresh(button)
+    _watch(group.get_root() if GTK4 else group.get_toplevel())
+
+
+def _prepare(contract):
+    if type(contract["version"]) is not int or contract["version"] != 1:
+        raise ValueError("导航输入版本不匹配")
+    css = "".join(_sheet(name, contract[name]) for name in GROUPS)
+    provider = Gtk.CssProvider()
+    if GTK4 and hasattr(provider, "load_from_string"):
+        provider.load_from_string(css)
+    else:
+        provider.load_from_data(css.encode())
+    priority = Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
+    if GTK4:
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, priority)
+    else:
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, priority)
+        GObject.add_emission_hook(Gtk.Widget, "event", _events3)
+
+
+def attach(root, contract):
+    """在 GTK 完成初始化后，为已有窗口接入一次指定的导航定义。"""
+    window = root.get_root() if GTK4 else root.get_toplevel()
+    if not isinstance(window, Gtk.Window):
+        raise ValueError("请提供已挂到窗口的 GTK 控件树")
+    _prepare(contract)
+
+    def visit(widget):
+        _apply(widget, contract)
+        for child in _children(widget):
+            visit(child)
+
+    visit(root)
+
+
+def install(contract):
+    """隔离宿主在创建窗口前调用，按组识别后续创建的导航。"""
+    _prepare(contract)
+
+    def realized(widget):
+        _apply(widget, contract)
+        return True
+
+    GObject.type_class_ref(Gtk.Widget)
+    GObject.add_emission_hook(Gtk.Widget, "realize", realized)
