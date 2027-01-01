@@ -170,7 +170,7 @@ def measure(folder, report):
         for part in ("text", "icon"):
             detail = ink(image, row[part], scale, paint, part)
             sample[part + "Ink"] = detail
-            check(detail["foregroundPixels"] > 0, f"{name} {part} 未检测到前景色 {paint['text']}")
+            check(detail["foregroundPixels"] > 0, f"{name} {part} 未检测到前景色 {paint.get(part, paint['text'])}")
         width = values["focusWidth"]
         sample["edges"] = edges(image, row["rect"], scale, width)
         for index, pixels in enumerate(sample["edges"]):

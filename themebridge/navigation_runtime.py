@@ -18,7 +18,6 @@ def layout_for(selected):
                 actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
 
 
-
 def compile_navigation(selected, accent, mode, high_contrast):
     navigation = selected["controls"]["navigation"]
     result = {"version": 2}
