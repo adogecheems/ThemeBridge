@@ -66,7 +66,17 @@ inline const QJsonObject &settingsLayout()
         if (raw.isEmpty() || profile().isEmpty())
             return {};
         const auto obj = raw.size() <= 1024 ? QJsonDocument::fromJson(raw).object() : QJsonObject();
-        bool valid = obj.size() == 6 && obj.value("version").toInt() == 1;
+        const int version = obj.value("version").toInt();
+        bool valid = (obj.size() == 6 && version == 1) || (obj.size() == 13 && version == 2);
+        if (version == 2) {
+            for (const char *field : {"barHeight", "columnSpacing", "groupTitleHeight", "comboWidth",
+                                      "spinWidth", "buttonPadding", "buttonPaddingY"}) {
+                const int value = obj.value(field).toInt(-1);
+                valid = valid && value >= 0 && value <= 4096;
+            }
+            valid = valid && obj.value("barHeight").toInt() > 0
+                          && obj.value("comboWidth").toInt() > 0 && obj.value("spinWidth").toInt() > 0;
+        }
         for (const char *field : {"actionHeight", "actionPadding", "actionSpacing",
                                   "controlHeight", "buttonSpacing"}) {
             const int value = obj.value(field).toInt(-1);

@@ -37,7 +37,13 @@ def settings_layout(theme, variant):
     selected, _ = resolve(theme, variant)
     height = selected["metrics"]["controlHeight"]
     layout = {name: LAYOUT[name] for name in ("actionPadding", "actionSpacing", "buttonSpacing")}
-    return dict(layout, version=1, controlHeight=height,
+    # 页头使用主题工具条高度。分栏之间的留白已包含在两组导航自身的外距中。
+    # 单个文本按钮的内距包含边线。固定标题行可以容纳大字号，超出仍允许自然增长。
+    return dict(layout, version=2, controlHeight=height,
+                barHeight=selected["metrics"]["barHeight"], columnSpacing=0,
+                groupTitleHeight=LAYOUT["layoutSpacing"] * 3,
+                comboWidth=LAYOUT["iconSize"] * 9, spinWidth=LAYOUT["iconSize"] * 8 + LAYOUT["largeSpacing"],
+                buttonPadding=LAYOUT["buttonPadding"] + 1, buttonPaddingY=LAYOUT["smallSpacing"],
                 actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
 
 

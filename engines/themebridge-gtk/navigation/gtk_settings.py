@@ -6,9 +6,16 @@ from gtk_navigation import GTK4, Gtk, H, V, _children, _class
 
 
 def sheet(layout):
-    if type(layout["version"]) is not int or layout["version"] != 1:
+    if type(layout["version"]) is not int or layout["version"] not in (1, 2):
         raise ValueError("设置布局版本不匹配")
-    for key in ("actionHeight", "actionPadding", "actionSpacing", "controlHeight", "buttonSpacing"):
+    fields = ("actionHeight", "actionPadding", "actionSpacing", "controlHeight", "buttonSpacing")
+    if layout["version"] == 2:
+        fields += ("barHeight", "columnSpacing", "groupTitleHeight", "comboWidth", "spinWidth",
+                   "buttonPadding", "buttonPaddingY")
+    if (len(layout) != len(fields) + 1 or layout["actionHeight"] < layout["controlHeight"]
+            or any(layout.get(key) == 0 for key in ("barHeight", "comboWidth", "spinWidth"))):
+        raise ValueError("设置布局字段或尺寸不符")
+    for key in fields:
         if type(layout[key]) is not int or not int(key.endswith("Height")) <= layout[key] <= 4096:
             raise ValueError(f"设置布局 {key} 的尺寸无效")
     spacing = "border-spacing: 0;" if GTK4 else ""
