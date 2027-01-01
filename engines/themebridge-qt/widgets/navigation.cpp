@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "navigation.h"
+#include "../common/navigation.h"
+
+#include <QApplication>
+#include <QBoxLayout>
+#include <QGroupBox>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPointer>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QSplitter>
+#include <QStyledItemDelegate>
+#include <QTextLayout>
+#include <QtMath>
+
+namespace WidgetNavigation {
+namespace {
+const char key[] = "_themeBridgeSettingsNavigation";
+
+QLayout *container(QLayout *layout, const QListView *list)
+{
+    if (!layout || !layout->count()) return nullptr;
+    if (layout->itemAt(0)->widget() == list) return layout;
+    for (int i = 0; i < layout->count(); ++i)
+        if (auto child = container(layout->itemAt(i)->layout(), list)) return child;
+    return nullptr;
+}
+
+bool settingsList(const QListView *list)
+{
+    if (!list || !list->model() || list->selectionMode() != QAbstractItemView::SingleSelection
+        || list->movement() != QListView::Static || list->gridSize().isValid()
+        || !list->itemDelegate() || list->itemDelegate()->metaObject() != &QStyledItemDelegate::staticMetaObject
+        || (list->property("themeBridgeSidebar").isValid() && !list->property("themeBridgeSidebar").toBool())
+        || list->testAttribute(Qt::WA_StyleSheetTarget)
+        || list->viewport()->testAttribute(Qt::WA_StyleSheetTarget))
+        return false;
+    auto model = list->model();
+    int count = model->rowCount(list->rootIndex());
+    if (!count) return false;
+    for (int row = 0; row < count; ++row) {
+        auto index = model->index(row, list->modelColumn(), list->rootIndex());
+        if (!index.data(Qt::DecorationRole).isValid() || index.data().toString().isEmpty()
+            || index.data(Qt::CheckStateRole).isValid() || index.data(Qt::BackgroundRole).isValid()
+            || index.data(Qt::SizeHintRole).isValid() || list->indexWidget(index))
+            return false;
+    }
+    if (list->property("themeBridgeSidebar").toBool()) return true;
+    auto parent = list->parentWidget();
+    if (auto split = qobject_cast<QSplitter *>(parent))
+        return split->orientation() == Qt::Horizontal && split->count() == 2
+            && split->widget(0) == list && qobject_cast<QStackedWidget *>(split->widget(1));
+    auto layout = parent ? container(parent->layout(), list) : nullptr;
+    if (!layout || layout->count() < 2 || layout->itemAt(0)->widget() != list) return false;
+    auto body = layout->itemAt(1)->widget();
+    if (auto split = qobject_cast<QSplitter *>(body))
+        if (split->count() == 2) body = split->widget(1);
+    if (!body) return false;
+    // 静态的图文选择器与相邻设置内容配对，排除文件网格和可拖动的缩略图。
+    if (list->viewMode() == QListView::IconMode)
+        return qobject_cast<QVBoxLayout *>(layout) && (qobject_cast<QGroupBox *>(body)
+            || qobject_cast<QStackedWidget *>(body));
+    if (!qobject_cast<QHBoxLayout *>(layout) || list->isWrapping()) return false;
+    if (qobject_cast<QStackedWidget *>(body)) return true;
+    auto scroll = qobject_cast<QScrollArea *>(body);
+    return scroll && scroll->widget() && scroll->widget()->findChild<QGroupBox *>();
+}
+}
+
+Settings *lookup(const QWidget *widget)
+{
+    if (!widget || ThemeBridgeNavigation::profile().isEmpty()) return nullptr;
+    return static_cast<Settings *>(widget->property(key).value<QObject *>());
+}
+
+void install(QWidget *widget)
+{
+    if (ThemeBridgeNavigation::profile().isEmpty() || lookup(widget)) return;
+    auto list = qobject_cast<QListView *>(widget);
+    if (!settingsList(list)) return;
+    auto settings = new Settings(list);
+    // QFrame 可能在模型、布局和视图模式就绪之前已缓存了默认边框宽度。
+    if (list->frameWidth() != settings->frame()) {
+        QEvent change(QEvent::StyleChange);
+        QApplication::sendEvent(list, &change);
+    }
+    // AdjustToContents 在 Qt 5 的 IconMode 可能沿用固定高度，Qt 6 的列宽也会漏计 spacing。
+    // 只补足完整首行的尺寸请求，保留应用给出的最大约束。
+    int outer = 2 * (settings->frame() + list->spacing());
+    if (list->viewMode() == QListView::ListMode)
+        list->setMinimumWidth(qBound(list->minimumWidth(), list->sizeHintForColumn(list->modelColumn()) + outer,
+                                     list->maximumWidth()));
+    else
+        list->setMinimumHeight(qBound(list->minimumHeight(), list->sizeHintForRow(0) + outer,
+                                      list->maximumHeight()));
+    list->doItemsLayout();
+    list->updateGeometry();
+}
+
+Settings::Settings(QListView *list)
+    : QObject(list), view(list), horizontal(list->viewMode() == QListView::ListMode),
+      originalSpacing(list->spacing()), originalMinimum(list->minimumSize())
+{
+    const auto row = ThemeBridgeNavigation::profile().value(horizontal ? "horizontal" : "vertical").toObject();
+    values = row.value("values").toObject();
+    states = row.value("states").toObject();
+    view->setProperty(key, QVariant::fromValue<QObject *>(this));
+    view->setSpacing(spacing());
+    view->installEventFilter(this);
+    view->viewport()->installEventFilter(this);
+}
+
+void Settings::restore()
+{
+    view->removeEventFilter(this);
+    view->viewport()->removeEventFilter(this);
+    view->setProperty(key, {});
+    view->setSpacing(originalSpacing);
+    view->setMinimumSize(originalMinimum);
+    delete this;
+}
+
+int Settings::spacing() const
+{
+    // 列模式在相邻两项各留一次 spacing，图标模式只计一次。
+    return horizontal ? metric("rowGap") / 2 : metric("rowGap");
+}
+
+int Settings::frame() const
+{
+    return qMax(0, metric("margin") + metric("inset") - spacing());
+}
+
+Boxes Settings::boxes(const QStyleOptionViewItem &item) const
+{
+    int focusInset = metric("focusInset");
+    int safe = qMax(metric("stroke"), focusInset + metric("focusWidth"));
+    int px = qMax(metric("paddingX"), safe);
+    int py = qMax(metric("paddingY"), safe);
+    int side = metric("iconSize");
+    int before = side + metric("gap");
+    // 字体回退后的实际中文行框可以高于默认拉丁字体。
+    QTextLayout layout(item.text, item.font);
+    layout.beginLayout();
+    auto textLine = layout.createLine();
+    textLine.setNumColumns(item.text.size());
+    layout.endLayout();
+    int width = qCeil(textLine.naturalTextWidth());
+    int line = qRound(textLine.ascent() + textLine.descent());
+    int contentHeight = horizontal ? qMax(side, line) : before + line;
+    int contentWidth = horizontal ? before + width : qMax(side, width);
+    Boxes b;
+    b.request = QSize(qMax(metric("minWidth"), 2 * px + contentWidth),
+                      qMax(metric("minHeight"), 2 * py + contentHeight));
+    b.row = item.rect;
+    b.focus = b.row.adjusted(focusInset, focusInset, -focusInset, -focusInset);
+    int x = b.row.x(), y = b.row.y(), w = b.row.width(), h = b.row.height();
+    int iconX = horizontal ? px : (w - side) / 2;
+    int iconY = (h - (horizontal ? side : contentHeight)) / 2;
+    b.icon = QRect(x + iconX, y + iconY, side, side);
+    int labelY = horizontal ? (h - line) / 2 : iconY + before;
+    int start = horizontal ? before : 0;
+    b.label = QRect(x + px + start, y + labelY, w - 2 * px - start, line);
+    if (horizontal && item.direction == Qt::RightToLeft) {
+        b.icon = QStyle::visualRect(item.direction, b.row, b.icon);
+        b.label = QStyle::visualRect(item.direction, b.row, b.label);
+    }
+    return b;
+}
+
+QString Settings::state(const QStyleOptionViewItem &item, bool &focus) const
+{
+    bool enabled = item.state & QStyle::State_Enabled;
+    bool active = item.state & QStyle::State_Active;
+    bool selected = item.state & QStyle::State_Selected;
+    focus = enabled && active && keyboard && (item.state & QStyle::State_HasFocus);
+    QString name;
+    if (!enabled || !active) {
+        name = enabled ? "inactive" : active ? "disabled" : "disabled+inactive";
+    } else {
+        bool hover = item.state & QStyle::State_MouseOver;
+        if (item.index == keyDown || (item.index == pointerDown && item.index == hovered))
+            name = "pressed";
+        else if (hover)
+            name = "hover";
+        if (focus)
+            name += name.isEmpty() ? "focus" : "+focus";
+    }
+    if (selected) return name.isEmpty() ? QStringLiteral("selected") : "selected+" + name;
+    return name.isEmpty() ? QStringLiteral("normal") : name;
+}
+
+void Settings::paint(const QStyleOptionViewItem &item, QPainter *p) const
+{
+    const Boxes b = boxes(item);
+    bool focus;
+    const auto paint = states.value(state(item, focus)).toObject();
+    auto color = [&](const char *key) { return QColor(paint.value(key).toString()); };
+    p->save();
+    p->setClipRect(b.row, Qt::IntersectClip);
+    p->setRenderHint(QPainter::Antialiasing);
+    auto layer = [&](QRectF rect, int width, int inset, QColor fill, QColor stroke) {
+        if (!rect.isValid()) return;
+        qreal r = qBound<qreal>(0, metric("radius") - inset, qMin(rect.width(), rect.height()) / 2);
+        p->setBrush(fill);
+        p->setPen(width ? QPen(stroke, width) : QPen(Qt::NoPen));
+        qreal delta = width / 2.0;
+        p->drawRoundedRect(rect.adjusted(delta, delta, -delta, -delta), r, r);
+    };
+    layer(b.row, metric("stroke"), 0, color("fill"), color("border"));
+    if (focus)
+        layer(b.focus, metric("focusWidth"), metric("focusInset"), Qt::transparent, color("focus"));
+    item.icon.paint(p, b.icon, Qt::AlignCenter, QIcon::Normal);
+    p->setFont(item.font);
+    p->setPen(color("text"));
+    auto align = horizontal ? QStyle::visualAlignment(item.direction, Qt::AlignLeft) : Qt::AlignHCenter;
+    p->drawText(b.label, align | Qt::AlignVCenter | Qt::TextSingleLine, item.text);
+    p->restore();
+}
+
+bool Settings::eventFilter(QObject *obj, QEvent *event)
+{
+    if (dispatching) return false;
+    if (obj == view) {
+        switch (event->type()) {
+        case QEvent::FocusIn: {
+            auto reason = static_cast<QFocusEvent *>(event)->reason();
+            if (reason != Qt::ActiveWindowFocusReason && reason != Qt::PopupFocusReason)
+                keyboard = reason != Qt::MouseFocusReason;
+            break;
+        }
+        case QEvent::FocusOut:
+        case QEvent::WindowDeactivate:
+        case QEvent::EnabledChange:
+            pointerDown = keyDown = QPersistentModelIndex();
+            break;
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease: {
+            auto key = static_cast<QKeyEvent *>(event);
+            keyboard = true;
+            pointerDown = QPersistentModelIndex();
+            view->viewport()->update();
+            if (key->key() != Qt::Key_Space || key->modifiers() != Qt::NoModifier) return false;
+            if (key->isAutoRepeat()) return true;
+            if (event->type() == QEvent::KeyPress) {
+                keyDown = view->currentIndex();
+            } else {
+                auto target = keyDown;
+                keyDown = QPersistentModelIndex();
+                if (target.isValid() && target == view->currentIndex() && (target.flags() & Qt::ItemIsEnabled))
+                    view->setCurrentIndex(target);
+            }
+            return true;
+        }
+        default: return false;
+        }
+        view->viewport()->update();
+    } else if (event->type() == QEvent::Leave) {
+        hovered = QPersistentModelIndex();
+        view->viewport()->update();
+    } else if (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress
+               || event->type() == QEvent::MouseButtonRelease) {
+        auto mouse = static_cast<QMouseEvent *>(event);
+        hovered = view->indexAt(mouse->pos());
+        keyboard = false;
+        keyDown = QPersistentModelIndex();
+        view->viewport()->update();
+        if (event->type() == QEvent::MouseMove) return pointerDown.isValid();
+        if (mouse->button() != Qt::LeftButton) return false;
+        if (event->type() == QEvent::MouseButtonPress) {
+            pointerDown = hovered;
+            return true;
+        }
+        // 原生列表在按下时即改页。等原项目内松开后再交回原生选择、点击和模型信号。
+        auto target = pointerDown;
+        pointerDown = QPersistentModelIndex();
+        if (!target.isValid() || target != hovered || !(target.flags() & Qt::ItemIsEnabled))
+            return true;
+        QPointer<Settings> alive(this);
+        dispatching = true;
+#if QT_VERSION_MAJOR >= 6
+        QMouseEvent press(QEvent::MouseButtonPress, mouse->position(), mouse->globalPosition(),
+#else
+        QMouseEvent press(QEvent::MouseButtonPress, mouse->localPos(), mouse->screenPos(),
+#endif
+                          Qt::LeftButton, Qt::LeftButton, mouse->modifiers());
+        QApplication::sendEvent(obj, &press);
+        if (!alive) return true;
+        dispatching = false;
+    }
+    return false;
+}
+}
