@@ -154,6 +154,50 @@ class ReplayTests(unittest.TestCase):
             driver.send(step, before)
         display.mouse.assert_called_with(1, False)
 
+    def test_click_rejects_overlapping_buttons_and_relayout_before_press(self):
+        display = Mock(xid=17)
+        display.pointer = Display.pointer.__get__(display)
+        report = dict(options=options(), steps=[])
+        driver = Driver(Mock(), display, Path("."), report, validate.load_manifest(), {})
+        driver.next_click = "keep"
+        state = dict(sample(), page="editor", objects={
+            "discard": dict(rect=[415, 443.5, 221, 40], states=["focused"]),
+            "keep": dict(rect=[434.5, 443.5, 221, 40], states=["normal"]),
+        })
+        self.assertFalse(driver.click_ready(state, state))
+        stable = copy.deepcopy(state)
+        stable["objects"]["keep"]["rect"][0] = 648
+        self.assertFalse(driver.click_ready(state, stable))
+        hover = copy.deepcopy(stable)
+        hover["objects"]["keep"]["states"] = ["hover"]
+        self.assertTrue(driver.click_ready(stable, hover))
+        report["steps"].append(dict(state=stable, xid=17))
+        step = dict(action="click", target="keep")
+        for changed in (state, dict(stable, active=False), dict(stable, objects={})):
+            driver.read = Mock(return_value=changed)
+            with patch("time.sleep"), self.assertRaisesRegex(RuntimeError, "按下前"):
+                driver.send(step, stable)
+        display.mouse.assert_not_called()
+        driver.read = Mock(return_value=hover)
+        with patch("time.sleep"):
+            driver.send(step, stable)
+        self.assertEqual([c.args for c in display.mouse.call_args_list], [(1, True), (1, False)])
+
+    def test_relayout_after_capture_requests_a_new_frame(self):
+        with TemporaryDirectory() as directory:
+            report = dict(options=options(), environment={"theme": "Example"}, run="r", build="b", steps=[])
+            driver = Driver(Mock(), Mock(), Path(directory), report, validate.load_manifest(), {})
+            driver.next_click = "preferences"
+            state = sample()
+            shifted = copy.deepcopy(state)
+            shifted["objects"]["preferences"]["rect"][0] -= 40
+            driver.read = Mock(return_value=shifted)
+            with patch("tools.visual.workspace.replay.worker.mapped_files", return_value=libraries("qt6")):
+                self.assertFalse(driver.record(dict(id="ready"), {}, state, driver.start, None))
+            driver.display.capture_frame.assert_called_once()
+            self.assertFalse(driver.history)
+            self.assertFalse(driver.pending_frames)
+
     def test_changed_snapshot_requires_fresh_checks_before_capture(self):
         with TemporaryDirectory() as directory:
             output = Path(directory)

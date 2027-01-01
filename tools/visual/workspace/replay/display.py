@@ -261,12 +261,14 @@ class Display(x11.Window):
         self.key_event(name, True)
         self.key_event(name, False)
 
-    def pointer(self, step, state):
+    def pointer(self, step, state, *, before_press=None):
         action = step["action"]
         pos = self.move_to(state["objects"][step["target"]], state["window"])
         if action == "hover":
             return pos
         time.sleep(.035)
+        if before_press is not None:
+            before_press()
         if action == "press":
             self.mouse(1, True)
         elif action == "release-at":
