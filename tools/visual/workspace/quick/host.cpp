@@ -53,9 +53,16 @@ static void labelBoxes(QQuickItem *item, QJsonObject &entry)
         if (!frame(child).isEmpty()) {
             if (child->inherits("QQuickImage"))
                 entry["icon"] = rect(frame(child));
-            if (child->inherits("QQuickText")) {
+            const bool painted = child->inherits("QQuickPaintedItem")
+                && child->property("themeBridgePaintedText").toBool()
+                && !child->property("text").toString().isEmpty();
+            if (child->inherits("QQuickText") || painted) {
                 entry["text"] = rect(frame(child));
-                entry["baseline"] = child->mapToScene({0, child->baselineOffset()}).y();
+                const auto offset = child->baselineOffset();
+                if (offset > 0 && offset <= child->height()) {
+                    entry["baseline"] = child->mapToScene({0, offset}).y();
+                    entry["baselineSource"] = painted ? "paintedText" : "quickText";
+                }
             }
         }
         labelBoxes(child, entry);
