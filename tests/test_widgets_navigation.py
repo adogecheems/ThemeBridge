@@ -27,7 +27,7 @@ class SettingsListTests(unittest.TestCase):
                 self.skipTest(f"请先构建 Qt {major} 样式")
             with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
                 flags = subprocess.check_output(["pkg-config", "--cflags", "--libs",
-                                                 f"Qt{major}Widgets", f"Qt{major}Test"], text=True)
+                                                 f"Qt{major}Widgets", f"Qt{major}Test", "xtst", "x11"], text=True)
                 probe = Path(tmp) / "probe"
                 subprocess.run(["c++", "-std=c++17", "-fPIC", FIXTURES / "widgets_navigation.cpp",
                                 "-o", probe, *shlex.split(flags)], check=True)
@@ -47,6 +47,11 @@ class SettingsListTests(unittest.TestCase):
                             self.assertTrue(run["qt"].startswith(f"{major}."))
                             self.assertEqual(run["horizontal"]["scale"], 2 if variant == "wide" else 1)
                             self.check_list(data, run)
+                            state = data["horizontal"]["states"]
+                            self.assertEqual([sample[1:] for sample in run["edge"]],
+                                             [[state["normal"]["fill"], 1], [state["hover"]["fill"], 0]] * 2)
+                            self.assertEqual([run["edge"][1][0] - run["edge"][0][0],
+                                              run["edge"][2][0] - run["edge"][3][0]], [1, 1])
                             if host:
                                 self.assertEqual(run["column"][0], run["column"][1])
                             self.assertEqual(run["form"], [60, 42 if host else 40, 60, 12, 6, 6, 14, 14])
@@ -68,7 +73,7 @@ class SettingsListTests(unittest.TestCase):
                 text = int(solid[i:i+2], 16)
                 expected = (text * 128 + base * 127) / 255
                 self.assertAlmostEqual(int(alpha[i:i+2], 16), expected, delta=1)
-            self.assertEqual(result["pixels"], [colors["selected+focus"]["focus"], colors["selected"]["fill"]])
+            self.assertEqual(result["pixels"], [colors["selected+focus"]["focus"], colors["selected+hover"]["fill"]])
             x, y, width, height = result["row"]
             icon, text = result["icon"], result["text"]
             if orientation == "horizontal":

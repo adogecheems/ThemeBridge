@@ -121,6 +121,38 @@ QJsonObject measure(List *list)
                                 hit(row.topLeft() - QPoint(1, 0)), hit(row.bottomRight() + QPoint(0, 1))}}};
 }
 
+#include <X11/extensions/XTest.h>
+
+QJsonArray edges(List *list)
+{
+    auto display = XOpenDisplay(nullptr);
+    if (!display) return {};
+    QJsonArray readings;
+    auto port = list->viewport();
+    const auto row = list->visualItemRect(list->item(0));
+    const int scale = qRound(port->devicePixelRatioF());
+    const int start = port->mapToGlobal(row.topLeft()).x() * scale;
+    const int end = start + row.width() * scale;
+    const int y = port->mapToGlobal(row.center()).y() * scale;
+    // 输入和取色都在物理像素网格上，分别记录左右两端边内及边外的第一格。
+    for (int x : {start - 1, start, end, end - 1}) {
+        list->setCurrentRow(1);
+        XTestFakeMotionEvent(display, -1, x, y, CurrentTime);
+        XSync(display, False);
+        QTest::qWait(40);
+        auto image = port->grab().toImage();
+        auto point = QPoint(row.center().x(), row.top() + 4);
+        auto color = image.pixelColor(point * scale).name();
+        XTestFakeButtonEvent(display, 1, True, CurrentTime);
+        XTestFakeButtonEvent(display, 1, False, CurrentTime);
+        XSync(display, False);
+        QTest::qWait(40);
+        readings.append(QJsonArray{x, color, list->currentRow()});
+    }
+    XCloseDisplay(display);
+    return readings;
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -183,6 +215,7 @@ int main(int argc, char **argv)
     window.activateWindow();
     QTest::qWait(50);
     QJsonObject output{{"qt", qVersion()}, {"horizontal", measure(side)}, {"vertical", measure(top)}};
+    output["edge"] = edges(side);
     auto natural = side->sizeHintForColumn(0);
     output["column"] = QJsonArray{side->visualItemRect(side->item(0)).width(), natural};
     output["form"] = QJsonArray{check->height(), field->height(),
