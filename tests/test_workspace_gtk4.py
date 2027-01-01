@@ -103,7 +103,7 @@ def check_widgets(framework):
     with test.assertRaises(ValueError):
         populate_sample(home, [{"name": "loop", "parent": "loop", "id": "loop", "kind": "folder"}])
 
-    def read(page, *objects):
+    def read(page, *objects, navigation=()):
         limit = time.monotonic() + 8
         state = {}
         while time.monotonic() < limit:
@@ -113,7 +113,10 @@ def check_widgets(framework):
                 context.iteration(False)
             if options.state.exists():
                 state = validate.read_json(options.state)
-                if state["page"] == page and set(objects).issubset(state["objects"]):
+                # 首选项切换时可能先分配按钮，下一帧才分配子图像和文字。
+                ready = all({"icon", "text", "baseline"} <= state["objects"].get(key, {}).keys()
+                            for key in navigation)
+                if state["page"] == page and set(objects).issubset(state["objects"]) and ready:
                     validate.validate_state(state, manifest)
                     test.assertGreater(state["window"]["xid"], 0)
                     test.assertEqual(state["window"]["pid"], os.getpid())
@@ -121,7 +124,8 @@ def check_widgets(framework):
                     test.assertFalse(state["load"]["marker"])
                     return state
             time.sleep(.005)
-        test.fail(f"未观察到 {page} {objects}，实际 {state.get('page')} {list(state.get('objects', {}))}")
+        fields = {k: state.get("objects", {}).get(k) for k in navigation}
+        test.fail(f"未观察到 {page} {objects}，实际 {state.get('page')} {list(state.get('objects', {}))}，导航 {fields}")
 
     for layout in ("modern", "classic"):
         directory = home / layout
@@ -141,8 +145,9 @@ def check_widgets(framework):
         ids = [row["id"] for row in data["transfers"] if "sync" in row["name"].lower()][:2]
         test.assertEqual(transfers.values()["selected"], ids)
         app.show("preferences")
-        settings = read("preferences", "nav.general", "stacked.network", "footer", "notify")
-        for key in ("nav.general", "stacked.network"):
+        navigation = ("nav.general", "stacked.network")
+        settings = read("preferences", *navigation, "footer", "notify", navigation=navigation)
+        for key in navigation:
             nav = settings["objects"][key]
             test.assertIn("icon", nav)
             top, height = nav["text"][1::2]
