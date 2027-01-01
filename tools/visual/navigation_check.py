@@ -59,6 +59,37 @@ def matches(actual, expected):
     return all(abs(int(actual[i:i+2], 16) - int(expected[i:i+2], 16)) <= 1 for i in (1, 3, 5))
 
 
+def ink(image, rect, scale, paint):
+    """仅测本样例的纯色文字和符号图标。墨迹边界独立于行框，不能据此推算基线。"""
+    x, y, w, h = [round(value * scale) for value in rect]
+    if x < 0 or y < 0 or x + w > image.get_width() or y + h > image.get_height():
+        raise ValueError(f"图文框超出窗口 {rect}")
+
+    # 原图为 Cairo 的本机字节序。忽略与填充色接近的抗锯齿边缘。
+    def channels(value):
+        return tuple(int(value[i:i+2], 16) for i in (1, 3, 5))
+
+    fg, bg = channels(paint["text"]), channels(paint["fill"])
+    threshold = max(abs(a-b) for a, b in zip(fg, bg))
+    if not threshold:
+        raise ValueError("选中项图文与填充色相同")
+    data, stride = image.get_data(), image.get_stride()
+    left, top, right, bottom, solid = w, h, -1, -1, 0
+    for j in range(h):
+        start = (y + j) * stride + x * 4
+        for i in range(w):
+            offset = start + i * 4
+            pixel = int.from_bytes(data[offset:offset+4], sys.byteorder)
+            rgb = (pixel >> 16 & 255, pixel >> 8 & 255, pixel & 255)
+            if 2 * max(abs(a-b) for a, b in zip(rgb, bg)) < threshold:
+                continue
+            left, top, right, bottom = min(i, left), min(j, top), max(i, right), max(j, bottom)
+            if all(abs(a-b) <= 1 for a, b in zip(rgb, fg)):
+                solid += 1
+    bounds = [left, top, right-left+1, bottom-top+1] if right >= 0 else None
+    return dict(boundsPx=bounds, foregroundPixels=solid)
+
+
 def geometry(row, other, stacked, rtl):
     x, y, w, h = row["rect"]
     ox, oy, ow, _ = other["rect"]
@@ -130,6 +161,10 @@ def measure(folder, report):
                 check(c > 0 and d > 0 and x <= a <= a+c <= x+w and y <= b <= b+d <= y+h,
                       f"{name} {part} 越过选区")
         image = cairo.ImageSurface.create_from_png(str(folder / step["screenshot"]))
+        for part in ("text", "icon"):
+            detail = ink(image, row[part], scale, paint)
+            sample[part + "Ink"] = detail
+            check(detail["foregroundPixels"] > 0, f"{name} {part} 未检测到前景色 {paint['text']}")
         width = values["focusWidth"]
         sample["edges"] = edges(image, row["rect"], scale, width)
         for index, pixels in enumerate(sample["edges"]):
@@ -167,6 +202,9 @@ def compare(a, b):
                 or first["relativeBaseline"] != second["relativeBaseline"]
                 or first["icon"][2:] != second["icon"][2:] or first["edges"] != second["edges"]):
             errors.append(orientation + " 其他参数受影响")
+        for field in ("textInk", "iconInk"):
+            if first[field] != second[field]:
+                errors.append(orientation + " 图文颜色或墨迹范围受影响 " + field)
         if orientation == "vertical" and first["rect"][2] != second["rect"][2]:
             errors.append("纵排宽度受影响")
     for field in ("pitch", "buttonSpacing"):
@@ -220,6 +258,7 @@ def review(root, cases):
                 x, y, w, h = r["rect"]
                 values = dict(origin=[x, y], size=[w, h], baseline=r["relativeBaseline"],
                               icon=[r["icon"][0]-x, r["icon"][1]-y],
+                              iconInkPx=r["iconInk"]["boundsPx"], textInkPx=r["textInk"]["boundsPx"],
                               text=[r["text"][0]-x, r["text"][1]-y])
                 for field, value in values.items():
                     fields.setdefault(f"{name}.{field}", {})[framework] = value

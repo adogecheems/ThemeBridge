@@ -47,6 +47,23 @@ class NavigationChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.edges(image, [-1, 0, 40, 32], scale, 2)
 
+    def test_ink_requires_requested_foreground(self):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 20, 24)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(1, 1, 1)
+        ctx.paint()
+        paint = dict(text="#0000ff", fill="#ffffff")
+        rect = [1, 2, 8, 9]
+        self.assertIsNone(check.ink(image, rect, 2, paint)["boundsPx"])
+        for blue, expected in [(0, 0), (1, 12)]:
+            ctx.set_source_rgb(0, 0, blue)
+            ctx.rectangle(5, 6, 4, 3)
+            ctx.fill()
+            self.assertEqual(check.ink(image, rect, 2, paint),
+                             dict(boundsPx=[3, 2, 4, 3], foregroundPixels=expected))
+        with self.assertRaises(ValueError):
+            check.ink(image, [1, 2, 12, 12], 2, paint)
+
     def test_channel_tolerance(self):
         self.assertTrue(check.matches("#fe0200", "#ff0100"))
         self.assertFalse(check.matches("#fd0200", "#ff0100"))
