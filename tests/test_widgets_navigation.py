@@ -57,6 +57,10 @@ class SettingsListTests(unittest.TestCase):
                             self.assertEqual(run["form"], [60, 42 if host else 40, 60, 12, 6, 6, 0, 0, 14])
                             self.assertEqual(run["layout"][:6], [0, 0, 0, 0, 0, 150])
                             self.assertEqual(run["fields"], [144, 136, 40, 40, 6, 0, 0])
+                            short, current, ink, gap = run["feedback"]
+                            self.assertGreater(current, short)
+                            self.assertGreaterEqual(current, ink)
+                            self.assertEqual(gap, 6)
                             self.assertEqual(run["restored"], [host, True, 45, host, 0, 3])
                             # 保留应用指定的高度。短按钮只按标签及其内距申请空间。
                             width, label = run["layout"][6:]
