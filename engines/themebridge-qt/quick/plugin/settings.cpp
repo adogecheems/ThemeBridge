@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../common/theme.h"
 #include "../../common/buttonfocus.h"
+#include "../../common/navigation.h"
 #include "../../common/knobshadow.h"
 #include "../../common/cardshadow.h"
+#include <QTextBoundaryFinder>
+#include <QFontMetricsF>
 #include <QQuickImageProvider>
 #include <QQuickPaintedItem>
 #include <QGuiApplication>
@@ -57,6 +60,53 @@ public:
     }
 };
 
+// Quick 会在鼠标移入时保留上一次的键盘焦点原因。只切换焦点线，
+// 不夺取应用的按键或指针抓取，也不改写选区。
+class NavigationInput final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap profile READ profile CONSTANT)
+    Q_PROPERTY(bool keyboard READ keyboard NOTIFY keyboardChanged)
+    const QVariantMap navigation = ThemeBridgeNavigation::profile().toVariantMap();
+    bool keyboardMode = true;
+public:
+    NavigationInput()
+    {
+        if (!ThemeBridgeNavigation::profile().isEmpty())
+            qGuiApp->installEventFilter(this);
+    }
+
+    const QVariantMap &profile() const { return navigation; }
+    bool keyboard() const { return keyboardMode; }
+    Q_INVOKABLE qreal minimumAdvance(const QString &text, const QFont &font) const
+    {
+        // 与 Text.WordWrap 使用相同的 Unicode 断行边界。字体最大字形可能来自无关字符。
+        QTextBoundaryFinder breaks(QTextBoundaryFinder::Line, text);
+        const QFontMetricsF metrics(font);
+        qreal width = 0;
+        int start = 0;
+        for (int end = breaks.toNextBoundary(); end >= 0; end = breaks.toNextBoundary()) {
+            width = qMax(width, metrics.horizontalAdvance(text.mid(start, end - start).trimmed()));
+            start = end;
+        }
+        return width;
+    }
+signals:
+    void keyboardChanged();
+protected:
+    bool eventFilter(QObject *target, QEvent *event) override
+    {
+        const auto type = event->type();
+        if ((type == QEvent::KeyPress || type == QEvent::MouseMove
+             || type == QEvent::MouseButtonPress || type == QEvent::TouchBegin)
+            && target == qGuiApp->focusWindow() && keyboardMode != (type == QEvent::KeyPress)) {
+            keyboardMode = type == QEvent::KeyPress;
+            emit keyboardChanged();
+        }
+        return false;
+    }
+};
+
 class SettingsPlugin final : public QQmlExtensionPlugin
 {
     Q_OBJECT
@@ -69,6 +119,9 @@ public:
 
     void registerTypes(const char *uri) override
     {
+        qmlRegisterSingletonType<NavigationInput>(uri, 1, 0, "NavigationInput", [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return new NavigationInput;
+        });
         qmlRegisterSingletonType<ButtonFocus>(uri, 1, 0, "ButtonFocus", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new ButtonFocus;
         });
