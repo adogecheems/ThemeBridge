@@ -132,13 +132,18 @@ int main(int argc, char **argv)
         for (auto name : {"General", "Network", "About"})
             new QListWidgetItem(QIcon(glyph), name, list);
     }
-    side->setFixedWidth(240);
+    if (host)
+        side->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding);
+    else
+        side->setFixedWidth(240);
     top->setFixedHeight(150);
     window.resize(820, 380);
     window.show();
     window.activateWindow();
     QTest::qWait(50);
     QJsonObject output{{"qt", qVersion()}, {"horizontal", measure(side)}, {"vertical", measure(top)}};
+    auto natural = side->sizeHintForColumn(0);
+    output["column"] = QJsonArray{side->visualItemRect(side->item(0)).width(), natural};
     output["form"] = QJsonArray{check->height(), field->height(),
         field->geometry().center().y() - check->geometry().center().y(), row->spacing(),
         buttons->layout()->spacing(), qMax(apply->x() - cancel->geometry().right(),

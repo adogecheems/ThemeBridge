@@ -22,6 +22,7 @@ class Settings final : public QObject
     QPointer<SettingsLayout> form;
     QJsonObject values, states;
     int originalSpacing;
+    int managedWidth = 0;
     QSize originalMinimum;
     QPointer<QAbstractItemDelegate> originalDelegate, delegate;
     int spacing() const;
@@ -36,6 +37,7 @@ class Settings final : public QObject
 public:
     explicit Settings(QListView *list);
     void restore();
+    void requestSize();
     int frame() const;
     Boxes boxes(const QStyleOptionViewItem &item) const;
     void paint(const QStyleOptionViewItem &item, QPainter *painter) const;

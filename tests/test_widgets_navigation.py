@@ -45,6 +45,8 @@ class SettingsListTests(unittest.TestCase):
                             run = json.loads(result)
                             self.assertTrue(run["qt"].startswith(f"{major}."))
                             self.check_list(data, run)
+                            if host:
+                                self.assertEqual(run["column"][0], run["column"][1])
                             self.assertEqual(run["form"], [60, 40, 60, 12, 6, 6, 14, 14])
 
     def check_list(self, data, run):
