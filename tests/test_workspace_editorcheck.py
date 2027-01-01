@@ -11,7 +11,7 @@ import cairo
 from tools.visual.workspace.editorcheck.__main__ import check_plan, plan, summarize
 from tools.visual.workspace.editorcheck.audit import ime_check, input_check
 from tools.visual.workspace.editorcheck.ime import InputMethod, session
-from tools.visual.workspace.editorcheck.pixels import blocks, paper, verify_zoom
+from tools.visual.workspace.editorcheck.pixels import blocks, paper, selection, verify_zoom
 from tools.visual.workspace.editorcheck.steps import scenario
 from tools.visual.workspace.editorcheck.worker import Editor
 from tools.visual.workspace.replay.session import WORKSPACE
@@ -116,6 +116,28 @@ class EditorTests(unittest.TestCase):
                 self.assertEqual(summarize(root, cases, dict(builds={"gtk3": {}})), 1)
             result = read_json(root/"summary.json")
             self.assertEqual([result[k] for k in ("observed", "failed", "notRun")], [0, 1, 1])
+
+    def test_selection_needs_a_visible_fill_inside_the_actual_clip(self):
+        region = dict(rect=[0, 0, 60, 48], clip=[8, 4, 42, 36])
+        for scale in (1, 2):
+            def frame(x, width):
+                image = cairo.ImageSurface(cairo.FORMAT_RGB24, 60 * scale, 48 * scale)
+                ctx = cairo.Context(image)
+                ctx.scale(scale, scale)
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.paint()
+                ctx.set_source_rgb(0.2, 0.4, 0.6)
+                ctx.rectangle(x, 6, width, 24)
+                ctx.fill()
+                return image
+
+            original = frame(0, 0)
+            for invalid in (original, frame(10, 1), frame(50, 8)):
+                with self.assertRaises(ValueError):
+                    selection(original, invalid, region, scale)
+            marked = selection(original, frame(15, 19), region, scale)
+            self.assertEqual(marked, dict(base="#ffffff", fill="#336699",
+                                          pixels=19 * 24 * scale ** 2, longestRunPx=19 * scale))
 
     def test_zoom_needs_image_pixels_not_just_label(self):
         colors = self.data["editor"]["image"]
