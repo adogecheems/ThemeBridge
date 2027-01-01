@@ -621,6 +621,18 @@ public:
                 const int padding = b->text.isEmpty() ? Visual::mediumSpacing
                                   : ThemeBridgeExtension::pageStack(w) ? Visual::contentMargin
                                   : Visual::buttonPadding + 1;
+                // QPushButton 在对话框按钮组内会预先按一段占位文字扩宽。
+                // 独立文字按钮按真实助记标签申请空间，图文、菜单仍使用原生内容请求。
+                if (auto layout = WidgetNavigation::controlLayout(w);
+                    layout && !b->text.isEmpty() && b->icon.isNull() && !extra) {
+                    const auto text = b->text.contains('&')
+                        ? b->fontMetrics.size(Qt::TextShowMnemonic, b->text)
+                        : WidgetNavigation::textRequest(w->font(), b->fontMetrics.fontDpi(), b->text);
+                    const int minimum = layout->value("controlHeight").toInt();
+                    s.setWidth(qMax(minimum, text.width() + 2 * layout->value("buttonPadding").toInt()));
+                    s.setHeight(qMax(minimum, text.height() + 2 * layout->value("buttonPaddingY").toInt()));
+                    break;
+                }
                 int label = contents.width();
                 if (c.nativeControls && !b->icon.isNull() && !b->text.isEmpty())
                     label = b->iconSize.width() + Visual::buttonSpacing
@@ -635,8 +647,19 @@ public:
                 else s.setWidth(8);
             }
             break;
+        case CT_ComboBox: case CT_SpinBox:
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                const auto key = type == CT_ComboBox ? "comboWidth" : "spinWidth";
+                s.setWidth(qMax(s.width(), layout->value(key).toInt()));
+                s.setHeight(qMax(s.height(), layout->value("controlHeight").toInt()));
+            }
+            break;
         case CT_LineEdit:
-            s.setHeight(qMax(height, contents.height() + 10));
+            if (auto layout = WidgetNavigation::controlLayout(w))
+                s.setHeight(qMax(layout->value("controlHeight").toInt(),
+                                 contents.height() + 2 * layout->value("buttonPaddingY").toInt()));
+            else
+                s.setHeight(qMax(height, contents.height() + 10));
             s.setWidth(contents.width() + 2 * (Visual::mediumSpacing + Visual::focusWidth));
             break;
         case CT_TabBarTab:
@@ -673,8 +696,14 @@ public:
                 break;
             }
             const int gap = contents.width() > 0 ? Visual::smallSpacing : 0;
-            s = QSize(contents.width() + c.indicatorSize + gap + 2 * Visual::smallSpacing,
-                      qMax(c.indicatorSize, contents.height()) + 2 * Visual::smallSpacing);
+            QSize label = contents;
+            if (auto layout = WidgetNavigation::controlLayout(w); layout && type == CT_RadioButton) {
+                auto radio = qstyleoption_cast<const QStyleOptionButton *>(o);
+                if (radio && radio->icon.isNull() && !radio->text.contains('&'))
+                    label = WidgetNavigation::textRequest(w->font(), radio->fontMetrics.fontDpi(), radio->text);
+            }
+            s = QSize(label.width() + c.indicatorSize + gap + 2 * Visual::smallSpacing,
+                      qMax(c.indicatorSize, label.height()) + 2 * Visual::smallSpacing);
             if (ThemeBridgeExtension::groupLabel(w)) s.setHeight(qMax(29, s.height()));
             break;
         }

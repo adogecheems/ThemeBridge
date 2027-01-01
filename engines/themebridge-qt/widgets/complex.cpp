@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "complex.h"
+#include "navigation.h"
 #include "../common/knobshadow.h"
 #include <QAbstractItemView>
 #include <QToolButton>
@@ -230,7 +231,11 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
     } else if (cc == CC_GroupBox) {
         if (const auto *g = qstyleoption_cast<const QStyleOptionGroupBox *>(o)) {
             const int indicator = colors().indicatorSize;
-            const int title = groupTitleHeight(g, indicator);
+            int title = groupTitleHeight(g, indicator);
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                if (title) title = qMax(title, layout->value("groupTitleHeight").toInt());
+                if (sc == SC_GroupBoxContents) return r.adjusted(0, title, 0, 0);
+            }
             const int inset = g->features.testFlag(QStyleOptionFrame::Flat) ? 0 : 6;
             if (sc == SC_GroupBoxFrame)
                 return r.adjusted(0, title, 0, 0);

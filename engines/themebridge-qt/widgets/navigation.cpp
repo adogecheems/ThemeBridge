@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QCache>
+#include <QSharedPointer>
 #include <QBoxLayout>
 #include <QGroupBox>
 #include <QKeyEvent>
@@ -97,6 +98,13 @@ Settings *lookup(const QWidget *widget)
     return static_cast<Settings *>(widget->property(key).value<QObject *>());
 }
 
+const QJsonObject *controlLayout(const QWidget *widget)
+{
+    const auto &layout = ThemeBridgeNavigation::settingsLayout();
+    return widget && layout.value("version").toInt() == 2
+        && widget->property("_themeBridgeSettingsControl").toBool() ? &layout : nullptr;
+}
+
 void install(QWidget *widget)
 {
     if (ThemeBridgeNavigation::profile().isEmpty() || lookup(widget)) return;
@@ -119,7 +127,16 @@ void Settings::requestSize()
     int outer = 2 * (frame() + view->spacing());
     if (!horizontal) {
         int height = view->sizeHintForRow(0) + outer;
+        if (managedHeight && view->maximumHeight() == managedHeight) view->setMaximumHeight(QWIDGETSIZE_MAX);
+        managedHeight = 0;
         view->setMinimumHeight(qBound(originalMinimum.height(), height, view->maximumHeight()));
+        // 图标模式的视口提示会额外预留滚动条。单行自适应且由内容决定上限时按行框申请。
+        if (view->sizePolicy().verticalPolicy() == QSizePolicy::Maximum
+            && view->sizeAdjustPolicy() == QAbstractScrollArea::AdjustToContents
+            && view->maximumHeight() == QWIDGETSIZE_MAX && view->minimumHeight() == height) {
+            managedHeight = height;
+            view->setMaximumHeight(height);
+        }
         return;
     }
     int width = view->sizeHintForColumn(view->modelColumn()) + outer;
@@ -157,19 +174,27 @@ Settings::Settings(QListView *list)
     if (horizontal && !ThemeBridgeNavigation::settingsLayout().isEmpty()) {
         auto parent = view->parentWidget();
         QWidget *content = nullptr;
+        QLayout *columns = nullptr;
         if (auto split = qobject_cast<QSplitter *>(parent)) {
             content = split->widget(1);
             parent = split->parentWidget();
         } else if (auto layout = container(parent ? parent->layout() : nullptr, view)) {
+            columns = layout;
             if (layout->count() > 1) content = layout->itemAt(1)->widget();
         }
-        if (content && parent && parent->layout()) form = new SettingsLayout(parent, content);
+        if (content && parent && parent->layout()) form = new SettingsLayout(parent, content, columns);
     }
     connect(view->model(), &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &, const QModelIndex &, const QVector<int> &roles) {
+                painted.clear();
                 if (roles.isEmpty() || roles.contains(Qt::DisplayRole) || roles.contains(Qt::FontRole))
                     requestSize();
             });
+    auto invalidate = [this] { painted.clear(); };
+    connect(view->model(), &QAbstractItemModel::modelReset, this, invalidate);
+    connect(view->model(), &QAbstractItemModel::layoutChanged, this, invalidate);
+    connect(view->model(), &QAbstractItemModel::rowsInserted, this, invalidate);
+    connect(view->model(), &QAbstractItemModel::rowsRemoved, this, invalidate);
     view->installEventFilter(this);
     // 无按键时也保留真实位置。原生悬停标志经过 QPoint 舍入，双倍下会跨过命中边缘。
     if (!view->viewport()->hasMouseTracking()) {
@@ -194,6 +219,8 @@ void Settings::restore()
     view->setSpacing(originalSpacing);
     if (managedWidth && view->maximumWidth() == managedWidth)
         view->setMaximumWidth(QWIDGETSIZE_MAX);
+    if (managedHeight && view->maximumHeight() == managedHeight)
+        view->setMaximumHeight(QWIDGETSIZE_MAX);
     view->setMinimumSize(originalMinimum);
     delete this;
 }
@@ -209,54 +236,115 @@ int Settings::frame() const
     return qMax(0, metric("margin") + metric("inset") - spacing());
 }
 
-static int lineHeight(const QStyleOptionViewItem &item, int fallback)
+struct TextSize {
+    int width, height;
+    qreal baseline;
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+    QSharedPointer<PangoLayout> layout = {};
+#endif
+};
+
+static TextSize textSize(const QFont &font, int dpi, const QString &text)
 {
 #ifdef THEMEBRIDGE_NAVIGATION_PANGO
-    // 用实际文本选出回退字体，避免 Qt 5 分别取整上升和下降高度。
-    const auto font = item.font;
+    // 先合并实际文字与回退字体的逻辑行框，再取整。大字下不能先按单个字形取整。
     auto context = pango_font_map_create_context(pango_cairo_font_map_get_default());
-    // 先合并逻辑行框，最后统一向外取整，避免字库自行对每段度量取整。
+#if PANGO_VERSION_CHECK(1, 44, 0)
+    pango_context_set_round_glyph_positions(context, false);
+#endif
     auto options = cairo_font_options_create();
     cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
     pango_cairo_context_set_font_options(context, options);
     cairo_font_options_destroy(options);
     auto layout = pango_layout_new(context);
+    QSharedPointer<PangoLayout> shaped(layout, [](PangoLayout *line) { g_object_unref(line); });
     auto desc = pango_font_description_new();
     pango_font_description_set_family(desc, font.family().toUtf8().constData());
     pango_font_description_set_weight(desc, font.bold() ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_font_description_set_style(desc, font.italic() ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
-    qreal pixels = font.pixelSize() > 0 ? font.pixelSize() : font.pointSizeF() * item.fontMetrics.fontDpi() / 72;
-    pango_font_description_set_absolute_size(desc, pixels * PANGO_SCALE);
+    qreal pixels = font.pixelSize() > 0 ? font.pixelSize() : font.pointSizeF() * dpi / 72;
+    pango_font_description_set_absolute_size(desc, qRound(pixels * PANGO_SCALE));
     pango_layout_set_font_description(layout, desc);
-    pango_layout_set_text(layout, item.text.toUtf8().constData(), -1);
-    int height;
-    pango_layout_get_pixel_size(layout, nullptr, &height);
+    pango_layout_set_text(layout, text.toUtf8().constData(), -1);
+    int width, height;
+    pango_layout_get_pixel_size(layout, &width, &height);
+    const auto baseline = pango_layout_get_baseline(layout) / qreal(PANGO_SCALE);
     pango_font_description_free(desc);
-    g_object_unref(layout);
     g_object_unref(context);
-    if (height > 0) return height;
+    if (height > 0) return {width, height, baseline, shaped};
+#else
+    Q_UNUSED(dpi)
 #endif
-    return fallback;
+    QTextLayout fallback(text, font);
+    fallback.beginLayout();
+    auto line = fallback.createLine();
+    line.setNumColumns(text.size());
+    fallback.endLayout();
+    return {qCeil(line.naturalTextWidth()), qCeil(line.ascent() + line.descent()), line.ascent()};
 }
 
-static QSize measure(const QStyleOptionViewItem &item)
+static TextSize measure(const QFont &font, int dpi, const QString &text)
 {
-    // 大小请求、子区域查询与绘制复用同一逻辑宽高，不在悬停重绘时重复请求字库。
-    static QCache<QString, QSize> cache(64);
-    const auto id = item.font.key() + QChar(0) + QString::number(item.fontMetrics.fontDpi())
-        + QChar(0) + item.text;
+    // 大小请求、子区域查询与绘制复用同一逻辑行框。
+    static QCache<QString, TextSize> cache(64);
+    const auto id = font.key() + QChar(0) + QString::number(dpi) + QChar(0) + text;
     if (auto request = cache.object(id)) return *request;
-    // 字体回退后的实际中文行框可以高于默认拉丁字体。
-    QTextLayout layout(item.text, item.font);
-    layout.beginLayout();
-    auto textLine = layout.createLine();
-    textLine.setNumColumns(item.text.size());
-    layout.endLayout();
-    int width = qCeil(textLine.naturalTextWidth());
-    int line = lineHeight(item, qRound(textLine.ascent() + textLine.descent()));
-    QSize request(width, line);
-    if (id.size() <= 1024) cache.insert(id, new QSize(request));
+    auto request = textSize(font, dpi, text);
+    if (id.size() <= 1024) cache.insert(id, new TextSize(request));
     return request;
+}
+
+static QFont labelFont(const QStyleOptionViewItem &item)
+{
+    auto font = item.font;
+    // 导航标签沿用设置按钮的强调字重。模型显式指定字体时优先尊重其选择。
+    if (font.weight() == QFont::Normal && !item.index.data(Qt::FontRole).isValid())
+        font.setBold(true);
+    return font;
+}
+
+QSize textRequest(const QFont &font, int dpi, const QString &text)
+{
+    const auto box = measure(font, dpi, text);
+    return {box.width, box.height};
+}
+
+// 字形和基线由同一份排版结果提供。Qt 5 与 Qt 6 原生文字图集会先取整字号与装饰线位置。
+static void drawLabel(QPainter *p, const Boxes &box, const QStyleOptionViewItem &item, bool horizontal)
+{
+    p->setClipRect(box.label, Qt::IntersectClip);
+    auto line = measure(labelFont(item), item.fontMetrics.fontDpi(), item.text);
+    auto origin = [&](qreal advance) {
+        const qreal spare = box.label.width() - advance;
+        const qreal offset = horizontal ? (item.direction == Qt::RightToLeft ? spare : 0) : spare / 2;
+        return box.label.x() + offset;
+    };
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+    const qreal scale = p->device()->devicePixelRatioF();
+    const int width = qCeil(line.width * scale), height = qCeil(line.height * scale);
+    if (line.layout && width > 0 && height > 0 && qint64(width) * height <= 1024 * 1024) {
+        QImage raster(width, height, QImage::Format_ARGB32_Premultiplied);
+        if (!raster.isNull()) {
+            raster.fill(Qt::transparent);
+            raster.setDevicePixelRatio(scale);
+            auto surface = cairo_image_surface_create_for_data(raster.bits(), CAIRO_FORMAT_ARGB32,
+                                                              width, height, raster.bytesPerLine());
+            auto context = cairo_create(surface);
+            cairo_scale(context, scale, scale);
+            auto ink = p->pen().color();
+            cairo_set_source_rgba(context, ink.redF(), ink.greenF(), ink.blueF(), ink.alphaF());
+            pango_cairo_show_layout(context, line.layout.data());
+            bool drawn = cairo_status(context) == CAIRO_STATUS_SUCCESS;
+            cairo_destroy(context);
+            cairo_surface_destroy(surface);
+            if (drawn) {
+                p->drawImage(QPointF(origin(line.width), box.label.y()), raster);
+                return;
+            }
+        }
+    }
+#endif
+    p->drawText(QPointF(origin(QFontMetricsF(p->font()).horizontalAdvance(item.text)), box.baseline), item.text);
 }
 
 Boxes Settings::boxes(const QStyleOptionViewItem &item) const
@@ -267,9 +355,9 @@ Boxes Settings::boxes(const QStyleOptionViewItem &item) const
     int py = qMax(metric("paddingY"), safe);
     int side = metric("iconSize");
     int before = side + metric("gap");
-    auto dimensions = measure(item);
-    int width = dimensions.width();
-    int line = dimensions.height();
+    auto dimensions = measure(labelFont(item), item.fontMetrics.fontDpi(), item.text);
+    int width = dimensions.width;
+    int line = dimensions.height;
     int contentHeight = horizontal ? qMax(side, line) : before + line;
     int contentWidth = horizontal ? before + width : qMax(side, width);
     Boxes b;
@@ -284,6 +372,7 @@ Boxes Settings::boxes(const QStyleOptionViewItem &item) const
     int labelY = horizontal ? (h - line) / 2 : iconY + before;
     int start = horizontal ? before : 0;
     b.label = QRect(x + px + start, y + labelY, w - 2 * px - start, line);
+    b.baseline = b.label.y() + dimensions.baseline;
     if (horizontal && item.direction == Qt::RightToLeft) {
         b.icon = QStyle::visualRect(item.direction, b.row, b.icon);
         b.label = QStyle::visualRect(item.direction, b.row, b.label);
@@ -335,15 +424,29 @@ void Settings::paint(const QStyleOptionViewItem &item, QPainter *p) const
     if (focus)
         layer(b.focus, metric("focusWidth"), metric("focusInset"), Qt::transparent, color("focus"));
     ThemeBridgeSymbols::paintNavigation(item.icon, p, b.icon, color("text"));
-    p->setFont(item.font);
+    p->setFont(labelFont(item));
     p->setPen(color("text"));
-    auto align = horizontal ? QStyle::visualAlignment(item.direction, Qt::AlignLeft) : Qt::AlignHCenter;
-    p->drawText(b.label, align | Qt::AlignVCenter | Qt::TextSingleLine, item.text);
+    drawLabel(p, b, item, horizontal);
+    if (p->device() == view->viewport() && item.index.isValid()
+        && item.rect.intersects(view->viewport()->rect()) && !b.label.isEmpty())
+        painted.insert(item.index.row(), {item.rect, b.baseline});
     p->restore();
+}
+
+// 只读取视口上一次绘制的基线。滚动后未重绘的项目、离屏测量和过期行框均不作证据。
+double Settings::paintedBaseline(int row) const
+{
+    auto it = painted.constFind(row);
+    if (it == painted.cend() || !view->model() || !view->isVisible()) return -1;
+    auto index = view->model()->index(row, view->modelColumn(), view->rootIndex());
+    return index.isValid() && view->visualRect(index) == it->rect ? it->baseline : -1;
 }
 
 bool Settings::eventFilter(QObject *obj, QEvent *event)
 {
+    if (event->type() == QEvent::Resize || event->type() == QEvent::Hide
+        || event->type() == QEvent::FontChange || event->type() == QEvent::LayoutDirectionChange)
+        painted.clear();
     if (dispatching) return false;
     if (obj == view) {
         switch (event->type()) {
