@@ -63,6 +63,11 @@ Page {
                             SpinBox { id: amount }
                         }
                         RowLayout {
+                            Label { text: "大小" }
+                            Slider { Layout.fillWidth: true }
+                            Label { id: valueText; text: "65%" }
+                        }
+                        RowLayout {
                             Label { text: "名称" }
                             TextField { id: field; text: "新建" }
                             Button { text: "生成" }
@@ -123,6 +128,21 @@ Page {
             tryCompare(combo, "width", combo.Layout.preferredWidth)
             combo.Layout.preferredWidth = -1
             tryCompare(combo, "width", formSize.comboWidth)
+        }
+        function test_value_text() {
+            waitForPolish(form)
+            const current = valueText.width
+            const advance = NavigationInput.suffixWidth(valueText.text, valueText.font)
+            if (formSize.version === 2 && advance > 0 && advance < valueText.implicitWidth)
+                compare(current, advance)
+            valueText.text = "1000%"
+            tryVerify(() => valueText.width > current)
+            valueText.text = "65%"
+            tryCompare(valueText, "width", current)
+            valueText.font.underline = true
+            compare(NavigationInput.suffixWidth(valueText.text, valueText.font), -1)
+            tryCompare(valueText.Layout, "preferredWidth", -1)
+            valueText.font.underline = false
         }
         function test_unrelated() {
             const icon = other.icon.name
