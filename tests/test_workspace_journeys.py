@@ -93,7 +93,8 @@ class JourneyTests(TestCase):
     def test_drag_requires_full_on_target_path(self):
         step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
         before = dict(seq=10, window=dict(scale=2, width=600, height=400),
-                      objects={"columnGrip": dict(rect=[100, 0, 240, 30], hit=[339.5, 15])})
+                      objects={"sortName": dict(rect=[100, 0, 240, 30]),
+                               "columnGrip": dict(rect=[100, 0, 240, 30], hit=[339.5, 15])})
         event = dict(action="drag", target="columnGrip", beforeSeq=10, dispatched=True,
                      originPx=[7, 19], pathPx=[[686-13*i, 49] for i in range(9)])
         item = dict(input=event, state=dict(seq=12))
@@ -107,6 +108,31 @@ class JourneyTests(TestCase):
         event["pathPx"] = []
         with self.assertRaises(ValueError):
             verify_input(step, item, before, True)
+
+    def test_drag_uses_measured_edge_not_language_or_backend(self):
+        step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
+        header = dict(rect=[100, 0, 240, 30])
+        state = dict(seq=10, window=dict(scale=2, width=600, height=400), load=dict(direction="rtl"),
+                     objects={"sortName": header, "columnGrip": dict(header, hit=[100.5, 15])})
+        event = dict(action="drag", target="columnGrip", beforeSeq=10, dispatched=True,
+                     originPx=[7, 19], pathPx=[[208 + 13*i, 49] for i in range(9)])
+        item = dict(input=event, state=dict(seq=12))
+        verify_input(step, item, state, True)
+        self.assertEqual(journeys.physical_drag(state, "columnGrip", step["vector"]), [52, 0])
+        event["pathPx"] = [[208 - 13*i, 49] for i in range(9)]
+        with self.assertRaises(ValueError):
+            verify_input(step, item, state, True)
+        state["objects"]["columnGrip"]["hit"] = [339.5, 15]
+        event["pathPx"] = [[686 - 13*i, 49] for i in range(9)]
+        verify_input(step, item, state, True)
+        self.assertEqual(journeys.physical_drag(state, "columnGrip", step["vector"]), [-52, 0])
+        self.assertEqual(journeys.physical_drag(state, "splitter", [0, -48]), [0, -48])
+        state["objects"]["columnGrip"]["hit"] = [220, 15]
+        with self.assertRaises(ValueError):
+            journeys.physical_drag(state, "columnGrip", step["vector"])
+        del state["objects"]["sortName"]
+        with self.assertRaises(ValueError):
+            journeys.physical_drag(state, "columnGrip", step["vector"])
 
     def test_splitter_requires_real_panel_resize(self):
         before = dict(objects=dict(splitter=dict(rect=[0, 200, 600, 4]), details=dict(rect=[0, 204, 600, 96])),
