@@ -131,6 +131,7 @@ class SettingsLayout final : public QObject
         for (int i = 0; i < rows->count(); ++i) {
             auto item = rows->itemAt(i);
             if (auto check = qobject_cast<QCheckBox *>(item->widget())) {
+                manage(check);
                 height(check, action);
                 continue;
             }
@@ -138,7 +139,19 @@ class SettingsLayout final : public QObject
             if (!row || !row->count()) continue;
             auto label = qobject_cast<QLabel *>(row->itemAt(0)->widget());
             if (!label || !label->buddy() || row->indexOf(label->buddy()) < 0) continue;
-            spacing(row, metric("actionSpacing"));
+            // 标签到字段使用行距参数，字段尾部的同组控件使用按钮间距。
+            const int gap = metric("actionSpacing");
+            const int spacingValue = metric("version") == 2 ? qMin(gap, metric("buttonSpacing")) : gap;
+            spacing(row, spacingValue);
+            if (gap > spacingValue) {
+                auto space = new QSpacerItem(gap - spacingValue, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+                row->insertSpacerItem(1, space);
+                changes.append([guard = QPointer<QHBoxLayout>(row), space] {
+                    if (!guard) return;
+                    for (int j = 0; j < guard->count(); ++j)
+                        if (guard->itemAt(j) == space) delete guard->takeAt(j);
+                });
+            }
             // 大字模式的按钮可能要求更高的文字框。先满足这一行最高的自然请求，
             // 再平分剩余留白，防止每行的多余像素逐行累计。
             int content = field;
@@ -153,10 +166,11 @@ class SettingsLayout final : public QObject
             for (int j = 0; j < row->count(); ++j)
                 if (auto child = row->itemAt(j)->widget()) height(child, content);
             int remaining = qMax(0, action - content);
-            margins(row, {0, remaining / 2, 0, remaining - remaining / 2});
+            int edge = metric("version") == 2 ? pad : 0;
+            margins(row, {edge, remaining / 2, edge, remaining - remaining / 2});
         }
         spacing(rows, 0);
-        margins(rows, {pad, 0, pad, 0});
+        margins(rows, metric("version") == 2 ? QMargins() : QMargins(pad, 0, pad, 0));
     }
 
     void columns(QWidget *page, QWidget *content, QLayout *columns)

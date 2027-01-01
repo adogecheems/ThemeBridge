@@ -249,9 +249,7 @@ static TextSize textSize(const QFont &font, int dpi, const QString &text)
 #ifdef THEMEBRIDGE_NAVIGATION_PANGO
     // 先合并实际文字与回退字体的逻辑行框，再取整。大字下不能先按单个字形取整。
     auto context = pango_font_map_create_context(pango_cairo_font_map_get_default());
-#if PANGO_VERSION_CHECK(1, 44, 0)
-    pango_context_set_round_glyph_positions(context, false);
-#endif
+    // 沿用 Pango 的字形位置取整，行高与基线仍采用非取整度量。
     auto options = cairo_font_options_create();
     cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
     pango_cairo_context_set_font_options(context, options);
