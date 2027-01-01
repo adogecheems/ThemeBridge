@@ -4,6 +4,7 @@
 #include "../common/navigation.h"
 
 #include <QApplication>
+#include <QCache>
 #include <QBoxLayout>
 #include <QGroupBox>
 #include <QKeyEvent>
@@ -106,17 +107,31 @@ void install(QWidget *widget)
         QEvent change(QEvent::StyleChange);
         QApplication::sendEvent(list, &change);
     }
-    // AdjustToContents 在 Qt 5 的 IconMode 可能沿用固定高度，Qt 6 的列宽也会漏计 spacing。
-    // 只补足完整首行的尺寸请求，保留应用给出的最大约束。
-    int outer = 2 * (settings->frame() + list->spacing());
-    if (list->viewMode() == QListView::ListMode)
-        list->setMinimumWidth(qBound(list->minimumWidth(), list->sizeHintForColumn(list->modelColumn()) + outer,
-                                     list->maximumWidth()));
-    else
-        list->setMinimumHeight(qBound(list->minimumHeight(), list->sizeHintForRow(0) + outer,
-                                      list->maximumHeight()));
+    settings->requestSize();
     list->doItemsLayout();
     list->updateGeometry();
+}
+
+void Settings::requestSize()
+{
+    // AdjustToContents 在图标模式可能沿用固定高度，列宽也可能漏计 spacing。
+    int outer = 2 * (frame() + view->spacing());
+    if (!horizontal) {
+        int height = view->sizeHintForRow(0) + outer;
+        view->setMinimumHeight(qBound(originalMinimum.height(), height, view->maximumHeight()));
+        return;
+    }
+    int width = view->sizeHintForColumn(view->modelColumn()) + outer;
+    // 单列最大策略按自然宽度申请。Qt 5 会多预留一次隐藏滚动条的宽度。
+    if (managedWidth && view->maximumWidth() == managedWidth) view->setMaximumWidth(QWIDGETSIZE_MAX);
+    managedWidth = 0;
+    view->setMinimumWidth(qBound(originalMinimum.width(), width, view->maximumWidth()));
+    if (view->sizePolicy().horizontalPolicy() == QSizePolicy::Maximum
+        && view->sizeAdjustPolicy() == QAbstractScrollArea::AdjustToContents
+        && view->maximumWidth() == QWIDGETSIZE_MAX && view->minimumWidth() == width) {
+        managedWidth = width;
+        view->setMaximumWidth(width);
+    }
 }
 
 Settings::Settings(QListView *list)
@@ -149,6 +164,11 @@ Settings::Settings(QListView *list)
         }
         if (content && parent && parent->layout()) form = new SettingsLayout(parent, content);
     }
+    connect(view->model(), &QAbstractItemModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QVector<int> &roles) {
+                if (roles.isEmpty() || roles.contains(Qt::DisplayRole) || roles.contains(Qt::FontRole))
+                    requestSize();
+            });
     view->installEventFilter(this);
     view->viewport()->installEventFilter(this);
 }
@@ -162,6 +182,8 @@ void Settings::restore()
     if (delegate && view->itemDelegate() == delegate)
         view->setItemDelegate(originalDelegate);
     view->setSpacing(originalSpacing);
+    if (managedWidth && view->maximumWidth() == managedWidth)
+        view->setMaximumWidth(QWIDGETSIZE_MAX);
     view->setMinimumSize(originalMinimum);
     delete this;
 }
@@ -207,14 +229,13 @@ static int lineHeight(const QStyleOptionViewItem &item, int fallback)
     return fallback;
 }
 
-Boxes Settings::boxes(const QStyleOptionViewItem &item) const
+static QSize measure(const QStyleOptionViewItem &item)
 {
-    int focusInset = metric("focusInset");
-    int safe = qMax(metric("stroke"), focusInset + metric("focusWidth"));
-    int px = qMax(metric("paddingX"), safe);
-    int py = qMax(metric("paddingY"), safe);
-    int side = metric("iconSize");
-    int before = side + metric("gap");
+    // 大小请求、子区域查询与绘制复用同一逻辑宽高，不在悬停重绘时重复请求字库。
+    static QCache<QString, QSize> cache(64);
+    const auto id = item.font.key() + QChar(0) + QString::number(item.fontMetrics.fontDpi())
+        + QChar(0) + item.text;
+    if (auto request = cache.object(id)) return *request;
     // 字体回退后的实际中文行框可以高于默认拉丁字体。
     QTextLayout layout(item.text, item.font);
     layout.beginLayout();
@@ -223,6 +244,22 @@ Boxes Settings::boxes(const QStyleOptionViewItem &item) const
     layout.endLayout();
     int width = qCeil(textLine.naturalTextWidth());
     int line = lineHeight(item, qRound(textLine.ascent() + textLine.descent()));
+    QSize request(width, line);
+    if (id.size() <= 1024) cache.insert(id, new QSize(request));
+    return request;
+}
+
+Boxes Settings::boxes(const QStyleOptionViewItem &item) const
+{
+    int focusInset = metric("focusInset");
+    int safe = qMax(metric("stroke"), focusInset + metric("focusWidth"));
+    int px = qMax(metric("paddingX"), safe);
+    int py = qMax(metric("paddingY"), safe);
+    int side = metric("iconSize");
+    int before = side + metric("gap");
+    auto dimensions = measure(item);
+    int width = dimensions.width();
+    int line = dimensions.height();
     int contentHeight = horizontal ? qMax(side, line) : before + line;
     int contentWidth = horizontal ? before + width : qMax(side, width);
     Boxes b;
@@ -299,6 +336,9 @@ bool Settings::eventFilter(QObject *obj, QEvent *event)
     if (dispatching) return false;
     if (obj == view) {
         switch (event->type()) {
+        case QEvent::FontChange:
+            requestSize();
+            return false;
         case QEvent::FocusIn: {
             auto reason = static_cast<QFocusEvent *>(event)->reason();
             if (reason != Qt::ActiveWindowFocusReason && reason != Qt::PopupFocusReason)
