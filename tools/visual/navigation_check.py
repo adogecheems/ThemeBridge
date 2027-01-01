@@ -131,6 +131,40 @@ def group_bounds(group, title_height, *, separate=False):
     return [x, y, width, height + body[3]]
 
 
+def surface_probes(image, boxes, navigation, layout, scale, rtl):
+    """以实测外框定位非文字区域。分组边界逐层读取，颜色取自当前变体。"""
+    result = {}
+    paint = layout["paint"]
+
+    def record(name, x, y, role):
+        px, py = math.floor(x * scale), math.floor(y * scale)
+        result[name] = dict(pointPx=[px, py], actual=point(image, px, py), expected=paint[role])
+
+    nx, ny, nw, nh = navigation
+    x, y, width, height = boxes["group"]
+    title = layout["groupTitleHeight"]
+    if height <= title:
+        raise ValueError("分组内容区不可见")
+    record("sidebar", nx + nw / 2, y + title / 2, "window")
+    record("title", x + width / 2, y + title / 2, "window")
+    card = [x, y + title, width, height - title]
+    for i, colors in enumerate(edges(image, card, scale, paint["stroke"])):
+        color = paint["border" if i < paint["stroke"] * scale else "card"]
+        for edge, actual in zip(("left", "right", "top", "bottom"), colors):
+            result[f"card.{edge}.{i}"] = dict(actual=actual, expected=color)
+    left, top, w, h = boxes["footer"]
+    line = left + w * (0.75 if rtl else 0.25)
+    record("footer", line, top + h / 2, "card")
+    for i in range(paint["stroke"] * scale + 1):
+        record(f"footer.top.{i}", line, top + i / scale,
+               "border" if i < paint["stroke"] * scale else "card")
+    for name in ("browse", "cancel", "apply", "path", "connections", "protocol"):
+        left, top, w, h = boxes[name]
+        # 顶沿下方避开圆角、文字、输入光标和步进按钮分隔线。
+        record(name, left + w / 3, top + paint["stroke"] + 3, "accent" if name == "apply" else "button")
+    return result
+
+
 def measure(folder, report):
     options = report["options"]
     scale = options["scale"]
@@ -229,6 +263,12 @@ def measure(folder, report):
     readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space,
                             groupParts={k: group[k] for k in ("type", "rect", "headingRect", "headingClip")
                                         if k in group})
+    if all(all_boxes.values()) and "paint" in form:
+        readings["surfaces"] = surface_probes(image, all_boxes, fields["nav.general"]["rect"],
+                                               form, scale, options["rtl"])
+        for name, sample in readings["surfaces"].items():
+            check(matches(sample["actual"], sample["expected"]),
+                  f"{name} 实窗颜色 {sample['actual']}，预期 {sample['expected']}")
     return dict(measurements=readings, differences=errors, frames=len(report["steps"]),
                 hitEvents=len(report.get("navigationHits", ())))
 
