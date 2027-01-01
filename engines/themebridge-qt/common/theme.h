@@ -32,6 +32,7 @@ struct ThemeBridgeColors
     static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QJsonObject selection;
+    QVariantMap lighting;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false, layered = false;
     int duration = ThemeBridgeVisual::buttonDuration;
@@ -158,6 +159,7 @@ public:
     THEMEBRIDGE_ROLE(QColor, hover)
     THEMEBRIDGE_ROLE(QColor, buttonHover)
     THEMEBRIDGE_ROLE(QColor, buttonPressed)
+    THEMEBRIDGE_ROLE(QVariantMap, lighting)
     THEMEBRIDGE_ROLE(QColor, pushButton)
     THEMEBRIDGE_ROLE(QColor, pushButtonHover)
     THEMEBRIDGE_ROLE(QColor, pushButtonPressed)

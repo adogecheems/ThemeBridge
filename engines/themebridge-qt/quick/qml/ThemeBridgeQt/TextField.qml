@@ -22,8 +22,19 @@ Basic.TextField {
         target: null
     }
     background: FieldSurface {
+        id: fieldSurface
         implicitWidth: 200
         focused: field.activeFocus || pointer.active
         hovered: field.hovered
+        Loader {
+            active: field.enabled && ThemeBridge.lighting.innerShadow !== undefined
+            anchors.fill: parent
+            sourceComponent: ControlLightItem {
+                entry: true
+                layers: ThemeBridge.lighting
+                radius: fieldSurface.radius
+                focusWidth: fieldSurface.border.width
+            }
+        }
     }
 }

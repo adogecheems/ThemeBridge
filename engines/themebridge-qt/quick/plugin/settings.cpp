@@ -4,6 +4,7 @@
 #include "../../common/navigation.h"
 #include "../../common/knobshadow.h"
 #include "../../common/cardshadow.h"
+#include "../../common/lighting.h"
 #include <QTextBoundaryFinder>
 #include <QFontMetricsF>
 #include "navigationtext.h"
@@ -12,6 +13,49 @@
 #include <QGuiApplication>
 #include <QQmlExtensionPlugin>
 #include <QQmlEngine>
+
+class ControlLightItem : public QQuickPaintedItem
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap layers MEMBER layers NOTIFY changed)
+    Q_PROPERTY(qreal radius MEMBER radius NOTIFY changed)
+    Q_PROPERTY(int focusWidth MEMBER focusWidth NOTIFY changed)
+    Q_PROPERTY(bool pressed MEMBER pressed NOTIFY changed)
+    Q_PROPERTY(bool hovered MEMBER hovered NOTIFY changed)
+    Q_PROPERTY(bool entry MEMBER entry NOTIFY changed)
+    QVariantMap layers;
+    qreal radius = 0;
+    int focusWidth = 0;
+    bool pressed = false, hovered = false, entry = false;
+public:
+    ControlLightItem()
+    {
+        connect(this, &ControlLightItem::changed, this, [this] { update(); });
+    }
+    void paint(QPainter *p) override
+    {
+        using namespace ControlLighting;
+        const auto cast = layers.value("outerShadow").toMap();
+        const int m = entry ? 0 : margin(cast);
+        const auto rect = boundingRect().adjusted(m, m, -m, -m);
+        if (entry && focusWidth)
+            p->setClipPath(shape(rect.adjusted(focusWidth, focusWidth, -focusWidth, -focusWidth),
+                                 radius - focusWidth));
+        if (entry || !pressed) {
+            const auto layer = entry ? layers.value("innerShadow").toMap() : cast;
+            if (!layer.isEmpty())
+                shadow(p, rect, radius, layer, entry);
+        }
+        if (!entry && layers.contains("gradient")) {
+            if (focusWidth)
+                p->setClipPath(shape(rect.adjusted(focusWidth, focusWidth, -focusWidth, -focusWidth),
+                                     radius - focusWidth));
+            gradient(p, rect, radius, layers, hovered, pressed);
+        }
+    }
+signals:
+    void changed();
+};
 
 class CardShadowItem : public QQuickPaintedItem
 {
@@ -129,6 +173,7 @@ public:
             return new ButtonFocus;
         });
         qmlRegisterType<NavigationText>(uri, 1, 0, "NavigationText");
+        qmlRegisterType<ControlLightItem>(uri, 1, 0, "ControlLightItem");
         qmlRegisterType<CardShadowItem>(uri, 1, 0, "CardShadowItem");
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {
             auto theme = new ThemeBridgeTheme;

@@ -152,7 +152,9 @@ def validate_controls(controls, path="controls", *, source=False):
             if not source and not group:
                 raise ValueError(f"缺少字段 {section}.background")
         else:
-            keys(group, effects, section)
+            keys(group, (), section, effects)
+            if not group:
+                raise ValueError(f"{section} 需要内阴影字段")
         if "background" in group:
             validate_colors(group["background"], section + ".background", (), MODES)
         for effect in effects:

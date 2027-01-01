@@ -40,6 +40,27 @@ Rectangle {
         return false
     }
 
+    readonly property bool ordinary: !primary && !selected && !flat && !compact && !control.checkable
+        && control instanceof T.Button && !(control instanceof T.RoundButton)
+        && control.text.length > 0 && control.display !== T.AbstractButton.IconOnly
+
+    Loader {
+        active: surface.ordinary && surface.control.enabled
+            && (ThemeBridge.lighting.gradient !== undefined || ThemeBridge.lighting.outerShadow !== undefined)
+        anchors.fill: parent
+        anchors.margins: {
+            const layer = ThemeBridge.lighting.outerShadow
+            return layer ? -layer.blur - Math.max(Math.abs(layer.x), Math.abs(layer.y)) : 0
+        }
+        sourceComponent: ControlLightItem {
+            layers: ThemeBridge.lighting
+            radius: surface.radius
+            focusWidth: surface.border.width
+            hovered: surface.control.hovered
+            pressed: surface.control.down
+        }
+    }
+
     implicitHeight: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
     implicitWidth: compact ? ThemeBridge.compactHeight : ThemeBridge.controlHeight
     radius: compact ? ThemeBridge.compactRadius : ThemeBridge.radius
@@ -60,8 +81,7 @@ Rectangle {
         }
         if (!control.enabled)
             return flat ? "transparent" : ThemeBridge.button
-        if (!flat && !compact && !control.checkable && control instanceof T.Button && !(control instanceof T.RoundButton)
-            && control.text.length > 0 && control.display !== T.AbstractButton.IconOnly)
+        if (ordinary)
             return control.down ? ThemeBridge.pushButtonPressed : control.hovered ? ThemeBridge.pushButtonHover
                  : ThemeBridge.pushButton
         if (control.down)

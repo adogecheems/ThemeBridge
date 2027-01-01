@@ -2,6 +2,7 @@
 #pragma once
 
 #include "complex.h"
+#include "../common/lighting.h"
 #include "extensions.h"
 #include "navigation.h"
 #include <QStackedWidget>
@@ -85,6 +86,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         const bool compact = compactControl(w);
         const int radius = compact ? c.compactRadius : c.radius;
         QColor bg = b.palette.button().color(), fg = b.palette.buttonText().color();
+        bool gradient = false;
         if (primary) {
             bg = !enabled && !c.highContrast ? c.accent
                 : down ? c.primaryPressed : buttonFill(w, c.primary, c.primaryHover, hover);
@@ -99,9 +101,10 @@ class ThemeBridgeStyle final : public ComplexStyle
             const bool ordinary = enabled && !flat && !compact && !b.text.isEmpty()
                                && !(button && button->isCheckable()) && !(b.features & QStyleOptionButton::HasMenu)
                                && bg == c.button;
-            if (ordinary)
+            if (ordinary) {
                 bg = down ? c.pushButtonPressed : buttonFill(w, c.pushButton, c.pushButtonHover, hover);
-            else
+                gradient = c.lighting.contains("gradient") && !ThemeBridgeExtension::pageStack(w);
+            } else
                 bg = down ? (flat ? c.pressed : c.buttonPressed)
                           : buttonFill(w, flat ? QColor(Qt::transparent) : bg, flat ? c.hover : c.buttonHover, hover);
             if (down || hover) fg = c.text;
@@ -129,6 +132,8 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (!enabled)
             target->setOpacity(target->opacity() * (c.highContrast ? 0.4 : 0.5));
         surface(p, b.rect, radius, bg, c.text, c.highContrast && !flat ? 1 : 0);
+        if (gradient)
+            ControlLighting::gradient(p, b.rect, radius, c.lighting, hover, down);
         if (buttonFocusVisible(&b, w) && !externalFocus(w)) {
             const int inset = c.nativeControls && !primary ? 0 : 2;
             surface(p, b.rect.adjusted(inset, inset, -inset, -inset), radius - inset,
@@ -905,7 +910,18 @@ public:
             const bool focus = o->state & State_HasFocus;
             const bool search = w && w->property("themeBridgeSearch").toBool() && (o->state & State_Enabled);
             const auto fill = pe == PE_PanelLineEdit ? (search ? c.search : c.field) : QColor(Qt::transparent);
-            surface(p, r, compactControl(w) ? c.compactRadius : c.radius, fill, focus ? c.fieldFocus : c.border, focus ? 2 : c.highContrast ? 1 : 0);
+            const auto radius = compactControl(w) ? c.compactRadius : c.radius;
+            const auto outline = focus ? Visual::focusWidth : c.highContrast ? 1 : 0;
+            const bool inset = pe == PE_PanelLineEdit && c.lighting.contains("innerShadow")
+                && !search && (o->state & State_Enabled) && qobject_cast<const QLineEdit *>(w)
+                && !qobject_cast<const QComboBox *>(w->parentWidget())
+                && !qobject_cast<const QAbstractSpinBox *>(w->parentWidget());
+            surface(p, r, radius, fill, focus ? c.fieldFocus : c.border, inset ? 0 : outline);
+            if (inset) {
+                ControlLighting::shadow(p, r, radius, c.lighting.value("innerShadow").toMap(), true);
+                if (focus)
+                    surface(p, r, radius, Qt::transparent, c.fieldFocus, outline);
+            }
             return;
         }
         case PE_FrameFocusRect:

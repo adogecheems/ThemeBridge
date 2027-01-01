@@ -289,6 +289,17 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.pushButton = overrideButton ? QColor::fromRgb(colors.buttonBackground) : c.button;
     c.pushButtonHover = overrideButton ? mix(c.pushButton, tint, hoverPercent) : c.buttonHover;
     c.pushButtonPressed = overrideButton ? mix(c.pushButton, tint, Visual::buttonPress) : c.buttonPressed;
+    // 高对比度、内置主题和验证失败均未发布个人选择。
+    const auto controls = c.selection.value("profile").toObject().value("controls").toObject();
+    const auto mode = dark ? QStringLiteral("dark") : QStringLiteral("light");
+    for (auto effect : {"gradient", "outerShadow", "innerShadow"}) {
+        const auto group = QLatin1String(effect) == QLatin1String("innerShadow") ? "entry" : "button";
+        const auto layer = controls.value(group).toObject().value(effect).toObject().value(mode).toObject();
+        if (layer.value("opacity").toInt() > 0)
+            c.lighting.insert(effect, layer.toVariantMap());
+    }
+    if (c.lighting.contains("gradient"))
+        c.lighting.insert("tint", tint);
     return c;
 }
 

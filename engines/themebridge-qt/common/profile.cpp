@@ -89,24 +89,51 @@ bool validStyle(const QString &style)
     return false;
 }
 
-QString validateControls(QJsonValue value, Style &candidate)
+QString validateLayer(const QString &effect, QJsonValue value, const QString &path)
 {
-    // 个人主题缺省时使用自己的共享色板，不能沿用内置标准的控件覆盖。
-    candidate.light.buttonBackground = candidate.dark.buttonBackground = -1;
-    if (value.isUndefined())
-        return {};
-    QString path = QStringLiteral("controls");
-    for (const char *key : {"button", "background"}) {
-        if (!value.isObject())
-            return path;
-        auto object = value.toObject();
-        value = object.take(key);
-        if (value.isUndefined())
-            return path + '.' + key;
-        if (!object.isEmpty())
-            return path + '.' + object.constBegin().key();
-        path = path + '.' + key;
+    if (!value.isObject() || value.toObject().isEmpty())
+        return path;
+    static const QRegularExpression color(rgb);
+    auto layers = value.toObject();
+    for (auto mode : modes) {
+        const auto layer = layers.take(mode);
+        if (layer.isUndefined())
+            continue;
+        const auto location = path + '.' + mode;
+        if (!layer.isObject())
+            return location;
+        auto data = layer.toObject();
+        if (effect == "gradient") {
+            for (auto stop : {"from", "to"})
+                if (!color.match(data.take(stop).toString()).hasMatch())
+                    return location + '.' + stop;
+            const auto direction = data.take("direction").toString();
+            if (direction != "up" && direction != "down" && direction != "left" && direction != "right")
+                return location + ".direction";
+        } else {
+            if (!color.match(data.take("color").toString()).hasMatch())
+                return location + ".color";
+            for (auto axis : {"x", "y"}) {
+                const int number = data.take(axis).toInt(-9);
+                if (number < -8 || number > 8)
+                    return location + '.' + axis;
+            }
+            const int blur = data.take("blur").toInt(-1);
+            if (blur < 0 || blur > 12)
+                return location + ".blur";
+        }
+        const int opacity = data.take("opacity").toInt(-1);
+        if (opacity < 0 || opacity > 100)
+            return location + ".opacity";
+        if (!data.isEmpty())
+            return location + '.' + data.constBegin().key();
     }
+    return layers.isEmpty() ? QString() : path + '.' + layers.constBegin().key();
+}
+
+QString validateBackground(QJsonValue value, Style &candidate)
+{
+    const auto path = QStringLiteral("controls.button.background");
     if (!value.isObject())
         return path;
     static const QRegularExpression color(rgb);
@@ -122,6 +149,49 @@ QString validateControls(QJsonValue value, Style &candidate)
         scheme.buttonBackground = text.mid(1).toInt(nullptr, 16);
     }
     return background.isEmpty() ? QString() : path + '.' + background.constBegin().key();
+}
+
+QString validateControls(QJsonValue value, Style &candidate)
+{
+    // 个人主题缺省时使用自己的共享色板，不能沿用内置标准的控件覆盖。
+    candidate.light.buttonBackground = candidate.dark.buttonBackground = -1;
+    if (value.isUndefined())
+        return {};
+    if (!value.isObject())
+        return "controls";
+    auto controls = value.toObject();
+    if (controls.isEmpty())
+        return "controls.button";
+    for (const auto &key : {QStringLiteral("button"), QStringLiteral("entry")}) {
+        const auto control = controls.take(key);
+        if (control.isUndefined())
+            continue;
+        const auto path = QStringLiteral("controls.") + key;
+        if (!control.isObject())
+            return path;
+        auto group = control.toObject();
+        if (key == "button") {
+            if (group.isEmpty())
+                return path + ".background";
+            const auto fill = group.take("background");
+            if (!fill.isUndefined()) {
+                const auto error = validateBackground(fill, candidate);
+                if (!error.isEmpty())
+                    return error;
+            }
+        } else if (group.isEmpty()) {
+            return path;
+        }
+        for (auto it = group.constBegin(); it != group.constEnd(); ++it) {
+            const auto field = path + '.' + it.key();
+            if (key == "button" ? (it.key() != "gradient" && it.key() != "outerShadow") : it.key() != "innerShadow")
+                return field;
+            const auto error = validateLayer(it.key(), it.value(), field);
+            if (!error.isEmpty())
+                return error;
+        }
+    }
+    return controls.isEmpty() ? QString() : "controls." + controls.constBegin().key();
 }
 
 QString validateFields(QJsonObject obj, Style &candidate)

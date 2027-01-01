@@ -150,24 +150,76 @@ grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.su
     return css
 
 
-def _button_css(profile, scheme, *, gtk3=False):
-    """只为显式指定的模式生成独立文字按钮规则，避免改变共用底色的输入框。"""
-    color = profile.get("controls", {}).get("button", {}).get("background", {}).get(scheme)
-    if color is None:
+_TEXT_BUTTON = ("button.text-button:not(.flat):not(.suggested-action):not(.destructive-action)"
+                ":not(.opaque):not(.toggle):not(.circular):not(.pill):not(.card):not(.osd)"
+                ":not(.linked):not(:checked):not(:disabled)")
+
+
+def _lighting_css(controls, mode, gtk3):
+    button = controls.get("button", {})
+    gradient = button.get("gradient", {}).get(mode, {})
+    outer = button.get("outerShadow", {}).get(mode, {})
+    inner = controls.get("entry", {}).get("innerShadow", {}).get(mode, {})
+    if not any(layer.get("opacity") for layer in (gradient, outer, inner)):
         return ""
-    button = ("button.text-button:not(.flat):not(.suggested-action):not(.destructive-action)"
-              ":not(.opaque):not(.toggle):not(.circular):not(.pill):not(.card):not(.osd)"
-              ":not(.linked):not(:checked):not(:disabled)")
-    selectors = [f"{parent}:not(.linked) > {button}" for parent in ("box", "grid")]
+
+    def rule(target, declarations):
+        selectors = ",\n".join(f"{parent}:not(.linked) > {target}" for parent in ("box", "grid"))
+        return selectors + " { " + " ".join(declarations) + " }\n"
+
+    def shadow(layer):
+        # 按两档实际投影宽度折算。GTK 3 使用 GTK 4 一半的 CSS 模糊半径。
+        blur = layer["blur"] / 2 if gtk3 else layer["blur"]
+        return (f"{layer['x']}px {layer['y']}px {blur:g}px "
+                f"alpha({layer['color']}, {layer['opacity'] / 100})")
+
+    css = ""
+    if inner.get("opacity"):
+        entry = ("entry:not(.search):not(.flat):not(.osd):not(.error):not(.warning):not(.success)"
+                 ":not(:disabled):not(:drop(active))")
+        inset = "inset " + shadow(inner)
+        css += rule(entry, [f"box-shadow: {inset};"])
+        if gtk3:
+            css += rule(entry + ":focus", [f"box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.5), {inset};"])
+
+    if gradient.get("opacity") or outer.get("opacity"):
+        target = _TEXT_BUTTON + ":not(.default):not(.heading):not(.image-button)"
+        for state, percent in (("", 0), (":hover", BUTTON_HOVER), (":active", BUTTON_PRESS)):
+            declarations = []
+            if gradient.get("opacity"):
+                direction = {"up": "top", "down": "bottom", "left": "left", "right": "right"}[gradient["direction"]]
+                stops = [gradient["from"], gradient["to"]]
+                if state == ":active":
+                    stops.reverse()
+                if percent:
+                    stops = [_button_mix(color, percent, gtk3) for color in stops]
+                colors = ", ".join(f"alpha({color}, {gradient['opacity'] / 100})" for color in stops)
+                declarations.append(f"background-image: linear-gradient(to {direction}, {colors});")
+            if outer.get("opacity"):
+                cast = "none" if state == ":active" else shadow(outer)
+                declarations.append(f"box-shadow: {cast};")
+            css += rule(target + state, declarations)
+    return css
+
+
+def _button_mix(color, percent, gtk3):
+    return (f"mix({color}, @window_fg_color, {percent / 100})" if gtk3 else
+            f"color-mix(in srgb, var(--window-fg-color) {percent}%, {color})")
+
+
+def _button_css(profile, mode, *, gtk3=False):
+    controls = profile.get("controls", {})
+    effects = _lighting_css(controls, mode, gtk3)
+    color = controls.get("button", {}).get("background", {}).get(mode)
+    if color is None:
+        return effects
+    selectors = [f"{parent}:not(.linked) > {_TEXT_BUTTON}" for parent in ("box", "grid")]
     rules = []
     for state, percent in (("", 0), (":hover", BUTTON_HOVER), (":active", BUTTON_PRESS)):
-        fill = color
-        if percent:
-            fill = (f"mix({color}, @window_fg_color, {percent / 100})" if gtk3 else
-                    f"color-mix(in srgb, var(--window-fg-color) {percent}%, {color})")
+        fill = _button_mix(color, percent, gtk3) if percent else color
         selector = ",\n".join(item + state for item in selectors)
         rules.append(f"{selector} {{ background-color: {fill}; }}\n")
-    return "".join(rules)
+    return "".join(rules) + effects
 
 
 def render_tokens(profile: dict) -> str:

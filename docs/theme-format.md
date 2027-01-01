@@ -200,7 +200,7 @@ Qt Quick 的 `SearchField` 自动使用对应模板。Qt Widgets 的 `QLineEdit`
 
 ```sh
 ./bin/themebridge capabilities --style user-harbor-daybreak
-./bin/themebridge capabilities --framework gtk4 --effect button.background --effect button.gradient
+./bin/themebridge capabilities --framework gtk4 --effect button.gradient --effect button.innerShadow
 ./bin/themebridge capabilities --drawing-style future --framework quick --json
 ./bin/themebridge capabilities --framework kirigami --effect card.spacing --json
 ```
