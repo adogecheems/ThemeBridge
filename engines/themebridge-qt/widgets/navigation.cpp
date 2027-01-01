@@ -102,6 +102,37 @@ const QJsonObject *controlLayout(const QWidget *widget)
         && widget->property("_themeBridgeSettingsControl").toBool() ? &layout : nullptr;
 }
 
+const Surface *settingsPaint()
+{
+    const auto &layout = ThemeBridgeNavigation::settingsLayout();
+    if (layout.isEmpty()) return nullptr;
+    static const auto paint = layout.value("paint").toObject();
+    if (paint.isEmpty()) return nullptr;
+    auto color = [](const char *key) { return QColor(paint.value(key).toString()); };
+    static const Surface surface{
+        color("window"), color("card"), color("text"), color("button"), color("border"),
+        color("accent"), color("onAccent"), paint.value("radius").toInt(),
+        paint.value("cardRadius").toInt(), paint.value("stroke").toInt()
+    };
+    return &surface;
+}
+
+const Surface *controlPaint(const QWidget *widget)
+{
+    auto paint = settingsPaint();
+    return paint && controlLayout(widget) ? paint : nullptr;
+}
+
+QColor Surface::background(bool primary, bool hover, bool pressed) const
+{
+    auto fill = primary ? accent : button;
+    if (!hover && !pressed) return fill;
+    const auto target = primary ? onAccent : text;
+    const int weight = pressed ? 18 : 8;
+    auto mix = [weight](int a, int b) { return (a * (100 - weight) + b * weight + 50) / 100; };
+    return QColor(mix(fill.red(), target.red()), mix(fill.green(), target.green()), mix(fill.blue(), target.blue()));
+}
+
 void install(QWidget *widget)
 {
     if (ThemeBridgeNavigation::profile().isEmpty() || lookup(widget)) return;
@@ -157,6 +188,14 @@ Settings::Settings(QListView *list)
     values = row.value("values").toObject();
     states = row.value("states").toObject();
     view->setProperty(key, QVariant::fromValue<QObject *>(this));
+    if (const auto paint = settingsPaint()) {
+        auto viewport = view->viewport();
+        originalPalette = viewport->testAttribute(Qt::WA_SetPalette) ? viewport->palette() : QPalette();
+        auto palette = viewport->palette();
+        palette.setColor(QPalette::Base, paint->window);
+        palette.setColor(QPalette::Window, paint->window);
+        viewport->setPalette(palette);
+    }
     if (horizontal && metric("rowGap") % 2)
         qWarning("ThemeBridge 列表的原生间隔成对分配，奇数行距暂时少一个逻辑像素");
     if (metric("margin") + metric("inset") < spacing())
@@ -211,6 +250,11 @@ void Settings::restore()
         view->viewport()->setProperty("_themeBridgeNavigationTracking", {});
     }
     view->setProperty(key, {});
+    if (const auto paint = settingsPaint()) {
+        auto viewport = view->viewport();
+        if (viewport->palette().base().color() == paint->window)
+            viewport->setPalette(originalPalette);
+    }
     if (delegate && view->itemDelegate() == delegate)
         view->setItemDelegate(originalDelegate);
     view->setSpacing(originalSpacing);
