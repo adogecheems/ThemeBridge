@@ -151,6 +151,51 @@ QString validateBackground(QJsonValue value, Style &candidate)
     return background.isEmpty() ? QString() : path + '.' + background.constBegin().key();
 }
 
+template<size_t N>
+bool member(const QString &key, const char *const (&list)[N])
+{
+    for (auto item : list)
+        if (key == QLatin1String(item)) return true;
+    return false;
+}
+
+QString validateNavigation(QJsonValue value)
+{
+    const QString root = QStringLiteral("controls.navigation");
+    if (!value.isObject()) return root;
+    auto node = value.toObject();
+    for (const auto orientation : orientations) {
+        const auto path = root + '.' + orientation;
+        const auto row = node.take(orientation);
+        if (!row.isObject()) return path;
+        auto fields = row.toObject();
+        for (const auto key : navigationLengths) {
+            const auto name = QString::fromLatin1(key);
+            const int minimum = (name == "iconSize" || name == "minHeight" || name == "focusWidth");
+            const int length = fields.take(name).toInt(-1);
+            if (length < minimum || length > 4096) return path + '.' + name;
+        }
+        if (!fields.isEmpty()) return path + '.' + fields.constBegin().key();
+    }
+    const auto states = node.take("states");
+    if (!states.isObject()) return root + ".states";
+    if (!node.isEmpty()) return root + '.' + node.constBegin().key();
+    const auto entries = states.toObject();
+    static const QRegularExpression color(rgb);
+    for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
+        const auto path = root + ".states." + it.key();
+        const auto patch = it.value().toObject();
+        if (!member(it.key(), navigationStates) || patch.isEmpty()) return path;
+        for (auto ink = patch.constBegin(); ink != patch.constEnd(); ++ink) {
+            const auto text = ink.value().toString();
+            if (!member(ink.key(), navigationInks) || !(color.match(text).hasMatch()
+                || (text.startsWith('@') && (member(text.mid(1), roles) || member(text.mid(1), fixedRoles)))))
+                return path + '.' + ink.key();
+        }
+    }
+    return {};
+}
+
 QString validateControls(QJsonValue value, Style &candidate)
 {
     // 个人主题缺省时使用自己的共享色板，不能沿用内置标准的控件覆盖。
@@ -162,6 +207,10 @@ QString validateControls(QJsonValue value, Style &candidate)
     auto controls = value.toObject();
     if (controls.isEmpty())
         return "controls.button";
+    if (controls.contains("navigation")) {
+        auto error = validateNavigation(controls.take("navigation"));
+        if (!error.isEmpty()) return error;
+    }
     for (const auto &key : {QStringLiteral("button"), QStringLiteral("entry"), QStringLiteral("switch")}) {
         const auto control = controls.take(key);
         if (control.isUndefined())

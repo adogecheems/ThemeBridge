@@ -139,7 +139,10 @@ SHADOW_LIMITS = {"x": (-8, 8), "y": (-8, 8), "blur": (0, 12)}
 
 def validate_controls(controls, path="controls", *, source=False):
     """源文件按明暗模式声明完整效果，部署快照仅携带已解析的控件。"""
-    keys(controls, (), path, (*CONTROL_EFFECTS, "navigation") if source else CONTROL_EFFECTS)
+    keys(controls, (), path, (*CONTROL_EFFECTS, "navigation"))
+    if not source and "navigation" in controls:
+        from .navigation import validate_snapshot
+        validate_snapshot(controls["navigation"], path + ".navigation")
     if not source and not controls:
         raise ValueError(f"缺少字段 {path}.button")
     for control, effects in CONTROL_EFFECTS.items():

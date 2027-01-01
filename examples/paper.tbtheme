@@ -4,6 +4,7 @@
   "id": "paper",
   "name": "纸墨",
   "defaults": {
+    "controls": {"navigation": {"base": "adwaita-1"}},
     "palette": {
       "light": {
         "window": "#f6efdf", "base": "#fff9ea", "view": "#fffdf5",

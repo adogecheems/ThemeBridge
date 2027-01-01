@@ -2,7 +2,7 @@
 """设置侧栏导航项。两种排列在同一主题内解析，不访问桌面或工具包。"""
 from copy import deepcopy
 
-from .navigation_states import resolve_states
+from .navigation_states import FIELDS, STATES, resolve_states, validate_ink
 from .rules import keys
 from .visual import LAYOUT
 
@@ -85,3 +85,30 @@ def resolve_navigation(defaults, variant, path):
     layers = (base, override)
     states = resolve_states(layers)
     return {key: _lengths(key, layers) | {"states": deepcopy(states)} for key in ORIENTATIONS}
+
+
+def snapshot(navigation):
+    """部署时只保留最终尺寸与逐状态覆盖，配色在外观切换后重新求值。"""
+    states = navigation["horizontal"]["states"]
+    return {key: dict(navigation[key]["values"]) for key in ORIENTATIONS} | {
+        "states": {name: dict(row["values"]) for name, row in states.items() if row["values"]}}
+
+
+def validate_snapshot(value, path="controls.navigation"):
+    """快照不允许重新继承、引用尺寸、换序状态或附带来源路径。"""
+    keys(value, (*ORIENTATIONS, "states"), path)
+    for orientation in ORIENTATIONS:
+        prefix = path + "." + orientation
+        keys(value[orientation], LENGTHS, prefix)
+        for name, length in value[orientation].items():
+            if type(length) is not int:
+                raise ValueError(f"{prefix}.{name} 应为已求值的整数逻辑像素")
+            _check_length(name, length, prefix + "." + name)
+    keys(value["states"], (), path + ".states", STATES)
+    for state, patch in value["states"].items():
+        prefix = f"{path}.states.{state}"
+        keys(patch, (), prefix, FIELDS)
+        if not patch:
+            raise ValueError(f"{prefix} 请至少指定一个颜色字段")
+        for field, color in patch.items():
+            validate_ink(color, prefix + "." + field)

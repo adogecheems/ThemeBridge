@@ -2,7 +2,7 @@
 """解析版本 2 主题定义，按变体返回独立的参数字典。"""
 from copy import deepcopy
 
-from .navigation import resolve_navigation
+from .navigation import resolve_navigation, snapshot
 from .rules import (CONTROL_EFFECTS, MODES, NUMBERS, field_path, identifier, keys, label, validate_controls,
                     validate_palette, validate_parameters, validate_tokens, validate_version)
 
@@ -105,9 +105,6 @@ def resolve_theme(data, tokens, *, explicit_controls=False):
             variant["controls"] = controls
         if any("navigation" in layer.get("controls", {}) for layer in (defaults, item)):
             navigation = resolve_navigation(defaults, item, path)
-            if explicit_controls:
-                raise ValueError("controls.navigation 目前仅供离线检查，尚无引擎接入。"
-                                 "请保留原件，使用检查工具查看布局")
-            variant.setdefault("controls", {})["navigation"] = navigation
+            variant.setdefault("controls", {})["navigation"] = snapshot(navigation) if explicit_controls else navigation
         result[key] = variant
     return result

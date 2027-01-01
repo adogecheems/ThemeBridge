@@ -4,6 +4,7 @@
   "id": "adwaita",
   "name": "Adwaita",
   "defaults": {
+    "controls": {"navigation": {"base": "adwaita-1"}},
     "palette": {
       "light": {
         "window": "#fafafb", "base": "#ffffff", "view": "#ffffff",

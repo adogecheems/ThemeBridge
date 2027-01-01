@@ -29,6 +29,12 @@ def _canonical(state, path):
     return name
 
 
+def validate_ink(color, source):
+    if not isinstance(color, str) or not (
+            re.fullmatch(RGB, color) or color.startswith("@") and color[1:] in ROLES + FIXED):
+        raise ValueError(f"{source} 请填写 #RRGGBB 或 @色板角色")
+
+
 def _merge_rules(layers):
     """变体逐字段覆盖默认层相同条件下的声明。"""
     rules = {}
@@ -50,10 +56,7 @@ def _merge_rules(layers):
             rule = rules.setdefault(selector, {})
             for field, color in patch.items():
                 source = f"{origin}.{field}"
-                if not isinstance(color, str) or not (
-                        re.fullmatch(RGB, color) or
-                        color.startswith("@") and color[1:] in ROLES + FIXED):
-                    raise ValueError(f"{source} 请填写 #RRGGBB 或 @色板角色")
+                validate_ink(color, source)
                 rule[field] = (color, source)
 
     return rules

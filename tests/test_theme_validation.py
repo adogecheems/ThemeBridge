@@ -108,6 +108,15 @@ class ThemeValidationTests(unittest.TestCase):
         yield STYLE, changed(profile, "version", DELETE), "unsupported-version", "version"
         for override in ({"light": "#aBBcCe"}, {"dark": "#123456"}, {"light": "#000000", "dark": "#ffffff"}):
             yield STYLE, dict(profile, controls={"button": {"background": override}}), "", ""
+        for field, value in (("horizontal.minHeight", 0), ("horizontal.gap", "@margin"),
+                             ("vertical.margin", False), ("vertical.iconSize", DELETE),
+                             ("horizontal.priv", 4), ("vertical.focusWidth", 1.0),
+                             ("states.focus", {}), ("states.hover+selected", {"fill": "#ffffff"}),
+                             ("states.hover", {"icon": "@unknown"}), ("states.selected", {"fill": 5}),
+                             ("base", "adwaita-1"), ("states", DELETE)):
+            path = "controls.navigation." + field
+            expected = path + {"states.hover": ".icon", "states.selected": ".fill"}.get(field, "")
+            yield STYLE, changed(profile, path, value), "invalid", expected
         transitions = dict(profile, controls={"button": {"transition": 0}, "switch": {"transition": 2000}})
         yield STYLE, transitions, "", ""
         yield STYLE, dict(profile, controls={"switch": {"transition": 100}}), "", ""

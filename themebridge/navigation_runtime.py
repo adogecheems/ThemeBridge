@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """为每一种外观编译一份供 GTK 和 Qt 后端共同读取的完整导航规则。"""
-from .navigation import ORIENTATIONS
+from .navigation import ORIENTATIONS, validate_snapshot
 from .navigation_states import STATES, evaluate
 from .visual import LAYOUT, NATIVE_METRICS, suggested_color
 
@@ -39,6 +39,14 @@ def compile_settings(selected, accent, mode, high_contrast):
 
 def compile_navigation(selected, accent, mode, high_contrast):
     navigation = selected["controls"]["navigation"]
+    # 源码解析带有逐字段出处，部署快照只含最终值。两种输入共用一个颜色求值器。
+    if "states" in navigation:
+        validate_snapshot(navigation)
+        states = {}
+        for name in STATES:
+            patch = navigation["states"].get(name, {})
+            states[name] = {"values": patch, "sources": {key: [] for key in patch}}
+        navigation = {key: {"values": navigation[key], "states": states} for key in ORIENTATIONS}
     result = {"version": 2}
     colors = []
     for orientation in ORIENTATIONS:

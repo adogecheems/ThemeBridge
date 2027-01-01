@@ -13,6 +13,10 @@ inline constexpr const char *groups[] = {"metrics", "mix"};
 inline constexpr const char *modes[] = {"light", "dark"};
 inline constexpr const char *roles[] = {"window", "base", "view", "text", "muted", "button", "border"};
 inline constexpr const char *fixedRoles[] = {"accent", "ink"};
+inline constexpr const char *navigationLengths[] = {"inset", "gap", "iconSize", "minHeight", "minWidth", "rowGap", "focusWidth", "focusInset", "stroke", "radius", "margin", "paddingX", "paddingY"};
+inline constexpr const char *navigationStates[] = {"normal", "hover", "pressed", "focus", "hover+focus", "pressed+focus", "disabled", "inactive", "disabled+inactive", "selected", "selected+hover", "selected+pressed", "selected+focus", "selected+hover+focus", "selected+pressed+focus", "selected+disabled", "selected+inactive", "selected+disabled+inactive"};
+inline constexpr const char *navigationInks[] = {"fill", "text", "icon", "border", "focus"};
+inline constexpr const char *orientations[] = {"horizontal", "vertical"};
 
 struct Number { const char *group, *key; int lower, upper; int Style::*member; };
 inline constexpr Number numbers[] = {
