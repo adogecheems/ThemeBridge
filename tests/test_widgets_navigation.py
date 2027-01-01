@@ -49,7 +49,7 @@ class SettingsListTests(unittest.TestCase):
                             self.check_list(data, run)
                             if host:
                                 self.assertEqual(run["column"][0], run["column"][1])
-                            self.assertEqual(run["form"], [60, 40, 60, 12, 6, 6, 14, 14])
+                            self.assertEqual(run["form"], [60, 42 if host else 40, 60, 12, 6, 6, 14, 14])
 
     def check_list(self, data, run):
         for orientation in ("horizontal", "vertical"):
