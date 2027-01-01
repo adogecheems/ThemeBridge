@@ -67,4 +67,7 @@ def audit(output, report=None):
         if window["scale"] != options["scale"] or item["sizePx"] != size or size != [image.get_width(), image.get_height()]:
             raise ValueError(f"{name} 图像尺寸不符")
         history[name] = state
+    if options.get("navigationProbe"):
+        from .navigation import verify
+        verify(report)
     return report

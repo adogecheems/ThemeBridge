@@ -58,3 +58,27 @@ class NavigationChecks(unittest.TestCase):
             self.assertEqual(report["counts"]["failed"], 28)
             self.assertEqual(report["counts"]["pairErrors"], 14)
             self.assertEqual(report["counts"]["crossFramework"], 4)
+
+    def test_hover_each_edge(self):
+        from tools.visual.workspace.replay.navigation import TARGETS, points, verify
+        rect = [2, 4, 80, 36]
+        events = []
+        for key in TARGETS:
+            for edge, hover, pos in points(rect, 2):
+                events.append(dict(key=key, edge=edge, hover=hover, pointPx=[v * 2 for v in pos],
+                                   seq=len(events) + 2))
+        self.assertEqual(events[2]["pointPx"][0], 163)
+        self.assertEqual(events[3]["pointPx"][0], 164)
+        self.assertEqual(events[7]["pointPx"][1], 80)
+        report = dict(options=dict(scale=2), navigationHits=events, steps=[
+            dict(step="network", state=dict(seq=1, objects={k: dict(rect=rect) for k in TARGETS}),
+                 originPx=[0, 0]),
+            dict(step="modify", input=dict(beforeSeq=17))])
+        verify(report)
+        events[3]["hover"] = True
+        with self.assertRaisesRegex(ValueError, "right"):
+            verify(report)
+        events[3]["hover"] = False
+        events.pop()
+        with self.assertRaisesRegex(ValueError, "bottom"):
+            verify(report)

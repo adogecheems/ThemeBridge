@@ -215,6 +215,9 @@ class Driver:
             event.update(self.send(step, state), dispatched=True)
             self.collect(step, event, time.monotonic())
             self.report.pop("pendingInput")
+            if self.options.get("navigationProbe") and step["id"] == "network":
+                from .navigation import probe
+                probe(self)
             previous = step
         if self.display.held:
             raise RuntimeError("鼠标未释放")

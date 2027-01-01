@@ -3,6 +3,7 @@
 import argparse
 import itertools
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -18,7 +19,7 @@ THEME = ROOT / "tests/fixtures/settings.tbtheme"
 
 
 def plan(scale, dark, high_contrast, rtl, large_text):
-    common = dict(accent="blue", style="soft", scale=scale, native=False, animations=False,
+    common = dict(accent="blue", style="soft", scale=scale, navigationProbe=True, native=False, animations=False,
                   high_contrast=high_contrast, rtl=rtl, large_text=large_text,
                   scheme="prefer-dark" if dark else "default", scenario="settings", page=None)
     theme = read_theme(THEME)
@@ -135,6 +136,8 @@ def measure(folder, report):
             expected = paint["fill" if pointer or index == width * scale else "focus"]
             check(all(matches(pixel, expected) for pixel in pixels),
                   f"{name} 第 {index} 层四边 {pixels}，预期 {expected}")
+        if row.get("clip", row["rect"]) != row["rect"]:
+            errors.append(name + " 导航项部分被裁切")
         readings[name] = sample
     form = settings_layout(**options["navigation"])
     fields = items["network"]["state"]["objects"]
@@ -149,7 +152,8 @@ def measure(folder, report):
     space = right[0] - left[0] - left[2]
     check(space == form["buttonSpacing"], f"底部按钮净距 {space}，预期 {form['buttonSpacing']}")
     readings["form"] = dict(boxes=boxes, pitch=pitch, buttonSpacing=space)
-    return dict(measurements=readings, differences=errors, frames=len(report["steps"]))
+    return dict(measurements=readings, differences=errors, frames=len(report["steps"]),
+                hitEvents=len(report.get("navigationHits", ())))
 
 
 def compare(a, b):
@@ -196,7 +200,7 @@ def review(root, cases):
         a, b = (results.get(f"{name}/{key}") for name in VARIANTS)
         pairs[key] = compare(a, b) if a and b else ["变体对照不完整"]
     # 单端满足主题约束也可能在另一端出现固定偏差。保留全部原始读数，不能以平均值抵消。
-    comparisons = {}
+    comparisons, baselines = {}, {}
     for variant, layout in itertools.product(VARIANTS, LAYOUTS):
         by_framework = {f: results[f"{variant}/{f}/{layout}"]["measurements"] for f in FRONTENDS
                         if f"{variant}/{f}/{layout}" in results}
@@ -205,6 +209,12 @@ def review(root, cases):
             continue
         fields = {}
         for name in ("horizontal", "vertical"):
+            raw = {key: rows[name]["relativeBaseline"] for key, rows in by_framework.items()}
+            scale = cases[f"{variant}/gtk3/{layout}"]["scale"]
+            baselines[f"{variant}/{layout}/{name}"] = dict(
+                unavailable=[key for key, value in raw.items() if value is None],
+                logical={key: n for key, n in raw.items() if n is not None},
+                physical={key: math.floor(n * scale + .5) for key, n in raw.items() if n is not None})
             for framework, rows in by_framework.items():
                 r = rows[name]
                 x, y, w, h = r["rect"]
@@ -223,8 +233,10 @@ def review(root, cases):
     differences = sum(bool(r["differences"]) for r in results.values())
     pair_errors = sum(map(bool, pairs.values()))
     return dict(cases=results, failures=failed, pairs=pairs, builds=builds, crossFramework=comparisons,
+                baselines=baselines,
                 counts=dict(planned=len(cases), measured=len(results), failed=len(failed),
                             frames=sum(r["frames"] for r in results.values()),
+                            hitEvents=sum(r["hitEvents"] for r in results.values()),
                             differences=differences, pairErrors=pair_errors,
                             crossFramework=sum(map(bool, comparisons.values()))))
 
