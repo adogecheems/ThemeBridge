@@ -69,5 +69,5 @@ def audit(output, report=None):
         history[name] = state
     if options.get("navigationProbe"):
         from .navigation import verify
-        verify(report)
+        verify(report, output)
     return report

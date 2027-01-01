@@ -99,3 +99,25 @@ class NavigationChecks(unittest.TestCase):
         events.pop()
         with self.assertRaisesRegex(ValueError, "bottom"):
             verify(report)
+
+    def test_pointer_color_and_snapshot_must_both_match(self):
+        from tools.visual.workspace.replay.navigation import _region, _background
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 190, 100)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(0, 0, 1)
+        ctx.rectangle(10, 12, 164, 72)
+        ctx.fill()
+        cropped = _region(image, [5, 6, 82, 36], 2)
+        self.assertEqual((cropped.get_width(), cropped.get_height()), (164, 72))
+        colors = _background(cropped, 2)
+        self.assertEqual(colors, ["#0000ff"] * 2)
+        with self.assertRaises(ValueError):
+            _region(image, [20, 6, 82, 36], 2)
+        profile = dict(horizontal=dict(states=dict(hover=dict(fill="#0000ff"), normal=dict(fill="#ffffff"))))
+        inside = dict(key="nav.general", edge="left", before=12, seq=13, hover=True, colors=colors)
+        outside = dict(inside, before=13, seq=14, hover=False, colors=["#ffffff"] * 2)
+        self.assertEqual(check.hit_differences([inside, outside], profile), [])
+        outside.update(hover=True, seq=13)
+        self.assertIn("快照", check.hit_differences([inside, outside], profile)[0])
+        outside.update(hover=False, seq=14, colors=colors)
+        self.assertIn("实窗颜色", check.hit_differences([inside, outside], profile)[0])

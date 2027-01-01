@@ -18,8 +18,9 @@ VARIANTS = ("standard", "wide")
 THEME = ROOT / "tests/fixtures/settings.tbtheme"
 
 
-def plan(scale, dark, high_contrast, rtl, large_text):
-    common = dict(accent="blue", style="soft", scale=scale, navigationProbe=True, native=False, animations=False,
+def plan(scale, dark, high_contrast, rtl, large_text, pixel_probe=False):
+    common = dict(accent="blue", style="soft", scale=scale, native=False, animations=False,
+                  navigationProbe="pixels" if pixel_probe else True,
                   high_contrast=high_contrast, rtl=rtl, large_text=large_text,
                   scheme="prefer-dark" if dark else "default", scenario="settings", page=None)
     theme = read_theme(THEME)
@@ -174,6 +175,9 @@ def measure(folder, report):
         if row.get("clip", row["rect"]) != row["rect"]:
             errors.append(name + " 导航项部分被裁切")
         readings[name] = sample
+    if options.get("navigationProbe") == "pixels":
+        readings["hitDifferences"] = hit_differences(report["navigationHits"], compiled)
+        errors.extend(readings["hitDifferences"])
     form = settings_layout(**options["navigation"])
     fields = items["network"]["state"]["objects"]
     # 旧样例按分区换页，优先在已切入网络页的同一帧核对两行和按钮。
@@ -189,6 +193,21 @@ def measure(folder, report):
     readings["form"] = dict(boxes=boxes, pitch=pitch, buttonSpacing=space)
     return dict(measurements=readings, differences=errors, frames=len(report["steps"]),
                 hitEvents=len(report.get("navigationHits", ())))
+
+
+def hit_differences(events, compiled):
+    """同时保留控件上报值和可见反馈，任一不符都不能通过。"""
+    errors = []
+    for i, event in enumerate(events):
+        inside = i % 2 == 0
+        row = compiled["horizontal" if event["key"].startswith("nav.") else "vertical"]
+        fill = row["states"]["hover" if inside else "normal"]["fill"]
+        label = f'{event["key"]} {event["edge"]} {"内" if inside else "外"}'
+        if event["hover"] != inside or event["seq"] <= event["before"]:
+            errors.append(f"{label} 快照未确认悬停变化")
+        if not all(matches(color, fill) for color in event["colors"]):
+            errors.append(f'{label} 实窗颜色 {event["colors"]}，预期 {fill}')
+    return errors
 
 
 def compare(a, b):
@@ -207,6 +226,8 @@ def compare(a, b):
                 errors.append(orientation + " 图文颜色或墨迹范围受影响 " + field)
         if orientation == "vertical" and first["rect"][2] != second["rect"][2]:
             errors.append("纵排宽度受影响")
+    if a["measurements"]["form"]["boxes"] != b["measurements"]["form"]["boxes"]:
+        errors.append("仅改变横排间隔时表单控件的位置或尺寸改变")
     for field in ("pitch", "buttonSpacing"):
         if a["measurements"]["form"][field] != b["measurements"]["form"][field]:
             errors.append("单独修改图文间隔影响表单 " + field)
@@ -285,6 +306,7 @@ def main():
     parser.add_argument("output", type=Path, help="当前工作树 build/ 下的新目录")
     parser.add_argument("--audit", action="store_true", help="只复核，沿用原计划")
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--pixel-probe", action="store_true", help="逐点保留原图，对照状态与悬停色")
     for key in ("dark", "high-contrast", "rtl", "large-text"):
         parser.add_argument("--" + key, action="store_true")
     args = vars(parser.parse_args())
