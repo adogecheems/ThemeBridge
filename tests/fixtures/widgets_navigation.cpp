@@ -8,6 +8,8 @@
 #include <QBoxLayout>
 #include <QGroupBox>
 #include <QJsonDocument>
+#include <QIconEngine>
+#include <QPainter>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QListWidget>
@@ -15,6 +17,29 @@
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
 #include <QTest>
+
+// 同一命名协议下使用可着色、半透明和多色三个区域，独立检查屏幕像素。
+class Glyph final : public QIconEngine
+{
+    bool multicolor;
+public:
+    explicit Glyph(bool multi) : multicolor(multi) {}
+    QIconEngine *clone() const override { return new Glyph(multicolor); }
+#if QT_VERSION_MAJOR >= 6
+    QString iconName() override
+#else
+    QString iconName() const override
+#endif
+    {
+        return QStringLiteral("test-symbolic");
+    }
+    void paint(QPainter *p, const QRect &rect, QIcon::Mode, QIcon::State) override
+    {
+        p->fillRect(rect.adjusted(2, 2, -8, -2), QColor(46, 52, 54));
+        p->fillRect(rect.adjusted(8, 2, -2, -2), multicolor ? QColor(240, 128, 64)
+                                                            : QColor(46, 52, 54, 128));
+    }
+};
 
 class List : public QListWidget
 {
@@ -66,6 +91,19 @@ QJsonObject measure(List *list)
     QTest::keyClick(list, Qt::Key_Down);
     QTest::keyClick(list, Qt::Key_Up);
     auto focus = sample();
+    auto icon = style->subElementRect(QStyle::SE_ItemViewItemDecoration, &option, list);
+    auto image = port->grab().toImage();
+    auto pixels = [&](QRect area) {
+        auto read = [&](int offset) {
+            QPoint point = area.topLeft() + QPoint(offset, 8);
+            return image.pixelColor(point * image.devicePixelRatio()).name();
+        };
+        return QJsonArray{read(0), read(4), read(11)};
+    };
+    auto firstGlyph = pixels(icon);
+    auto secondOption = option;
+    secondOption.rect = second;
+    auto nextGlyph = pixels(style->subElementRect(QStyle::SE_ItemViewItemDecoration, &secondOption, list));
     QTest::mousePress(port, Qt::LeftButton, Qt::NoModifier, second.center());
     int held = list->currentRow();
     QTest::mouseRelease(port, Qt::LeftButton, Qt::NoModifier, QPoint(-3, -3));
@@ -74,7 +112,8 @@ QJsonObject measure(List *list)
     int clicked = list->currentRow();
     QTest::mouseClick(port, Qt::LeftButton, Qt::NoModifier, row.center());
     auto pointer = sample();
-    return {{"row", box(row)}, {"second", box(second)}, {"icon", sub(QStyle::SE_ItemViewItemDecoration)},
+    return {{"glyph", firstGlyph}, {"art", nextGlyph}, {"scale", image.devicePixelRatio()},
+            {"row", box(row)}, {"second", box(second)}, {"icon", sub(QStyle::SE_ItemViewItemDecoration)},
             {"text", sub(QStyle::SE_ItemViewItemText)}, {"focus", sub(QStyle::SE_ItemViewItemFocusRect)},
             {"pixels", QJsonArray{focus, pointer}}, {"held", held}, {"canceled", canceled},
             {"clicked", clicked}, {"spacing", list->spacing()}, {"frame", list->frameWidth()},
@@ -124,13 +163,12 @@ int main(int argc, char **argv)
     outer->setContentsMargins(host, host, host, host);
     buttons->layout()->setSpacing(host);
     rows->setSpacing(host);
-    QPixmap glyph(32, 32);
-    glyph.fill(Qt::red);
     for (auto list : {side, top}) {
         list->setSpacing(host);
         list->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
-        for (auto name : {"General", "Network", "About"})
-            new QListWidgetItem(QIcon(glyph), name, list);
+        new QListWidgetItem(QIcon(new Glyph(false)), "General", list);
+        new QListWidgetItem(QIcon(new Glyph(true)), "Network", list);
+        new QListWidgetItem(QIcon(new Glyph(false)), "About", list);
     }
     if (host)
         side->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding);
