@@ -171,6 +171,11 @@ Settings::Settings(QListView *list)
                     requestSize();
             });
     view->installEventFilter(this);
+    // 无按键时也保留真实位置。原生悬停标志经过 QPoint 舍入，双倍下会跨过命中边缘。
+    if (!view->viewport()->hasMouseTracking()) {
+        view->viewport()->setMouseTracking(true);
+        view->viewport()->setProperty("_themeBridgeNavigationTracking", true);
+    }
     view->viewport()->installEventFilter(this);
 }
 
@@ -179,6 +184,10 @@ void Settings::restore()
     if (form) form->restore();
     view->removeEventFilter(this);
     view->viewport()->removeEventFilter(this);
+    if (view->viewport()->property("_themeBridgeNavigationTracking").toBool()) {
+        view->viewport()->setMouseTracking(false);
+        view->viewport()->setProperty("_themeBridgeNavigationTracking", {});
+    }
     view->setProperty(key, {});
     if (delegate && view->itemDelegate() == delegate)
         view->setItemDelegate(originalDelegate);
@@ -285,14 +294,15 @@ Boxes Settings::boxes(const QStyleOptionViewItem &item) const
 QString Settings::state(const QStyleOptionViewItem &item, bool &focus) const
 {
     bool enabled = item.state & QStyle::State_Enabled;
-    bool active = item.state & QStyle::State_Active;
+    // State_Active 还随列表焦点变化，同窗其他区域持有焦点时窗口仍处于活动状态。
+    bool active = view->window()->isActiveWindow();
     bool selected = item.state & QStyle::State_Selected;
     focus = enabled && active && keyboard && (item.state & QStyle::State_HasFocus);
     QString name;
     if (!enabled || !active) {
         name = enabled ? "inactive" : active ? "disabled" : "disabled+inactive";
     } else {
-        bool hover = item.state & QStyle::State_MouseOver;
+        bool hover = item.index == hovered;
         if (item.index == keyDown || (item.index == pointerDown && item.index == hovered))
             name = "pressed";
         else if (hover)
@@ -376,15 +386,25 @@ bool Settings::eventFilter(QObject *obj, QEvent *event)
         hovered = QPersistentModelIndex();
         view->viewport()->update();
     } else if (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress
-               || event->type() == QEvent::MouseButtonRelease) {
+               || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::MouseButtonRelease) {
         auto mouse = static_cast<QMouseEvent *>(event);
-        hovered = view->indexAt(mouse->pos());
+#if QT_VERSION_MAJOR >= 6
+        const auto local = mouse->position();
+        const auto global = mouse->globalPosition();
+#else
+        // Qt 5 分发给 QWidget 时会取整 localPos，screenPos 仍保留原始小数。
+        const auto global = mouse->screenPos();
+        const auto local = global - view->viewport()->mapToGlobal(QPoint());
+#endif
+        // 每个逻辑矩形对应半开像素区间。物理像素落在相邻整数坐标之间时取所在格。
+        const QPoint point(qFloor(local.x()), qFloor(local.y()));
+        hovered = view->indexAt(point);
         keyboard = false;
         keyDown = QPersistentModelIndex();
         view->viewport()->update();
         if (event->type() == QEvent::MouseMove) return pointerDown.isValid();
         if (mouse->button() != Qt::LeftButton) return false;
-        if (event->type() == QEvent::MouseButtonPress) {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
             pointerDown = hovered;
             return true;
         }
@@ -395,14 +415,18 @@ bool Settings::eventFilter(QObject *obj, QEvent *event)
             return true;
         QPointer<Settings> alive(this);
         dispatching = true;
-#if QT_VERSION_MAJOR >= 6
-        QMouseEvent press(QEvent::MouseButtonPress, mouse->position(), mouse->globalPosition(),
-#else
-        QMouseEvent press(QEvent::MouseButtonPress, mouse->localPos(), mouse->screenPos(),
-#endif
+        QMouseEvent press(QEvent::MouseButtonPress, point, global,
                           Qt::LeftButton, Qt::LeftButton, mouse->modifiers());
         QApplication::sendEvent(obj, &press);
         if (!alive) return true;
+        if (mouse->pos() != point) {
+            QMouseEvent release(QEvent::MouseButtonRelease, point, global,
+                                Qt::LeftButton, mouse->buttons(), mouse->modifiers());
+            QApplication::sendEvent(obj, &release);
+            if (!alive) return true;
+            dispatching = false;
+            return true;
+        }
         dispatching = false;
     }
     return false;
