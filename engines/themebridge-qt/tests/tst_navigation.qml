@@ -29,11 +29,15 @@ Item {
             }
         }
     }
-    RowLayout {
-        x: 220
-        spacing: 24
-        Entry { id: first; display: AbstractButton.TextUnderIcon }
-        Entry { id: second; display: AbstractButton.TextUnderIcon }
+    ColumnLayout {
+        x: 194
+        width: 174
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 24
+            Entry { id: first; Layout.fillWidth: true; display: AbstractButton.TextUnderIcon }
+            Entry { id: second; Layout.fillWidth: true; display: AbstractButton.TextUnderIcon }
+        }
     }
     ColumnLayout {
         x: 380
@@ -99,6 +103,8 @@ Item {
             const sizes = NavigationInput.profile.vertical.values
             compare(first.x, sizes.margin + sizes.inset)
             compare(first.y, first.x)
+            compare(first.width, first.implicitWidth)
+            compare(second.width, second.implicitWidth)
             compare(second.x - first.x - first.width, sizes.rowGap)
             const row = surface(first)
             const icon = row.children[0], label = row.children[1]

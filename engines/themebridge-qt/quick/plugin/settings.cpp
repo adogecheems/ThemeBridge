@@ -66,6 +66,7 @@ class NavigationInput final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QVariantMap profile READ profile CONSTANT)
+    Q_PROPERTY(QVariantMap layout READ layout CONSTANT)
     Q_PROPERTY(bool keyboard READ keyboard NOTIFY keyboardChanged)
     const QVariantMap navigation = ThemeBridgeNavigation::profile().toVariantMap();
     bool keyboardMode = true;
@@ -77,6 +78,7 @@ public:
     }
 
     const QVariantMap &profile() const { return navigation; }
+    QVariantMap layout() const { return ThemeBridgeNavigation::settingsLayout().toVariantMap(); }
     bool keyboard() const { return keyboardMode; }
     Q_INVOKABLE qreal minimumAdvance(const QString &text, const QFont &font) const
     {
