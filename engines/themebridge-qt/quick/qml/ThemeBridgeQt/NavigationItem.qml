@@ -53,9 +53,12 @@ Rectangle {
         const inner = stacked ? Math.max(sizes.iconSize, textWidth) : offset + textWidth
         return Math.max(sizes.minWidth, 2 * px + Math.ceil(inner))
     }
-    implicitWidth: request(label.implicitWidth)
+    readonly property bool shaped: line.implicitWidth > 0 && line.implicitHeight > 0
+    readonly property bool single: shaped && line.implicitWidth <= label.width && label.lineCount === 1
+    readonly property real textHeight: single ? line.implicitHeight : label.height
+    implicitWidth: request(shaped ? line.implicitWidth : label.implicitWidth)
     implicitHeight: Math.max(sizes.minHeight, 2 * py + (stacked
-                             ? offset + label.height : Math.max(sizes.iconSize, label.height)))
+                             ? offset + row.textHeight : Math.max(sizes.iconSize, row.textHeight)))
     Binding { when: row.managed; target: row.control; property: "implicitWidth"; value: row.implicitWidth }
     Binding { when: row.managed; target: row.control; property: "implicitHeight"; value: row.implicitHeight }
     Binding { when: row.managed; target: row.control.contentItem; property: "visible"; value: false }
@@ -89,7 +92,7 @@ Rectangle {
         sourceSize.height: height
         x: row.stacked ? Math.floor((row.width - width) / 2)
                        : row.control.mirrored ? row.width - row.px - width : row.px
-        y: Math.floor((row.height - (row.stacked ? row.offset + label.height : height)) / 2)
+        y: Math.floor((row.height - (row.stacked ? row.offset + row.textHeight : height)) / 2)
         name: row.control.icon.name
         source: row.control.icon.source
         color: row.paint.icon ?? row.paint.text
@@ -99,13 +102,26 @@ Rectangle {
         text: row.control.text
         textFormat: Text.PlainText
         font: row.control.font
+        visible: !row.single
         color: row.paint.text
         wrapMode: Text.WordWrap
         horizontalAlignment: row.stacked ? Text.AlignHCenter
                               : row.control.mirrored ? Text.AlignRight : Text.AlignLeft
         x: row.px + (row.stacked || row.control.mirrored ? 0 : row.offset)
-        y: Math.floor((row.height - height + (row.stacked ? row.offset : 0)) / 2)
+        y: Math.floor((row.height - row.textHeight + (row.stacked ? row.offset : 0)) / 2)
         width: Math.max(0, row.width - 2 * row.px - (row.stacked ? 0 : row.offset))
+    }
+    // 窄窗需要折行、应用自定义排版或宿主缺少字库接口时由原生 Text 接手。
+    NavigationText {
+        id: line
+        visible: row.single
+        Accessible.ignored: true
+        text: NavigationInput.layout.version === 2 ? label.text : ""
+        font: row.control.font
+        color: row.paint.text
+        x: label.x + (row.stacked ? Math.floor((label.width - width) / 2)
+                                  : row.control.mirrored ? label.width - width : 0)
+        y: label.y
     }
     Rectangle {
         anchors.fill: parent

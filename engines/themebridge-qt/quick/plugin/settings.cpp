@@ -6,6 +6,7 @@
 #include "../../common/cardshadow.h"
 #include <QTextBoundaryFinder>
 #include <QFontMetricsF>
+#include "navigationtext.h"
 #include <QQuickImageProvider>
 #include <QQuickPaintedItem>
 #include <QGuiApplication>
@@ -127,6 +128,7 @@ public:
         qmlRegisterSingletonType<ButtonFocus>(uri, 1, 0, "ButtonFocus", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new ButtonFocus;
         });
+        qmlRegisterType<NavigationText>(uri, 1, 0, "NavigationText");
         qmlRegisterType<CardShadowItem>(uri, 1, 0, "CardShadowItem");
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {
             auto theme = new ThemeBridgeTheme;

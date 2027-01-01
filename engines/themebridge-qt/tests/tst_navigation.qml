@@ -53,6 +53,11 @@ Item {
             const loader = button.children.find(child => child instanceof Loader)
             return loader?.item ?? null
         }
+        function visibleLabel(row) {
+            const labels = row.children.filter(item => item.visible && item.text !== undefined)
+            compare(labels.length, 1)
+            return labels[0]
+        }
         function test_metrics_data() {
             return [{tag: "small", hostSize: 8}, {tag: "large", hostSize: 24}]
         }
@@ -75,7 +80,9 @@ Item {
             compare(a.x, values.margin + values.inset)
             compare(a.y, a.x)
             compare(b.y - a.y - a.height, values.rowGap)
-            const icon = row.children[0], text = row.children[1]
+            const icon = row.children[0], text = visibleLabel(row)
+            compare(text.text, a.text)
+            verify(text.baselineOffset > 0 && text.baselineOffset <= text.height)
             compare(icon.width, values.iconSize)
             compare(text.x - icon.x - icon.width, values.gap)
             compare(a.width, row.width)
@@ -107,9 +114,38 @@ Item {
             compare(second.width, second.implicitWidth)
             compare(second.x - first.x - first.width, sizes.rowGap)
             const row = surface(first)
-            const icon = row.children[0], label = row.children[1]
+            const icon = row.children[0], label = visibleLabel(row)
             compare(label.y - icon.y - icon.height, sizes.gap)
             compare(icon.x, Math.floor((row.width - icon.width) / 2))
+        }
+        function test_wrapping() {
+            if (!managed) skip("沿用宿主导航")
+            const pane = createTemporaryObject(host, scene, {hostSize: 8})
+            const entry = pane.contentItem.children[0]
+            const row = surface(entry)
+            const name = entry.text
+            const size = entry.font.pointSize
+            const single = visibleLabel(row)
+            const height = single.height
+            compare(single.text, name)
+            entry.font.pointSize = size * 1.5
+            tryVerify(() => visibleLabel(row).height > height)
+            compare(visibleLabel(row).font.pointSize, entry.font.pointSize)
+            entry.font.underline = true
+            tryVerify(() => visibleLabel(row) instanceof Text)
+            verify(visibleLabel(row).font.underline)
+            entry.font.underline = false
+            entry.text = name + "\n" + name
+            waitForPolish(pane.contentItem)
+            const wrapped = visibleLabel(row)
+            compare(wrapped.text, entry.text)
+            verify(wrapped instanceof Text)
+            verify(wrapped.lineCount > 1)
+            verify(row.implicitHeight >= wrapped.height + 2 * row.py)
+            entry.text = name
+            entry.font.pointSize = size
+            tryCompare(single, "visible", true)
+            compare(visibleLabel(row).text, name)
         }
         function test_input() {
             if (!managed) skip("沿用宿主导航")

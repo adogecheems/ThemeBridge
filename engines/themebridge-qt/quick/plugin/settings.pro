@@ -1,5 +1,9 @@
 include(../../common/theme.pri)
 TARGET = themebridgeqttheme
 QT += qml quick
-HEADERS += ../../common/buttonfocus.h ../../common/navigation.h
+HEADERS += navigationtext.h ../../common/buttonfocus.h ../../common/navigation.h
 SOURCES += settings.cpp
+packagesExist(pangocairo) {
+    PKGCONFIG += pangocairo
+    DEFINES += THEMEBRIDGE_NAVIGATION_PANGO
+}
