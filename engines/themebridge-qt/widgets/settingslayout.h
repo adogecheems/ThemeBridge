@@ -6,6 +6,10 @@
 #include <QLineEdit>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QAbstractSlider>
+#include <QTextDocument>
+#include <QPainterPath>
+#include "navigation.h"
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QPushButton>
@@ -82,6 +86,59 @@ class SettingsLayout final : public QObject
             manage(widget);
     }
 
+    // 数值后缀由应用实时更新。仅当逻辑行框仍能容纳 Qt 的实际字形时，
+    // 才能缩小 Qt 为整数字号多留的空白。保留整行原生字体与复制行为。
+    struct ValueLabel {
+        QPointer<QLabel> label;
+        int managed = QWIDGETSIZE_MAX;
+        QString previous;
+
+        void update()
+        {
+            if (!label || label->maximumWidth() != managed) return;
+            const auto text = label->text();
+            const auto key = label->font().key() + QChar(0) + text;
+            if (key == previous) return;
+            previous = key;
+            int width = QWIDGETSIZE_MAX;
+            if (!text.isEmpty() && text.size() <= 1024 && !label->wordWrap()
+                && !label->buddy() && label->indent() <= 0
+                && label->textFormat() != Qt::RichText && !Qt::mightBeRichText(text)
+                && !text.contains('\n') && !label->frameWidth()) {
+                const auto metrics = label->fontMetrics();
+                const int advance = textRequest(label->font(), metrics.fontDpi(), text).width();
+                // Qt 6 的 tightBoundingRect 包含抗锯齿边缘外侧的额外整像素。
+                // 直接核对矢量轮廓，长文本或字形越界时回到原生自然宽度。
+                QPainterPath glyphs;
+                glyphs.addText(QPointF(), label->font(), text);
+                const auto ink = glyphs.boundingRect();
+                const auto margins = label->contentsMargins();
+                const int request = advance + margins.left() + margins.right() + 2 * label->margin();
+                const auto alignment = QStyle::visualAlignment(label->layoutDirection(), label->alignment());
+                if (alignment.testFlag(Qt::AlignLeft) && !ink.isEmpty() && ink.left() >= 0
+                    && ink.right() <= advance && request < label->sizeHint().width())
+                    width = qMax(label->minimumWidth(), request);
+            }
+            if (width == managed) return;
+            managed = width;
+            label->setMaximumWidth(width);
+        }
+    };
+
+    QVector<ValueLabel> suffixes;
+    void valueLabels(QGroupBox *group, QHBoxLayout *row, QWidget *field)
+    {
+        if (metric("version") != 2 || !qobject_cast<QAbstractSlider *>(field)) return;
+        for (int i = row->indexOf(field) + 1; i < row->count(); ++i) {
+            auto label = qobject_cast<QLabel *>(row->itemAt(i)->widget());
+            if (!label || label->maximumWidth() != QWIDGETSIZE_MAX || label->minimumWidth()
+                || label->testAttribute(Qt::WA_StyleSheetTarget)) continue;
+            suffixes.append(ValueLabel{label, QWIDGETSIZE_MAX, {}});
+            suffixes.last().update();
+            group->installEventFilter(this);
+        }
+    }
+
     void form(QGroupBox *group)
     {
         if (auto form = qobject_cast<QFormLayout *>(group->layout())) {
@@ -152,6 +209,7 @@ class SettingsLayout final : public QObject
                         if (guard->itemAt(j) == space) delete guard->takeAt(j);
                 });
             }
+            valueLabels(group, row, label->buddy());
             // 大字模式的按钮可能要求更高的文字框。先满足这一行最高的自然请求，
             // 再平分剩余留白，防止每行的多余像素逐行累计。
             int content = field;
@@ -248,6 +306,9 @@ class SettingsLayout final : public QObject
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::LayoutRequest)
+            for (auto &entry : suffixes)
+                if (entry.label && entry.label->parentWidget() == object) entry.update();
         if (object == parent() && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
             activate(event->type() == QEvent::Show);
         if (object == pane && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
@@ -284,6 +345,9 @@ public:
     void restore()
     {
         activate(false);
+        for (const auto &entry : suffixes)
+            if (entry.label && entry.label->maximumWidth() == entry.managed)
+                entry.label->setMaximumWidth(QWIDGETSIZE_MAX);
         for (const auto &change : changes) change();
         delete this;
     }
