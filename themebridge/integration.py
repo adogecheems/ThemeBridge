@@ -25,7 +25,7 @@ if "qt" in INSTALLED:
 MARKER = ".themebridge-integration.json"
 LEGACY_MARKER = ".themebridge-install.json"
 INTEGRATION_VERSION = 1
-_SESSION_KEYS = ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
+_SESSION_KEYS = ("GTK_THEME", "GTK_MODULES", "GTK3_MODULES", "GIO_EXTRA_MODULES", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
                  "QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "XDG_SESSION_ID",
                  "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
 
@@ -318,6 +318,7 @@ def check_restore_data(state, config):
             or ("gtk3_module" in state and (not gtk or state["gtk3_module"] is not True))
             or ("gtk_login" in state and (not state.get("gtk3_module") or state["gtk_login"] not in
                                            (gtk_login.LOGIN_FILE, gtk_login.LATE_LOGIN_FILE)))
+            or ("gtk4_module" in state and ("gtk_login" not in state or state["gtk4_module"] is not True))
             or ("gtk_clear_theme" in state and ("gtk_login" not in state or state["gtk_clear_theme"] is not True))
             or ("qt_hidpi" in state and ("qt" not in providers or state["qt_hidpi"] is not True))
             or ("qt_login" in state and (not state.get("qt_hidpi") or state["qt_login"] not in
@@ -404,6 +405,7 @@ class DesktopIntegration:
         return (not old or (old["root"], old["bundle"]) != (str(ROOT), str(BUNDLE))
                 or tuple(deployed(old)) != INSTALLED
                 or ("gtk" in INSTALLED and not old.get("gtk3_module"))
+                or ("gtk" in INSTALLED and gtk_login.has_gtk4(BUNDLE) and not old.get("gtk4_module"))
                 or ("qt" in INSTALLED and "qt_login" not in old))
 
     @contextmanager

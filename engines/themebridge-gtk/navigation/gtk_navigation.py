@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在 GTK 3/4 的图文切换按钮组执行已解析的导航定义。调用方选择 GTK 主版本。"""
-import re
+import importlib.util
+from pathlib import Path
 import warnings
 
 import cairo
@@ -17,100 +18,23 @@ GROUPS = {
     "horizontal": (V, {"sidebar", "navigation-sidebar"}),
     "vertical": (H, {"linked"}),
 }
-LENGTHS = ("margin", "inset", "minWidth", "minHeight", "paddingX", "paddingY", "rowGap",
-           "gap", "iconSize", "stroke", "radius", "focusInset", "focusWidth")
-STATES = tuple(
-    "+".join(filter(None, (selection, interaction))) or "normal"
-    for selection in ("", "selected")
-    for interaction in ("", "hover", "pressed", "focus", "hover+focus", "pressed+focus",
-                        "disabled", "inactive", "disabled+inactive")
-)
+
+
+def _load_css():
+    # 独立宿主只有此目录位于搜索路径，避免把项目根加入应用的模块搜索路径。
+    source = Path(__file__).resolve().parents[3] / "themebridge/gtk_settings_css.py"
+    spec = importlib.util.spec_from_file_location("gtk_settings_css", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_css = _load_css()
+LENGTHS, STATES = _css.LENGTHS, _css.STATES
 
 
 def _sheet(name, row, version):
-    values = row["values"]
-    if (set(row) != {"values", "states"} or set(values) != set(LENGTHS)
-            or set(row["states"]) != set(STATES)):
-        raise ValueError(f"{name} 导航尺寸或状态集合不符")
-    for key in LENGTHS:
-        size = values[key]
-        minimum = int(key in ("iconSize", "minHeight", "focusWidth"))
-        if type(size) is not int or not minimum <= size <= 4096:
-            raise ValueError(f"{name}.{key} 的尺寸无效")
-    outer = values["inset"] + values["margin"]
-    stroke = values["stroke"]
-    safe = max(stroke, values["focusInset"] + values["focusWidth"])
-    px = max(values["paddingX"], safe)
-    py = max(values["paddingY"], safe)
-    width = max(0, values["minWidth"] - 2 * px)
-    height = max(0, values["minHeight"] - 2 * py)
-    group = ".tb-navigation-" + name
-    item = group + " > button.tb-navigation-item"
-    # GTK 内容区的最小请求不含边框和内距。焦点使用内阴影，不改变分配。
-    reset = """
-        background: transparent;
-        border: none;
-        box-shadow: none;
-        min-width: 0;
-        min-height: 0;
-        margin: 0;
-        padding: 0;
-        outline: none;
-        opacity: 1;
-        text-shadow: none;
-        transition: none;
-        animation: none;
-    """
-    spacing = "border-spacing: 0;" if GTK4 else ""
-    effect = "" if GTK4 else "-gtk-icon-effect: none;"
-    css = f"""
-    {group}, {item}, {item} > box, {item} > box > * {{ {reset} {spacing} }}
-    {group} {{ padding: {outer}px; }}
-    {item} {{
-        min-width: {width}px;
-        min-height: {height}px;
-        border-radius: {values['radius']}px;
-        padding: {py}px {px}px;
-    }}
-    {item} > box > image {{
-        -gtk-icon-shadow: none;
-        {effect}
-    }}
-    """
-    for state in STATES:
-        colors = row["states"][state]
-        fields = {"fill", "text", "border", "focus"}
-        if version == 2:
-            fields.add("icon")
-        if fields != set(colors):
-            mismatch = ", ".join(sorted(fields ^ set(colors)))
-            raise ValueError(f"{name}.{state} 的颜色字段不符 {mismatch}")
-        for key in fields:
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[key]):
-                raise ValueError(f"{name}.{state}.{key} 的颜色无效")
-        # 从外边界向内分层，焦点与普通描边重叠时焦点在上。
-        rings = []
-        if "focus" in state:
-            inset = values["focusInset"]
-            if inset:
-                if stroke:
-                    rings.append((min(inset, stroke), "border"))
-                if inset > stroke:
-                    rings.append((inset, "fill"))
-            rings.append((inset + values["focusWidth"], "focus"))
-        if stroke:
-            rings.append((stroke, "border"))
-        shadow = ", ".join(f"inset 0 0 0 {end}px {colors[field]}" for end, field in rings) or "none"
-        selector = f"{item}.tb-{state.replace('+', '-')}"
-        css += f"""
-        {selector} {{
-            background-color: {colors['fill']};
-            box-shadow: {shadow};
-        }}
-        {selector}, {selector} > box > * {{ color: {colors['text']}; }}
-        {selector} > box > image {{ color: {colors.get('icon', colors['text'])}; }}
-        """
-    return css
+    return _css.navigation_sheet(name, row, version, GTK4)
 
 
 def _children(widget):

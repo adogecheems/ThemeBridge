@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // GTK 3 的开关和标签内部节点不会稳定地向样式表提供 :active。
 // 补齐按住样式、焦点线和文件名间距，不截取事件或移动输入焦点。
+#define _GNU_SOURCE
 #include <gtk/gtk.h>
+#include "settings_runtime.h"
 
 #define FILE_WIDTH "themebridge-file-width"
 #define FILE_PADDING "themebridge-file-padding"
@@ -207,6 +209,7 @@ static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint coun
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
+    tb_settings_realize(widget);
     if (GTK_IS_FILE_CHOOSER_WIDGET(widget)) {
         if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, file_padding, NULL)) {
             g_signal_connect(widget, "style-updated", G_CALLBACK(file_padding), NULL);
