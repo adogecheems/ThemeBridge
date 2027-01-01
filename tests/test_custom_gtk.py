@@ -126,7 +126,7 @@ class GtkProfileTests(unittest.TestCase):
         for style in ("standard", "soft", "enhanced", register(catalog, read_theme(ROOT / "examples/paper.tbtheme"))):
             with self.subTest(style=style):
                 original = catalog.profiles[style]
-                profile = original | {"controls": {"button": {"background": {"dark": "#ab12cd"}}}}
+                profile = original | {"controls": original["controls"] | {"button": {"background": {"dark": "#ab12cd"}}}}
                 self.assertEqual(gtk3_overrides(profile, False), gtk3_overrides(original, False))
                 css3 = gtk3_overrides(profile, True)
                 prefix = gtk3_overrides(original, True)
@@ -146,7 +146,7 @@ class GtkProfileTests(unittest.TestCase):
         original = load_catalog(ROOT).profiles["standard"]
         shadow = dict(color="#554433", x=1, y=3, blur=5, opacity=50)
         gradient = {"from": "#112233", "to": "#334455", "direction": "left", "opacity": 80}
-        profile = original | {"controls": {
+        profile = original | {"controls": original["controls"] | {
             "entry": {"innerShadow": {"light": dict(shadow, x=-2)}},
             "button": {"gradient": {"light": gradient}, "outerShadow": {"light": shadow}},
         }}

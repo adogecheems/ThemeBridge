@@ -10,6 +10,7 @@ from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, LAYOUT, NATIVE_METRI
                      PRIMARY_LIMIT, SIDEBARS, native_colors, press_weight, pressed_weight,
                      suggested_color, surface_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
+from .gtk_navigation_css import navigation_css
 from .gtk_resources import NATIVE, check_shared, relocate
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
@@ -266,7 +267,7 @@ def render_tokens(profile: dict) -> str:
         css += _native_overrides(profile)
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
-        button = _button_css(profile, scheme)
+        button = navigation_css(profile, scheme) + _button_css(profile, scheme)
         if drawing in NATIVE_DRAWINGS:
             overrides = _native_palette(profile, scheme) + button
             if overrides:
@@ -544,7 +545,8 @@ list:not(.osd) > row:selected:not(.expander) {{
 
 def gtk3_overrides(profile: dict, dark: bool) -> str:
     render = _gtk3_native if drawing_style(profile) in NATIVE_DRAWINGS else _gtk3_profile
-    return render(profile, dark) + _button_css(profile, "dark" if dark else "light", gtk3=True)
+    mode = "dark" if dark else "light"
+    return render(profile, dark) + navigation_css(profile, mode, gtk3=True) + _button_css(profile, mode, gtk3=True)
 
 
 def render_gtk3(template: str, profile: dict, dark: bool) -> str:

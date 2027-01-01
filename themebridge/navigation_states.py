@@ -106,7 +106,7 @@ def _fill_weight(mix, flags):
     return (), 0
 
 
-def _base_colors(variant, accent, mode, flags):
+def _base_colors(variant, accent, mode, flags, blend):
     palette, mix = variant["palette"][mode], variant["mix"]
     origins = {role: f"palette.{mode}.{role}" for role in palette}
     if "accent" not in palette:
@@ -120,7 +120,7 @@ def _base_colors(variant, accent, mode, flags):
     foreground = "muted" if {"inactive", "disabled"} & flags else "text"
     neutral_hover = "hover" in flags and not selected and variant.get("drawingStyle") == "relaxed"
     tint = "text" if neutral_hover else "accent"
-    values = dict(fill=_blend(palette["window"], palette[tint], weight),
+    values = dict(fill=blend(palette["window"], palette[tint], weight),
                   text=palette[foreground], border=palette["border"], focus=palette["ink"])
     sources = dict(fill=[origins["window"]], text=[origins[foreground]],
                    border=[origins["border"]], focus=[origins["ink"]])
@@ -129,7 +129,7 @@ def _base_colors(variant, accent, mode, flags):
         if tint == "text":
             sources["fill"].append("drawingStyle")
     if selected and foreground == "text":
-        values["text"] = _blend(values["text"], palette["ink"], mix["selectedText"])
+        values["text"] = blend(values["text"], palette["ink"], mix["selectedText"])
         sources["text"].extend([origins["ink"], "mix.selectedText"])
     return values, sources, palette, origins
 
@@ -143,7 +143,7 @@ def _contrast(mode, flags):
     return dict(fill=_blend(paper, ink, weight), text=text, border=ink, focus=ink)
 
 
-def evaluate(row, variant, accent, state="normal", *, mode="light", high_contrast=False):
+def evaluate(row, variant, accent, state="normal", *, mode="light", high_contrast=False, blend=_blend):
     """row 是单个排列的解析结果。accent 使用 tokens.json 中一种强调色的完整记录。"""
     state = _canonical(state, "state")
     if mode not in MODES or type(high_contrast) is not bool:
@@ -154,7 +154,7 @@ def evaluate(row, variant, accent, state="normal", *, mode="light", high_contras
         values["icon"] = values["text"]
         sources = {key: [f"highContrast.{mode}.{state}.{key}"] for key in FIELDS}
     else:
-        values, sources, palette, origins = _base_colors(variant, accent, mode, flags)
+        values, sources, palette, origins = _base_colors(variant, accent, mode, flags, blend)
         # 两个前景色共用基础色，随后独立接收状态覆盖。
         values["icon"] = values["text"]
         sources["icon"] = list(sources["text"])

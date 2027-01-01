@@ -37,7 +37,7 @@ def compile_settings(selected, accent, mode, high_contrast):
     return dict(sizes, paint=paint)
 
 
-def compile_navigation(selected, accent, mode, high_contrast):
+def navigation_rows(selected):
     navigation = selected["controls"]["navigation"]
     # 源码解析带有逐字段出处，部署快照只含最终值。两种输入共用一个颜色求值器。
     if "states" in navigation:
@@ -47,6 +47,11 @@ def compile_navigation(selected, accent, mode, high_contrast):
             patch = navigation["states"].get(name, {})
             states[name] = {"values": patch, "sources": {key: [] for key in patch}}
         navigation = {key: {"values": navigation[key], "states": states} for key in ORIENTATIONS}
+    return navigation
+
+
+def compile_navigation(selected, accent, mode, high_contrast):
+    navigation = navigation_rows(selected)
     result = {"version": 2}
     colors = []
     for orientation in ORIENTATIONS:

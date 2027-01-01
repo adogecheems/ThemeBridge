@@ -30,7 +30,7 @@ MODULES = {
              "navigation", "navigation_layout", "navigation_report", "navigation_runtime", "navigation_states", "packages",
              "preview", "processes", "qt_login", "rules", "session", "sync", "theme_cache", "visual"),
     "manager": ("appearance", "gui", "library", "resident", "thumbnails"),
-    "gtk": ("custom_gtk", "gtk_adapter"),
+    "gtk": ("custom_gtk", "gtk_adapter", "gtk_navigation_css"),
     "qt": ("qt_adapter",),
     "kirigami": (),
 }
