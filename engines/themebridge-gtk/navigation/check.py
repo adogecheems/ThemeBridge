@@ -122,6 +122,21 @@ def exercise(process, folder, contract, interaction, settings=None):
             centers = [rows[key]["rect"][1] + rows[key]["rect"][3] / 2
                        for key in ("protocol", "connections")]
             verify(centers[1] - centers[0], settings["actionHeight"], "设置行中心距")
+            if settings["version"] == 2:
+                outer = settings["actionPadding"]
+                width, height = state["window"]["width"], state["window"]["height"]
+                verify(a[1], height - metrics - outer, "页脚按钮纵向外距")
+                verify(b[0] + b[2], width - outer, "页脚按钮横向外距")
+                item = contract["horizontal"]["values"]
+                verify(rows["nav.general"]["rect"][1], settings["barHeight"] + item["margin"] + item["inset"],
+                       "页头和首项外距")
+                for name, field in (("protocol", "comboWidth"), ("connections", "spinWidth")):
+                    x, _, w, h = rows[name]["rect"]
+                    verify([x + w, w, h], [width - outer, settings[field], metrics], name + " 尾侧分配")
+                verify(rows["notify"]["rect"][1],
+                       rows["stacked.general"]["rect"][1] + rows["stacked.general"]["rect"][3]
+                       + sum(contract["vertical"]["values"][key] for key in ("margin", "inset"))
+                       + settings["groupTitleHeight"], "分组标题占位")
             move(rows["manual"])
             click()
             read(path, display, lambda s: s["values"].get("draftMode", s["values"].get("mode")) == "manual")

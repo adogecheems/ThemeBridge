@@ -2,7 +2,7 @@
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
 import warnings
 
-from gtk_navigation import GTK4, Gtk, H, V, _children, _class
+from gtk_navigation import GTK4, Gtk, H, V, _children, _class, _round_text
 
 
 def sheet(layout):
@@ -12,15 +12,16 @@ def sheet(layout):
     if layout["version"] == 2:
         fields += ("barHeight", "columnSpacing", "groupTitleHeight", "comboWidth", "spinWidth",
                    "buttonPadding", "buttonPaddingY")
-    if (len(layout) != len(fields) + 1 or layout["actionHeight"] < layout["controlHeight"]
-            or any(layout.get(key) == 0 for key in ("barHeight", "comboWidth", "spinWidth"))):
-        raise ValueError("设置布局字段或尺寸不符")
     for key in fields:
-        if type(layout[key]) is not int or not int(key.endswith("Height")) <= layout[key] <= 4096:
+        value = layout.get(key)
+        if type(value) is not int or not int(key.endswith("Height")) <= value <= 4096:
             raise ValueError(f"设置布局 {key} 的尺寸无效")
+    if (len(layout) != len(fields) + 1 or layout["actionHeight"] < layout["controlHeight"]
+            or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))):
+        raise ValueError("设置布局字段或尺寸不符")
     spacing = "border-spacing: 0;" if GTK4 else ""
     # 整行最小请求包含分隔线，保留应用指定的较大请求和字体自然高度。
-    return f"""
+    css = f"""
     .tb-settings-row {{
         min-height: 0;
         padding: 0 {layout['actionPadding']}px;
@@ -37,6 +38,81 @@ def sheet(layout):
         padding-top: 0;
         padding-bottom: 0;
         margin: 0;
+    }}
+    """
+    if layout["version"] == 1:
+        return css
+    # 盒装列表的原生下边框会让相邻行的内容高度相差一个像素。
+    return css + f"""
+    .tb-settings-row, .tb-settings-frame > border, .tb-settings-list {{
+        border-width: 0;
+    }}
+    .tb-settings-check-row {{
+        padding: 0;
+    }}
+    .tb-settings-choice {{
+        {spacing}
+        padding: 0;
+        margin: 0;
+    }}
+    checkbutton.tb-settings-row {{
+        {spacing}
+    }}
+    .tb-settings-choice > radio, .tb-settings-choice > check,
+    .tb-settings-row > check {{
+        margin: 0;
+    }}
+    .tb-settings-choice > label, .tb-settings-row > check + label {{
+        margin: 0;
+    }}
+    .tb-settings-choice > label:dir(ltr), .tb-settings-row > check + label:dir(ltr) {{
+        margin-left: {layout['buttonSpacing']}px;
+    }}
+    .tb-settings-choice > label:dir(rtl), .tb-settings-row > check + label:dir(rtl) {{
+        margin-right: {layout['buttonSpacing']}px;
+    }}
+    .tb-settings-frame > border {{
+        padding: 0;
+        margin: 0;
+    }}
+    headerbar.tb-settings-bar, .tb-settings-bar.top-bar headerbar {{
+        padding-top: 0;
+        padding-bottom: 0;
+        margin: 0;
+        border-width: 0;
+        min-height: {layout['barHeight']}px;
+    }}
+    .tb-settings-bar > windowhandle > box {{
+        padding-top: 0;
+        padding-bottom: 0;
+    }}
+    .tb-settings-footer > revealer > box {{
+        border-width: 0;
+        margin: 0;
+        padding: {layout['actionPadding']}px;
+    }}
+    button.tb-settings-button {{
+        min-width: 0;
+        border-width: 0;
+        padding: {layout['buttonPaddingY']}px {layout['buttonPadding']}px;
+    }}
+    dropdown.tb-settings-button > button,
+    spinbutton.tb-settings-button > text {{
+        padding-top: {layout['buttonPaddingY']}px;
+        padding-bottom: {layout['buttonPaddingY']}px;
+        min-height: 0;
+    }}
+    combobox.tb-settings-button button.combo {{
+        padding-top: 0;
+        padding-bottom: 0;
+        min-height: 0;
+    }}
+    .tb-settings-content > .title {{
+        margin-top: 0;
+        margin-bottom: 0;
+    }}
+    window.tb-settings-window.solid-csd {{
+        padding: 0;
     }}
     """
 
@@ -84,10 +160,12 @@ def has_form(parent):
     return any(_rows(child) for child in _children(parent) if isinstance(child, (Gtk.Frame, Gtk.ListBox)))
 
 
-def _controls(widget):
+def _controls(widget, extended):
     if isinstance(widget, Gtk.Box):
         for child in _children(widget):
-            yield from _controls(child)
+            yield from _controls(child, extended)
+    elif extended and isinstance(widget, (Gtk.CheckButton, Gtk.Scale)):
+        yield widget
     elif isinstance(widget, (Gtk.Entry, Gtk.SpinButton, Gtk.DropDown if GTK4 else Gtk.ComboBox)) or (
             isinstance(widget, Gtk.Button) and not isinstance(widget, Gtk.ToggleButton)):
         yield widget
@@ -102,10 +180,34 @@ def _form_groups(widget):
             yield from _form_groups(child)
 
 
-def _button(control, size):
+def _minimum(widget, width=-1, height=-1):
+    old_width, old_height = widget.get_size_request()
+    widget.set_size_request(max(width, old_width), max(height, old_height))
+
+
+def _control(control, layout):
+    if isinstance(control, Gtk.Scale):
+        _minimum(control, height=layout["controlHeight"])
+        return
+    if isinstance(control, Gtk.CheckButton):
+        _class(control, "tb-settings-choice")
+        _minimum(control, height=layout["controlHeight"])
+        if GTK4:
+            for child in _children(control):
+                if isinstance(child, Gtk.Label):
+                    _round_text(child)
+        return
     _class(control, "tb-settings-button")
-    width, height = control.get_size_request()
-    control.set_size_request(width, max(height, size))
+    width = -1
+    if isinstance(control, Gtk.SpinButton):
+        width = layout.get("spinWidth", -1)
+    elif isinstance(control, Gtk.DropDown if GTK4 else Gtk.ComboBox):
+        width = layout.get("comboWidth", -1)
+    elif GTK4 and layout["version"] == 2 and isinstance(control, Gtk.Button):
+        label = control.get_child()
+        if isinstance(label, Gtk.Label):
+            _round_text(label)
+    _minimum(control, width, layout["controlHeight"])
     control.set_valign(Gtk.Align.CENTER)
 
 
@@ -126,7 +228,82 @@ def _footer(bar, layout):
         if isinstance(parent, Gtk.Box):
             _class(parent, "tb-settings-spacing")
             parent.set_spacing(layout["buttonSpacing"])
-        _button(button, layout["controlHeight"])
+        _control(button, layout)
+
+
+def _page(page, layout):
+    # 只处理设置分栏及紧邻页面栈的页头。共享的页头在切出该页时恢复。
+    parent = page.get_parent()
+    for column in _children(page):
+        if (isinstance(column, Gtk.Box) and column.get_orientation() == H
+                and any(_form_groups(column))):
+            column.set_spacing(layout["columnSpacing"])
+    if not GTK4 and parent and isinstance(parent.get_parent(), Gtk.Dialog):
+        dialog = parent.get_parent()
+        # GTK 3 把空的默认操作栏也放在内容盒里。保留应用提供的附加内容及边距。
+        empty_bar = [box for box in _children(parent)
+                     if box.get_style_context().has_class("dialog-action-box")
+                     and all(isinstance(child, Gtk.ButtonBox) and not _children(child)
+                             for child in _children(box))]
+        if (parent == dialog.get_content_area() and _children(parent) == [page, *empty_bar]
+                and parent.get_border_width() == dialog.style_get_property("content-area-border")):
+            parent.set_border_width(0)
+    outer = parent.get_parent() if isinstance(parent, Gtk.Stack) else parent
+    headers = []
+    if isinstance(outer, Gtk.Box) and outer.get_orientation() == V:
+        headers = [w for w in _children(outer) if isinstance(w, Gtk.HeaderBar)]
+    elif outer and outer.__gtype__.name == "AdwToolbarView":
+        headers = [w for w in _children(outer) if isinstance(w, Gtk.Revealer)
+                   and w.has_css_class("top-bar")]
+
+    def update(widget, active):
+        for header in headers:
+            _class(header, "tb-settings-bar", active)
+        window = widget.get_root() if GTK4 else widget.get_toplevel()
+        if isinstance(window, Gtk.Window) and window.__gtype__.name in ("AdwWindow", "AdwApplicationWindow"):
+            # X11 缺少合成器时的实色装饰会在客户区四周额外插入一圈留白。
+            _class(window, "tb-settings-window", active)
+
+    page.connect("map", update, True)
+    page.connect("unmap", update, False)
+    if page.get_mapped():
+        update(page, True)
+
+
+def _row_labels(content, tail):
+    # 仅对齐表单标签的字形位置。后缀明确要求展开时给输入或滑块分配余量。
+    for part in _children(content):
+        if part == tail:
+            continue
+        if isinstance(part, Gtk.Label):
+            _round_text(part)
+        elif part.has_css_class("title") and isinstance(part, Gtk.Box):
+            if tail.compute_expand(H):
+                part.set_hexpand(False)
+            for label in _children(part):
+                if isinstance(label, Gtk.Label):
+                    _round_text(label)
+    if isinstance(tail, Gtk.Box):
+        for suffix in _children(tail):
+            if isinstance(suffix, Gtk.Label):
+                _round_text(suffix)
+            elif isinstance(suffix, Gtk.Box):
+                for label in _children(suffix):
+                    if isinstance(label, Gtk.Label):
+                        _round_text(label)
+
+
+def _group_title(container, layout):
+    if isinstance(container, Gtk.Frame):
+        _class(container, "tb-settings-frame")
+        title = container.get_label_widget()
+    else:
+        _class(container, "tb-settings-list")
+        title = container.get_prev_sibling()
+        if not isinstance(title, Gtk.Label) or not title.has_css_class("heading"):
+            return
+    if isinstance(title, Gtk.Label):
+        _minimum(title, height=layout["groupTitleHeight"])
 
 
 def apply(group, layout):
@@ -145,23 +322,34 @@ def apply(group, layout):
     if not groups:
         return
     parent._tb_settings = True
+    if layout["version"] == 2:
+        _page(parent, layout)
     for container, rows in groups:
+        if layout["version"] == 2:
+            _group_title(container, layout)
         if isinstance(container, Gtk.Frame):
             container.get_child().set_spacing(0)
         for row, content, tail in rows:
             _class(row, "tb-settings-row")
-            width, height = row.get_size_request()
-            row.set_size_request(width, max(height, layout["actionHeight"]))
+            _minimum(row, height=layout["actionHeight"])
+            if layout["version"] == 2 and isinstance(content, Gtk.CheckButton) and row != content:
+                # 列表行的内距放在复选按钮本体上，内距也接受原生点击。
+                _class(row, "tb-settings-check-row")
+                _class(content, "tb-settings-row")
             if tail:
                 if content != row:
                     _class(content, "tb-settings-content")
                 content.set_spacing(layout["actionSpacing"])
+                if GTK4 and layout["version"] == 2:
+                    _row_labels(content, tail)
                 tail.set_valign(Gtk.Align.CENTER)
-                for control in _controls(tail):
+                for control in _controls(tail, extended=layout["version"] == 2):
                     siblings = control.get_parent()
                     if isinstance(siblings, Gtk.Box) and siblings != content:
                         _class(siblings, "tb-settings-spacing")
                         siblings.set_spacing(layout["buttonSpacing"])
-                    _button(control, layout["controlHeight"])
+                    _control(control, layout)
     for bar in bars:
+        if layout["version"] == 2:
+            _class(bar, "tb-settings-footer")
         _footer(bar, layout)

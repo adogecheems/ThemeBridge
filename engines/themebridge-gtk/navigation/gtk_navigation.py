@@ -293,6 +293,31 @@ def _watch(window):
                 window.add_controller(controller)
 
 
+def _round_layout(clock, label):
+    context = label.get_pango_context()
+    if not context.get_round_glyph_positions():
+        context.set_round_glyph_positions(True)
+        label.get_layout().context_changed()
+        label.queue_resize()
+
+
+def _round_text(label):
+    # GTK 4 的宿主样式更新会重置 Pango 上下文。沿用 GTK 3 的字形位置取整，
+    # 保留分数行高。只随现有帧复核，未映射时断开，不额外启动逐帧刷新。
+    def mapped(widget):
+        clock = widget.get_frame_clock()
+        widget._tb_round = clock.connect("after-paint", _round_layout, widget)
+        _round_layout(clock, widget)
+
+    def unmapped(widget):
+        widget.get_frame_clock().disconnect(widget._tb_round)
+
+    label.connect("map", mapped)
+    label.connect("unmap", unmapped)
+    if label.get_mapped():
+        mapped(label)
+
+
 def _apply(group, contract, settings):
     if not isinstance(group, Gtk.Box) or getattr(group, "_tb_navigation", False):
         return
@@ -317,6 +342,8 @@ def _apply(group, contract, settings):
         label.set_xalign(0 if name == "horizontal" else 0.5)
         label.set_valign(Gtk.Align.CENTER)
         if GTK4:
+            if settings and settings["version"] == 2:
+                _round_text(label)
             label.set_wrap(True)
             label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         else:
