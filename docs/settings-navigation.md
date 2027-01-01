@@ -19,6 +19,23 @@ python3 -m tools.visual.workspace.replay --audit build/settings-one
 
 这段回放从首选项开始，按 Tab 到达横排、纵排导航，单击网络项，修改通知并应用，逐帧检查焦点、草稿、目标窗口和插件。单案回放成功只说明操作和记录完整。颜色与位置需另查。
 
+## 复验固定的双布局样例
+
+主线与正在联合验收的 TB-148 样例具有不同的表单结构。跨框架对照固定使用 `ea09abf` 的样例，保留当前引擎与回放工具。可在包含本轮引擎的提交上导出隔离副本。目录中不应已有同名输出。仅在该副本中构建，原工作树及原有证据保持不变。
+
+```bash
+set -euo pipefail
+mkdir -p build
+out=$(mktemp -d "$PWD/build/settings-XXXXXXXX")
+git archive HEAD | tar -xf - -C "$out"
+git archive ea09abf tools/visual/workspace/{gtk3,gtk4,quick,widgets,spec,benchmark,chooser.py,filemodel.py,scroll.py} | tar -xf - -C "$out"
+cd "$out"
+python3 tools/build.py --kirigami on
+python3 tools/build.py --check --kirigami on
+tools/visual/workspace/widgets/build
+tools/visual/workspace/quick/build
+```
+
 ## 七端对照
 
 ```sh
