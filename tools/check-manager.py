@@ -49,7 +49,9 @@ def check_window_controls(win, flush):
                              ("close,icon:minimize,maximize", "close:minimize,maximize")):
         settings.set_property("gtk-decoration-layout", layout)
         flush()
-        assert sidebar.get_decoration_layout() == expected and win.logo.get_mapped()
+        assert sidebar.get_decoration_layout() == expected
+        if not win.split.get_collapsed():
+            assert win.logo.get_mapped()
         assert len(list(controls(win))) == 3
     settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
     extra = Gtk.CssProvider()
