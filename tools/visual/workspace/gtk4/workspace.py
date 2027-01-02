@@ -9,7 +9,7 @@ from editor import Editor
 from files import Files, choose
 from preferences import Preferences
 from transfers import Transfers
-from ui import Gio, GLib, Gtk, Page, box, column, descend, label, scroll
+from ui import Gdk, Gio, GLib, Gtk, Page, box, column, descend, label, scroll
 
 
 class Workspace(Page):
@@ -251,7 +251,10 @@ class Workspace(Page):
         narrow = self.window.get_surface().get_width() < self.data["window"]["breakpoint"]
         if narrow == self.narrow:
             return
-        self.resize_frame = self.window.get_frame_clock().get_frame_counter()
+        clock = self.window.get_frame_clock()
+        self.resize_frame = clock.get_frame_counter()
+        # 首选项隐藏了侧栏，跨断点时未必还有重绘。请求一次更新，让观测跨过重排帧。
+        clock.request_phase(Gdk.FrameClockPhase.UPDATE)
         self.narrow = narrow
         if self.modern:
             self.show_navigation()
