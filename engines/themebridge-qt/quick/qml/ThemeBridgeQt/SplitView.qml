@@ -17,8 +17,13 @@ Basic.SplitView {
         color: T.SplitHandle.pressed || T.SplitHandle.hovered ? ThemeBridge.thumb
              : !sidebar ? ThemeBridge.border
              : sidebar.themeBridgeSecondary ? ThemeBridge.secondarySidebarBorder : ThemeBridge.sidebarBorder
-        // 一像素的分隔线仍保留可拖动的热区。
-        containmentMask: Item {
+        // 分隔线只画一个像素。热区内的按下由抓手子项接收，防止相邻滚动视图
+        // 在拖过启动距离后夺走鼠标。尺寸、限位与释放仍由 SplitView 处理。
+        containmentMask: grip
+        MouseArea {
+            id: grip
+            preventStealing: true
+            cursorShape: divider.horizontal ? Qt.SplitHCursor : Qt.SplitVCursor
             x: divider.horizontal ? -3 : 0
             y: divider.horizontal ? 0 : -3
             width: divider.width - 2 * x
