@@ -144,6 +144,13 @@ def check_widgets(framework):
         transfers.selection.select_item(1, False)
         ids = [row["id"] for row in data["transfers"] if "sync" in row["name"].lower()][:2]
         test.assertEqual(transfers.values()["selected"], ids)
+        transfers.search.set_text("zzz")
+        test.assertEqual(transfers.sorted.get_n_items(), 0)
+        test.assertEqual(transfers.values()["selected"], ids)
+        transfers.search.set_text("")
+        test.assertEqual([r.data["id"] for i, r in enumerate(transfers.sorted)
+                          if transfers.selection.is_selected(i)], ids)
+        transfers.search.set_text("SYNC")
         app.show("preferences")
         navigation = ("nav.general", "stacked.network")
         settings = read("preferences", *navigation, "footer", "notify", navigation=navigation)
