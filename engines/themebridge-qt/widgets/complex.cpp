@@ -23,6 +23,12 @@ bool splitButton(const QStyleOptionToolButton *tool)
     return tool->features.testFlag(QStyleOptionToolButton::MenuButtonPopup);
 }
 
+int spinStepWidth(const QWidget *widget, int fallback)
+{
+    const auto layout = WidgetNavigation::controlLayout(widget);
+    return layout ? layout->value("spinStepWidth").toInt(fallback) : fallback;
+}
+
 int groupTitleHeight(const QStyleOptionGroupBox *group, int indicator)
 {
     const bool checkable = group->subControls.testFlag(QStyle::SC_GroupBoxCheckBox);
@@ -112,7 +118,8 @@ QSize ComplexStyle::sizeFromContents(ContentsType type, const QStyleOption *o,
         return QSize(content.width() + 42, qMax(minHeight, content.height() + 8));
     if (type == CT_SpinBox) {
         if (const auto *spin = qstyleoption_cast<const QStyleOptionSpinBox *>(o)) {
-            const int buttons = spin->buttonSymbols == QAbstractSpinBox::NoButtons ? 0 : 2 * (minHeight - 2);
+            const int buttons = spin->buttonSymbols == QAbstractSpinBox::NoButtons
+                ? 0 : 2 * spinStepWidth(w, minHeight - 2);
             // Qt passes the full child editor height here, including its padding.
             return QSize(content.width() + buttons + 14, qMax(minHeight, content.height()));
         }
@@ -161,7 +168,7 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
     } else if (cc == CC_SpinBox) {
         if (const auto *spin = qstyleoption_cast<const QStyleOptionSpinBox *>(o)) {
             const int width = spin->buttonSymbols == QAbstractSpinBox::NoButtons ? 0
-                : qMin(qMax(0, (r.width() - 20) / 2), side);
+                : qMin(qMax(0, (r.width() - 20) / 2), spinStepWidth(w, side));
             if (sc == SC_SpinBoxUp || sc == SC_SpinBoxDown)
                 return visual(QRect(r.right() + 1 - width * (sc == SC_SpinBoxUp ? 1 : 2),
                                     r.y(), width, r.height()));
@@ -572,10 +579,15 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                 p->restore();
             }
             if (show(SC_SliderHandle)) {
-                const bool shadow = enabled && !c.highContrast;
+                // 隔离预览的对比度可能与桌面不同，按受管表单的描边判断。
+                const bool formContrast = enabled && paint && paint->stroke == 2 && horizontal
+                    && s->tickPosition == QSlider::NoTicks;
+                const bool shadow = enabled && !c.highContrast && !formContrast;
                 const bool filledRim = shadow && !keyboard;
-                const auto edge = keyboard ? c.focus : c.highContrast ? c.border : QColor(0, 0, 6, 26);
-                drawKnob(p, handle, hot ? c.accentText : c.knob, shadow, filledRim ? edge : QColor());
+                const auto edge = keyboard ? c.focus : formContrast ? paint->border
+                    : c.highContrast ? c.border : QColor(0, 0, 6, 26);
+                const auto fill = formContrast ? paint->onAccent : hot ? c.accentText : c.knob;
+                drawKnob(p, handle, fill, shadow, filledRim ? edge : QColor());
                 if (!filledRim) {
                     const qreal stroke = keyboard ? 2 : 1;
                     p->setPen(QPen(edge, stroke));
