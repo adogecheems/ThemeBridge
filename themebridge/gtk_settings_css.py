@@ -143,7 +143,33 @@ def _contrast_controls(paint):
     """
 
 
-def _scale_track(paint):
+def _spin_steps(layout):
+    if "spinStepWidth" not in layout:
+        return ""
+    paint = layout["paint"]
+    spin = "spinbutton.tb-settings-button:not(.vertical)"
+    # 让原生按钮占满步进区，内描边不额外挤占输入区和命中宽度。
+    return f"""
+    {spin} {{
+        border: none;
+        padding: 0;
+    }}
+    {spin} > button {{
+        min-width: {layout["spinStepWidth"]}px;
+        margin: 0;
+        padding: 0;
+        border: none;
+    }}
+    {spin}:dir(ltr) > button {{
+        box-shadow: inset {paint["stroke"]}px 0 {paint["border"]};
+    }}
+    {spin}:dir(rtl) > button {{
+        box-shadow: inset -{paint["stroke"]}px 0 {paint["border"]};
+    }}
+    """
+
+
+def _scale_track(paint, indicator_size):
     # 仅接管受管设置行的活动滑轨。颜色选择器及禁用态沿用宿主行为。
     scale = ".tb-settings-row scale:not(.color):not(:disabled)"
     css = f"""
@@ -173,10 +199,25 @@ def _scale_track(paint):
             margin: 0;
         }}
         """
+        if indicator_size:
+            handle = f"{scale}.horizontal:not(.marks-before):not(.marks-after):not(.fine-tune)"
+            css += f"""
+            {handle} trough slider {{
+                background: {paint["onAccent"]};
+                border: 1px solid {paint["border"]};
+                border-radius: 100%;
+                box-shadow: none;
+                min-width: {indicator_size}px;
+                min-height: {indicator_size}px;
+                margin: {(4 - indicator_size - 2) / 2:g}px;
+                padding: 0;
+            }}
+            """
     return css
 
 
-def _surfaces(paint, gtk4):
+def _surfaces(layout, gtk4):
+    paint = layout["paint"]
     # 用内描边保留内容区及命中位置。宿主标题既可能是框架的标签，也可能是同级控件。
     window, card, text = (paint[key] for key in ("window", "card", "text"))
     border, stroke = paint["border"], paint["stroke"]
@@ -249,7 +290,7 @@ def _surfaces(paint, gtk4):
     button.tb-settings-button.suggested-action:active {{
         background-color: mix({primary}, {on_primary}, 0.20);
     }}
-    """ + _contrast_controls(paint) + _scale_track(paint)
+    """ + _contrast_controls(paint) + _scale_track(paint, layout.get("indicatorSize")) + _spin_steps(layout)
 
 
 def settings_sheet(layout, gtk4):
@@ -306,7 +347,7 @@ def settings_sheet(layout, gtk4):
         if not gtk4:
             indicator = f"min-height: {inner}px; min-width: {inner}px; padding: 1px; border-width: 2px;"
     # 盒装列表的原生下边框会让相邻行的内容高度相差一个像素。
-    return css + (_surfaces(layout["paint"], gtk4) if painted else "") + f"""
+    return css + (_surfaces(layout, gtk4) if painted else "") + f"""
     .tb-settings-row, .tb-settings-frame > border, .tb-settings-list {{
         border-width: 0;
     }}
@@ -394,7 +435,8 @@ def settings_resource(profile, accent, gtk4):
             for name in ("horizontal", "vertical"):
                 for key in ("gap", "iconSize", "rowGap"):
                     result.append(f"{name}-{key}={navigation[name]['values'][key]}")
-            result += [f"{key}={value}" for key, value in layout.items() if key not in ("version", "paint")]
+            result += [f"{key}={value}" for key, value in layout.items()
+                       if key not in ("version", "paint") and (key != "spinStepWidth" or "paint" in layout)]
         css = "".join(navigation_sheet(name, navigation[name], navigation["version"], gtk4)
                       for name in ("horizontal", "vertical"))
         css += settings_sheet(layout, gtk4)

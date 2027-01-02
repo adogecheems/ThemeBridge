@@ -25,7 +25,16 @@ class SettingsResourceTest(unittest.TestCase):
         layout = compile_settings(catalog.profiles["soft"], catalog.tokens["accents"]["blue"], "light", False)
         self.assertEqual(layout["spinStepWidth"], 33)
         for gtk4 in (False, True):
-            self.assertTrue(settings_sheet({k: v for k, v in layout.items() if k != "spinStepWidth"}, gtk4))
+            spin = "spinbutton.tb-settings-button:not(.vertical)"
+            for key in ("spinStepWidth", "paint"):
+                self.assertNotIn(spin, settings_sheet({k: v for k, v in layout.items() if k != key}, gtk4))
+            for contrast in (False, True):
+                data = compile_settings(catalog.profiles["soft"], catalog.tokens["accents"]["blue"], "light", contrast)
+                sheet = settings_sheet(dict(data, spinStepWidth=35), gtk4)
+                self.assertIn("min-width: 35px", sheet.split(spin + " > button {", 1)[1].split("}", 1)[0])
+                for direction, sign in (("ltr", ""), ("rtl", "-")):
+                    rule = sheet.split(f"{spin}:dir({direction}) > button {{", 1)[1].split("}", 1)[0]
+                    self.assertIn(f'inset {sign}{data["paint"]["stroke"]}px 0 {data["paint"]["border"]}', rule)
             for invalid in (False, 0, -1, 68, 10000, "33"):
                 with self.subTest(gtk4=gtk4, width=invalid), self.assertRaises(ValueError):
                     settings_sheet(dict(layout, spinStepWidth=invalid), gtk4)
@@ -42,6 +51,13 @@ class SettingsResourceTest(unittest.TestCase):
                     layout = compile_settings(profile, accent, mode, True)
                     css = settings_sheet(layout, gtk4)
                     scale = ".tb-settings-row scale:not(.color):not(:disabled)"
+                    slider = scale + ".horizontal:not(.marks-before):not(.marks-after):not(.fine-tune) trough slider"
+                    self.assertNotIn(slider, normal)
+                    handle = css.split(slider + " {", 1)[1].split("}", 1)[0]
+                    self.assertIn(f'background: {layout["paint"]["onAccent"]}', handle)
+                    self.assertIn(f'border: 1px solid {layout["paint"]["border"]}', handle)
+                    self.assertIn(f'min-width: {layout["indicatorSize"]}px', handle)
+                    self.assertIn("box-shadow: none", handle)
                     for sheet, settings in ((normal, ordinary), (css, layout)):
                         trough = sheet.split(scale + " trough {", 1)[1].split("}", 1)[0]
                         self.assertIn(f'background-color: {settings["paint"]["border"]}', trough)

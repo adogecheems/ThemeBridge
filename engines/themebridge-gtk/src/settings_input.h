@@ -20,6 +20,7 @@ typedef struct {
     TbNav horizontal, vertical;
     gint action_spacing, button_spacing, indicator_size, control_height, column_spacing;
     gint title_height, combo_width, spin_width, action_height, button_padding_y;
+    gboolean spin_steps;
 } TbLayout;
 
 typedef struct {
@@ -126,6 +127,8 @@ static gboolean tb_load(TbTheme *theme)
     g_autoptr(GError) padding_error = NULL;
     gint padding = g_key_file_get_integer(ini, "layout", "buttonPaddingY", &padding_error);
     v->button_padding_y = !padding_error && padding >= 0 && padding <= 4096 ? padding : -1;
+    gint step = g_key_file_get_integer(ini, "layout", "spinStepWidth", NULL);
+    v->spin_steps = step > 0 && step <= (v->spin_width - 1) / 2;
     g_autofree gchar *css = g_key_file_get_string(ini, "layout", theme->dark ? "dark" : "light", NULL);
     if (!css || !g_str_has_prefix(css, ".tb-navigation-horizontal") ||
         !strstr(css, ".tb-navigation-vertical") || !strstr(css, ".tb-settings-row") ||
