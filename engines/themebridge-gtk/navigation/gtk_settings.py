@@ -137,6 +137,10 @@ def _control(control, layout):
     width = -1
     if isinstance(control, Gtk.SpinButton):
         width = layout.get("spinWidth", -1)
+        # GTK 3 的步进框构造时固定为从左向右。恢复默认方向，让命中区一起镜像。
+        if (not GTK4 and "spinStepWidth" in layout and "paint" in layout
+                and control.get_orientation() == H and control.get_direction() == Gtk.TextDirection.LTR):
+            control.set_direction(Gtk.TextDirection.NONE)
     elif isinstance(control, Gtk.DropDown if GTK4 else Gtk.ComboBox):
         width = layout.get("comboWidth", -1)
     elif GTK4 and layout["version"] == 2 and isinstance(control, Gtk.Button):

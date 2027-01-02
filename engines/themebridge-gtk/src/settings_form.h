@@ -136,9 +136,15 @@ static void tb_control(GtkWidget *widget, GtkWidget *content, const TbLayout *la
 #endif
     } else if (!GTK_IS_SCALE(widget)) {
         tb_class(widget, "tb-settings-button", TRUE);
-        if (GTK_IS_SPIN_BUTTON(widget))
+        if (GTK_IS_SPIN_BUTTON(widget)) {
             width = layout->spin_width;
-        else if (combo)
+#if GTK_MAJOR_VERSION < 4
+            // GTK 3 默认把步进框固定为从左向右。恢复默认方向以同步按钮位置和命中区。
+            if (layout->spin_steps && gtk_orientable_get_orientation(GTK_ORIENTABLE(widget)) == GTK_ORIENTATION_HORIZONTAL
+                && gtk_widget_get_direction(widget) == GTK_TEXT_DIR_LTR)
+                gtk_widget_set_direction(widget, GTK_TEXT_DIR_NONE);
+#endif
+        } else if (combo)
             width = layout->combo_width;
 #if GTK_MAJOR_VERSION >= 4
         else if (GTK_IS_BUTTON(widget))

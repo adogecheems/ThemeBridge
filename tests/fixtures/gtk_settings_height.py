@@ -66,6 +66,12 @@ def measure():
         add(form, line)
         if requested < 0:
             slider, field = scale, line
+    spin = Gtk.SpinButton.new_with_range(1, 64, 1)
+    spin.set_value(23)
+    network = Gtk.Box()
+    add(network, Gtk.Label(label="连接"))
+    add(network, spin)
+    add(form, network)
     bar = Gtk.ActionBar()
     button = Gtk.Button(label="关闭")
     bar.pack_end(button)
@@ -88,6 +94,17 @@ def measure():
         actual = [w.get_size_request()[1] for w in (slider, field, button, scale, line)]
         assert actual == [control, row, control, 80, 80], (api, entrypoint, font, actual)
         print(api, entrypoint, font, os.environ["GDK_SCALE"], actual)
+    if not gtk4:
+        # 受管的 GTK 3 数值框只在接管时解除固定方向，应用后续指定的方向优先。
+        for direction in (Gtk.TextDirection.RTL, Gtk.TextDirection.LTR):
+            Gtk.Widget.set_default_direction(direction)
+            settle()
+            assert spin.get_direction() == direction and spin.get_value_as_int() == 23
+        spin.set_direction(Gtk.TextDirection.LTR)
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
+        settle()
+        assert spin.get_direction() == Gtk.TextDirection.LTR and spin.get_value_as_int() == 23
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)
     slider.set_size_request(90, 82)
     settings.set_property("gtk-font-name", "Adwaita Sans 16")
     settle()
