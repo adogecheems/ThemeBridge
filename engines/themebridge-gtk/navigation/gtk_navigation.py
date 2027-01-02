@@ -7,8 +7,7 @@ import warnings
 import cairo
 import gi
 
-gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GObject, Gtk, Pango, PangoCairo
+from gi.repository import Gdk, GObject, Gtk, Pango
 
 
 GTK4 = Gtk.get_major_version() == 4
