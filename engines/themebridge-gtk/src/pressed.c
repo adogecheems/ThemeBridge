@@ -110,16 +110,46 @@ static void after_event(GtkWidget *widget, GdkEvent *event, gpointer data)
         gtk_style_context_add_class(gtk_widget_get_style_context(widget), PRESSED);
 }
 
+// 文件选择器的模板子项只在 GTK 3.24 核过。入口缺失时，模块的其他功能仍可载入。
+extern __typeof__(gtk_widget_get_template_child) gtk_widget_get_template_child __attribute__((weak));
+
+static const char *file_template_error(void)
+{
+    if (gtk_get_major_version() != 3 || gtk_get_minor_version() != 24)
+        return "文件选择器模板版本未经验证";
+    if (!gtk_widget_get_template_child)
+        return "文件选择器缺少 gtk_widget_get_template_child";
+    return NULL;
+}
+
+static void file_fallback(GtkWidget *chooser, const char *key, const char *reason)
+{
+    if (g_object_get_data(G_OBJECT(chooser), key) || !uses_themebridge(chooser))
+        return;
+    g_object_set_data(G_OBJECT(chooser), key, GINT_TO_POINTER(1));
+    g_message("ThemeBridge GTK %u.%u.%u %s，保留原生布局",
+              gtk_get_major_version(), gtk_get_minor_version(), gtk_get_micro_version(), reason);
+}
+
 // GtkCellRenderer 不接受 CSS 内边距。文件图标已留出 6px 间距，文件名
 // 再加 2px 会挤开图文，也会让中日韩文字回退时整行额外增高 4px。
 static void file_padding(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
 {
+    const char *reason = file_template_error();
+    if (reason) {
+        file_fallback(chooser, "themebridge-template-unavailable", reason);
+        return;
+    }
     GObject *name = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
                                                   "list_name_renderer");
     GObject *column = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
                                                     "list_name_column");
-    if (!GTK_IS_CELL_RENDERER_TEXT(name) || !GTK_IS_TREE_VIEW_COLUMN(column))
+    g_autoptr(GList) cells = GTK_IS_TREE_VIEW_COLUMN(column)
+        ? gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(column)) : NULL;
+    if (!GTK_IS_CELL_RENDERER_TEXT(name) || !g_list_find(cells, name)) {
+        file_fallback(chooser, "themebridge-name-unavailable", "文件选择器的文件名列与文字渲染器不匹配");
         return;
+    }
 
     gboolean managed = g_object_get_data(name, FILE_PADDING) != NULL;
     gboolean enabled = uses_themebridge(chooser);
@@ -160,7 +190,7 @@ static void reset_sidebar(GtkWidget *chooser)
 
 static void file_sidebar(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
 {
-    if (!gtk_widget_get_mapped(chooser))
+    if (!gtk_widget_get_mapped(chooser) || file_template_error())
         return;
     if (!uses_themebridge(chooser)) {
         reset_sidebar(chooser);
@@ -170,22 +200,26 @@ static void file_sidebar(GtkWidget *chooser, gpointer data G_GNUC_UNUSED)
         return;
     GObject *split = gtk_widget_get_template_child(chooser, GTK_TYPE_FILE_CHOOSER_WIDGET,
                                                   "browse_widgets_hpaned");
-    if (!GTK_IS_PANED(split))
+    GtkWidget *sidebar = GTK_IS_PANED(split) ? gtk_paned_get_child1(GTK_PANED(split)) : NULL;
+    if (!GTK_IS_PLACES_SIDEBAR(sidebar)) {
+        file_fallback(chooser, "themebridge-sidebar-unavailable", "文件选择器的侧栏结构不匹配");
         return;
-    GtkWidget *sidebar = gtk_paned_get_child1(GTK_PANED(split));
-    if (!GTK_IS_PLACES_SIDEBAR(sidebar))
-        return;
+    }
     GSettingsSchemaSource *source = g_settings_schema_source_get_default();
-    if (!source)
+    g_autoptr(GSettingsSchema) schema = source
+        ? g_settings_schema_source_lookup(source, "org.gtk.Settings.FileChooser", TRUE) : NULL;
+    if (!schema || !g_settings_schema_has_key(schema, "sidebar-width")) {
+        file_fallback(chooser, "themebridge-sidebar-unavailable", "文件选择器缺少侧栏宽度设置");
         return;
-    g_autoptr(GSettingsSchema) schema =
-        g_settings_schema_source_lookup(source, "org.gtk.Settings.FileChooser", TRUE);
-    if (!schema || !g_settings_schema_has_key(schema, "sidebar-width"))
-        return;
+    }
     g_autoptr(GSettingsSchemaKey) key = g_settings_schema_get_key(schema, "sidebar-width");
     g_autoptr(GVariant) value = g_settings_schema_key_get_default_value(key);
     int position = gtk_paned_get_position(GTK_PANED(split));
-    if (!g_variant_is_of_type(value, G_VARIANT_TYPE_INT32) || position != g_variant_get_int32(value))
+    if (!g_variant_is_of_type(value, G_VARIANT_TYPE_INT32)) {
+        file_fallback(chooser, "themebridge-sidebar-unavailable", "文件选择器的侧栏宽度设置类型不符");
+        return;
+    }
+    if (position != g_variant_get_int32(value))
         return;
 
     int natural;
@@ -325,7 +359,8 @@ G_MODULE_EXPORT void gtk_module_init(gint *argc G_GNUC_UNUSED, gchar ***argv G_G
         return;
     }
     g_type_set_qdata(GTK_TYPE_WIDGET, installed, GINT_TO_POINTER(1));
-    g_signal_override_class_handler("unmap", GTK_TYPE_FILE_CHOOSER_WIDGET, G_CALLBACK(file_unmap));
+    if (!file_template_error())
+        g_signal_override_class_handler("unmap", GTK_TYPE_FILE_CHOOSER_WIDGET, G_CALLBACK(file_unmap));
     g_signal_add_emission_hook(g_signal_lookup("realize", GTK_TYPE_WIDGET), 0, on_realize, NULL, NULL);
     g_type_class_unref(klass);
 }
