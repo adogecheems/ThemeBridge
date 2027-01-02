@@ -953,9 +953,7 @@ public:
                         || (view->selectionModel() && view->selectionModel()->isSelected(view->currentIndex()));
                     const auto outline = fileColors(view) ? (c.dark ? QColor(206, 206, 206, 128) : QColor(99, 99, 99, 128))
                         : c.highContrast && selected && !qobject_cast<const QListView *>(view) ? c.accentText : c.focus;
-                    if (cardFocus(view))
-                        return surface(p, rect, c.cardRadius - 1, Qt::transparent, c.focus,
-                                       Visual::focusWidth - 1);
+                    if (cardFocus(view)) return;
                     return surface(p, rect, table ? c.compactRadius : c.radius,
                                    Qt::transparent, outline, Visual::focusWidth);
                 }
@@ -1097,10 +1095,12 @@ public:
             if (focusFrame && focusFrame == w && focusFrame->widget()) {
                 auto *button = focusFrame->widget();
                 if (auto view = qobject_cast<const QListView *>(button)) {
-                    if (cardFocus(view) && itemFocusVisible(view))
-                        surface(p, r.adjusted(Visual::focusWidth, Visual::focusWidth,
-                                              -Visual::focusWidth, -Visual::focusWidth),
-                                c.cardRadius + 1, Qt::transparent, c.focus, 1);
+                    if (cardFocus(view) && itemFocusVisible(view)) {
+                        // 高对比度卡片在行上下各留一像素，左右焦点跨过卡片边线。
+                        const int frame = Visual::focusWidth + 1;
+                        const auto bounds = r.adjusted(frame - 1, frame, 1 - frame, -frame);
+                        surface(p, bounds, c.cardRadius, Qt::transparent, c.ink, Visual::focusWidth);
+                    }
                     return;
                 }
                 auto rect = r;

@@ -545,13 +545,14 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
                 buttonFocus.navigate(view->window()->windowHandle());
                 view->viewport()->update();
             }
-            // 高对比度下，贴边的卡片行需把焦点画到视口以外，避开同色边线。
-            if (colors().highContrast && ThemeBridgeExtension::cardList(view)
+            // 视口会裁剪卡片边线。让焦点框覆盖边线，避免两条黑白线叠成粗边。
+            if (colors().nativeControls && colors().highContrast && ThemeBridgeExtension::cardList(view)
                 && !view->viewport()->autoFillBackground() && !view->isWindow()) {
                 if (itemFocusVisible(view)) {
                     if (!focusFrame)
                         focusFrame = new QFocusFrame(view->parentWidget());
                     focusFrame->setWidget(view);
+                    focusFrame->raise();
                 } else if (externalFocus(view)) {
                     focusFrame->setWidget(nullptr);
                 }

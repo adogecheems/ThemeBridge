@@ -48,23 +48,32 @@ def inspect(folder, scale, dark):
         if state == "focus":
             values["focusSpan"] = focus_span(normal, image, scale)
             baseline = normal.get_data().cast("I")
-            # 横纵两条中心线与焦点描边的四个交点，独立于外层卡片的静态边框。
-            def side(x0, x1, y0, y1):
-                return [i for y in range(y0 * scale, y1 * scale) for x in range(x0 * scale, x1 * scale)
-                        if delta(pixels[i := y * width + x], baseline[i]) > 12]
+            # 从左右上下沿中心线扫描物理像素。变化点数不能证明线段连续，
+            # 例如静态黑边两侧各加一条黑线，视觉上会连成三像素。
+            def side(start, step):
+                hits = []
+                strength = []
+                for offset in range(32 * scale):
+                    i = start + offset * step
+                    if delta(pixels[i], baseline[i]) > 12:
+                        hits.append(offset)
+                        strength.append(contrast(pixels[i], fill))
+                if not hits:
+                    return None, 0, False, False, 1
+                continuous = hits[-1] - hits[0] + 1 == len(hits)
+                # 变化点连续仍可能与相邻的静态同色边线连成一条更粗的线。
+                outside = start + hits[0] * step
+                inside = start + hits[-1] * step
+                distinct = (hits[0] > 0 and delta(pixels[outside], pixels[outside - step]) > 12
+                            and delta(pixels[inside], pixels[inside + step]) > 12)
+                return hits[0] / scale, len(hits) / scale, continuous, distinct, round(min(strength), 3)
 
-            strokes = (side(12, 23, 36, 37), side(233, 244, 36, 37),
-                       side(128, 129, 19, 30), side(128, 129, 42, 53))
-            values["focusWidth"] = [len(line) / scale ** 2 for line in strokes]
-            # 从较近的画布边沿量到第一处变化，双倍截图按逻辑像素复算。
-            def edge(line, horizontal):
-                size = width if horizontal else image.get_height()
-                positions = (i % width if horizontal else i // width for i in line)
-                return min((min(x, size - 1 - x) / scale for x in positions), default=None)
-
-            values["focusEdges"] = [edge(line, axis < 2) for axis, line in enumerate(strokes)]
-            values["focusContrast"] = [round(max((contrast(pixels[i], fill) for i in line), default=1), 3)
-                                       for line in strokes]
+            mid = image.get_height() // 2 * width
+            lines = (side(mid, 1), side(mid + width - 1, -1),
+                     side(width // 2, width), side(len(pixels) - width // 2, -width))
+            keys = ("focusEdges", "focusWidth", "focusContinuous", "focusDistinct", "focusContrast")
+            for key, result in zip(keys, zip(*lines)):
+                values[key] = list(result)
         states[state] = values
     return states
 
@@ -96,9 +105,14 @@ def review(readings):
         strength = min(outline["focusContrast"])
         if min(outline["focusWidth"]) < 1:
             errors.append(f"{key} 选中行焦点缺边")
-        if high and any(a is None or b is None or abs(a - b) > 1 for a, b in
-                        zip(outline["focusEdges"], native["focus"]["focusEdges"])):
-            errors.append(f"{key} 焦点四边偏离原生轮廓超过 1 个逻辑像素")
+        if high:
+            for source, ring in ((key, outline), (f"{scheme}/{scale}/contrast/adw", native["focus"])):
+                if ring["focusEdges"] != [15, 15, 22, 22]:
+                    errors.append(f"{source} 焦点外沿位置错误 {ring['focusEdges']}")
+                if ring["focusWidth"] != [2] * 4 or not all(ring["focusContinuous"]):
+                    errors.append(f"{source} 焦点四边须连续且各宽 2 个逻辑像素")
+                if not all(ring["focusDistinct"]):
+                    errors.append(f"{source} 焦点与相邻像素合并，实际轮廓过宽")
         if high and (text < 7 or strength < 3):
             errors.append(f"{key} 文字对比度 {text}，焦点对比度 {strength}")
         edge = None
