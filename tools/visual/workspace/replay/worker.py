@@ -364,10 +364,9 @@ class Driver:
         origin, size, xid = self.display.origin, self.display.size, self.display.xid
         encoded = None
         scrolling = step.get("action") == "scroll"
-        if scrolling:
-            # 滚动惯性可能在读取图像后继续，保留写盘后的二次检查。
-            encoded = self.encode(surface, path)
         if scrolling or (target is None and self.next_click):
+            # 编码期间滚动或布局仍可能变化。写盘后复查，失效时整帧重采。
+            encoded = self.encode(surface, path)
             latest = self.read()
             if scrolling and (not latest or latest["values"].get("scrollMoving")
                               or latest["values"].get("scroll") != state["values"].get("scroll")):
@@ -375,8 +374,7 @@ class Driver:
                 return False
             if self.next_click and (self.display.xid != xid or self.display.origin != origin
                                     or not self.click_ready(state, latest)):
-                if encoded is not None:
-                    path.unlink()
+                path.unlink()
                 return False
         evidence = dict(run=self.report["run"], build=self.report["build"],
                         framework=state["framework"], layout=state["layout"], page=state["page"],
