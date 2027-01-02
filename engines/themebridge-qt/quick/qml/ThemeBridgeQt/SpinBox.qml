@@ -42,7 +42,10 @@ Basic.SpinBox {
         readonly property bool onLeft: increment && spin.mirrored
         readonly property bool onRight: increment && !spin.mirrored
 
-        implicitWidth: spin._formPaint ? Math.max(ThemeBridge.iconSize, spin.height - 2 * NavigationInput.layout.buttonPaddingY) : spin.stepHeight - 2
+        // 两个按钮的实际命中区与分隔线共用同一宽度。旧快照仍按原高度推导。
+        implicitWidth: !spin._formPaint ? spin.stepHeight - 2
+                       : NavigationInput.layout.spinStepWidth
+                         ?? Math.max(ThemeBridge.iconSize, spin.height - 2 * NavigationInput.layout.buttonPaddingY)
         implicitHeight: spin.stepHeight - 2
         height: spin.height - 2 * spin.edge
         y: spin.edge

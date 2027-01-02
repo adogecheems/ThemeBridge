@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """独立量取原图，错位的四边、输入方向和单项覆盖不能漏报。"""
 from hashlib import sha256
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -125,6 +126,64 @@ class NavigationChecks(unittest.TestCase):
                 changed = check.selection_probes(image, boxes, layout, scale, rtl, "#0000ff")
                 self.assertEqual({k for k, v in changed.items() if v["actual"] != v["expected"]},
                                  {"auto.selected.0", "auto.selected.1"})
+
+    def test_footer_detects_offset_with_unchanged_button_height(self):
+        boxes = dict(footer=[0, 692, 1120, 68], apply=[1042, 706, 64, 40], cancel=[972, 706, 64, 40])
+        self.assertEqual(check.footer_margins(boxes), dict(apply=[14, 14], cancel=[14, 14]))
+        boxes["apply"][1] += 3
+        boxes["cancel"][1] += 0.5
+        self.assertEqual(check.footer_margins(boxes), dict(apply=[17, 11], cancel=[14.5, 13.5]))
+
+    def test_stepper_lines_are_mirrored_and_include_both_neighbors(self):
+        for rtl in (False, True):
+            for scale, stroke in ((1, 1), (1, 2), (2, 2)):
+                paint = dict(stroke=stroke, border="#000000", button="#ffffff")
+                layout = dict(spinStepWidth=33, paint=paint)
+                image = cairo.ImageSurface(cairo.FORMAT_RGB24, 144 * scale, 48 * scale)
+                ctx = cairo.Context(image)
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.paint()
+                ctx.scale(scale, scale)
+                ctx.translate(4, 4)
+                if rtl:
+                    ctx.translate(136, 0)
+                    ctx.scale(-1, 1)
+                ctx.set_source_rgb(0, 0, 0)
+                for left in (70, 103):
+                    ctx.rectangle(left, 0, stroke, 40)
+                ctx.fill()
+
+                def differences():
+                    readings = check.stepper_probes(image, [4, 4, 136, 40], layout, scale, rtl)
+                    self.assertEqual(len(readings), 4 * (stroke * scale + 2))
+                    return {k for k, r in readings.items() if r["actual"] != r["expected"]}
+
+                self.assertFalse(differences())
+                ctx.rectangle(70 - 1 / scale, 0, 1 / scale, 40)
+                ctx.fill()
+                self.assertEqual(differences(), {"connections.down.top.-1", "connections.down.bottom.-1"})
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.rectangle(103, 0, 1 / scale, 20)
+                ctx.fill()
+                self.assertIn("connections.up.top.0", differences())
+
+    def test_contrast_handle_is_separate_from_the_track(self):
+        for rtl in (False, True):
+            for scale in (1, 2):
+                image = cairo.ImageSurface(cairo.FORMAT_RGB24, 224 * scale, 40 * scale)
+                ctx = cairo.Context(image)
+                ctx.scale(scale, scale)
+                form = dict(indicatorSize=20, paint=dict(onAccent="#ffffff"))
+
+                def mismatches():
+                    samples = check.handle_probes(image, [0, 0, 224, 40], form, scale, rtl)
+                    return sum(p["actual"] != p["expected"] for p in samples.values())
+
+                self.assertEqual(mismatches(), 5)
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.arc(92 if rtl else 132, 20, 10, 0, 2 * math.pi)
+                ctx.fill()
+                self.assertEqual(mismatches(), 0)
 
     def test_track_width_position_and_colors(self):
         paint = dict(card="#ffffff", border="#00ff00")
