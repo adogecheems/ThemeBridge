@@ -6,9 +6,10 @@ import shlex
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import Mock, call, patch
 
 from themebridge import qt_login
-from tools.desktop_session.app_display import hover_position
+from tools.desktop_session.app_display import hover_position, interact
 from tools.desktop_session.app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
 from tools.desktop_session.app_review import raw_windows, review_instance, review_requests
 from tools.desktop_session.protocol import digest, expected_env, schedule, write
@@ -60,6 +61,22 @@ def example(app="nautilus", entry="terminal", phase="soft"):
 
 
 class AppSessions(unittest.TestCase):
+    def test_leave_hover_before_exiting_each_route(self):
+        for app, entry in ROUTES:
+            with self.subTest(app=app, entry=entry), patch("tools.desktop_session.app_display.time.sleep"):
+                screen = Mock()
+                request = dict(application=app, entry=entry, operation="exit", phase="before")
+                action = f"before-{app}-{entry}-exit"
+                with self.assertRaises(ValueError):
+                    interact(screen, 0, action + "-other", request)
+                self.assertEqual(screen.mock_calls, [])
+                self.assertEqual(interact(screen, 0, action, request), ())
+                keys = ("alt", "f4") if app == "kdeconnect-app" else ("ctrl", "q")
+                self.assertEqual(screen.mock_calls, [
+                    call.move(12, 12),
+                    call.send("send-key", keys=[dict(type="qcode", data=k) for k in keys], **{"hold-time": 80}),
+                ])
+
     def test_all_routes_and_accounts(self):
         self.assertEqual(set(ROUTES), {(app, entry) for app in APPS for entry in ENTRIES if compatible(app, entry)})
         self.assertEqual(len(ROUTES), 9)

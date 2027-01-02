@@ -65,6 +65,8 @@ def interact(display, index, action, data):
         display.key("esc")
         return ()
     if op == "exit":
+        # 操作帧和光标位置已记录。下一窗口映射时，指针不应仍在上一窗口的悬停落点。
+        display.move(12, 12)
         if app == "kdeconnect-app":
             chord(display, "alt", "f4")
         else:
