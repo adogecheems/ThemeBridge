@@ -80,6 +80,52 @@ class NavigationChecks(unittest.TestCase):
             ctx.fill()
             self.assertEqual(mismatches(), {"apply", "card.top.0"})
 
+    def test_selected_colors_are_independent_of_primary_button(self):
+        layout = dict(indicatorSize=20, actionPadding=14, paint=dict(accent="#000000"))
+        for rtl in (False, True):
+            for scale in (1, 2):
+                image = cairo.ImageSurface(cairo.FORMAT_RGB24, 160 * scale, 120 * scale)
+                ctx = cairo.Context(image)
+                ctx.scale(scale, scale)
+                if rtl:
+                    ctx.translate(160, 0)
+                    ctx.scale(-1, 1)
+                boxes = dict(notify=[0, 0, 160, 40], auto=[80 if rtl else 0, 40, 80, 40],
+                             volume=[0, 80, 160, 40])
+                ctx.set_source_rgb(0, 0, 1)
+                ctx.rectangle(14, 10, 20, 20)
+                ctx.rectangle(0, 50, 20, 20)
+                ctx.rectangle(12, 98, 78, 4)
+                ctx.fill()
+                actual = check.selection_probes(image, boxes, layout, scale, rtl, "#0000ff")
+                self.assertEqual(len(actual), 6)
+                self.assertTrue(all(v["actual"] == v["expected"] for v in actual.values()))
+                ctx.set_source_rgb(0, 0, 0)
+                ctx.rectangle(0, 50, 20, 20)
+                ctx.fill()
+                changed = check.selection_probes(image, boxes, layout, scale, rtl, "#0000ff")
+                self.assertEqual({k for k, v in changed.items() if v["actual"] != v["expected"]},
+                                 {"auto.selected.0", "auto.selected.1"})
+
+    def test_header_is_measured_in_window_coordinates(self):
+        layout = dict(barHeight=46, paint=dict(text="#000000", window="#ffffff"))
+        for scale in (1, 2):
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 240 * scale, 50 * scale)
+            ctx = cairo.Context(image)
+            ctx.scale(scale, scale)
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.paint()
+            ctx.set_source_rgb(0, 0, 0)
+            ctx.rectangle(3, 12, 42, 14)
+            ctx.fill()
+            self.assertIsNone(check.heading_ink(image, layout, scale)["boundsPx"])
+            ctx.rectangle(103, 12, 40, 14)
+            ctx.fill()
+            self.assertEqual(check.heading_ink(image, layout, scale)["offset"], 3)
+            ctx.rectangle(97, 12, 6, 14)
+            ctx.fill()
+            self.assertEqual(check.heading_ink(image, layout, scale)["offset"], 0)
+
     def test_horizontal_and_vertical(self):
         first = dict(rect=[6, 6, 82, 36], icon=[20, 16, 16, 16], text=[44, 13, 30, 22], baseline=30)
         other = dict(rect=[6, 44, 82, 36])
