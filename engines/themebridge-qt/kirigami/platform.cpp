@@ -10,6 +10,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QScopedValueRollback>
+#include "compatibility.h"
 
 using namespace Kirigami::Platform;
 
@@ -50,7 +51,10 @@ public:
             formPage = path.endsWith("/org/kde/kirigamiaddons/formcard/FormCardPage.qml");
         }
         const auto *type = parent->metaObject();
-        if (type->indexOfProperty("shadow") >= 0 && type->indexOfProperty("corners") >= 0)
+        // 在排队前仅筛选候选项。一对分组属性同时消失时仍可凭模板标记报告具体原因。
+        if (type->indexOfProperty("shadow") >= 0 || type->indexOfProperty("corners") >= 0
+            || type->indexOfProperty("_shadowSize") >= 0 || type->indexOfProperty("_colorOpacity") >= 0
+            || type->indexOfProperty("clickFeedback") >= 0)
             QMetaObject::invokeMethod(this, &ThemeBridgePlatformTheme::attach, Qt::QueuedConnection);
         sync();
 #if KIRIGAMIPLATFORM_VERSION >= QT_VERSION_CHECK(6, 19, 0)
@@ -90,18 +94,42 @@ private:
         const bool card = path.endsWith("/org/kde/kirigami/controls/AbstractCard.qml");
         if (!form && !card)
             return;
-        const auto *type = background->metaObject();
         QString component;
-        if (card && type->indexOfProperty("borderWidth") >= 0 && type->indexOfProperty("clickFeedback") >= 0)
+        if (card)
             component = "CardSurface";
-        else if (path.endsWith("Delegate.qml") && type->indexOfProperty("_colorOpacity") >= 0
-            && type->indexOfProperty("_topRadius") >= 0 && type->indexOfProperty("_bottomRadius") >= 0)
+        else if (path.endsWith("Delegate.qml"))
             component = "FormRow";
-        else if (path.endsWith("/FormCard.qml") && type->indexOfProperty("_shadowSize") >= 0
-                 && type->indexOfProperty("rounded") >= 0)
+        else if (path.endsWith("/FormCard.qml"))
             component = "FormSurface";
         else
             return;
+
+        using namespace KirigamiCompatibility;
+        const auto module = moduleVersion(context->baseUrl());
+        static const auto platform = platformVersion();
+        auto fallback = [&](const QString &reason) {
+            static thread_local QSet<QString> reported;
+            const auto key = component + ' ' + module + ' ' + reason;
+            if (reported.contains(key))
+                return;
+            reported.insert(key);
+            qWarning().noquote() << "ThemeBridge Kirigami" << component << "沿用原生背景，"
+                << (card ? "Controls" : "Addons") << module << "Platform 运行库" << platform
+                << "编译版本" << KIRIGAMIPLATFORM_VERSION_STRING << "Qt 运行库" << qVersion()
+                << "Qt 编译版本" << QT_VERSION_STR
+                << "原因" << reason;
+        };
+        if (module != (card ? "6.33.0" : "1.16.2") || platform != "6.33.0"
+            || KIRIGAMIPLATFORM_VERSION != QT_VERSION_CHECK(6, 33, 0)
+            || QT_VERSION != QT_VERSION_CHECK(6, 12, 1) || QLatin1String(qVersion()) != "6.12.1") {
+            fallback("版本未知或超出已验证范围");
+            return;
+        }
+        const auto reason = mismatch(background, component);
+        if (!reason.isEmpty()) {
+            fallback(reason);
+            return;
+        }
 
         QQmlComponent style(context->engine(), QUrl("qrc:/themebridge/kirigami/" + component + ".qml"));
         auto *surface = style.createWithInitialProperties({
@@ -111,7 +139,7 @@ private:
         if (surface)
             surface->setParent(background);
         else
-            qWarning().noquote() << style.errorString();
+            fallback(style.errorString());
     }
 
 private Q_SLOTS:
