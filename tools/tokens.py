@@ -37,7 +37,9 @@ def visual_rules():
     for primary, secondary in visual.SIDEBARS:
         lines.append(f"    {{0x{primary[1:]}, 0x{secondary[1:]}}},")
     lines += ["};", f"inline constexpr unsigned int darkCard = 0x{visual.DARK_CARD[1:]};"]
-    for name, n in (visual.NATIVE_METRICS | visual.LAYOUT | visual.NATIVE_STATES | visual.EDITOR_STATES).items():
+    constants = (visual.NATIVE_METRICS | visual.LAYOUT | visual.FORM_STYLE
+                 | visual.NATIVE_STATES | visual.EDITOR_STATES)
+    for name, n in constants.items():
         lines.append(f"inline constexpr int {name} = {n};")
     for role, (light, dark) in visual.SURFACE_SHARES.items():
         lines.append(f"inline constexpr int {role}Share[] = {{{light}, {dark}}};")
