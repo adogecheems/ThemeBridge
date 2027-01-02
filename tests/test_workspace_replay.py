@@ -252,6 +252,27 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(driver.display.capture_frame.call_count, 2)
             self.assertEqual(report["steps"][0]["state"], shifted)
 
+    def test_quick_release_waits_for_layout_frame_before_stability(self):
+        driver = Driver(Mock(), Mock(), Path("."), dict(options=options("kirigami")), None, {})
+        step = dict(id="expand", action="click", target="expand", sample=["share"],
+                    expect=dict(page="devices", values=dict(expanded=True)))
+        pending = dict(sample(), framework="kirigami", page="devices", layoutPending=True,
+                       values=dict(expanded=True), seq=8, objects={
+                           "share": dict(rect=[389, 117, 40, 32], states=["normal"])})
+        presented = dict(pending, seq=9, objects={
+            "share": dict(rect=[973, 256, 40, 32], states=["normal"])})
+        del presented["layoutPending"]
+        # 同一旧位置已持续超过稳定时间，交换后才开始计算新位置稳定时间。
+        driver.read = Mock(side_effect=[pending, pending, presented, presented])
+        driver.record = Mock(return_value=True)
+        with patch("time.sleep"), patch("time.monotonic", side_effect=[0, 0, .12, .12, .2, .2, .32, .32]):
+            driver.collect(step, {}, 0)
+        driver.record.assert_called_once_with(step, {}, presented, 0, None)
+        self.assertFalse(reached(step, pending, {}, {}))
+        self.assertTrue(reached(dict(step, atMs=80), pending, {}, {}))
+        for action in ("press", "drag", "hover", "wait", "key"):
+            self.assertTrue(reached(dict(step, action=action), pending, {}, {}), action)
+
     def test_changed_snapshot_requires_fresh_checks_before_capture(self):
         with TemporaryDirectory() as directory:
             output = Path(directory)

@@ -49,6 +49,10 @@ def check_identity(state, previous, process, options):
 
 
 def reached(step, state, history, sizes):
+    # Quick 同窗点击可能先发布新控件和旧命中区，交换后才开始判定稳定。
+    # 定时采样仍以原始输入时钟核验。
+    if step.get("action") == "click" and "atMs" not in step and state.get("layoutPending"):
+        return False
     if not validate.matches(state, step["expect"], history, step["sample"]):
         return False
     if step.get("action") == "release-at" and "pressed" in state["objects"]["action"]["states"]:
