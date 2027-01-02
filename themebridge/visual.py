@@ -21,6 +21,8 @@ LAYOUT = dict(
     actionHeight=54, actionPadding=14, actionSpacing=12,
 )
 NATIVE_STATES = dict(hover=7, selected=25, selectedHover=32)
+# 正文中的选区独立于列表和导航。失焦时仅保留前景色的低强度叠色。
+EDITOR_STATES = dict(textSelection=30, retainedSelection=10)
 SIDEBARS = (("#ebebed", "#f3f3f5"), ("#2e2e32", "#28282c"))
 DARK_CARD = "#333337"
 BUTTON_HOVER = 6

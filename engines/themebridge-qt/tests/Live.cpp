@@ -278,6 +278,7 @@ int main(int argc, char **argv)
             readonly property color entry: field.background.color
             readonly property color searchFill: search.background.color
             readonly property color document: editor.background.color
+            readonly property color retained: editor.selectionColor
             readonly property color cardFill: card.background.color
             readonly property color primary: ThemeBridge.primary
             readonly property color primaryHover: ThemeBridge.primaryHover
@@ -398,6 +399,15 @@ int main(int argc, char **argv)
                 check("表头默认字色", records->header()->palette().buttonText().color(), text);
                 check("表格浏览区", records->viewport()->palette().base().color(), browse);
                 check("编辑区", editor->viewport()->palette().base().color(), view);
+                const auto area = editor->palette();
+                const auto selection = area.color(QPalette::Active, QPalette::Highlight);
+                check("正文选区", closeColor(selection, contrast ? p.highlight().color() : nativeFill(view, 30)), true);
+                check("正文退焦选区", closeColor(area.color(QPalette::Inactive, QPalette::Highlight),
+                      contrast ? selection : tint(view, text, 10)), true);
+                check("正文保留字色", area.color(QPalette::Active, QPalette::HighlightedText),
+                      contrast ? QColor(Qt::white) : area.color(QPalette::Active, QPalette::Text));
+                check("正文选区对比度", contrastRatio(selection,
+                      area.color(QPalette::Active, QPalette::HighlightedText)) >= 4.5, true);
                 check("widget button height", button->sizeHint().height(), source.controlHeight);
                 check("widget card row height", card->sizeHintForRow(0), source.controlHeight - 8);
                 check("widget hover delivery", card->viewport()->testAttribute(Qt::WA_Hover), true);
@@ -500,6 +510,8 @@ int main(int argc, char **argv)
             else
                 check("Quick 未选框", qRound(quick->property("choiceOutline").value<QColor>().alphaF() * 100), dark ? 15 : 12);
             check("Quick editor", quick->property("document").value<QColor>(), view);
+            const auto marked = quick->property("retained").value<QColor>();
+            check("Quick 退焦选区", closeColor(marked, contrast ? p.highlight().color() : tint(view, text, 10)), true);
             check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());
             check("Quick text", quick->property("foreground").value<QColor>(), text);
             const auto primary = quick->property("primary").value<QColor>();

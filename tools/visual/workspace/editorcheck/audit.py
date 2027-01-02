@@ -11,7 +11,7 @@ from ..replay.launch import verify_load
 from ..replay.session import ROOT, WORKSPACE
 from ..replay.worker import reached
 from ..spec.validate import load_manifest, read_json, require, validate_state
-from .pixels import blocks, paper, verify_zoom
+from .pixels import blocks, paper, selection, verify_zoom
 from .steps import complete_preedit, scenario
 
 
@@ -65,7 +65,7 @@ def audit(folder, options, build):
     steps = [dict(id="ready", expect=plan["before"], sample=["body"]), *plan["steps"]]
     require(len(steps) == len(report["steps"]), "步骤不完整")
     history, visuals = {}, {}
-    previous = None
+    previous = previous_frame = None
     for index, (step, item) in enumerate(zip(steps, report["steps"])):
         name, state = step["id"], item["state"]
         validate_state(state, manifest)
@@ -89,12 +89,18 @@ def audit(folder, options, build):
         require(window["scale"] == scale and item["sizePx"] == dimensions ==
                 [surface.get_width(), surface.get_height()], name, "原图尺寸不符")
         objects = state["objects"]
+        if name in ("select", "match"):
+            old = previous["state"]["objects"]["body"]
+            body = objects["body"]
+            require(old.get("clip", old["rect"]) == body.get("clip", body["rect"]),
+                    name, "选区前后正文可见区域改变")
+            visuals[name] = selection(previous_frame, surface, body, scale)
         if name in ("image", "larger", "restore"):
             visuals[name] = blocks(surface, objects["preview"], scale, data["editor"]["image"])
         if name == "document":
             visuals[name] = paper(surface, objects["paper"], scale)
         history[name] = state
-        previous = item
+        previous, previous_frame = item, surface
     if options["check"] != "ime":
         verify_zoom(visuals)
     if options["check"] != "edit":

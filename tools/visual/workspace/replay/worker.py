@@ -76,6 +76,7 @@ class Driver:
         self.active = None
         self.pending_frames = deque()
         self.defer = False
+        self.next_click = None
 
     def read(self):
         if self.process.poll() is not None:
@@ -172,6 +173,31 @@ class Driver:
             event["releaseSentNs"] = time.monotonic_ns()
             self.display.mouse(1, False)
 
+    def click_ready(self, state, latest):
+        # 弹窗首帧可能仍在重排。目标与活动窗口须一致，允许悬停状态改变。
+        if (not state["active"] or not latest or not latest["active"] or state["window"] != latest["window"]
+                or state["page"] != latest["page"]):
+            return False
+        target = self.next_click
+        obj = latest["objects"].get(target)
+        before = state["objects"].get(target)
+        if not obj or not before or "disabled" in obj["states"] or "disabled" in before["states"]:
+            return False
+        if any(before.get(k) != obj.get(k) for k in ("rect", "clip", "hit")):
+            return False
+        roles = self.manifest["layouts"][state["layout"]] | self.manifest["pages"][state["page"]]["objects"]
+        if roles.get(target) == "button":
+            point = hit_point(obj, latest["window"])
+            for name, peer in latest["objects"].items():
+                if name == target or roles.get(name) != "button":
+                    continue
+                try:
+                    hit_point(dict(peer, hit=point), latest["window"])
+                except ValueError:
+                    continue
+                return False
+        return True
+
     def send(self, step, state):
         action, target = step["action"], step.get("target")
         if action == "leave-tooltip":
@@ -188,6 +214,20 @@ class Driver:
             hit_point(obj, state["window"])
         if action == "click" and "atMs" in step:
             return self.timed_click(target, state)
+        if action == "click" and self.next_click:
+            frame = self.report["steps"][-1]
+
+            if not self.click_ready(frame["state"], state):
+                raise RuntimeError(f"移动前目标 {target} 的命中区已改变")
+
+            def verify_click():
+                origin = self.display.origin
+                latest = self.read()
+                if (self.display.origin != origin or self.display.xid != frame["xid"]
+                        or not self.click_ready(state, latest)):
+                    raise RuntimeError(f"按下前目标 {target} 的命中区已改变")
+
+            return {"pointPx": self.display.pointer(step, state, before_press=verify_click)}
         if action == "drag":
             return journeys.drag(self.display, state, target, step["vector"])
         if action == "activate":
@@ -303,13 +343,20 @@ class Driver:
         path = self.output / f'{len(self.history):02}-{step["id"]}.png'
         origin, size, xid = self.display.origin, self.display.size, self.display.xid
         encoded = None
-        if step.get("action") == "scroll":
+        scrolling = step.get("action") == "scroll"
+        if scrolling:
             # 滚动惯性可能在读取图像后继续，保留写盘后的二次检查。
             encoded = self.encode(surface, path)
+        if scrolling or (target is None and self.next_click):
             latest = self.read()
-            if (not latest or latest["values"].get("scrollMoving")
-                    or latest["values"].get("scroll") != state["values"].get("scroll")):
+            if scrolling and (not latest or latest["values"].get("scrollMoving")
+                              or latest["values"].get("scroll") != state["values"].get("scroll")):
                 path.unlink()
+                return False
+            if self.next_click and (self.display.xid != xid or self.display.origin != origin
+                                    or not self.click_ready(state, latest)):
+                if encoded is not None:
+                    path.unlink()
                 return False
         evidence = dict(run=self.report["run"], build=self.report["build"],
                         framework=state["framework"], layout=state["layout"], page=state["page"],
@@ -360,10 +407,16 @@ class Driver:
         return event
 
     def run(self, scenario):
+        steps = scenario["steps"]
+
+        def next_click(index):
+            if index < len(steps) and steps[index]["action"] == "click" and "atMs" not in steps[index]:
+                return steps[index]["target"]
+
+        self.next_click = next_click(0)
         previous = {"id": "ready", "expect": scenario["before"], "sample": []}
         self.active = previous
         self.collect(previous, {}, self.start)
-        steps = scenario["steps"]
         for index, step in enumerate(steps):
             self.active = step
             state = self.read()
@@ -376,6 +429,7 @@ class Driver:
             following = steps[index + 1]["action"] if index + 1 < len(steps) else None
             self.defer = following in ("wait", "release-at") or (
                 step["action"] == "hover" and following == "press")
+            self.next_click = next_click(index + 1) if "atMs" not in step and not self.display.held else None
             self.collect(step, event, completed / 1e9)
             self.report.pop("pendingInput")
             if self.options.get("navigationProbe") and step["id"] == "network":

@@ -368,6 +368,10 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.choiceHover = nativeChoice ? mark(20) : c.focus;
     c.choicePressed = nativeChoice ? mark(25) : c.pressed;
     c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
+    // 正文从原始文档底色合成，避免侧栏染色和列表选中态改变查找命中。
+    c.textSelection = highContrast ? c.primary : nativeSurface(c.view, c.accent, Visual::textSelection);
+    c.retainedSelection = highContrast ? c.primary
+        : nativeSurface(c.view, c.controlText, qRound(Visual::retainedSelection * c.controlText.alphaF()));
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;
     const int hoverPercent = Visual::buttonHover;

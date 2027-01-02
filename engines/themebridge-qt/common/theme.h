@@ -47,6 +47,7 @@ struct ThemeBridgeColors
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
     QColor secondarySidebar, sidebarBorder, secondarySidebarBorder;
     QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;
+    QColor textSelection, retainedSelection;
     QColor buttonHover, buttonPressed, accent, accentText, accentHover, accentPressed;
     QColor pushButton, pushButtonHover, pushButtonPressed;
     QColor primary, primaryHover, primaryPressed, ink, focus, fieldFocus;
@@ -172,6 +173,8 @@ public:
     THEMEBRIDGE_ROLE(QColor, selected)
     THEMEBRIDGE_ROLE(QColor, selectedHover)
     THEMEBRIDGE_ROLE(QColor, selectedText)
+    THEMEBRIDGE_ROLE(QColor, textSelection)
+    THEMEBRIDGE_ROLE(QColor, retainedSelection)
     THEMEBRIDGE_ROLE(QColor, accent)
     THEMEBRIDGE_ROLE(QColor, accentHover)
     THEMEBRIDGE_ROLE(QColor, accentPressed)
