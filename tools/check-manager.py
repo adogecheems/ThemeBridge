@@ -43,6 +43,16 @@ def check_window_controls(win, flush):
         return pixels[center + 2], pixels[center + 7] >> 24
 
     settings = win.get_settings()
+    from gi.repository import Adw
+    sidebar = win.logo.get_ancestor(Adw.HeaderBar)
+    for layout, expected in (("icon,menu:minimize,maximize,close", "menu:minimize,maximize,close"),
+                             ("close,icon:minimize,maximize", "close:minimize,maximize")):
+        settings.set_property("gtk-decoration-layout", layout)
+        flush()
+        assert sidebar.get_decoration_layout() == expected
+        if not win.split.get_collapsed():
+            assert win.logo.get_mapped()
+        assert len(list(controls(win))) == 3
     settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
     extra = Gtk.CssProvider()
     Gtk.StyleContext.add_provider_for_display(win.get_display(), extra, Gtk.STYLE_PROVIDER_PRIORITY_USER)

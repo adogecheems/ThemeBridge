@@ -246,7 +246,15 @@ class Window(Adw.ApplicationWindow):
         self.logo = picture(APP_ID, 28)
         brand.append(self.logo)
         brand.append(Gtk.Label(label="ThemeBridge", css_classes=["tb-heading"]))
-        panel.add_top_bar(Adw.HeaderBar(title_widget=brand))
+        header = Adw.HeaderBar(title_widget=brand)
+        # 标题已有标志，只去掉系统重复添加的窗口图标，保留按钮布局。
+        def without_icon(_binding, layout):
+            return ":".join(",".join(key for key in side.split(",") if key != "icon")
+                            for side in layout.split(":")) if layout else layout
+
+        self.get_settings().bind_property("gtk-decoration-layout", header, "decoration-layout",
+                                          GObject.BindingFlags.SYNC_CREATE, without_icon)
+        panel.add_top_bar(header)
         box = column()
         panel.set_content(box)
         self.nav = Gtk.ListBox(css_classes=["navigation-sidebar", "tb-nav"], vexpand=True)
