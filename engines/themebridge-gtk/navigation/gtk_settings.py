@@ -2,9 +2,12 @@
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
 import warnings
 
-from gi.repository import GLib
+import gi
 
-from gtk_navigation import GTK4, GObject, Gtk, H, Pango, PangoCairo, V, _children, _class, _css, _round_text
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import GLib, PangoCairo
+
+from gtk_navigation import GTK4, GObject, Gtk, H, Pango, V, _children, _class, _css, _round_text
 
 
 def sheet(layout):

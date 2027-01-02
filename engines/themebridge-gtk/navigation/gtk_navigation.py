@@ -5,8 +5,6 @@ from pathlib import Path
 import warnings
 
 import cairo
-import gi
-
 from gi.repository import Gdk, GObject, Gtk, Pango
 
 
