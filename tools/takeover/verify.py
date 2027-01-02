@@ -87,8 +87,10 @@ def _runtime(request, record, previous, root):
 def audit_matrix(folder, request, report):
     profile = request["profile"]
     rows = list(matrix(profile, request["styles"], request["apps"], request["entries"]))
+    if report.get("error"):
+        raise ValueError(f'原采集失败，{report["error"]}')
     if (request["plan"] != rows or report.get("request") != request or not report.get("session")
-            or report.get("error") or report.get("checking") or report.get("incomplete")
+            or report.get("checking") or report.get("incomplete")
             or not re.fullmatch("[0-9a-f]{64}", request["build"]) or len(report["entries"]) != len(rows)
             or report.get("restored") is not True or not report.get("restore")
             or not report.get("before") or report["before"] != report["after"]):

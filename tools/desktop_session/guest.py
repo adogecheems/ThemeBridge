@@ -11,7 +11,7 @@ import sys
 import time
 
 import activation
-from protocol import KEYS, check, digest, guard, review_apply, review_result, sync_running, write
+from protocol import APPS_MODES, KEYS, check, digest, guard, review_apply, review_result, sync_running, write
 
 HOME = Path.home()
 ROOT = Path("/opt/tb")
@@ -113,10 +113,10 @@ def terminal(*flags):
     return result
 
 
-def request(action):
+def request(action, **extra):
     ack = HOME / ("captured-" + action)
     check(not ack.exists(), "本次桌面动作重复")
-    write(HOME / "input.json", {"action": action})
+    write(HOME / "input.json", dict(action=action, **extra))
     wait(ack.exists, "未收到虚拟显示确认 " + action, timeout=140)
 
 
@@ -261,23 +261,41 @@ def apply_style(style, target, *, first):
                                            userManager=user_environment())
 
 
-def exercise(phase):
+def ready_service():
     check(os.getenv("XDG_SESSION_TYPE") == "wayland" and os.getenv("XDG_CURRENT_DESKTOP") == "GNOME"
           and Path(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]).is_socket(), "需要 GNOME Wayland")
     service = ["systemctl", "--user", "show", "org.gnome.Shell@user.service", "--value"]
     wait(lambda: run(*service, "-p", "ActiveState") == "active", "等待 GNOME Shell")
+    return service
+
+
+def session_info(service, phase, terminal_data):
     existing = HOME / ".config/environment.d/80-existing.conf"
-    # Console 用命令启动时会在任务完成后留下只读窗口。先测桌面菜单，避免遮挡目标。
-    # 快速重登时保留实际回退，不把预期的插件当作取窗的先决条件。
-    desktop_app = menu(phase == "active") if phase != "apply" else None
-    terminal_data = terminal("status") if phase.startswith("quick-") else terminal()
     shell = int(run(*service, "-p", "MainPID"))
-    result = dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
+    return dict(account=HOME.name, phase=phase, desktop=os.environ["XDG_CURRENT_DESKTOP"],
                   shell=shell, shellProcess=activation.inspect_process(shell, KEYS),
                   dbus=activation.activated(KEYS), launcher=inherited(),
                   userManager=user_environment(), terminal=terminal_data["env"],
                   consoleSeconds=terminal_data["elapsed"],
                   original=digest(existing) if existing.is_file() else None)
+
+
+def check_restored(result):
+    result["watching"] = watching()
+    result["gtk"] = preference("gtk-theme")
+    result["manual"] = [preference(k) for k in ("accent-color", "color-scheme")]
+    candidates = [MARKER, HOME / ".config/autostart/themebridge-sync.desktop",
+                  *THEMES.glob("ThemeBridge-*"), *(HOME / ".config/environment.d").glob("*-themebridge*.conf")]
+    result["residue"] = [str(p) for p in candidates if p.exists() or p.is_symlink()]
+
+
+def exercise(phase):
+    service = ready_service()
+    # Console 用命令启动时会在任务完成后留下只读窗口。先测桌面菜单，避免遮挡目标。
+    # 快速重登时保留实际回退，不把预期的插件当作取窗的先决条件。
+    desktop_app = menu(phase == "active") if phase != "apply" else None
+    terminal_data = terminal("status") if phase.startswith("quick-") else terminal()
+    result = session_info(service, phase, terminal_data)
     if desktop_app:
         result["menu"] = desktop_app
     write(HOME / "entry.json", result)
@@ -303,12 +321,7 @@ def exercise(phase):
         result["checks"].append(terminal("enhanced", second)["check"])
         result["restore"] = dict(output=run(CLI, "restore"), userManager=user_environment())
     elif phase == "restored":
-        result["watching"] = watching()
-        result["gtk"] = preference("gtk-theme")
-        result["manual"] = [preference(k) for k in ("accent-color", "color-scheme")]
-        candidates = [MARKER, HOME / ".config/autostart/themebridge-sync.desktop",
-                      *THEMES.glob("ThemeBridge-*"), *(HOME / ".config/environment.d").glob("*-themebridge*.conf")]
-        result["residue"] = [str(p) for p in candidates if p.exists() or p.is_symlink()]
+        check_restored(result)
     elif phase in ("quick-apply", "quick-restore"):
         result["gtk"] = preference("gtk-theme")
         result["watching"] = watching()
@@ -340,4 +353,8 @@ if __name__ == "__main__":
     elif mode in ("gtk3", "gtk4", "libadwaita"):
         print(json.dumps(gtk_window(mode)))
     else:
-        exercise(mode)
+        if Path("/opt/session/mode").read_text().strip() in APPS_MODES:
+            from app_guest import exercise_apps
+            exercise_apps(sys.modules[__name__], mode)
+        else:
+            exercise(mode)

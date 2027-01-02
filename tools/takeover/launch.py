@@ -14,7 +14,8 @@ from themebridge.diagnostics import TakeoverTarget
 from tools.visual.files import key
 from tools.visual.x11 import connect
 
-from .applications import APPS, DIRECTORY, TORRENT, command, expected_css, feedback, identify_app, read_frame
+from .applications import (APPS, DIRECTORY, TORRENT, command, expected_css, feedback, files_ready,
+                           identify_app, read_frame)
 from .contract import HOME, digest
 from .window import Process, Window, dismiss, instances, until
 
@@ -97,11 +98,14 @@ def sample(win, dest, app, entry):
     win.x.XMoveResizeWindow(win.display, win.xid, 0, 0, *size)
     win.x.XSync(win.display, False)
     win.move(2, 2)
-    time.sleep(.8)
+    # 文件枚举可能晚于窗口映射。capture 最多等 25 秒，内容就绪且两帧一致才继续。
+    ready = files_ready if app == "nautilus" else None
+    if ready is None:
+        time.sleep(.8)
     if app == "qbittorrent" and entry == "file":
         dialog(win, dest)
     until(lambda: win.windows() == [win.xid], 4)
-    win.capture(dest / "main.png", size)
+    win.capture(dest / "main.png", size, ready=ready)
     if app == "nautilus":
         key(win, "Home")
         key(win, "Shift_L", "Down")
@@ -111,7 +115,7 @@ def sample(win, dest, app, entry):
     else:
         win.move(600, 284)
     time.sleep(.35)
-    win.capture(dest / "active.png", size)
+    win.capture(dest / "active.png", size, ready=ready)
     win.move(2, 2)
     until(lambda: win.windows() == [win.xid], 4)
     if instances(app) != {win.process.identity}:
