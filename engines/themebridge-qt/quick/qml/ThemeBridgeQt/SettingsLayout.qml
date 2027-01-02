@@ -184,6 +184,13 @@ Item {
                     Binding {
                         target: entry.action
                         when: !!layout.paint && !entry.grouped && entry.action instanceof T.CheckBox
+                              && "_formPaint" in entry.action
+                        property: "_formPaint"
+                        value: layout.paint
+                    }
+                    Binding {
+                        target: entry.action
+                        when: !!layout.paint && !entry.grouped && entry.action instanceof T.CheckBox
                         property: "spacing"
                         value: layout.sizes.buttonSpacing
                     }

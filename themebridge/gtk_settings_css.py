@@ -110,6 +110,44 @@ def _validate_paint(paint):
         raise ValueError("设置页圆角或描边尺寸无效")
 
 
+def _contrast_controls(paint):
+    # 保留原生符号源，以前景色重染对勾、圆点和半选短线。
+    if paint["stroke"] != 2:
+        return ""
+    indicators = [
+        f"{parent} > {node}"
+        for parent in (".tb-settings-choice", ".tb-settings-row")
+        for node in ("check", "radio")
+    ]
+    outlines = ",\n    ".join(indicators)
+    selected = ",\n    ".join(
+        f"{indicator}:{state}"
+        for indicator in indicators
+        for state in ("checked", "indeterminate")
+    )
+    return f"""
+    {outlines} {{
+        background-image: none;
+        background-color: {paint["card"]};
+        border-color: {paint["border"]};
+        box-shadow: inset 0 0 0 {paint["stroke"]}px {paint["border"]};
+    }}
+    {selected} {{
+        background-image: none;
+        background-color: {paint["accent"]};
+        border-color: {paint["accent"]};
+        color: {paint["onAccent"]};
+        box-shadow: none;
+    }}
+    .tb-settings-row scale trough highlight {{
+        background-image: none;
+        background-color: {paint["accent"]};
+        color: {paint["onAccent"]};
+        box-shadow: none;
+    }}
+    """
+
+
 def _surfaces(paint, gtk4):
     # 用内描边保留内容区及命中位置。宿主标题既可能是框架的标签，也可能是同级控件。
     window, card, text = (paint[key] for key in ("window", "card", "text"))
@@ -182,7 +220,7 @@ def _surfaces(paint, gtk4):
     button.tb-settings-button.suggested-action:active {{
         background-color: mix({primary}, {on_primary}, 0.20);
     }}
-    """
+    """ + _contrast_controls(paint)
 
 
 def settings_sheet(layout, gtk4):

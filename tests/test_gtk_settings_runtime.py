@@ -11,7 +11,8 @@ import unittest
 
 from themebridge.catalog import load_catalog
 from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE
-from themebridge.gtk_settings_css import settings_resource
+from themebridge.gtk_settings_css import settings_resource, settings_sheet
+from themebridge.navigation_runtime import compile_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "build/bundle"
@@ -19,6 +20,26 @@ MODULES = (GTK3_MODULE, GTK4_MODULE, GTK4_LOADER)
 
 
 class SettingsResourceTest(unittest.TestCase):
+    def test_high_contrast_controls_use_resolved_form_colors(self):
+        catalog = load_catalog(ROOT)
+        profile = catalog.profiles["soft"]
+        accent = catalog.tokens["accents"]["blue"]
+        for gtk4 in (False, True):
+            for mode in ("light", "dark"):
+                with self.subTest(gtk4=gtk4, mode=mode):
+                    normal = settings_sheet(compile_settings(profile, accent, mode, False), gtk4)
+                    layout = compile_settings(profile, accent, mode, True)
+                    css = settings_sheet(layout, gtk4)
+                    for selector in (".tb-settings-choice > radio:checked",
+                                     ".tb-settings-row > check:checked",
+                                     ".tb-settings-choice > check:indeterminate",
+                                     ".tb-settings-row scale trough highlight"):
+                        self.assertNotIn(selector, normal)
+                        rule = css.split(selector, 1)[1].split("}", 1)[0]
+                        self.assertIn(f'background-color: {layout["paint"]["accent"]}', rule)
+                        self.assertIn(f'color: {layout["paint"]["onAccent"]}', rule)
+                        self.assertIn("background-image: none", rule)
+
     def test_resource_follows_resolved_theme_and_version(self):
         catalog = load_catalog(ROOT)
         profile = catalog.profiles["soft"]
