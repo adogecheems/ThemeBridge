@@ -461,6 +461,9 @@ def review(root, cases):
                 for field, value in values.items():
                     fields.setdefault(f"{name}.{field}", {})[framework] = value
         for framework, rows in by_framework.items():
+            # 固定内容和字号下，字重不同的两行文字也可能具有相同的墨迹边界。
+            for name in ("horizontal", "vertical", "network"):
+                fields.setdefault(name + ".textPixels", {})[framework] = rows[name]["textInk"]["foregroundPixels"]
             for part, box in rows["form"]["allBoxes"].items():
                 fields.setdefault("form." + part, {})[framework] = box
         comparisons[f"{variant}/{layout}"] = {
@@ -470,7 +473,7 @@ def review(root, cases):
     breakdown = {
         group: sum(not isinstance(items, dict) or any(k.startswith(prefix) for k in items)
                    for items in comparisons.values())
-        for group, prefix in (("navigation", ("horizontal.", "vertical.")),
+        for group, prefix in (("navigation", ("horizontal.", "vertical.", "network.")),
                               ("anchors", tuple("form." + key for key in ANCHORS)),
                               ("form", "form."))
     }

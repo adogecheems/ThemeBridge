@@ -282,11 +282,11 @@ def _apply(group, contract, settings):
             label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         else:
             # GTK 3 默认逐字取整上升和下降高度，改用与 GTK 4 相同的分数字体度量。
-            context = label.get_pango_context()
-            options = PangoCairo.context_get_font_options(context)
+            # 字重变化会重建 Pango 上下文，控件级设置只覆盖字形度量取整。
+            options = label.get_font_options()
             options = options.copy() if options else cairo.FontOptions()
             options.set_hint_metrics(cairo.HINT_METRICS_OFF)
-            PangoCairo.context_set_font_options(context, options)
+            label.set_font_options(options)
             label.set_line_wrap(True)
             label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         if not GTK4:

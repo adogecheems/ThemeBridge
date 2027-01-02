@@ -62,6 +62,9 @@ class SettingsResourceTest(unittest.TestCase):
                 self.assertIn("horizontal-gap=8\n", data)
                 self.assertEqual(data.count("light=.tb-navigation-horizontal"), 1)
                 self.assertEqual(data.count("dark=.tb-navigation-horizontal"), 1)
+                for orientation in ("horizontal", "vertical"):
+                    selector = f".tb-navigation-{orientation} > button.tb-navigation-item"
+                    self.assertEqual(data.count(selector + " { font-weight: bold;"), 2)
                 self.assertEqual("border-spacing:" in data, gtk4)
                 self.assertNotIn("url(", data)
                 self.assertNotIn("@import", data)

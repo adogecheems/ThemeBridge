@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """在一次性副本中改变宿主导航的初始间距，先证明干预有效，再核对接管结果。"""
 import argparse
+from copy import deepcopy
 from hashlib import sha256
 import itertools
 from pathlib import Path
@@ -50,14 +51,20 @@ def prepare(host):
 
 
 def cases():
-    for key, options in plan(1, False, False, False, False).items():
+    # 内置主题也能自动接管导航。两侧由同一导入路径选择，只切换主题中的导航声明。
+    for key, options in plan(1, False, False, False, False, personal="sparse").items():
         if not key.startswith("standard/"):
             continue
         options.pop("navigationProbe")
         for mode in ("original", "managed"):
-            request = dict(options)
+            request = deepcopy(options)
+            theme = request["catalogSource"]["theme"]
+            del theme["variants"]["wide"]
             if mode == "original":
-                request.pop("navigation")
+                controls = theme["defaults"]["controls"]
+                del controls["navigation"]
+                if not controls:
+                    del theme["defaults"]["controls"]
             yield f"{mode}/{options['framework']}/{options['layout']}", request
 
 
@@ -115,14 +122,12 @@ def differences(data):
     return problems
 
 
-def identity(home, framework, mode, shared):
+def identity(home, framework, shared):
     folder = FRONTENDS[framework]
     result = dict(shared[home], frontend=fingerprint(home / "tools/visual/workspace" / folder))
     if folder in ("quick", "widgets"):
         binary = home / "build/workspace" / folder / ("host" if folder == "quick" else framework)
         result.update(executable=sha256(binary.read_bytes()).hexdigest())
-    elif mode == "managed":
-        result.update(navigationLoader=fingerprint(home / "engines/themebridge-gtk/navigation"))
     return result
 
 
@@ -151,9 +156,9 @@ def review(root):
                 readings[side] = {}
                 for mode in ("original", "managed"):
                     case = f"{mode}/{key}"
-                    expected = identity(home, framework, mode, shared)
+                    expected = identity(home, framework, shared)
                     if side == "changed":
-                        original = identity(ROOT, framework, mode, shared)
+                        original = identity(ROOT, framework, shared)
                         allowed = {"frontend", "executable"} if FRONTENDS[framework] == "widgets" else {"frontend"}
                         if {k for k in expected if original.get(k) != expected[k]} != allowed:
                             raise ValueError("未能分离宿主改动和引擎变化")

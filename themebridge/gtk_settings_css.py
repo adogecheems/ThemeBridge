@@ -52,6 +52,7 @@ def navigation_sheet(name, row, version, gtk4):
     {group}, {item}, {item} > box, {item} > box > * {{ {reset} {spacing} }}
     {group} {{ padding: {outer}px; }}
     {item} {{
+        font-weight: bold;
         min-width: {width}px;
         min-height: {height}px;
         border-radius: {values['radius']}px;

@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import cairo
 
@@ -232,6 +233,26 @@ class NavigationChecks(unittest.TestCase):
     def test_channel_tolerance(self):
         self.assertTrue(check.matches("#fe0200", "#ff0100"))
         self.assertFalse(check.matches("#fd0200", "#ff0100"))
+
+    def test_equal_bounds_do_not_hide_a_different_font_weight(self):
+        cases = check.plan(1, False, True, False, False)
+        builds = dict(bundle="bundle", spec="spec")
+        readings = []
+        for opt in cases.values():
+            ink = dict(boundsPx=[1, 4, 28, 15], foregroundPixels=108)
+            item = dict(rect=[0, 0, 82, 36], relativeBaseline=24, text=[40, 7, 30, 22],
+                        icon=[16, 10, 16, 16], iconInk=ink, textInk=ink)
+            network = dict(textInk=dict(ink, foregroundPixels=35 if opt["framework"] == "gtk3" else 108))
+            data = dict(horizontal=item, vertical=item, network=network, form=dict(allBoxes={}))
+            readings.append(dict(measurements=data, differences=[], frames=6, hitEvents=0))
+        reports = [dict(options=opt, build=builds) for opt in cases.values()]
+        with patch.object(check, "audit", side_effect=reports), patch.object(check, "measure", side_effect=readings), \
+                patch.object(check, "compare", return_value=[]):
+            review = check.review(Path("."), cases)
+        self.assertEqual(review["crossDifferences"]["navigation"], 4)
+        for delta in review["crossFramework"].values():
+            self.assertEqual(list(delta), ["network.textPixels"])
+            self.assertEqual(delta["network.textPixels"]["gtk3"], 35)
 
     def test_no_substitution_when_missing(self):
         with TemporaryDirectory() as tmp:
