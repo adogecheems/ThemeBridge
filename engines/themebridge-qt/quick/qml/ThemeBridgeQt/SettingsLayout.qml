@@ -19,7 +19,22 @@ Item {
     readonly property bool hasHeading: !!paint && !!heading && toolbar.contentChildren.length === 1
     // 仅处理含页脚按钮组、滚动区、受管导航和成组字段的页面。
     // 卡片可以直接承载列布局，也可以由 Loader 按需创建。
-    readonly property var forms: {
+    // 一轮导航变动中可能先移除再补回图标。同一批卡片沿用代理，
+    // 避免旧代理延迟销毁时将控件恢复到应用原值，覆盖新代理。
+    property var forms: []
+    function syncForms() {
+        const next = candidates
+        if (forms.length === next.length && forms.every((form, index) => {
+            const other = next[index]
+            return form.card === other.card && form.column === other.column
+                && form.split === other.split && form.scroll === other.scroll
+                && form.rows.length === other.rows.length
+                && form.rows.every((row, i) => row === other.rows[i])
+        })) return
+        forms = next
+    }
+    onCandidatesChanged: Qt.callLater(syncForms)
+    readonly property var candidates: {
         const cards = []
         const views = page.contentItem.children.filter(item => item instanceof RowLayout)
         for (const split of views) {
@@ -384,6 +399,13 @@ Item {
         property: "implicitHeight"
         when: layout.managed && layout.unified
         value: layout.footerHeight + layout.footer.topPadding + layout.footer.bottomPadding
+    }
+    // 按钮盒按内容高度居中列表，让内部列表和外框使用相同的高度请求。
+    Binding {
+        target: layout.footer
+        property: "contentHeight"
+        when: layout.managed && layout.unified
+        value: layout.footerHeight
     }
     Instantiator {
         id: footerControls
