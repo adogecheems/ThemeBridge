@@ -71,7 +71,7 @@ def verify_input(step, item, previous, timed):
 
 
 def audit(output, report=None):
-    from .worker import reached, scenario_for
+    from .worker import reached, scenario_for, unambiguous_button
     manifest = validate.load_manifest()
     if report is None:
         report = validate.read_json(output / "result.json")
@@ -124,7 +124,11 @@ def audit(output, report=None):
                 or not reached(step, state, history, data["window"])):
             raise ValueError(f"{name} 状态或身份不符")
         if index:
-            verify_input(step, item, history[steps[index-1]["id"]], "timingVersion" in report)
+            previous = history[steps[index-1]["id"]]
+            verify_input(step, item, previous, "timingVersion" in report)
+            if (step["action"] == "click" and "atMs" not in step
+                    and not unambiguous_button(previous, step["target"], manifest)):
+                raise ValueError(f"{name} 点击位置无法区分按钮或弹层")
             if options["scenario"] in PAGES:
                 check_action(step, item["input"], report["steps"][index-1], frames, data["window"])
         load = verify_load(options, report["environment"]["theme"], state, {ROOT / p for p in item["load"]["mapped"]})

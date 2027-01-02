@@ -64,6 +64,37 @@ def reached(step, state, history, sizes):
     return True
 
 
+def unambiguous_button(state, target, manifest):
+    """同层按钮不能重叠。弹层内只排除确有页面层证据的底层按钮。"""
+    roles = manifest["layouts"][state["layout"]] | manifest["pages"][state["page"]]["objects"]
+    if roles.get(target) != "button":
+        return True
+    objects = state["objects"]
+    obj = objects.get(target)
+    if not obj or not state["active"] or "disabled" in obj["states"]:
+        return False
+    point = hit_point(obj, state["window"])
+    owner = obj.get("popupOwner")
+    if owner is not None:
+        if (state["framework"] not in ("quick", "kirigami") or not isinstance(owner, str)
+                or roles.get(owner) != "popup" or owner not in objects):
+            return False
+        try:
+            hit_point(dict(objects[owner], hit=point), state["window"])
+        except ValueError:
+            return False
+    for name, peer in objects.items():
+        if name == target or roles.get(name) != "button":
+            continue
+        try:
+            hit_point(dict(peer, hit=point), state["window"])
+        except ValueError:
+            continue
+        if owner is None or "popupOwner" not in peer or peer["popupOwner"] is not None:
+            return False
+    return True
+
+
 class Driver:
     def __init__(self, process, display, output, report, manifest, sizes):
         self.process, self.display = process, display
@@ -183,20 +214,9 @@ class Driver:
         before = state["objects"].get(target)
         if not obj or not before or "disabled" in obj["states"] or "disabled" in before["states"]:
             return False
-        if any(before.get(k) != obj.get(k) for k in ("rect", "clip", "hit")):
+        if any(before.get(k) != obj.get(k) for k in ("rect", "clip", "hit", "popupOwner")):
             return False
-        roles = self.manifest["layouts"][state["layout"]] | self.manifest["pages"][state["page"]]["objects"]
-        if roles.get(target) == "button":
-            point = hit_point(obj, latest["window"])
-            for name, peer in latest["objects"].items():
-                if name == target or roles.get(name) != "button":
-                    continue
-                try:
-                    hit_point(dict(peer, hit=point), latest["window"])
-                except ValueError:
-                    continue
-                return False
-        return True
+        return unambiguous_button(state, target, self.manifest) and unambiguous_button(latest, target, self.manifest)
 
     def send(self, step, state):
         action, target = step["action"], step.get("target")
