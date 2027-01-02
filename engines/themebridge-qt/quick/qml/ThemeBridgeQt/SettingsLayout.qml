@@ -171,8 +171,8 @@ Item {
             Binding {
                 target: group.title
                 when: group.titled
-                property: "font.bold"
-                value: true
+                property: "font.weight"
+                value: ThemeBridge.formStrongWeight
             }
             Binding {
                 target: group.modelData.column
@@ -379,7 +379,7 @@ Item {
         property: "y"
         value: layout.hasHeading ? Math.round((layout.toolbar.availableHeight - layout.heading.height) / 2) : 0
     }
-    Binding { target: layout.heading; when: layout.hasHeading; property: "font.bold"; value: true }
+    Binding { target: layout.heading; when: layout.hasHeading; property: "font.weight"; value: ThemeBridge.formStrongWeight }
     Binding {
         target: layout.heading
         when: layout.hasHeading && layout.heading.enabled

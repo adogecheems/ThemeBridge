@@ -15,7 +15,7 @@ Basic.Button {
     spacing: ThemeBridge.buttonSpacing
     icon.width: ThemeBridge.iconSize
     icon.height: ThemeBridge.iconSize
-    font.weight: Font.DemiBold
+    font.weight: _formPaint ? ThemeBridge.formStrongWeight : Font.DemiBold
     palette.buttonText: enabled ? _formText : ThemeBridge.disabled
     palette.windowText: enabled ? _formText : ThemeBridge.disabled
     palette.brightText: enabled && _formPaint && _suggested ? _formText
