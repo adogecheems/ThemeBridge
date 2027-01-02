@@ -297,6 +297,7 @@ int main(int argc, char **argv)
             readonly property color selectionText: ThemeBridge.selectedText
             readonly property color selectionHover: ThemeBridge.selectedHover
             readonly property color cardSelection: Qt.tint(card.background.color, row.background.color)
+            readonly property color rowText: row.palette.highlightedText
             readonly property color sidebarSelection: Qt.tint(ThemeBridge.sidebar, nav.background.color)
             readonly property color pressed: ThemeBridge.pressed
             readonly property color buttonHover: ThemeBridge.buttonHover
@@ -441,7 +442,7 @@ int main(int argc, char **argv)
                     const bool down = state & QStyle::State_Sunken;
                     const bool hover = state & QStyle::State_MouseOver;
                     const int percent = down ? selectedPress : hover ? source.selectedHover : source.selected;
-                    const auto expected = contrast ? p.highlight().color() : tint(cardColor, accent, percent);
+                    const auto expected = tint(cardColor, accent, percent);
                     check("widget card selection", closeColor(rowPixel(*card, state | QStyle::State_Selected), expected), true);
                     if (contrast) continue;
                     const auto flat = layered && down ? tint(cardColor, accent, tinted ? 21 : 12)
@@ -551,7 +552,8 @@ int main(int argc, char **argv)
             check("Quick 表格选中", closeColor(quick->property("cellFill").value<QColor>(),
                   selectedOn(browse, source.selected)), true);
             check("Quick card selection", closeColor(quick->property("cardSelection").value<QColor>(),
-                  selectedOn(cardColor, source.selected)), true);
+                  tint(cardColor, accent, source.selected)), true);
+            if (contrast) check("Quick 高对比度选中行文字", quick->property("rowText").value<QColor>(), text);
             check("Quick sidebar selection", closeColor(quick->property("sidebarSelection").value<QColor>(),
                   contrast || layered ? selectedOn(sidebar, source.selected) : tint(sidebar, feedback, 10)), true);
             check("Quick tab selection", closeColor(quick->property("tabFill").value<QColor>(),
@@ -559,7 +561,7 @@ int main(int argc, char **argv)
             check("Quick toggle", closeColor(quick->property("toggleFill").value<QColor>(),
                   contrast || layered ? selectedOn(window, source.selected) : tint(window, feedback, 30)), true);
             check("Quick held row", closeColor(quick->property("heldFill").value<QColor>(),
-                  selectedOn(window, selectedPress)), true);
+                  tint(window, accent, selectedPress)), true);
             check("Quick neutral press", qRound(quick->property("pressed").value<QColor>().alphaF() * 100), 16);
             check("Quick button hover", quick->property("buttonHover").value<QColor>(), hovered);
             check("Quick button press", quick->property("buttonPressed").value<QColor>(), pressed);

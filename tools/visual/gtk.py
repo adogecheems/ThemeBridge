@@ -349,6 +349,19 @@ def capture_states(win, controls, x11, display, xtest, *, scene=None):
                 check_press(widget, False)
             win.set_focus(None)
 
+        if os.environ.get("TB_VISUAL_ROWS"):
+            row = controls["selected"].get_selected_row()
+            press(row, "selected", "selected")
+            tab = x11.XKeysymToKeycode(display, Gdk.KEY_Tab)
+            for _ in range(16):
+                xtest.XTestFakeKeyEvent(display, tab, True, 0)
+                xtest.XTestFakeKeyEvent(display, tab, False, 0)
+                settle()
+                if row.has_visible_focus() and row.is_selected():
+                    capture(win, list(controls).index("selected"), "selected-focus", scale)
+                    return
+            raise RuntimeError("Tab 未使选中行获得可见焦点")
+
         for label in ("entry", "selected", "toggle", "sidebar"):
             widget = controls[label]
             if isinstance(widget, Gtk.ListBox):
@@ -431,7 +444,12 @@ def main():
                     win.destroy()
             print(json.dumps(info))
             return
-        for details in ([False] if search or os.getenv("TB_VISUAL_TRANSITIONS") else [False, True]):
+        samples = [False, True]
+        if os.getenv("TB_VISUAL_ROWS"):
+            samples = [True]
+        elif search or os.getenv("TB_VISUAL_TRANSITIONS"):
+            samples = [False]
+        for details in samples:
             win, controls = sample(details)
             try:
                 capture_states(win, controls, x11, display, xtest)

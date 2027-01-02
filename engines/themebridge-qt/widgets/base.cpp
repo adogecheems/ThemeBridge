@@ -596,6 +596,18 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
                 buttonFocus.navigate(view->window()->windowHandle());
                 view->viewport()->update();
             }
+            // 视口会裁剪卡片边线。让焦点框覆盖边线，避免两条黑白线叠成粗边。
+            if (colors().nativeControls && colors().highContrast && ThemeBridgeExtension::cardList(view)
+                && !view->viewport()->autoFillBackground() && !view->isWindow()) {
+                if (itemFocusVisible(view)) {
+                    if (!focusFrame)
+                        focusFrame = new QFocusFrame(view->parentWidget());
+                    focusFrame->setWidget(view);
+                    focusFrame->raise();
+                } else if (externalFocus(view)) {
+                    focusFrame->setWidget(nullptr);
+                }
+            }
         }
     }
     if (event->type() == QEvent::FocusIn || click) {

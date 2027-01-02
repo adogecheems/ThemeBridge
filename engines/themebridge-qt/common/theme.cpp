@@ -317,8 +317,10 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     const auto active = overlay(c.accent, style.selectedHover);
     const auto down = overlay(c.accent, 2 * style.selectedHover - style.selected);
     if (highContrast) {
-        c.rows = {c.hover, c.pressed, c.primary, c.primary, c.primary};
-        c.navigation = c.toggles = c.tabs = c.rows;
+        c.navigation = c.toggles = c.tabs = {c.hover, c.pressed, c.primary, c.primary, c.primary};
+        // 原生高对比度列表仍按状态在卡片上叠色，使用系统黑白文字和焦点。
+        // 主操作、编辑区和表格选区仍使用与白色文字成对的不透明色。
+        c.rows = {c.hover, c.pressed, overlay(c.accent, style.selected), active, down};
     } else if (c.layered) {
         const auto over = c.tinted ? hover : overlay(foreground, style.hover);
         const auto press = overlay(c.accent, Visual::pressWeight(style.hover, style.selected));

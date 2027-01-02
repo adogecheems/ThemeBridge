@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
+import org.kde.kirigami as Kirigami
 import org.kde.kirigami.platform as K
 
 ApplicationWindow {
@@ -16,6 +17,14 @@ ApplicationWindow {
     property int step: 0
 
     Frame { id: frame }
+    Kirigami.AbstractCard {
+        id: customCard
+        background: Rectangle { color: "#684456"; radius: 7; border.width: 3; border.color: "#ccaacc" }
+    }
+    Kirigami.AbstractCard {
+        id: wideCard
+        Component.onCompleted: background.borderWidth = 4
+    }
     Pane {
         id: sidebar
         width: 250
@@ -82,9 +91,16 @@ ApplicationWindow {
         check(inherited.K.Theme.backgroundColor === ThemeBridge.bar, "继承")
         check(disabled.K.Theme.textColor === ThemeBridge.disabled, "禁用文字")
         check(K.Units.cornerRadius === frame.background.radius, "圆角")
+        check(Qt.colorEqual(customCard.background.color, "#684456") && customCard.background.radius === 7
+              && customCard.background.border.width === 3 && customCard.background.opacity === 1, "自绘卡片")
+        check(wideCard.background.border.width === 4 && wideCard.background.opacity === 1, "应用自定卡片边线")
         const actionHeight = expected === "soft" ? 60 : 54
         check(navigation.height === 38 && navigation.background.height === 36
               && navigation.leftPadding === 20 && navigation.spacing === 8, "导航项")
+        if (contrast) {
+            check(navigation.palette.highlightedText === ThemeBridge.controlSelectedText, "导航选中文字")
+            check(action.palette.highlightedText === ThemeBridge.text, "卡片行选中文字")
+        }
         check(drawerList.background.color.a === 0, "抽屉列表延续侧栏底色")
         check(action.height === actionHeight && choice.height === actionHeight
               && action.leftPadding === 14 && action.spacing === 12, "图文行")
