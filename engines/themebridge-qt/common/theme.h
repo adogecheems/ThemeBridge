@@ -95,11 +95,27 @@ public:
     THEMEBRIDGE_DIMENSION(formCheckRadius)
     THEMEBRIDGE_DIMENSION(formRadioDot)
     THEMEBRIDGE_DIMENSION(formChoiceStroke)
+    THEMEBRIDGE_DIMENSION(formMarkSize)
     THEMEBRIDGE_DIMENSION(focusWidth)
     THEMEBRIDGE_DIMENSION(actionHeight)
     THEMEBRIDGE_DIMENSION(actionPadding)
     THEMEBRIDGE_DIMENSION(actionSpacing)
 #undef THEMEBRIDGE_DIMENSION
+
+    Q_PROPERTY(double formMarkStroke READ formMarkStroke CONSTANT)
+    double formMarkStroke() const { return ThemeBridgeVisual::formMarkStroke; }
+    Q_PROPERTY(QVariantList formTick READ formTick CONSTANT)
+    QVariantList formTick() const
+    {
+        const auto &p = ThemeBridgeVisual::formTick;
+        return {p[0], p[1], p[2]};
+    }
+    Q_PROPERTY(QVariantList formDash READ formDash CONSTANT)
+    QVariantList formDash() const
+    {
+        const auto &p = ThemeBridgeVisual::formDash;
+        return {p[0], p[1]};
+    }
 
 #define THEMEBRIDGE_ROLE(type, role) Q_PROPERTY(type role READ role NOTIFY changed) \
     type role() const { return current.role; }

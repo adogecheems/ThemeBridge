@@ -280,6 +280,32 @@ Page {
         }
 
         Component { id: standalone; Slider {} }
+        function test_form_mark() {
+            waitForPolish(form)
+            if (!formSize.paint) return
+            const mark = choice.indicator
+            const strokes = mark.children.filter(item => "first" in item)
+            compare(strokes.length, 2)
+            const saved = choice.checkState
+            try {
+                choice.checkState = Qt.Checked
+                for (const line of strokes) {
+                    compare(line.start, ThemeBridge.formTick[line.first ? 0 : 1])
+                    compare(line.end, ThemeBridge.formTick[line.first ? 1 : 2])
+                    compare(line.height, ThemeBridge.formMarkStroke)
+                    compare(line.x + line.width / 2, (line.start.x + line.end.x) / 2)
+                    compare(line.y + line.height / 2, (line.start.y + line.end.y) / 2)
+                }
+                choice.checkState = Qt.PartiallyChecked
+                const dash = strokes.find(line => !line.first)
+                compare(dash.start, ThemeBridge.formDash[0])
+                compare(dash.end, ThemeBridge.formDash[1])
+                compare(dash.rotation, 0)
+            } finally {
+                choice.checkState = saved
+            }
+        }
+
         function test_stepper_edges() {
             waitForPolish(form)
             if (!formSize.paint || !formSize.spinStepWidth)

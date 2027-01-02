@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
@@ -38,27 +39,36 @@ Rectangle {
         border.color: ThemeBridge.focus
     }
 
-    // 圆头笔画用中心线的中点定位，勾号不随文字方向镜像。
-    Rectangle {
-        visible: mark.checkState === Qt.Checked && !mark.radio
-        x: mark.form ? 6.5 - width / 2 : 2.5
-        y: mark.form ? 12 - height / 2 : 10.5
-        width: mark.form ? Math.sqrt(32) + height : 8
-        height: mark.form ? 2.5 : 2.6
+    // 坐标取自主题的中心线，圆头各延伸半个笔宽。文字方向不改变勾号朝向。
+    component Stroke: Rectangle {
+        required property bool first
+        readonly property bool tick: mark.checkState === Qt.Checked
+        readonly property point start: tick ? ThemeBridge.formTick[first ? 0 : 1] : ThemeBridge.formDash[0]
+        readonly property point end: tick ? ThemeBridge.formTick[first ? 1 : 2] : ThemeBridge.formDash[1]
+        readonly property real unit: mark.width / ThemeBridge.formMarkSize
+        readonly property real dx: end.x - start.x
+        readonly property real dy: end.y - start.y
+
+        visible: !mark.radio && (first ? tick : mark.filled)
+        x: mark.form ? (start.x + end.x) * unit / 2 - width / 2
+                     : first ? 2.5 : (mark.width - width) / 2 + (tick ? 2 : 0)
+        y: mark.form ? (start.y + end.y) * unit / 2 - height / 2
+                     : first ? 10.5 : (mark.height - height) / 2
+        width: mark.form ? Math.sqrt(dx * dx + dy * dy) * unit + height : first ? 8 : 13
+        height: mark.form ? ThemeBridge.formMarkStroke * unit : 2.6
+        rotation: mark.form ? Math.atan2(dy, dx) * 180 / Math.PI : first ? 45 : tick ? -48 : 0
         radius: height / 2
-        rotation: 45
         color: mark.symbol
     }
+    Stroke { first: true }
+    Stroke { first: false }
     Rectangle {
-        visible: mark.filled
-        width: mark.radio ? (mark.form ? ThemeBridge.formRadioDot : 9)
-                          : !mark.form ? 13 : (rotation ? Math.sqrt(7 * 7 + 7.5 * 7.5) : 10) + height
-        height: mark.radio ? width : mark.form ? 2.5 : 2.6
-        radius: height / 2
-        x: (mark.width - width) / 2 + (rotation ? 2 : 0)
-        y: (mark.height - height) / 2 + (rotation && mark.form ? 0.25 : 0)
-        rotation: mark.checkState !== Qt.Checked || mark.radio ? 0
-                  : mark.form ? -Math.atan2(7.5, 7) * 180 / Math.PI : -48
+        visible: mark.filled && mark.radio
+        width: mark.form ? ThemeBridge.formRadioDot : 9
+        height: width
+        x: (mark.width - width) / 2
+        y: (mark.height - height) / 2
+        radius: width / 2
         color: mark.symbol
     }
 }

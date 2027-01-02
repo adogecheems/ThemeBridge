@@ -318,18 +318,18 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (filled) {
             p->setRenderHint(QPainter::Antialiasing);
             p->translate(r.topLeft());
-            p->scale(size / 20.0, size / 20.0);
-            p->setPen(QPen(mark, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            constexpr double side = Visual::formMarkSize;
+            p->scale(size / side, size / side);
+            p->setPen(QPen(mark, Visual::formMarkStroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             if (radio) {
                 p->setPen(Qt::NoPen);
                 p->setBrush(mark);
                 const auto dot = paint ? Visual::formRadioDot / 2.0 : 4.5;
-                p->drawEllipse(QPointF(10, 10), dot, dot);
+                p->drawEllipse(QPointF(side / 2, side / 2), dot, dot);
             } else if (o->state & State_NoChange) {
-                p->drawLine(QPointF(5, 10), QPointF(15, 10));
+                p->drawLine(Visual::formDash[0], Visual::formDash[1]);
             } else {
-                const QPointF tick[] = {{4.5, 10}, {8.5, 14}, {15.5, 6.5}};
-                p->drawPolyline(tick, 3);
+                p->drawPolyline(Visual::formTick, 3);
             }
         }
         p->restore();
