@@ -244,6 +244,24 @@ def stepper_probes(image, box, layout, scale, rtl):
     return readings
 
 
+def control_edge_probes(image, name, box, paint, scale):
+    """高对比度控件的描边须从外框起算，不能在宿主边框内再画一圈。"""
+    x, y, w, h = (round(n * scale) for n in box)
+    stroke = paint["stroke"] * scale
+    if min(w, h) <= 3 * (stroke + 1):
+        raise ValueError(f"{name} 没有足够的空间核对描边")
+    result = {}
+    # 上下沿避开步进区分隔线。相邻的内外两层用来排除描边加粗或向外扩张。
+    for i in range(-1, stroke + 1):
+        role = "card" if i < 0 else "button" if i == stroke else "border"
+        points = ((x + i, y + h // 2), (x + w - 1 - i, y + h // 2),
+                  (x + w // 3, y + i), (x + w // 3, y + h - 1 - i))
+        for side, (px, py) in zip(("left", "right", "top", "bottom"), points):
+            result[f"{name}.edge.{side}.{i}"] = dict(
+                pointPx=[px, py], actual=point(image, px, py), expected=paint[role])
+    return result
+
+
 def handle_probes(image, box, layout, scale, rtl):
     """高对比度轨道与手柄填充色相反。避开圆弧的抗锯齿，检查手柄中心和两侧。"""
     x, y, w, h = box
@@ -443,6 +461,8 @@ def measure(folder, report):
         if "spinStepWidth" in form:
             readings["surfaces"].update(stepper_probes(image, all_boxes["connections"], form, scale, options["rtl"]))
         if options["high_contrast"]:
+            for name in ("path", "protocol", "connections", "browse", "cancel"):
+                readings["surfaces"].update(control_edge_probes(image, name, all_boxes[name], form["paint"], scale))
             readings["surfaces"].update(handle_probes(image, all_boxes["volume"], form, scale, options["rtl"]))
         if options["layout"] == "modern":
             heading = readings["heading"] = heading_ink(image, form, scale)
