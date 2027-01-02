@@ -78,6 +78,9 @@ def plan(config, *, prepare=False):
     protocol = {name: fingerprint(WORKSPACE / name) for name in ("benchmark", "measure", "replay")}
     protocol["x11"] = sha256((WORKSPACE.parent / "x11.py").read_bytes()).hexdigest()
     protocol["adapter"] = fingerprint(ROOT / "themebridge")
+    if {"gtk4", "libadwaita"}.intersection(config["frameworks"]):
+        from ..replay.launch import gtk4_delivery
+        protocol["gtk4Delivery"] = gtk4_delivery()
     return dict(schema=1, config=config, machine=machine(), builds=builds(config, prepare=prepare),
                 protocol=protocol)
 
