@@ -258,6 +258,7 @@ Page {
                 return
             const width = formSize.spinStepWidth
             const original = amount.value
+            const mirrored = amount.LayoutMirroring.enabled
             amount.forceActiveFocus(Qt.TabFocusReason)
             tryVerify(() => amount.mapToItem(pane, 0, amount.height).y <= pane.height)
             try {
@@ -279,7 +280,7 @@ Page {
                     compare(amount.value, 4)
                 }
             } finally {
-                amount.LayoutMirroring.enabled = false
+                amount.LayoutMirroring.enabled = mirrored
                 amount.value = original
             }
         }
@@ -317,15 +318,18 @@ Page {
             tryVerify(() => progress.mapToItem(pane, 0, 0).y >= 0
                             && progress.mapToItem(pane, 0, progress.height).y <= pane.height)
             const old = progress.value
-            progress.value = 0.5
             const center = progress.width / 2
             const y = progress.height / 2
-            mousePress(progress, center, y)
-            mouseMove(progress, center + 15, y)
-            verify(progress.pressed)
-            compare(progress.background.color, paint.border)
-            mouseRelease(progress, center + 15, y)
-            verify(progress.value > 0.5)
+            for (const delta of [15, -15]) {
+                progress.value = 0.5
+                const target = center + (progress.mirrored ? -delta : delta)
+                mousePress(progress, center, y)
+                mouseMove(progress, target, y)
+                verify(progress.pressed)
+                compare(progress.background.color, paint.border)
+                mouseRelease(progress, target, y)
+                verify(delta > 0 ? progress.value > 0.5 : progress.value < 0.5)
+            }
             progress.value = old
             const fallback = createTemporaryObject(standalone, page, { visible: false, enabled: false })
             compare(fallback.background.form, null)
