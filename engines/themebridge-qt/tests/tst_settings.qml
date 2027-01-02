@@ -234,6 +234,78 @@ Page {
             tryVerify(centered)
         }
         Component { id: secondTitle; Label { text: "其他" } }
+        Component {
+            id: customButton
+            Button {
+                text: "宿主按钮"
+                contentItem: Text { text: "应用内容" }
+            }
+        }
+        NavigationText {
+            id: strongProbe
+            visible: false
+            text: "HTTPS"
+            font: combo.font
+            color: "black"
+        }
+        function test_form_glyphs() {
+            if (!formSize.paint) {
+                compare(combo.contentItem.opacity, 1)
+                compare(done.contentItem.opacity, 1)
+                compare(title.opacity, 1)
+                return
+            }
+            // 插件可在缺少 Pango 时构建。独立字形探针与宽度查询共同核实回退。
+            if (!strongProbe.themeBridgePaintedText) {
+                compare(NavigationInput.suffixWidth("65%", field.font), -1)
+                compare(combo.contentItem.opacity, 1)
+                compare(done.contentItem.opacity, 1)
+                compare(title.opacity, 1)
+                return
+            }
+            const custom = createTemporaryObject(customButton, page, {_formPaint: formSize.paint})
+            verify(custom)
+            compare(custom.contentItem.opacity, 1)
+            compare(custom.contentItem.text, "应用内容")
+            const previousWidth = combo.Layout.maximumWidth
+            const label = combo.displayText
+            const action = done.text
+            const name = title.text
+            try {
+                combo.displayText = "HTTPS"
+                tryCompare(combo.contentItem, "opacity", 0)
+                tryCompare(done.contentItem, "opacity", 0)
+                tryCompare(title, "opacity", 0)
+                combo.editable = true
+                compare(combo.contentItem.opacity, 1)
+                combo.editable = false
+                tryCompare(combo.contentItem, "opacity", 0)
+                combo.Layout.maximumWidth = 100
+                combo.displayText = "HTTPS".repeat(80)
+                tryCompare(combo, "width", 100)
+                tryCompare(combo.contentItem, "opacity", 1)
+                done.text = "\u2066Sync\u2069 保存"
+                tryCompare(done.contentItem, "opacity", 1)
+                done.text = "&保存"
+                tryCompare(done.contentItem, "opacity", 1)
+                done.text = "保存"
+                done.icon.name = "document-save"
+                compare(done.contentItem.opacity, 1)
+                done.icon.name = ""
+                tryCompare(done.contentItem, "opacity", 0)
+                title.text = "<b>视图</b>"
+                tryCompare(title, "opacity", 1)
+                title.text = "名称\n与图标"
+                compare(title.opacity, 1)
+            } finally {
+                combo.Layout.maximumWidth = previousWidth
+                combo.displayText = label
+                combo.editable = false
+                done.icon.name = ""
+                done.text = action
+                title.text = name
+            }
+        }
         function test_form_text() {
             waitForPolish(form)
             if (!formSize.paint)
@@ -443,6 +515,9 @@ Page {
             const icon = other.icon.name
             other.icon.name = ""
             tryCompare(done, "_formPaint", null)
+            compare(done.contentItem.opacity, 1)
+            compare(combo.contentItem.opacity, 1)
+            compare(title.opacity, 1)
             compare(heading.x, 0)
             verify(!heading.font.bold)
             compare(done.font.weight, Font.DemiBold)

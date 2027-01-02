@@ -52,6 +52,7 @@ Basic.ComboBox {
     }
 
     contentItem: Basic.TextField {
+        id: editor
         background: null
         padding: 0
         leftPadding: combo.mirrored ? 0 : 8
@@ -73,6 +74,19 @@ Basic.ComboBox {
         clip: true
     }
 
+    FormText {
+        parent: combo
+        original: editor
+        caption: combo.displayText
+        face: combo.font
+        ink: combo.palette.text
+        managed: !!combo._formPaint && !combo.editable && combo.contentItem === editor
+        startX: editor ? editor.x + editor.leftPadding : 0
+        availableWidth: editor ? editor.width - editor.leftPadding - editor.rightPadding : 0
+        availableHeight: editor ? editor.height - editor.topPadding - editor.bottomPadding : 0
+        startY: editor ? editor.y + editor.topPadding : 0
+        alignment: combo.mirrored ? Text.AlignRight : Text.AlignLeft
+    }
     background: FieldSurface {
         form: combo._formPaint
         implicitWidth: 140
