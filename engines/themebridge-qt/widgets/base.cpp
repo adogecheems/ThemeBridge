@@ -23,6 +23,7 @@
 #include <QCheckBox>
 #include <QEvent>
 #include <QListView>
+#include <QTableView>
 #include <QTreeView>
 #include <QPushButton>
 #include <QToolButton>
@@ -340,6 +341,50 @@ void updateFieldIcon(QToolButton *button, const ThemeBridgeColors &c)
     if (action && !action->icon().isNull())
         button->setIcon(ThemeBridgeSymbols::fieldIcon(action->icon(), c));
 }
+
+bool managedGrid(const QTableView *table, const QStyle *style)
+{
+    return table && table->viewport() && table->showGrid() && table->gridStyle() == Qt::SolidLine
+        && table->style() == style && table->viewport()->style() == style
+        && ThemeBridgeExtension::table(table);
+}
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+// Qt 5 的原生网格画笔宽为 0，放大后仍只画一个物理像素。视口铺底后先填满
+// 已分配的一逻辑像素分隔带，委托与原生画笔随后照常绘制。Qt 6 已按逻辑像素绘制。
+void paintGridBands(QTableView *table, const QRect &dirty, const QColor &line)
+{
+    if (!table->model() || !table->itemDelegate() || dirty.isEmpty()) return;
+    const bool rtl = table->isRightToLeft();
+    const int direction = rtl ? -1 : 1;
+    QPainter painter(table->viewport());
+    for (int y = dirty.top(); y <= dirty.bottom();) {
+        const int row = table->rowAt(y);
+        if (row < 0) break;
+        const int top = table->rowViewportPosition(row);
+        const int height = table->rowHeight(row);
+        const int bottom = top + height - 1;
+        if (bottom < y) break;
+        for (int x = rtl ? dirty.right() : dirty.left(); x >= dirty.left() && x <= dirty.right();) {
+            const int column = table->columnAt(x);
+            if (column < 0) break;
+            const int left = table->columnViewportPosition(column);
+            const int width = table->columnWidth(column);
+            const int edge = rtl ? left : left + width - 1;
+            if (rtl ? edge > x : edge < x) break;
+            // 合并区域内部没有网格。用分界两侧的真实索引判定，兼容隐藏列和滚动偏移。
+            if (bottom <= dirty.bottom() && (table->rowSpan(row, column) == 1
+                || table->indexAt({x, bottom}) != table->indexAt({x, bottom + 1})))
+                painter.fillRect(left, bottom, width, 1, line);
+            if (edge >= dirty.left() && edge <= dirty.right() && (table->columnSpan(row, column) == 1
+                || table->indexAt({edge, y}) != table->indexAt({edge + direction, y})))
+                painter.fillRect(edge, top, 1, height, line);
+            x = edge + direction;
+        }
+        y = bottom + 1;
+    }
+}
+#endif
 } // namespace
 
 void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
@@ -405,6 +450,11 @@ void ThemeBridgeBase::polish(QWidget *w)
     }
     if (auto view = qobject_cast<QAbstractItemView *>(w))
         view->viewport()->installEventFilter(this);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // 运行中替换视口时，表格本身不再触发 polish。
+    if (auto table = qobject_cast<QTableView *>(w->parentWidget()); table && table->viewport() == w)
+        w->installEventFilter(this);
+#endif
     if (qobject_cast<QTabBar *>(w))
         w->installEventFilter(this);
     // QMdiArea normally uses the Dark brush as its desktop. Keep explicit
@@ -536,6 +586,9 @@ void ThemeBridgeBase::unpolish(QWidget *w)
 int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWidget *w, QStyleHintReturn *data) const
 {
     switch (hint) {
+    case SH_Table_GridLineColor:
+        if (managedGrid(qobject_cast<const QTableView *>(w), this)) return colors().border.rgba();
+        break;
     case SH_ComboBox_Popup:
         // 原生列表弹层在字段下方展开，底部空间不足时由 Qt 改向上方。
         // 保留选择器自己的模型、委托、键盘输入和屏幕边界处理。
@@ -604,6 +657,14 @@ bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidg
 
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (event->type() == QEvent::Paint) {
+        auto table = qobject_cast<QTableView *>(obj->parent());
+        if (table && obj == table->viewport() && table->viewport()->devicePixelRatioF() > 1
+            && managedGrid(table, this))
+            paintGridBands(table, static_cast<QPaintEvent *>(event)->rect(), colors().border);
+    }
+#endif
     // Qt 6 混合应用可能在样式初始化后才把父级色板传给编辑区。
     if (event->type() == QEvent::PaletteChange && obj->property("_themeBridgeSelection").isValid())
         adaptSurfaces(static_cast<QWidget *>(obj), colors(), Surface::Selection);
