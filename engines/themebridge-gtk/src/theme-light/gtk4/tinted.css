@@ -48,12 +48,8 @@
   columnview:not(.data-table) > listview.separators > row:not(.separator) {
     min-height: calc(var(--tb-compact-height, var(--themebridge-gtk-token-control-height)) - 1px);
   }
+  /* 短内容由整行最小高度留白。图标、多行文本和编辑器只需各自的请求高度。 */
   columnview:not(.data-table) > listview > row > cell {
-    padding-top: 3px;
-    padding-bottom: 3px;
-  }
-  /* 文件选择器在 filelistcell 上自行安排留白。 */
-  filechooser columnview:not(.data-table) > listview > row > cell {
     padding-top: 0;
     padding-bottom: 0;
   }
