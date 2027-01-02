@@ -333,6 +333,31 @@ class ImageTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.expect(dict(row, **{key: dict(view, title="Another app")}), "pending")
 
+    def test_transfer_title_must_match_the_same_version_in_all_views(self):
+        row = window("qbittorrent")
+        self.images(row)
+        title = "qBittorrent Enhanced Edition v5.3.2.10"
+        view = dict(appId="org.qbittorrent.qBittorrent.desktop", title=title, frame=row["frame"])
+        row.update(before=view, middle=view, after=view)
+        self.expect(row, "effective")
+        for value in ("qBittorrent", "Test.pdf", title + " settings", title[:-3], title.replace(".", "x"), None):
+            with self.subTest(title=value):
+                other = dict(view, title=value)
+                self.expect(dict(row, before=other, middle=other, after=other), "pending")
+        for key in ("before", "middle", "after"):
+            with self.subTest(key=key):
+                other = dict(view, title="qBittorrent Enhanced Edition v5.3.1.10")
+                self.expect(dict(row, **{key: other}), "pending")
+
+    def test_one_collection_cannot_mix_two_transfer_versions(self):
+        first = self.paired("menu", 0, app="qbittorrent")
+        second = self.paired("terminal", 0, app="qbittorrent")
+        for key in ("before", "middle", "after"):
+            second[key]["title"] = "qBittorrent Enhanced Edition v5.3.2.10"
+        with patch("tools.desktop_session.app_review.raw_windows", return_value=([], {}, [first, second], [])):
+            with self.assertRaisesRegex(ValueError, "版本标题"):
+                verify_apps(self.dest, dict(mode="apps", foreground=5, activationReview=True), [dict(source={})])
+
     def test_seven_files_and_correct_directory_required(self):
         row = window("nautilus", entry="file")
         for rect in ((365, 1, 121, 35), (241, 405, 137, 48)):
