@@ -28,6 +28,19 @@ python3 -m tools.visual.workspace.replay --audit build/replay/qt6
 
 在仓库根目录运行 `python3 -m unittest discover -s tests -p 'test_workspace_replay.py' -v`。独立测试窗口使用同名主窗和弹窗，实际发送点击、输入与 Escape，再分别取帧。未安装 Xvfb 工具时该项跳过，不能当成实窗结果。
 
+## 核对大字号路径首字
+
+同一窗口先收窄、再展开，比较浅色设置页保存路径的可见字形。以双倍 RTL 为例，以下命令在本次新建的回放目录中读取原图。
+
+```sh
+python3 -m tools.visual.workspace --scenario settings --layout classic --framework qt5 \
+    --style enhanced --scale 2 --large-text --rtl --sizes --output build/path-test
+python3 -m tools.visual.field_ink \
+    build/path-test/cases/qt5/classic/settings/enhanced-blue-default-2x-large-text-rtl-sizes/run-1
+```
+
+先核对操作、原图摘要和路径值，再排除四边各 4 个逻辑像素的边线，比较三档阈值的墨迹。按字形右上角对齐，宽度和缺失、增加的点数均按物理像素记录。退出码 1 表示条件不满足或无法量测，2 表示存在差异。差异仍需核查原图，单凭两张图一致也无法排除两次都已截字。
+
 ## 从个人主题复核设置页
 
 在同一构建上分别执行三组，七个框架各测两种布局和两个变体。每组保存导入请求、实窗原图、点击和量测。复核时不需要原来的临时用户目录。
