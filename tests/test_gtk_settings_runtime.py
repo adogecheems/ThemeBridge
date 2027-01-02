@@ -85,6 +85,13 @@ class NativeSettingsTest(unittest.TestCase):
                     (folder / "navigation.ini").write_text(content)
                     self.assertIn("未找到有效的设置资源", self.run_host(host, name, False))
 
+    def test_pointer_replaces_keyboard_cue_only_for_managed_controls(self):
+        command = ["xvfb-run", "-a", sys.executable, "-I", ROOT / "tests/fixtures/gtk_settings_pointer.py"]
+        result = subprocess.run(command, env=self.env | dict(GTK_THEME="ThemeBridge-soft-blue"),
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("CRITICAL", result.stderr)
+
     def test_existing_local_gtk_symbols(self):
         code = """import ctypes, os, sys
 from pathlib import Path
