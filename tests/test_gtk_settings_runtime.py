@@ -13,7 +13,7 @@ from themebridge.catalog import load_catalog
 from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE
 from themebridge.gtk_settings_css import settings_resource, settings_sheet
 from themebridge.navigation_runtime import compile_settings
-from themebridge.visual import FORM_STYLE
+from themebridge.visual import FORM_MARK, FORM_STYLE
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "build/bundle"
@@ -92,13 +92,43 @@ class SettingsResourceTest(unittest.TestCase):
                                      ".tb-settings-row:not(:disabled) > check:checked",
                                      ".tb-settings-choice:not(:disabled) > check:indeterminate"):
                         rule = css.split(selector, 1)[1].split("}", 1)[0]
-                        self.assertIn(f'background-color: {layout["paint"]["accent"]}', rule)
+                        self.assertIn('background-color: ' + (layout["paint"]["accent"] if contrast else "@accent_bg_color"), rule)
                         self.assertIn(f'color: {layout["paint"]["onAccent"]}', rule)
                         self.assertIn("box-shadow: none", rule)
                     self.assertIn(f'border-radius: {FORM_STYLE["formCheckRadius"]}px', css)
                     inset = (layout["indicatorSize"] - FORM_STYLE["formRadioDot"]) / 2
-                    self.assertIn(f'inset 0 0 0 {inset:g}px {layout["paint"]["accent"]}', css)
+                    self.assertIn(f'inset 0 0 0 {inset:g}px', css)
                     self.assertIn(f'inset 0 0 0 {FORM_STYLE["formChoiceStroke"]}px {layout["paint"]["border"]}', css)
+
+    def test_choice_mark_is_local_and_uses_original_selection_color(self):
+        catalog = load_catalog(ROOT)
+        profile = catalog.profiles["soft"]
+        accent = catalog.tokens["accents"]["blue"]
+        for gtk4 in (False, True):
+            with self.subTest(gtk4=gtk4):
+                data = settings_resource(profile, accent, gtk4)
+                self.assertNotIn("url(", data)
+                self.assertNotIn("@", data)
+                self.assertIn(f'background-color: {accent["fill"]}', data)
+                options = compile_settings(profile, accent, "light", False)
+                self.assertNotEqual(options["paint"]["accent"], accent["fill"])
+                custom = "#ebca01"
+                sheet = settings_sheet(options, gtk4, selection_color=custom)
+                self.assertIn(f'background-color: {custom}', sheet)
+                personal = profile | {"palette": {k: v | {"accent": custom, "ink": "#704000"}
+                                                  for k, v in profile["palette"].items()}}
+                resource = settings_resource(personal, accent, gtk4)
+                self.assertIn(f"background-color: {custom}", resource)
+                self.assertNotIn("url(", resource)
+                self.assertNotIn("@", resource)
+                self.assertIn("check:checked:not(:indeterminate)", resource)
+                self.assertIn("radio:indeterminate", resource)
+                with self.assertRaises(ValueError):
+                    settings_sheet(options, gtk4, selection_color="url(bad)")
+                for state in ("tick", "dash"):
+                    for x, y in FORM_MARK[state]:
+                        self.assertIn(f'radial-gradient(circle at {x:g}px {y:g}px', sheet)
+                self.assertIn("background-repeat: no-repeat", sheet)
 
     def test_resource_follows_resolved_theme_and_version(self):
         catalog = load_catalog(ROOT)
