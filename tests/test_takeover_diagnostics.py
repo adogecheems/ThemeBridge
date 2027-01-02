@@ -215,6 +215,53 @@ class TakeoverTests(unittest.TestCase):
                 self.assertEqual(report.reason, limitation.detail)
                 self.assertIn(step, report.next_step)
 
+    def test_controls_need_matching_component_effect_and_live_window_on_all_backends(self):
+        for backend in REGISTRY:
+            target = replace(self.target, framework=backend)
+            checks = [e for e in complete(target) if e.stage != "control"]
+            key = ("保存", "button.hover")
+            test = target.control(*key, "match", "悬停和移出均已实测")
+            stale = replace(target, instance=(45, 99)).control(*key, "match", "上次检查")
+            with self.subTest(backend=backend):
+                self.assertEqual(assess_takeover(target, checks[:1]).component(*key)["status"], "configured")
+                self.assertEqual(assess_takeover(target, checks + [stale]).component(*key)["status"], "loaded")
+                generic = assess_takeover(target, complete(target))
+                self.assertEqual(generic.component(*key)["status"], "loaded")
+                report = assess_takeover(target, checks + [test])
+                self.assertEqual(report.component(*key)["label"], "实际受控")
+                self.assertEqual(report.component("重置", "button.hover")["status"], "loaded")
+                self.assertEqual(report.component("保存", "button.pressed")["status"], "loaded")
+                self.assertEqual(report.component("保存", "button.future")["status"], "unsupported")
+                for issue, status in (("application", "application"), ("unknown", "unknown")):
+                    other = target.control("预览", "button.hover", issue, "无法使用主题绘制")
+                    partial = assess_takeover(target, checks + [test, other])
+                    self.assertEqual(partial.status, "unknown")
+                    self.assertEqual(partial.component("预览", "button.hover")["status"], status)
+                    self.assertEqual(partial.component(*key)["status"], "effective")
+                for excluded in ("instance", "window", RESOURCES[backend][0]):
+                    limited = assess_takeover(target, [e for e in checks if e.stage != excluded] + [test])
+                    self.assertNotEqual(limited.component(*key)["status"], "effective")
+
+    def test_control_claims_cannot_override_missing_capability_or_stale_instance(self):
+        target = self.target
+        checks = complete(target)
+        unsupported = target.control("选区", "future.gradient", "match", "观察到了相似的颜色")
+        report = assess_takeover(target, checks + [unsupported])
+        self.assertEqual(report.status, "unknown")
+        self.assertEqual(report.component(*unsupported.component)["label"], "能力缺失")
+        key = ("标题栏", "button.hover")
+        observed = target.control(*key, "match", "实测悬停")
+        for stage, outcome, status in (("entry", "conflict", "conflict"), ("instance", "restart", "pending"),
+                                       ("entry", "unknown", "unknown")):
+            changed = [item for item in checks if item.stage != stage]
+            report = assess_takeover(target, changed + [target.evidence(stage, outcome, "需重验"), observed])
+            self.assertEqual(report.component(*key)["status"], status)
+        for label, effect in (("", "row.selected"), ("选区", None), ("控件", "包含\n换行")):
+            with self.assertRaises(ValueError):
+                target.control(label, effect, "match", "观察")
+        with self.assertRaises(ValueError):
+            replace(checks[0], component=key)
+
     def test_report_records_scope_time_and_recheck_instruction(self):
         record = asdict(assess_takeover(self.target, complete(self.target)))
         json.dumps(record)

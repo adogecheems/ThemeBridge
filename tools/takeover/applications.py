@@ -148,6 +148,14 @@ def identify_app(app, main):
     return None
 
 
+# 与实际取色操作一一对应。只对该控件和效果给出结论。
+OBSERVATIONS = {
+    "nautilus": ("文件列表选区", "row.selected"),
+    "qbittorrent": ("工具栏按钮", "button.hover"),
+    "kdeconnect-app": ("设备卡片", "card.background"),
+}
+
+
 def feedback(app, main, active):
     if app == "nautilus":
         style = identify_app(app, main)

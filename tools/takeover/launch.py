@@ -14,7 +14,7 @@ from themebridge.diagnostics import TakeoverTarget
 from tools.visual.files import key
 from tools.visual.x11 import connect
 
-from .applications import (APPS, DIRECTORY, TORRENT, command, expected_css, feedback, files_ready,
+from .applications import (APPS, DIRECTORY, OBSERVATIONS, TORRENT, command, expected_css, feedback, files_ready,
                            identify_app, read_frame)
 from .contract import HOME, digest
 from .window import Process, Window, dismiss, instances, until
@@ -152,7 +152,8 @@ def diagnose(record, bound, mark, bus):
                                      observed=(choice["theme"], choice["variant"])))
     else:
         checks.append(bound.evidence("window", "unknown", "实窗色阶无法匹配已知变体"))
-    checks.append(bound.evidence("control", "match" if controls else "unknown", "实际控件交互对照"))
+    name, effect = OBSERVATIONS[app]
+    checks.append(bound.control(name, effect, "match" if controls else "unknown", "实际控件交互对照"))
     if app == "kdeconnect-app" and actual and controls:
         checks.append(bound.evidence("quick", "match", "侧栏、卡片、标题栏及悬停与 Quick 样式匹配"))
     if gtk:
@@ -164,6 +165,7 @@ def diagnose(record, bound, mark, bus):
     else:
         result = processes.check_instance(bound, before=mark, evidence=checks)
     record.update(status=result.status, reason=result.reason, nextStep=result.next_step,
+                  component=result.component(name, effect),
                   evidence=[[item.stage, item.outcome, item.detail] for item in result.evidence])
 
 

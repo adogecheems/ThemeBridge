@@ -182,6 +182,8 @@ TAKEOVER_LABELS = {
     "configured": "已配置", "pending": "待生效", "loaded": "已加载",
     "effective": "实际生效", "conflict": "冲突", "unknown": "无法确认",
 }
+COMPONENT_LABELS = {**TAKEOVER_LABELS, "effective": "实际受控", "application": "应用自绘",
+                    "unsupported": "能力缺失"}
 TAKEOVER_RESOURCES = {
     "gtk3": ("gtk3-css", "gtk3-module"),
     "gtk4": ("gtk4-css", "gtk4-module"),
@@ -248,6 +250,16 @@ class TakeoverTarget:
         """供登录与进程模块调用，无需反向导入诊断模块。"""
         return TakeoverEvidence(self, stage, outcome, detail, observed)
 
+    def control(self, name, effect, outcome, detail):
+        return TakeoverEvidence(self, "control", outcome, detail, component=(name, effect))
+
+
+def _component_key(key):
+    if (not isinstance(key, tuple) or len(key) != 2
+            or not all(isinstance(value, str) and value.strip() and value.isprintable() for value in key)):
+        raise ValueError("请提供控件名称和效果标识")
+    return key
+
 
 @dataclass(frozen=True)
 class TakeoverEvidence:
@@ -256,6 +268,7 @@ class TakeoverEvidence:
     outcome: str
     detail: str
     observed: tuple[str, str] | None = None
+    component: tuple[str, str] | None = None
     checked_at: str = field(default_factory=_timestamp, init=False)
 
     def __post_init__(self):
@@ -265,6 +278,11 @@ class TakeoverEvidence:
         allowed = _MATCH if self.stage in (*resources, *_AUXILIARY) else _OUTCOMES.get(self.stage, ())
         if self.stage == "limit":
             allowed = _LIMIT_STEPS
+        if self.component is not None:
+            _component_key(self.component)
+            if self.stage != "control":
+                raise ValueError("仅控件证据可以指定名称和效果")
+            allowed = (*_MATCH, "application")
         if self.outcome not in allowed:
             raise ValueError("证据类型或结果与框架不符")
         if not isinstance(self.detail, str) or not self.detail.strip() or not self.detail.isprintable():
@@ -285,6 +303,26 @@ class TakeoverReport:
     next_step: str
     evidence: tuple[TakeoverEvidence, ...]
     checked_at: str = field(default_factory=_timestamp, init=False)
+
+    def component(self, name, effect):
+        """只保留同一控件的该项观察，同时复用本次入口、窗口和加载证据。"""
+        key = _component_key((name, effect))
+        selected = tuple(e for e in self.evidence if e.target == self.target
+                         and (e.stage != "control" or e.component == key))
+        report = assess_takeover(self.target, selected)
+        status, reason = report.status, report.reason
+        if status not in ("conflict", "pending"):
+            observations = {e.outcome for e in selected if e.stage == "control"}
+            if effect not in REGISTRY[self.target.framework].effects:
+                status, reason = "unsupported", "当前引擎未声明支持此效果"
+            elif (observations == {"application"} and self.target.instance and self.target.session
+                  and self.target.entry in _NORMAL_ENTRIES
+                  and any(e.observed == (self.target.theme, self.target.variant) for e in selected)
+                  and not any(e.outcome == "unknown" or e.stage == "limit" for e in selected)):
+                status = "application"
+            elif status == "loaded" and not observations:
+                reason = "已核实加载，尚无此控件的对应效果记录"
+        return dict(name=name, effect=effect, status=status, label=COMPONENT_LABELS[status], reason=reason)
 
 
 def assess_takeover(target, evidence):
@@ -327,6 +365,13 @@ def assess_takeover(target, evidence):
         return report("pending", "当前入口尚未继承新的登录设置", "请保存工作，重新登录后从原入口复查。")
     if restart:
         return report("pending", "应用仍在使用旧实例", "请保存工作，完全退出应用后从原入口重开并复查。")
+    for item in checks:
+        if item.component is not None:
+            name, effect = item.component
+            if effect not in REGISTRY[target.framework].effects:
+                return report("unknown", f"{name} 所需的 {effect} 不在当前引擎能力清单内", "请检查主题的回退方式。")
+            if item.outcome == "application":
+                return report("unknown", f"{name} 由应用绘制，{item.detail}", _LIMIT_STEPS["custom"])
     for item in checks:
         if item.outcome in ("unknown", "relogin", "restart"):
             return report("unknown", item.detail)
