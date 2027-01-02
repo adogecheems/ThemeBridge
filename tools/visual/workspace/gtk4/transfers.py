@@ -51,7 +51,8 @@ class Transfers(Page):
             field.set_sorter(Gtk.CustomSorter.new(self.compare, name))
             self.table.append_column(field)
         self.sorted.set_sorter(self.table.get_sorter())
-        self.selection.connect("selection-changed", lambda *_: self.changed())
+        self.hidden_selection = set()
+        self.selection_signal = self.selection.connect("selection-changed", self.selection_changed)
         self.viewport = scroll(self.table)
         self.tools = box(self.search, self.pause, self.resume, self.undo, style="toolbar")
         self.content = column(self.tools, self.empty, self.viewport, hexpand=True)
@@ -163,13 +164,28 @@ class Transfers(Page):
         return ((self.category == "all" or self.category == row["category"])
                 and self.search.get_text().casefold() in row["name"].casefold())
 
+    def selection_changed(self, *_):
+        # 用户重新选择时，以原生选区为准，避免把筛选前的隐藏项目并入新操作。
+        self.hidden_selection.clear()
+        self.changed()
+
     def refresh(self):
-        self.filter.changed(Gtk.FilterChange.DIFFERENT)
+        # 筛选会移除原生模型中的行。按稳定标识恢复重现的项目，行号可能已随排序改变。
+        selected = {row["id"] for row in self.selected()}
+        with self.selection.handler_block(self.selection_signal):
+            self.filter.changed(Gtk.FilterChange.DIFFERENT)
+            for pos, item in enumerate(self.sorted):
+                key = item.data["id"]
+                if key in selected:
+                    self.selection.select_item(pos, False)
+                    selected.remove(key)
+        self.hidden_selection = selected
         self.empty.set_visible(not self.filtered.get_n_items())
         self.changed()
 
     def selected(self):
         selected = {item.data["id"] for pos, item in enumerate(self.sorted) if self.selection.is_selected(pos)}
+        selected.update(self.hidden_selection)
         return [row for row in self.data["transfers"] if row["id"] in selected]
 
     def changed(self):

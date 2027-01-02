@@ -79,21 +79,35 @@ class Transfers(Page):
         self.context.add(column(work, personal))
         self.context.get_child().show_all()
         self.context.connect("closed", lambda *_: self.table.grab_focus())
-        self.selection.connect("changed", lambda *_: self.changed())
+        self.hidden_selection = set()
+        self.selection_signal = self.selection.connect("changed", self.selection_changed)
 
     def accept(self, model, it, _):
         row = self.rows[model[it][0]]
         return ((self.category == "all" or self.category == row["category"])
                 and self.search.get_text().casefold() in row["name"].casefold())
 
+    def selection_changed(self, *_):
+        # 用户重新选择时，以原生选区为准，避免把筛选前的隐藏项目并入新操作。
+        self.hidden_selection.clear()
+        self.changed()
+
     def refresh(self):
-        self.filtered.refilter()
+        # 筛选会移除原生模型中的行。按稳定标识恢复重现的项目，行号可能已随排序改变。
+        selected = {row["id"] for row in self.selected()}
+        with self.selection.handler_block(self.selection_signal):
+            self.filtered.refilter()
+            for row in self.sorted:
+                if row[0] in selected:
+                    self.selection.select_path(row.path)
+                    selected.remove(row[0])
+        self.hidden_selection = selected
         self.empty.set_visible(not len(self.filtered))
         self.changed()
 
     def selected(self):
         model, paths = self.selection.get_selected_rows()
-        keys = {model[path][0] for path in paths}
+        keys = self.hidden_selection | {model[path][0] for path in paths}
         return [row for key, row in self.rows.items() if key in keys]
 
     def changed(self):
