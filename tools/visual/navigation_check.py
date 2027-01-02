@@ -217,6 +217,55 @@ def track_probes(image, box, scale, rtl, fill, paint):
     return probes
 
 
+def stepper_probes(image, box, layout, scale, rtl):
+    """从数值框的尾边向内数两段，核对两条线及各自紧邻的底色。"""
+    x, y, w, h = (round(n * scale) for n in box)
+    paint = layout["paint"]
+    width = layout["spinStepWidth"] * scale
+    stroke = paint["stroke"] * scale
+    if width <= stroke + 1 or w <= width * 2 or h < 4 * (stroke + 1):
+        raise ValueError("数值框没有独立的步进区或可核对的分隔线")
+    readings = {}
+    for part, index in (("up", 1), ("down", 2)):
+        for edge, py in (("top", y + h // 4), ("bottom", y + h - 1 - h // 4)):
+            for offset in range(-1, stroke + 1):
+                distance = index * width - 1 - offset
+                px = x + distance if rtl else x + w - 1 - distance
+                expected = paint["border" if 0 <= offset < stroke else "button"]
+                readings[f"connections.{part}.{edge}.{offset}"] = dict(
+                    pointPx=[px, py], actual=point(image, px, py), expected=expected)
+    return readings
+
+
+def handle_probes(image, box, layout, scale, rtl):
+    """高对比度轨道与手柄填充色相反。避开圆弧的抗锯齿，检查手柄中心和两侧。"""
+    x, y, w, h = box
+    size = layout["indicatorSize"]
+    # 固定工作区的音量起点是 60%，中心可移动范围扣除手柄和两端各 2 像素的留白。
+    travel = w - size - 4
+    if travel < size or h < size:
+        raise ValueError("音量滑块没有足够的显示空间")
+    center = x + w / 2 + (-0.1 if rtl else 0.1) * travel
+    result = {}
+    for label, dx, dy in (("center", 0, 0), ("left", -1, 0), ("right", 1, 0),
+                          ("top", 0, -1), ("bottom", 0, 1)):
+        px = math.floor((center + dx * size / 4) * scale)
+        py = math.floor((y + h / 2 + dy * size / 4) * scale)
+        result[f"volume.handle.{label}"] = dict(pointPx=[px, py], actual=point(image, px, py),
+                                               expected=layout["paint"]["onAccent"])
+    return result
+
+
+def footer_margins(boxes):
+    """分别测量两个按钮的上下净距，不能仅由页脚和按钮的高度推断居中。"""
+    _, top, _, height = boxes["footer"]
+    margins = {}
+    for key in ("apply", "cancel"):
+        _, y, _, h = boxes[key]
+        margins[key] = [y - top, top + height - y - h]
+    return margins
+
+
 def heading_ink(image, layout, scale):
     """核对现代设置页中央的标题墨迹。两侧窗口按钮由整窗检查另验。"""
     w = image.get_width() / scale
@@ -343,6 +392,11 @@ def measure(folder, report):
     readings["form"] = dict(boxes=boxes, allBoxes=all_boxes, pitch=pitch, buttonSpacing=space,
                             groupParts={k: group[k] for k in ("type", "rect", "headingRect", "headingClip")
                                         if k in group})
+    if all_boxes["footer"]:
+        margins = readings["form"]["margins"] = footer_margins(all_boxes)
+        for key, value in margins.items():
+            check(value == [form["actionPadding"]] * 2,
+                  f"{key} 上下外距 {value}，预期各 {form['actionPadding']}")
     if all(all_boxes.values()) and "paint" in form:
         readings["surfaces"] = surface_probes(image, all_boxes, fields["nav.general"]["rect"],
                                                form, scale, options["rtl"])
@@ -353,6 +407,10 @@ def measure(folder, report):
         readings["surfaces"].update(selection_probes(image, all_boxes, form, scale, options["rtl"], fill))
         readings["surfaces"].update(track_probes(image, all_boxes["volume"], scale, options["rtl"],
                                                  fill, form["paint"]))
+        if "spinStepWidth" in form:
+            readings["surfaces"].update(stepper_probes(image, all_boxes["connections"], form, scale, options["rtl"]))
+        if options["high_contrast"]:
+            readings["surfaces"].update(handle_probes(image, all_boxes["volume"], form, scale, options["rtl"]))
         if options["layout"] == "modern":
             heading = readings["heading"] = heading_ink(image, form, scale)
             check(heading["boundsPx"] is not None, "顶栏中央缺少标题")
