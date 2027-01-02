@@ -23,6 +23,7 @@
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
 #include <QTest>
+#include "widgets_heading.h"
 
 // 同一命名协议下使用可着色、半透明和多色三个区域，独立检查屏幕像素。
 class Glyph final : public QIconEngine
@@ -345,5 +346,9 @@ int main(int argc, char **argv)
     output["restored"] = QJsonArray{outer->contentsMargins().left(), area->frameWidth() > 0,
                                     field->minimumHeight(), buttons->layout()->spacing(),
                                     buttons->layout()->contentsMargins().bottom(), row->count()};
+    if (qEnvironmentVariableIsSet("SAMPLE_PAINT") && !headingRestored()) {
+        qWarning("设置页标题样式或离开后的恢复不符");
+        return 3;
+    }
     puts(QJsonDocument(output).toJson(QJsonDocument::Compact).constData());
 }
