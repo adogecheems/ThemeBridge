@@ -17,7 +17,9 @@ sys.path.insert(0, str(ROOT))
 from themebridge.capabilities import NATIVE_DRAWINGS, drawing_style
 from themebridge.catalog import IMPORT_MARKER, builtin_files, load_catalog
 from themebridge.custom_gtk import gtk3_overrides, render_gtk3, render_tokens
-from themebridge.engines import GTK3_MODULE, KIRIGAMI_PLUGIN, OVERLAY_TEMPLATES, PROVIDERS, artifacts, plan
+from themebridge.engines import (GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, KIRIGAMI_PLUGIN, OVERLAY_TEMPLATES,
+                                 PROVIDERS, artifacts, plan)
+from themebridge.gtk_settings_css import settings_resource, write_settings
 from themebridge.gtk_resources import NATIVE, REFERENCE, SHARED, link_shared, resources, shared_import
 from tools import tokens
 
@@ -50,6 +52,18 @@ def prepare():
     run(sys.executable, ROOT / "tools/tokens.py")
 
 
+def build_gtk_modules(source, out):
+    compiler = shlex.split(os.environ.get("CC") or "cc")
+    for unit, target, dependencies in (
+            ("pressed.c", GTK3_MODULE, ("gtk+-3.0",)),
+            ("gtk4_runtime.c", GTK4_MODULE, ("gtk4",)),
+            ("gtk4_loader.c", GTK4_LOADER, ("gio-2.0", "gmodule-2.0"))):
+        (out / target).parent.mkdir(parents=True, exist_ok=True)
+        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", *dependencies], text=True)
+        run(*compiler, "-std=c11", "-shared", "-fPIC", "-Wno-deprecated-declarations",
+            source / "src" / unit, "-o", out / target, *shlex.split(flags), "-ldl")
+
+
 def build_gtk(work, out, catalog):
     jobs = max(1, int(os.environ.get("JOBS") or "4"))
     themes = out / "themes"
@@ -74,11 +88,7 @@ def build_gtk(work, out, catalog):
 
     shared = out / SHARED
     shared.mkdir()
-    (out / GTK3_MODULE).parent.mkdir()
-    compiler = shlex.split(os.environ.get("CC") or "cc")
-    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk+-3.0"], text=True)
-    run(*compiler, "-std=c11", "-shared", "-fPIC", source / "src/pressed.c",
-        "-o", out / GTK3_MODULE, *shlex.split(flags))
+    build_gtk_modules(source, out)
     base = stage / "usr/share/themes" / GTK.name
     shutil.copytree(base / "gtk-3.0/assets", shared / "assets")
     # 相同的 SVG 同时供两个 GTK 版本使用。
@@ -123,6 +133,7 @@ def build_gtk(work, out, catalog):
                 source = dest / sheet if sheet == "libadwaita-tweaks.css" else target
                 target.write_text(shared_import(shared, source.read_text()))
             (theme / "gtk-4.0/tokens.css").write_text(render_tokens(profile))
+            write_settings(theme, profile, catalog.tokens["accents"][accent])
 
     pairs = [(template, accent) for template in templates for accent in catalog.tokens["accents"]]
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -174,6 +185,10 @@ def verify(out, *, providers=PROVIDERS, kirigami="auto"):
             expected = f'@define-color accent_bg_color {colors["fill"]};'.lower()
             for dark in (False, True):
                 theme = out / "themes" / catalog.theme_name(accent, dark, style)
+                for gtk4, version in ((False, "gtk-3.0"), (True, "gtk-4.0")):
+                    resource = theme / version / "navigation.ini"
+                    if not resource.is_file() or resource.read_text() != settings_resource(profile, colors, gtk4):
+                        raise SystemExit(f"GTK 设置页参数不符 {resource}")
                 index = (theme / "index.theme").read_text().splitlines()
                 if f"GtkTheme={theme.name}" not in index:
                     raise SystemExit(f"GTK 主题索引异常 {theme}")

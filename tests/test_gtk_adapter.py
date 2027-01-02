@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from themebridge import gtk_adapter as gtk
 from themebridge.catalog import load_catalog
-from themebridge.engines import GTK3_MODULE, REGISTRY
+from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, REGISTRY
 from themebridge.gtk_login import login_environment
 from themebridge.packages import read_theme, register
 
@@ -54,8 +54,18 @@ class GtkAdapterTests(unittest.TestCase):
             gtk.preview_environment(self.bundle, target, "ThemeBridge-pink", False, False)
         self.assertEqual(gtk.preview_environment(self.bundle, target, "ThemeBridge-pink", True, True),
                          {"GTK_THEME": "HighContrastInverse"})
-        self.assertEqual(gtk.preview_environment(self.bundle, REGISTRY["gtk4"], "ThemeBridge-pink", False, False),
-                         {"GTK_THEME": "ThemeBridge-pink"})
+        with self.assertRaisesRegex(RuntimeError, "GTK 4 设置模块"):
+            gtk.preview_environment(self.bundle, REGISTRY["gtk4"], "ThemeBridge-pink", False, False)
+        for name in (GTK4_MODULE, GTK4_LOADER):
+            path = self.bundle / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("模块")
+        settings = gtk.preview_environment(self.bundle, REGISTRY["gtk4"], "ThemeBridge-pink", False, False)
+        self.assertNotIn("GTK3_MODULES", settings)
+        self.assertEqual(settings["GTK_THEME"], "ThemeBridge-pink")
+        self.assertEqual(settings["GIO_EXTRA_MODULES"].split(":")[0], str((self.bundle / GTK4_LOADER).parent))
+        self.assertEqual(gtk.preview_environment(self.bundle, REGISTRY["gtk4"], "ThemeBridge-pink", False, True),
+                         {"GTK_THEME": "Default"})
 
     def test_private_resources_and_public_names_are_separate(self):
         standard = self.deployment("standard")

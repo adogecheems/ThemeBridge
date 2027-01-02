@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from gi.repository import GLib
 
 from themebridge import core, feedback, integration, session
-from themebridge.engines import GTK3_MODULE
+from themebridge.engines import GTK3_MODULE, GTK4_LOADER
 
 
 class Manager:
@@ -126,6 +126,17 @@ class SessionTests(unittest.TestCase):
         plan = self.store.preflight(style=style)
         self.store.apply(style=style, confirmation=plan.token)
         return plan
+
+    def test_gio_override_and_later_additions_are_reversible(self):
+        self.manager.client["GIO_EXTRA_MODULES"] = "/third party:/local"
+        self.apply()
+        prefix = str((core.BUNDLE / GTK4_LOADER).parent)
+        self.assertEqual(self.manager.read()["GIO_EXTRA_MODULES"], prefix + ":/third party:/local")
+        self.apply("enhanced")
+        self.assertEqual(self.manager.read()["GIO_EXTRA_MODULES"], prefix + ":/third party:/local")
+        self.manager.client["GIO_EXTRA_MODULES"] += ":/later"
+        self.store.restore()
+        self.assertEqual(self.manager.read()["GIO_EXTRA_MODULES"], "/third party:/local:/later")
 
     def test_missing_settings_no_spurious_confirmation_no_residue(self):
         plan = self.apply()

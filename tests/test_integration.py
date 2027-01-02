@@ -28,7 +28,7 @@ class IntegrationTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import APP_ID, core, integration
         from themebridge.custom_gtk import OVERLAY_TEMPLATES
-        from themebridge.engines import GTK3_MODULE, REGISTRY
+        from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, REGISTRY
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
@@ -51,7 +51,8 @@ class IntegrationTests(unittest.TestCase):
         shutil.copytree(core.ROOT / "builtins", self.bundle / "builtins")
         for path in REGISTRY["quick"].paths(self.bundle, ""):
             self.put(path)
-        self.put(self.bundle / GTK3_MODULE)
+        for module in (GTK3_MODULE, GTK4_MODULE, GTK4_LOADER):
+            self.put(self.bundle / module)
         self.put(self.bundle / "bin/themebridge")
         (self.bundle / "bin/themebridge").chmod(0o755)
         self.put(self.bundle / "assets" / (APP_ID + ".svg"))
@@ -61,6 +62,7 @@ class IntegrationTests(unittest.TestCase):
                 self.put(path)
             for framework in ("gtk3", "gtk4"):
                 self.put(files[framework].parent / "gtk-dark.css")
+                self.put(files[framework].parent / "navigation.ini")
             for name in ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css",
                          *OVERLAY_TEMPLATES):
                 self.put(files["gtk4"].parent / name)
@@ -775,6 +777,7 @@ else:
         # 旧版恢复记录不含模块信息，不能接管同名文件。
         old = self.app.state()
         del old["gtk3_module"]
+        del old["gtk4_module"]
         del old["gtk_login"]
         self.put(self.app.marker, json.dumps(old))
         self.assertTrue(self.app.login_changed)
