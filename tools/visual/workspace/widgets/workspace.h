@@ -27,6 +27,7 @@ static QScrollArea *scrollable(QWidget *content)
 
 class Workspace : public QMainWindow {
     Object data, preferences;
+    QMap<QString, QString> fileNames;
     Recorder record;
     bool classic, narrow = false, detailOpen = false;
     QTreeWidget *sidebar = new QTreeWidget;
@@ -251,6 +252,10 @@ public:
           classic(layout == "classic")
     {
         setWindowTitle(data["title"].toString());
+        for (const auto &value : data["files"].toArray()) {
+            const auto file = value.toObject();
+            fileNames.insert(file["id"].toString(), file["name"].toString());
+        }
         setupSidebar();
         setupBars();
         setCentralWidget(panes);

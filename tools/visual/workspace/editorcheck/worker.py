@@ -80,7 +80,7 @@ def execute(output, report):
     framework = options["framework"]
     cmd = [WORKSPACE/FRONTENDS[framework]/"run", "--framework", framework,
            "--layout", options["layout"], "--page", "editor", "--data", data, "--state", output/"state.json"]
-    context = private_ime(env, report) if options["check"] != "edit" else nullcontext()
+    context = private_ime(env, report) if options["check"] in ("ime", "both") else nullcontext()
     with context as method, subprocess.Popen(cmd, env=env) as process:
         display = None
         try:

@@ -21,10 +21,15 @@ void Workspace::setupEditor()
     auto zoomIn = record.watch("zoomIn", tool("放大"));
     auto zoomOut = record.watch("zoomOut", tool("缩小"));
     auto ratio = new QLabel;
+    ratio->setTextFormat(Qt::PlainText);
+    auto updateCaption = [=] {
+        ratio->setText(fileNames.value("lake") + "  " + preview->property("percent").toString() + "%");
+    };
+    connect(pages, &QStackedWidget::currentChanged, page, updateCaption);
     auto zoom = [=](int percent) {
         percent = qBound(25, percent, 400);
         preview->setProperty("percent", percent);
-        ratio->setText(QString("%1%").arg(percent));
+        updateCaption();
         // 输入是原色像素矩阵。只缩放内容，不修改工具区或控件的尺寸。
         preview->setPixmap(QPixmap::fromImage(image.scaledToWidth(percent * image.width(), Qt::FastTransformation)));
     };
@@ -98,8 +103,10 @@ void Workspace::setupEditor()
             if (record.page != "editor") navigate("editor");
             QMessageBox prompt(QMessageBox::Question, "未保存的修改", data["errors"].toObject()["dirty"].toString(),
                                QMessageBox::NoButton, page);
+            prompt.setTextFormat(Qt::PlainText);
+            prompt.setInformativeText(fileNames.value("notes"));
             record.watch("unsaved", &prompt);
-            auto discard = record.watch("discard", prompt.addButton("放弃", QMessageBox::DestructiveRole));
+            auto discard = record.watch("discard", prompt.addButton("放弃修改", QMessageBox::DestructiveRole));
             auto keep = record.watch("keep", prompt.addButton("继续编辑", QMessageBox::RejectRole));
             prompt.setDefaultButton(keep);
             prompt.exec();
@@ -128,6 +135,9 @@ void Workspace::setupEditor()
         if (record.page != "editor") return;
         frame.values["mode"] = ids[stack->currentIndex()];
         frame.values["zoom"] = preview->property("percent").toInt();
+        frame.values["previewCaption"] = ratio->text();
+        auto prompt = qobject_cast<QMessageBox *>(frame.window);
+        frame.values["promptFile"] = prompt ? prompt->informativeText() : QStringLiteral("");
         frame.values["dirty"] = body->document()->isModified();
         const QString text = body->toPlainText();
         const auto cursor = body->textCursor();

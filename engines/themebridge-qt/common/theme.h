@@ -41,7 +41,7 @@ struct ThemeBridgeColors
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = ThemeBridgeVisual::indicatorSize, switchWidth = 46, switchHeight = 26;
-    QColor windowBase, search, card, header, tabBar, controlText, controlSelectedText;
+    QColor windowBase, search, card, header, tabBar, controlText, controlSelectedText, rowSelectedText;
     ThemeBridgeStates rows, navigation, tabs, toggles, cells;
     QColor browse, browseAlternate, listHover, choiceBorder, choiceHover, choicePressed;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
@@ -115,6 +115,7 @@ public:
     THEMEBRIDGE_ROLE(bool, layered)
     THEMEBRIDGE_ROLE(QColor, browse)
     THEMEBRIDGE_ROLE(QColor, browseAlternate)
+    THEMEBRIDGE_ROLE(QColor, listHover)
     THEMEBRIDGE_ROLE(QColor, choiceBorder)
     THEMEBRIDGE_ROLE(QColor, choiceHover)
     THEMEBRIDGE_ROLE(QColor, choicePressed)
@@ -150,6 +151,7 @@ public:
     THEMEBRIDGE_ROLE(QColor, text)
     THEMEBRIDGE_ROLE(QColor, controlText)
     THEMEBRIDGE_ROLE(QColor, controlSelectedText)
+    THEMEBRIDGE_ROLE(QColor, rowSelectedText)
     THEMEBRIDGE_ROLE(QColor, muted)
     THEMEBRIDGE_ROLE(QColor, disabled)
     THEMEBRIDGE_ROLE(QColor, button)

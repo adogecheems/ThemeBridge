@@ -87,9 +87,11 @@ class NativeSettingsTest(unittest.TestCase):
 
     def test_pointer_replaces_keyboard_cue_only_for_managed_controls(self):
         command = ["xvfb-run", "-a", sys.executable, "-I", ROOT / "tests/fixtures/gtk_settings_pointer.py"]
-        result = subprocess.run(command, env=self.env | dict(GTK_THEME="ThemeBridge-soft-blue"),
-                                capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for framework in ("gtk3", "gtk4"):
+            with self.subTest(framework=framework):
+                result = subprocess.run([*command, framework], env=self.env | dict(GTK_THEME="ThemeBridge-soft-blue"),
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("CRITICAL", result.stderr)
 
     def test_existing_local_gtk_symbols(self):

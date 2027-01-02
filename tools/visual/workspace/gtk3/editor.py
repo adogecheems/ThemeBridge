@@ -29,6 +29,7 @@ class Editor(Page):
         self.pixels = picture(source["image"])
         self.preview = self.add("preview", Gtk.Image(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER))
         self.factor = Gtk.Label()
+        self.factor.connect("map", lambda *_: self.update_caption())
         self.zoom_out = self.btn("zoomOut", "", lambda: self.rescale(-25), icon="zoom-out-symbolic")
         self.zoom_in = self.btn("zoomIn", "", lambda: self.rescale(25), icon="zoom-in-symbolic")
         self.rescale(0)
@@ -68,9 +69,15 @@ class Editor(Page):
         self.widgets[mode].set_active(True)
         self.modes.set_visible_child_name(mode)
 
+    def filename(self, key):
+        return next(item["name"] for item in self.data["files"] if item["id"] == key)
+
+    def update_caption(self):
+        self.factor.set_label(f'{self.filename("lake")}  {self.zoom}%')
+
     def rescale(self, delta):
         self.zoom += delta
-        self.factor.set_label(f"{self.zoom}%")
+        self.update_caption()
         self.zoom_out.set_sensitive(self.zoom > 25)
         self.zoom_in.set_sensitive(self.zoom < 400)
         # 每个原始色块在 100% 时占 128 个图像像素。最近邻放大保留输入色值。
@@ -118,7 +125,8 @@ class Editor(Page):
             self.app.show("files")
             return
         dialog = Gtk.MessageDialog(transient_for=self.app.window, modal=True,
-                                   message_type=Gtk.MessageType.QUESTION, text=self.data["errors"]["dirty"])
+                                   message_type=Gtk.MessageType.QUESTION, text=self.data["errors"]["dirty"],
+                                   secondary_text=self.filename("notes"))
         keep = dialog.add_button("继续编辑", Gtk.ResponseType.CANCEL)
         drop = dialog.add_button("放弃修改", Gtk.ResponseType.REJECT)
         drop.get_style_context().add_class("destructive-action")
@@ -143,6 +151,9 @@ class Editor(Page):
         selection = [item.get_offset() for item in bounds] if bounds else [cursor, cursor]
         paper = self.paper.get_buffer()
         return dict(dirty=self.buf.get_modified(), mode=self.modes.get_visible_child_name(), zoom=self.zoom,
+                    previewCaption=self.factor.get_label(),
+                    promptFile=self.app.dialog.props.secondary_text if self.app.dialog and
+                    "unsaved" in self.app.dialog_widgets else "",
                     text=self.buf.get_text(*self.buf.get_bounds(), True),
                     selection=selection, findText=self.find.get_text(), replacementText=self.replacement.get_text(),
                     paperText=paper.get_text(*paper.get_bounds(), True),

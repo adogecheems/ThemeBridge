@@ -51,7 +51,7 @@ def plan(framework=None, layout=None, check="both", scale=1):
 def check_plan(cases, filters):
     require(filters["framework"] in (None, *FRONTENDS)
             and filters["layout"] in (None, "modern", "classic")
-            and filters["check"] in ("edit", "ime", "both") and filters["scale"] in (1, 2)
+            and filters["check"] in ("edit", "ime", "both", "rename") and filters["scale"] in (1, 2)
             and cases == plan(**filters), "原计划错误或组别不完整")
 
 
@@ -83,7 +83,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--framework", choices=FRONTENDS)
     parser.add_argument("--layout", choices=("modern", "classic"))
-    parser.add_argument("--check", choices=("edit", "ime", "both"), default="both")
+    parser.add_argument("--check", choices=("edit", "ime", "both", "rename"), default="both")
     parser.add_argument("--scale", type=int, default=1, choices=(1, 2))
     parser.add_argument("--limit", type=int, help="本次最多新启动几组")
     parser.add_argument("--min-memory-mib", type=int, default=0, help="可用内存不足时暂停")

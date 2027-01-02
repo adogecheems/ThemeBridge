@@ -154,6 +154,31 @@ class ReplayTests(unittest.TestCase):
             driver.send(step, before)
         display.mouse.assert_called_with(1, False)
 
+    def test_quick_popup_must_prove_its_layer_and_cover_the_target(self):
+        driver = Driver(Mock(), Mock(), Path("."), dict(options=options("quick"), steps=[]),
+                        validate.load_manifest(), {})
+        driver.next_click = "infoTrigger"
+        state = dict(sample(), framework="quick", page="controls", objects={
+            "menuPopup": dict(rect=[272, 136, 190, 68], states=["focused"]),
+            "infoTrigger": dict(rect=[272, 170, 190, 34], states=["normal"], popupOwner="menuPopup"),
+            "fontButton": dict(rect=[301, 163, 104, 40], states=["normal"], popupOwner=None),
+        })
+        self.assertTrue(driver.click_ready(state, state))
+        for role, change in (("fontButton", dict(popupOwner="menuPopup")),
+                             ("fontButton", dict(popupOwner="submenu")),
+                             ("infoTrigger", dict(popupOwner="fontButton")),
+                             ("infoTrigger", dict(popupOwner="submenu")),
+                             ("menuPopup", dict(clip=[272, 136, 190, 34]))):
+            changed = copy.deepcopy(state)
+            changed["objects"][role].update(change)
+            self.assertFalse(driver.click_ready(changed, changed), (role, change))
+            self.assertFalse(driver.click_ready(state, changed), (role, change))
+        driver.next_click = "fontButton"
+        self.assertFalse(driver.click_ready(state, state))
+        driver.next_click = "infoTrigger"
+        del state["objects"]["fontButton"]["popupOwner"]
+        self.assertFalse(driver.click_ready(state, state))
+
     def test_click_rejects_overlapping_buttons_and_relayout_before_press(self):
         display = Mock(xid=17)
         display.pointer = Display.pointer.__get__(display)

@@ -15,11 +15,13 @@ class NavigationText : public QQuickPaintedItem
     Q_PROPERTY(QString text MEMBER text NOTIFY textChanged)
     Q_PROPERTY(QFont font MEMBER font NOTIFY fontChanged)
     Q_PROPERTY(QColor color MEMBER color NOTIFY colorChanged)
+    Q_PROPERTY(bool cardLabel MEMBER cardLabel NOTIFY cardLabelChanged)
     Q_PROPERTY(bool themeBridgePaintedText READ painted NOTIFY paintedChanged)
 
     QString text;
     QFont font;
     QColor color;
+    bool cardLabel = false;
     QImage image;
 
     void shape()
@@ -28,11 +30,11 @@ class NavigationText : public QQuickPaintedItem
         const bool wasPainted = painted();
         image = {};
 #ifdef THEMEBRIDGE_NAVIGATION_PANGO
-        if (window()) {
+        if (window() && (!cardLabel || ThemeBridgeGlyphs::inheritedRow(font, text))) {
             auto label = font;
-            if (font.weight() == QFont::Normal && !(font.resolveMask() & QFont::WeightResolved))
+            if (!cardLabel && font.weight() == QFont::Normal && !(font.resolveMask() & QFont::WeightResolved))
                 label.setBold(true);
-            const auto line = ThemeBridgeGlyphs::shape(label, QFontMetricsF(font).fontDpi(), text);
+            const auto line = ThemeBridgeGlyphs::shape(label, QFontMetricsF(font).fontDpi(), text, !cardLabel);
             image = ThemeBridgeGlyphs::raster(line, window()->effectiveDevicePixelRatio(), color);
             if (!image.isNull()) {
                 setBaselineOffset(line.baseline);
@@ -68,6 +70,7 @@ public:
         connect(this, &NavigationText::textChanged, this, &NavigationText::shape);
         connect(this, &NavigationText::fontChanged, this, &NavigationText::shape);
         connect(this, &NavigationText::colorChanged, this, &NavigationText::shape);
+        connect(this, &NavigationText::cardLabelChanged, this, &NavigationText::shape);
     }
 
     bool painted() const { return !image.isNull(); }
@@ -78,4 +81,5 @@ signals:
     void textChanged();
     void fontChanged();
     void colorChanged();
+    void cardLabelChanged();
 };

@@ -281,6 +281,22 @@ class Followup(Exercise):
         return state
 
     def act(self, action, target=None, **kwargs):
+        if action == "click" and target == "drawerButton" and kwargs.get("reveals") == "drawer":
+            # 关闭回焦和独立焦点计划都要等入口展开完毕。保留原输入时刻与超时。
+            settled = drawer_ready()
+            expected = kwargs.get("predicate")
+            reached = False
+
+            def ready(state):
+                nonlocal reached
+                reached = settled(state) and (expected is None or expected(state))
+                return reached
+
+            kwargs.update(predicate=ready, minimum=max(.45, kwargs.get("minimum", 0)))
+            state = super().act(action, target, **kwargs)
+            if not reached or not ready(state):
+                raise Unavailable("未在时限内确认展开后的抽屉位置和活动状态")
+            return state
         if action == "click" and target and target.startswith("file."):
             # 文件选中后还要在同一位置单独按住。避免第二次按下被解释为打开文件的双击。
             kwargs["minimum"] = max(.8, kwargs.get("minimum", 0))
@@ -344,9 +360,10 @@ class Followup(Exercise):
             raise Unavailable("未确认编辑区已有修改，未触发关闭")
         if not enabled(owner, trigger) or name in owner["objects"]:
             raise Unavailable("弹层入口不可用或弹层已经打开")
-        ready = drawer_ready() if name == "drawer" else lambda s: s["active"] and visible(s, name)
-        state = self.act(action, trigger, reveals=name, timeout=3,
-                         minimum=.45 if name == "drawer" else .065, predicate=ready)
+        def ready(current):
+            return current["active"] and visible(current, name)
+
+        state = self.act(action, trigger, reveals=name, timeout=3, predicate=ready)
         if not ready(state):
             raise Unavailable("打开后未确认活动弹层，未发送 Tab")
         opened_window = state["window"]["xid"], state["page"]

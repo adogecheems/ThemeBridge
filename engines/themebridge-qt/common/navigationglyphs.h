@@ -3,6 +3,7 @@
 
 #include <QColor>
 #include <QFont>
+#include <QGuiApplication>
 #include <QImage>
 #include <QSharedPointer>
 #include <QtMath>
@@ -11,6 +12,13 @@
 #endif
 
 namespace ThemeBridgeGlyphs {
+// 普通行只接管继承的单行正文，保留应用明确指定的字体、文字装饰及排版。
+inline bool inheritedRow(const QFont &font, const QString &text)
+{
+    return !text.isEmpty() && font == QGuiApplication::font() && font.styleName().isEmpty()
+        && !font.italic() && !font.bold() && !text.contains(QChar::Tabulation);
+}
+
 struct Line {
     int width = 0, height = 0;
     qreal baseline = 0;
@@ -41,7 +49,7 @@ inline PangoWeight weight(const QFont &font)
 }
 
 // 只处理普通单行。显式装饰、特殊字距和断行都由原有控件处理。
-inline Line shape(const QFont &font, int dpi, const QString &text)
+inline Line shape(const QFont &font, int dpi, const QString &text, bool roundPositions = true)
 {
     if (text.isEmpty() || text.size() > 1024 || text.contains(QChar::LineFeed)
         || text.contains(QChar::CarriageReturn) || text.contains(QChar::ParagraphSeparator)
@@ -54,14 +62,16 @@ inline Line shape(const QFont &font, int dpi, const QString &text)
     const qreal pixels = font.pixelSize() > 0 ? font.pixelSize() : font.pointSizeF() * dpi / 72;
     if (!(pixels > 0 && pixels <= 4096)) return {};
 
-    // 字形位置与 GTK 导航统一按字取整，行高和基线保留分数值。
+    // 导航按字取整，普通卡片行保留 GTK 正文的分数字形位置。两者都保留分数基线。
     auto context = pango_font_map_create_context(pango_cairo_font_map_get_default());
     auto options = cairo_font_options_create();
     cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
     pango_cairo_context_set_font_options(context, options);
     cairo_font_options_destroy(options);
 #if PANGO_VERSION_CHECK(1, 44, 0)
-    pango_context_set_round_glyph_positions(context, true);
+    pango_context_set_round_glyph_positions(context, roundPositions);
+#else
+    Q_UNUSED(roundPositions)
 #endif
     Line line;
     line.layout.reset(pango_layout_new(context), [](PangoLayout *value) { g_object_unref(value); });

@@ -10,6 +10,7 @@ def complete_preedit(value):
 
 def scenario(data, options):
     original = data["editor"]["text"]
+    files = {item["id"]: item["name"] for item in data["files"]}
     draft = "draft" + original
     term, replacement = "for", "sync"
     start = draft.index(term)
@@ -36,6 +37,16 @@ def scenario(data, options):
         step(name, "type", target, focus=target, **values)["text"] = literal
 
     initial = dict(mode="text", text=original, dirty=False, composing=False)
+    if options["check"] == "rename":
+        # 先创建编辑器，再从文件页改名，避免只核对第一次构造时的显示值。
+        step("files", "navigate", "files", page="files", sample=["file.notes"])
+        step("choose-note", "click", "file.notes", page="files", focus="file.notes")
+        step("edit-name", "key", "file.notes", page="files", focus="rename", sample=["rename"])["key"] = "F2"
+        step("select-name", "chord", "rename", page="files", focus="rename")["keys"] = ["Control_L", "a"]
+        step("write-name", "type", "rename", page="files", focus="rename")["text"] = "draft"
+        step("commit-name", "key", "rename", page="files", absent=["rename"], sample=["file.notes"])["key"] = "Return"
+        step("return-editor", "navigate", "editor", sample=["body"], **initial)
+        files["notes"] = "draft"
     if options["check"] != "ime":
         focus_start("")
         typing("draft", "body", "draft", dirty=True, text=draft, selection=[5, 5], composing=False)
@@ -46,7 +57,8 @@ def scenario(data, options):
         step("away", "navigate", "controls", page="controls", sample=["action"])
         step("back", "navigate", "editor", sample=["body"], **selected)
         for name, target, zoom in (("image", "image", 100), ("larger", "zoomIn", 125), ("restore", "zoomOut", 100)):
-            step(name, "click", target, mode="image", zoom=zoom, sample=["preview"], dirty=True, text=draft)
+            step(name, "click", target, mode="image", zoom=zoom, sample=["preview"], dirty=True, text=draft,
+                 previewCaption=f'{files["lake"]}  {zoom}%')
         step("document", "click", "document", mode="document", sample=["paper"], dirty=True, text=draft,
              paperText=data["editor"]["paper"])
         step("text", "click", "text", sample=["body"], **selected)
@@ -57,15 +69,17 @@ def scenario(data, options):
         step("replacement", "click", "replacement", focus="replacement")
         typing("insert", "replacement", replacement, replacementText=replacement, text=draft)
         step("replace", "click", "replace", text=changed, dirty=True, sample=["body"])
-        step("prompt", "click", "close", dirty=True, text=changed, sample=["unsaved", "keep", "discard"])
+        step("prompt", "click", "close", dirty=True, text=changed, promptFile=files["notes"],
+             sample=["unsaved", "keep", "discard"])
         step("keep", "click", "keep", dirty=True, text=changed, absent=["unsaved"], focus="body", sample=["body"])
         step("end", "chord", "body", focus="body", selection=[len(changed)]*2)["keys"] = ["Control_L", "End"]
         typing("continue", "body", "x", dirty=True, text=changed+"x")
-        step("prompt-again", "click", "close", dirty=True, text=changed+"x", sample=["unsaved", "discard"])
+        step("prompt-again", "click", "close", dirty=True, text=changed+"x", promptFile=files["notes"],
+             sample=["unsaved", "discard"])
         destination = "files" if options["framework"] in ("gtk3", "gtk4", "libadwaita") else "transfers"
         step("discard", "click", "discard", page=destination, absent=["unsaved"], sample=["sidebar"])
         step("reopen", "navigate", "editor", sample=["body"], **initial)
-    if options["check"] != "edit":
+    if options["check"] in ("ime", "both"):
         focus_start("ime-")
         step("compose", "compose", "body", composing=True, text=original, dirty=False, selection=[0, 0],
              sample=["body"], focus="body")["text"] = "nihao"

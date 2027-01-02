@@ -45,6 +45,20 @@ static QRectF frame(QQuickItem *item)
     return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
 }
 
+// 同一原生窗口内，菜单项与被覆盖的页面按钮可能处在相同的坐标。
+// null 表示页面层，无法辨认的弹层不提供层级证据。
+static QJsonValue popupOwner(QQuickItem *item)
+{
+    QString owner;
+    for (auto p = item->parentItem(); p; p = p->parentItem()) {
+        if (p->inherits("QQuickPopupItem"))
+            return owner.isEmpty() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(owner);
+        if (p->objectName().startsWith("tb:"))
+            owner = p->objectName().mid(3);
+    }
+    return QJsonValue(QJsonValue::Null);
+}
+
 static void labelBoxes(QQuickItem *item, QJsonObject &entry)
 {
     for (auto child : item->childItems()) {
@@ -156,8 +170,10 @@ struct Snapshot {
             auto hit = visible.center();
             QJsonObject entry{{"rect", rect(box)}, {"clip", rect(visible)},
                               {"hit", QJsonArray{hit.x(), hit.y()}}, {"states", states}};
-            if (item->inherits("QQuickAbstractButton"))
+            if (item->inherits("QQuickAbstractButton")) {
+                entry["popupOwner"] = popupOwner(item);
                 labelBoxes(item, entry);
+            }
             objects[name] = entry;
         }
         if (item->clip()) {

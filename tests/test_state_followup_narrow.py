@@ -68,6 +68,50 @@ class NarrowControls(unittest.TestCase):
                     self.d.reveal("back")
 
 class DrawerOpening(unittest.TestCase):
+    def test_dismissal_plan_waits_for_drawer_before_escape(self):
+        driver = follow.Followup.__new__(follow.Followup)
+        driver.report = {"request": {"batch": {"targets": [
+            {"object": "drawer", "states": ["normal", "focused", "dismiss", "refocus"]}]}}}
+        driver.reveal = Mock(return_value=view("drawerButton"))
+        state = view("drawer")
+        events = []
+
+        def dispatch(action, target, **options):
+            events.append((action, target))
+            if action == "escape":
+                self.assertTrue(options["predicate"](view("drawerButton")))
+                return view("drawerButton")
+            self.assertEqual(options["timeout"], 3)
+            self.assertGreaterEqual(options["minimum"], .45)
+            ready = options["predicate"]
+            self.assertFalse(ready(view("other")))
+            self.assertFalse(ready(state))
+            self.assertTrue(ready(state))
+            return state
+
+        with patch.object(follow.Exercise, "act", side_effect=dispatch), \
+                patch.object(follow.time, "monotonic", side_effect=[0., .12, .13]):
+            driver.popup("drawer")
+        self.assertEqual(events, [("click", "drawerButton"), ("escape", "drawer")])
+
+    def test_last_frame_cannot_replace_motion_or_wrong_target(self):
+        driver = follow.Followup.__new__(follow.Followup)
+        state = view("drawer")
+
+        def dispatch(action, target, **options):
+            for x in (1, 2, 3):
+                state["objects"]["drawer"]["rect"] = [x, 7, 46, 36]
+                self.assertFalse(options["predicate"](state))
+            return state
+
+        with patch.object(follow.Exercise, "act", side_effect=dispatch), \
+                patch.object(follow.time, "monotonic", side_effect=[0., .2, .4]):
+            with self.assertRaises(follow.Unavailable):
+                driver.act("click", "drawerButton", reveals="drawer", timeout=3)
+        with patch.object(follow.Exercise, "act", return_value=state) as dispatch:
+            driver.act("hover", "drawerButton", timeout=.1)
+            dispatch.assert_called_once_with("hover", "drawerButton", timeout=.1)
+
     def test_moving_clipped_or_new_window_restarts_interval(self):
         ready = follow.drawer_ready()
         first = view("drawer")
