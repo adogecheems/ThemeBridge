@@ -17,7 +17,7 @@ from .core import (ACCENTS, SCHEMES, FRAMEWORKS, BUNDLE, ROOT, CATALOG,
                    read_themes, reload_themes, supports_imports)
 from .visual import suggested_color
 from .engines import ACTIONS, INSTALLED, REGISTRY, STATUS
-from .feedback import describe, inspect_frameworks, plan_text, summary
+from .feedback import inspect_frameworks, plan_text
 from .integration import ConfirmationRequired, DesktopIntegration
 from .sync import start_watcher
 from .library import ThemeLibrary
@@ -359,18 +359,22 @@ class Window(Adw.ApplicationWindow):
         status.add(self.gnome)
         status.add(self.active)
         self.takeover = Adw.ExpanderRow(title="主题配置", visible=False)
+        self.config_count = Gtk.Label(css_classes=["dim-label"])
+        self.takeover.add_suffix(self.config_count)
         self.recheck = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="重新检查",
                                   valign=Gtk.Align.CENTER, css_classes=["flat"])
         self.recheck.connect("clicked", lambda *_: self.update_status(recheck=True))
         self.takeover.add_suffix(self.recheck)
         self.takeover_rows = {}
+        self.config_checks = {}
         for key, target in REGISTRY.items():
             row = Adw.ActionRow(title=target.name, use_markup=False)
+            check = Gtk.Image(icon_name="object-select-symbolic", visible=False, css_classes=["accent"])
+            check.update_property([Gtk.AccessibleProperty.LABEL], ["已配置"])
+            row.add_suffix(check)
+            self.config_checks[key] = check
             self.takeover_rows[key] = row
             self.takeover.add_row(row)
-        self.takeover.add_row(Adw.ActionRow(
-            title="如何检查应用外观？",
-            subtitle="像平时一样重新打开应用，检查主题是否生效。"))
         status.add(self.takeover)
         page.append(status)
         group = Adw.PreferencesGroup()
@@ -463,7 +467,7 @@ class Window(Adw.ApplicationWindow):
             current = self.store.desktop.current()
             self.applied = self._read_applied(current)
         self.gnome.set_subtitle(GLib.markup_escape_text("，".join(
-            (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]], current["gtk-theme"]))))
+            (ACCENTS[current["accent-color"]]["label"], SCHEMES[current["color-scheme"]]))))
         legacy = self.store.legacy
         integrated = not legacy and self.store.integrated
         high_contrast = self.store.desktop.high_contrast
@@ -474,9 +478,7 @@ class Window(Adw.ApplicationWindow):
             self._check_target = target
             self._theme_report = None
             if target:
-                self.takeover.set_subtitle("正在检查…")
-                for row in self.takeover_rows.values():
-                    row.set_subtitle("")
+                self._show_config(None)
                 if not self._checking:
                     self._check_theme(target)
 
@@ -574,6 +576,36 @@ class Window(Adw.ApplicationWindow):
             self.file_details.set_expanded(True)
         self.file_issues = issues
 
+    def _show_config(self, rows):
+        if rows:
+            count = sum(item["config"]["status"] == "configured" for item in rows.values())
+            self.config_count.set_label(f"{count}/{len(rows)} 已配置")
+        else:
+            self.config_count.set_label("正在检查…" if rows is None else "检查失败，请重试")
+        notes = set()
+        for key, row in self.takeover_rows.items():
+            item = rows.get(key) if rows else None
+            note = ""
+            if item:
+                config, env = item["config"], item["environment"]
+                if config["status"] != "configured":
+                    note = config["reason"]
+                    if note == "当前程序与上次部署的路径不同":
+                        note = "应用位置已更改，请重新应用主题"
+                elif env and env["status"] == "pending":
+                    note = "请重新登录"
+                elif env and env["status"] != "configured":
+                    note = "设置冲突，请重新应用主题"
+            notes.add(note)
+            row.set_subtitle(note)
+            self.config_checks[key].set_visible(bool(item) and not note)
+        # 共用的处理办法只显示一次。
+        common = notes.pop() if len(notes) == 1 else ""
+        self.takeover.set_subtitle(common)
+        if common:
+            for row in self.takeover_rows.values():
+                row.set_subtitle("")
+
     def _check_theme(self, target):
         from .diagnostics import check_theme
         self._checking = True
@@ -586,9 +618,7 @@ class Window(Adw.ApplicationWindow):
                     self._check_theme(self._check_target)
             else:
                 self._theme_report = report
-                self.takeover.set_subtitle(summary(rows) if rows else "检查失败，请重试")
-                for key, row in self.takeover_rows.items():
-                    row.set_subtitle(describe(rows[key]) if rows else "无法确认")
+                self._show_config(rows or {})
                 self.update_status()
             return GLib.SOURCE_REMOVE
 
