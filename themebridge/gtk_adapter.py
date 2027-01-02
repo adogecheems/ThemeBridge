@@ -157,6 +157,9 @@ def check_entry(data, name, state=None):
              if path.is_relative_to(data / "themes")}
     if state and state.get("gtk3_module"):
         press_module(Path(state["bundle"]))
+    if state and state.get("gtk4_module"):
+        # 配色同步沿用现有登录文件。仍需核实模块没有在升级时丢失或被替换为链接。
+        gtk4_environment(Path(state["bundle"]), {})
     if not paths or not all(present(path) for path in paths):
         raise RuntimeError("主题文件不完整，已停止切换")
 

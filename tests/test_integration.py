@@ -1172,6 +1172,39 @@ else:
         self.assert_single_entry()
         self.assertTrue(self.app.restore())
 
+    def test_sync_requires_recorded_gtk4_module_and_loader_before_publishing(self):
+        from themebridge.engines import GTK4_LOADER, GTK4_MODULE
+
+        self.app.apply(style="soft")
+        self.assertTrue(self.app.state()["gtk4_module"])
+        self.desktop.write({"accent-color": "green", "color-scheme": "prefer-dark"})
+        expected = self.snapshot()
+        for name in (GTK4_MODULE, GTK4_LOADER):
+            binary = self.bundle / name
+            backup = binary.with_suffix(".old")
+            binary.rename(backup)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "GTK 4 设置模块不可用"):
+                    self.app.sync(automatic=True)
+                self.assertEqual(self.snapshot(), expected)
+                binary.symlink_to(backup)
+                with self.assertRaisesRegex(RuntimeError, "GTK 4 设置模块不可用"):
+                    self.app.sync()
+                self.assertEqual(self.snapshot(), expected)
+            finally:
+                backup.replace(binary)
+        alien = (self.bundle / GTK4_LOADER).with_name("other.so")
+        self.put(alien)
+        with self.assertRaisesRegex(RuntimeError, "GTK 4 模块目录"):
+            self.app.sync()
+        self.assertEqual(self.snapshot(), expected)
+        alien.unlink()
+        self.assertTrue(self.app.sync(automatic=True))
+        self.assert_single_entry()
+        self.assertEqual(self.desktop.current()["gtk-theme"], self.core.theme_name("green", True, "soft"))
+        self.assertFalse(self.app.sync())
+        self.assertTrue(self.app.restore())
+
     def test_sync_and_manual_user_choices(self):
         self.assertFalse(self.app.sync())
         self.desktop.write({"accent-color": "pink", "color-scheme": "prefer-dark"})

@@ -221,6 +221,7 @@ python3 tools/tokens.py --check
 python3 -m unittest discover -s tests -v
 tools/check-import-qt.sh
 python3 tools/check-import-manager.py
+python3 tools/check-navigation-deployment.py
 python3 tools/check-thumbnails.py
 python3 tools/check-manager.py
 python3 tools/check-transitions.py
