@@ -46,6 +46,15 @@ Module {
         Method { name: "navigate"; Parameter { name: "target"; type: "QWindow"; isPointer: true } }
     }
     Component {
+        name: "ChoiceMarkItem"
+        prototype: "QQuickPaintedItem"
+        exports: ["ThemeBridgeQt.Theme/ChoiceMarkItem 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "ink"; type: "QColor"; notify: "changed" }
+        Property { name: "partial"; type: "bool"; notify: "changed" }
+        Signal { name: "changed" }
+    }
+    Component {
         name: "ControlLightItem"
         prototype: "QQuickPaintedItem"
         exports: ["ThemeBridgeQt.Theme/ControlLightItem 1.0"]
@@ -124,10 +133,6 @@ Module {
         Property { name: "formCheckRadius"; type: "int"; isReadonly: true; isConstant: true }
         Property { name: "formRadioDot"; type: "int"; isReadonly: true; isConstant: true }
         Property { name: "formChoiceStroke"; type: "int"; isReadonly: true; isConstant: true }
-        Property { name: "formMarkSize"; type: "int"; isReadonly: true; isConstant: true }
-        Property { name: "formMarkStroke"; type: "double"; isReadonly: true; isConstant: true }
-        Property { name: "formTick"; type: "QVariantList"; isReadonly: true; isConstant: true }
-        Property { name: "formDash"; type: "QVariantList"; isReadonly: true; isConstant: true }
         Property { name: "switchWidth"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "switchHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "window"; type: "QColor"; isReadonly: true; notify: "changed" }

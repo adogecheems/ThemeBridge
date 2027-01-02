@@ -356,23 +356,21 @@ Page {
             waitForPolish(form)
             if (!formSize.paint) return
             const mark = choice.indicator
-            const strokes = mark.children.filter(item => "first" in item)
-            compare(strokes.length, 2)
+            const loader = mark.children.find(item => item instanceof Loader)
             const saved = choice.checkState
             try {
                 choice.checkState = Qt.Checked
-                for (const line of strokes) {
-                    compare(line.start, ThemeBridge.formTick[line.first ? 0 : 1])
-                    compare(line.end, ThemeBridge.formTick[line.first ? 1 : 2])
-                    compare(line.height, ThemeBridge.formMarkStroke)
-                    compare(line.x + line.width / 2, (line.start.x + line.end.x) / 2)
-                    compare(line.y + line.height / 2, (line.start.y + line.end.y) / 2)
-                }
+                tryVerify(() => loader.item instanceof ChoiceMarkItem)
+                const check = loader.item
+                compare(check.ink, mark.symbol)
+                compare(check.width, mark.width)
+                compare(check.height, mark.height)
+                compare(check.partial, false)
                 choice.checkState = Qt.PartiallyChecked
-                const dash = strokes.find(line => !line.first)
-                compare(dash.start, ThemeBridge.formDash[0])
-                compare(dash.end, ThemeBridge.formDash[1])
-                compare(dash.rotation, 0)
+                compare(loader.item, check)
+                compare(check.partial, true)
+                choice.checkState = Qt.Unchecked
+                compare(loader.item, null)
             } finally {
                 choice.checkState = saved
             }

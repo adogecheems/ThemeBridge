@@ -2,6 +2,7 @@
 #pragma once
 
 #include "complex.h"
+#include "../common/choicemark.h"
 #include "../common/lighting.h"
 #include "../common/navigationglyphs.h"
 #include "extensions.h"
@@ -319,22 +320,14 @@ class ThemeBridgeStyle final : public ComplexStyle
         surface(p, r, radio ? size / 2.0 : radius, bg,
                 hover ? c.choiceHover : paint ? paint->border : c.choiceBorder,
                 filled || (down && !c.highContrast) ? 0 : stroke);
-        if (filled) {
+        if (filled && radio) {
             p->setRenderHint(QPainter::Antialiasing);
-            p->translate(r.topLeft());
-            constexpr double side = Visual::formMarkSize;
-            p->scale(size / side, size / side);
-            p->setPen(QPen(mark, Visual::formMarkStroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            if (radio) {
-                p->setPen(Qt::NoPen);
-                p->setBrush(mark);
-                const auto dot = paint ? Visual::formRadioDot / 2.0 : 4.5;
-                p->drawEllipse(QPointF(side / 2, side / 2), dot, dot);
-            } else if (o->state & State_NoChange) {
-                p->drawLine(Visual::formDash[0], Visual::formDash[1]);
-            } else {
-                p->drawPolyline(Visual::formTick, 3);
-            }
+            p->setPen(Qt::NoPen);
+            p->setBrush(mark);
+            const auto dot = (paint ? Visual::formRadioDot / 2.0 : 4.5) * size / Visual::indicatorSize;
+            p->drawEllipse(r.center(), dot, dot);
+        } else if (filled) {
+            Visual::drawChoiceMark(p, r, mark, o->state & State_NoChange);
         }
         p->restore();
     }

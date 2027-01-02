@@ -8,3 +8,4 @@ packagesExist(pango) {
 }
 HEADERS += $$PWD/theme.h $$PWD/knobshadow.h $$PWD/cardshadow.h $$PWD/lighting.h $$PWD/tokens.h $$PWD/profile.h $$PWD/profile_rules.h
 SOURCES += $$PWD/theme.cpp $$PWD/profile.cpp
+HEADERS += $$PWD/choicemark.h
