@@ -23,7 +23,8 @@ Rectangle {
     y: control.topPadding + (control.availableHeight - height) / 2
     radius: 2
     readonly property real strength: control.enabled ? 1 : ThemeBridge.highContrast ? 0.4 : 0.5
-    color: active && !ThemeBridge.highContrast ? ThemeBridge.troughHover
+    color: control.enabled && form ? form.border
+           : active && !ThemeBridge.highContrast ? ThemeBridge.troughHover
            : ThemeBridge.trough.alpha(ThemeBridge.trough.a * strength)
 
     Rectangle {
