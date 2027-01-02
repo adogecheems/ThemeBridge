@@ -2,12 +2,15 @@
 // 宿主负责原子发布实测快照。样例没有设置状态、模拟点击或读取预期的通道。
 #include <QGuiApplication>
 #include <QInputEvent>
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -22,18 +25,35 @@ class Application : public QGuiApplication
 {
 public:
     using QGuiApplication::QGuiApplication;
-    std::function<void()> observed;
+    std::function<void(QQuickWindow *)> observed;
     bool notify(QObject *receiver, QEvent *event) override
     {
         const bool input = event->isInputEvent() && receiver->isWindowType()
             && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
                 || event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease);
+        QPointer<QQuickWindow> released;
+        if (input && event->type() == QEvent::MouseButtonRelease)
+            released = qobject_cast<QQuickWindow *>(receiver);
         const bool result = QGuiApplication::notify(receiver, event);
         if (input && observed)
-            observed();
+            observed(released);
         return result;
     }
 };
+
+// 输入返回时新控件可能已经可见，布局却还没执行。先等这个窗口下一次同步，
+// 再识别对应的交换，避免把输入前已在渲染线程中的旧帧算进来。
+static auto nextFrame(QQuickWindow *window)
+{
+    auto swapped = std::make_shared<std::atomic_bool>(false);
+    constexpr auto once = Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection);
+    QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [window, swapped] {
+        QObject::connect(window, &QQuickWindow::frameSwapped, window, [swapped] {
+            swapped->store(true);
+        }, once);
+    }, once);
+    return swapped;
+}
 
 static QJsonArray rect(const QRectF &r)
 {
@@ -296,7 +316,9 @@ int main(int argc, char **argv)
     }
     QTimer timer;
     QJsonObject previous;
-    auto sample = [&] {
+    QPointer<QQuickWindow> pendingWindow;
+    std::shared_ptr<std::atomic_bool> swapped;
+    auto sample = [&](QQuickWindow *released) {
         auto window = main;
         for (auto other : QGuiApplication::topLevelWindows()) {
             if (other->isVisible() && other->objectName() == "settingsWindow")
@@ -347,11 +369,21 @@ int main(int argc, char **argv)
             values["chooserParts"] = snapshot.chooserParts;
             state["values"] = values;
         }
+        // 只跟踪同窗松开鼠标时控件的增减。弹窗切换不沿用原窗口的交换信号。
+        if (pendingWindow != window)
+            swapped.reset();
+        if (released == window && previous["window"] == state["window"]
+                && previous["objects"].toObject().keys() != snapshot.objects.keys()) {
+            pendingWindow = window;
+            swapped = nextFrame(window);
+        }
+        if (swapped && !swapped->load())
+            state["layoutPending"] = true;
         if (previous == state) return;
         previous = state;
         if (!publish(state)) app.exit(error("写入状态失败"));
     };
-    QObject::connect(&timer, &QTimer::timeout, sample);
+    QObject::connect(&timer, &QTimer::timeout, [&] { sample(nullptr); });
     QObject::connect(main, &QQuickWindow::frameSwapped, &timer, [&] {
         if (!timer.isActive()) {
             app.observed = sample;

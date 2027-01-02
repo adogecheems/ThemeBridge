@@ -187,8 +187,9 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
         const bool plain = slider->tickPosition == QSlider::NoTicks;
         if (plain && paint) {
             const int length = horizontal ? r.width() : r.height();
-            const int inset = qBound(0, (length - knobSize) / 4,
-                                     WidgetNavigation::controlLayout(w)->value("actionSpacing").toInt());
+            // 表单定义的是轨道端点到外缘的距离。原生拖动区还需容纳两端各半个手柄。
+            const int spacing = WidgetNavigation::controlLayout(w)->value("actionSpacing").toInt();
+            const int inset = qBound(0, (length - knobSize) / 4, qMax(0, spacing - knobSize / 2));
             adjusted.rect = horizontal ? r.adjusted(inset, 0, -inset, 0)
                                        : r.adjusted(0, inset, 0, -inset);
         } else if (plain) {
@@ -541,6 +542,11 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                 p->setOpacity(p->opacity() * (c.highContrast ? 0.4 : 0.5));
             if (show(SC_SliderGroove)) {
                 QRectF track(part(SC_SliderGroove));
+                if (paint && s->tickPosition == QSlider::NoTicks) {
+                    const qreal radius = (horizontal ? handle.width() : handle.height()) / 2;
+                    if (horizontal) track.adjust(radius, 0, -radius, 0);
+                    else track.adjust(0, radius, 0, -radius);
+                }
                 if (horizontal) {
                     track.setHeight(4);
                     track.moveTop(center.y() - 2);
@@ -562,7 +568,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                     clipTrack(p, track, handle);
                 surface(p, s->upsideDown ? start : end, 2, paint ? paint->border : hot ? c.troughHover : c.trough);
                 surface(p, s->upsideDown ? end : start, 2,
-                        paint ? paint->accent : c.highContrast ? c.primary : hot ? c.accentHover : c.accent);
+                        c.highContrast ? (paint ? paint->accent : c.primary) : hot ? c.accentHover : c.accent);
                 p->restore();
             }
             if (show(SC_SliderHandle)) {

@@ -13,6 +13,10 @@ Item {
     readonly property var paint: unified && managed ? sizes.paint ?? null : null
     readonly property T.DialogButtonBox footer: page.footer
     readonly property Item toolbar: page.header instanceof T.ToolBar ? page.header : null
+    // 仅把工具条中独占一行的标签视为标题。按钮组或自定义布局由应用排列。
+    readonly property Item heading: toolbar?.contentChildren[0] instanceof T.Label
+                                    ? toolbar.contentChildren[0] : null
+    readonly property bool hasHeading: !!paint && !!heading && toolbar.contentChildren.length === 1
     // 仅处理含页脚按钮组、滚动区、受管导航和成组字段的页面。
     // 卡片可以直接承载列布局，也可以由 Loader 按需创建。
     readonly property var forms: {
@@ -184,6 +188,13 @@ Item {
                     Binding {
                         target: entry.action
                         when: !!layout.paint && !entry.grouped && entry.action instanceof T.CheckBox
+                              && "_formPaint" in entry.action
+                        property: "_formPaint"
+                        value: layout.paint
+                    }
+                    Binding {
+                        target: entry.action
+                        when: !!layout.paint && !entry.grouped && entry.action instanceof T.CheckBox
                         property: "spacing"
                         value: layout.sizes.buttonSpacing
                     }
@@ -338,6 +349,27 @@ Item {
         value: Math.max(layout.sizes.barHeight, layout.toolbar?.implicitContentHeight
                         + layout.toolbar?.topPadding + layout.toolbar?.bottomPadding)
     }
+    Binding {
+        target: layout.heading
+        when: layout.hasHeading
+        property: "x"
+        value: layout.hasHeading ? Math.round((layout.toolbar.availableWidth - layout.heading.width) / 2) : 0
+    }
+    Binding {
+        target: layout.heading
+        when: layout.hasHeading
+        property: "y"
+        value: layout.hasHeading ? Math.round((layout.toolbar.availableHeight - layout.heading.height) / 2) : 0
+    }
+    Binding { target: layout.heading; when: layout.hasHeading; property: "font.bold"; value: true }
+    Binding {
+        target: layout.heading
+        when: layout.hasHeading && layout.heading.enabled
+        property: "palette.windowText"
+        value: layout.paint?.text
+    }
+    Binding { target: layout.heading; when: layout.hasHeading; property: "horizontalAlignment"; value: Text.AlignHCenter }
+    Binding { target: layout.heading; when: layout.hasHeading; property: "verticalAlignment"; value: Text.AlignVCenter }
     Binding { target: layout.footer; property: "spacing"; when: layout.managed; value: layout.sizes.buttonSpacing }
     Binding { target: layout.footer; property: "padding"; when: layout.managed; value: layout.sizes.actionPadding }
     Instantiator {

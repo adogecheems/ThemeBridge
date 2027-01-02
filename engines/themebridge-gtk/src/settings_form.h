@@ -243,9 +243,18 @@ static void tb_page_visible(GtkWidget *page, gpointer data)
         gboolean toolbar = g_str_equal(G_OBJECT_TYPE_NAME(outer), "AdwToolbarView");
         g_autoptr(GList) children = tb_children(outer);
         for (GList *p = children; p; p = p->next) {
-            if ((tb_box(outer, GTK_ORIENTATION_VERTICAL) && GTK_IS_HEADER_BAR(p->data)) ||
-                (toolbar && GTK_IS_REVEALER(p->data) && tb_has(p->data, "top-bar")))
+            if (tb_box(outer, GTK_ORIENTATION_VERTICAL) && GTK_IS_HEADER_BAR(p->data)) {
+#if GTK_MAJOR_VERSION >= 4
+                GtkWidget *title = gtk_header_bar_get_title_widget(GTK_HEADER_BAR(p->data));
+#else
+                GtkWidget *title = gtk_header_bar_get_custom_title(GTK_HEADER_BAR(p->data));
+#endif
+                if (GTK_IS_LABEL(title))
+                    tb_class(title, "tb-settings-heading", active);
                 tb_class(p->data, "tb-settings-bar", active);
+            } else if (toolbar && GTK_IS_REVEALER(p->data) && tb_has(p->data, "top-bar")) {
+                tb_class(p->data, "tb-settings-bar", active);
+            }
         }
     }
     GtkWidget *window = tb_root(page);

@@ -12,7 +12,7 @@ Page {
     height: 306
     header: ToolBar {
         id: bar
-        Label { text: "设置" }
+        Label { id: heading; text: "设置"; font.bold: false }
     }
     footer: DialogButtonBox {
         id: buttons
@@ -64,7 +64,7 @@ Page {
                         }
                         RowLayout {
                             Label { text: "大小" }
-                            Slider { Layout.fillWidth: true }
+                            Slider { id: progress; Layout.fillWidth: true }
                             Label { id: valueText; text: "65%" }
                         }
                         RowLayout {
@@ -129,6 +129,50 @@ Page {
             combo.Layout.preferredWidth = -1
             tryCompare(combo, "width", formSize.comboWidth)
         }
+        function test_header() {
+            waitForPolish(form)
+            if (!formSize.paint) {
+                compare(heading.x, 0)
+                verify(!heading.font.bold)
+                return
+            }
+            function centered() {
+                const center = heading.mapToItem(bar, heading.width / 2, heading.height / 2)
+                return Math.abs(center.x - bar.width / 2) <= 0.5
+                    && Math.abs(center.y - bar.height / 2) <= 0.5
+            }
+            tryVerify(centered)
+            verify(heading.font.bold)
+            compare(heading.color, formSize.paint.text)
+            const label = heading.text
+            heading.text = "传输与设备管理"
+            tryVerify(centered)
+            heading.text = label
+            const extra = createTemporaryObject(secondTitle, bar.contentItem)
+            verify(extra)
+            tryCompare(heading, "x", 0)
+            verify(!heading.font.bold)
+            extra.destroy()
+            tryVerify(centered)
+        }
+        Component { id: secondTitle; Label { text: "其他" } }
+        function test_form_selection() {
+            waitForPolish(form)
+            const paint = formSize.paint ?? null
+            for (const control of [choice, first, progress])
+                compare(control._formPaint, paint)
+            if (paint?.stroke !== 2) return
+            compare(choice.indicator.border.color, paint.border)
+            compare(first.indicator.border.color, paint.border)
+            choice.checked = first.checked = true
+            for (const control of [choice, first]) {
+                compare(control.indicator.color, paint.accent)
+                compare(control.indicator.symbol, paint.onAccent)
+            }
+            compare(progress.background.children[0].color, paint.accent)
+            choice.checked = first.checked = false
+        }
+
         function test_surfaces() {
             waitForPolish(form)
             const paint = formSize.paint
@@ -175,6 +219,8 @@ Page {
             const icon = other.icon.name
             other.icon.name = ""
             tryCompare(done, "_formPaint", null)
+            compare(heading.x, 0)
+            verify(!heading.font.bold)
             compare(card.topInset, 0)
             compare(amount._formPaint, null)
             compare(field._formPaint, null)

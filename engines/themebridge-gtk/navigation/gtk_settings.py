@@ -167,6 +167,10 @@ def _page(page, layout):
     def update(widget, active):
         for header in headers:
             _class(header, "tb-settings-bar", active)
+            if isinstance(header, Gtk.HeaderBar):
+                label = header.get_title_widget() if GTK4 else header.get_custom_title()
+                if isinstance(label, Gtk.Label):
+                    _class(label, "tb-settings-heading", active)
         window = widget.get_root() if GTK4 else widget.get_toplevel()
         if isinstance(window, Gtk.Window) and window.__gtype__.name in ("AdwWindow", "AdwApplicationWindow"):
             # X11 缺少合成器时的实色装饰会在客户区四周额外插入一圈留白。
