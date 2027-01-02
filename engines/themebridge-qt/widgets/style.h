@@ -171,7 +171,9 @@ class ThemeBridgeStyle final : public ComplexStyle
                 copy.rect = visualRect(b.direction, b.rect, b.rect.adjusted(0, 0, -16, 0));
             }
             auto font = p->font();
-            if (!flat && font.weight() < QFont::DemiBold && b.rect.height() >= c.compactHeight)
+            if (paint && !flat && !toggle)
+                font.setWeight(WidgetNavigation::formWeight());
+            else if (!flat && font.weight() < QFont::DemiBold && b.rect.height() >= c.compactHeight)
                 font.setWeight(QFont::DemiBold);
             p->setFont(font);
             if (c.nativeControls && !copy.icon.isNull() && !copy.text.isEmpty()) {
@@ -308,9 +310,11 @@ class ThemeBridgeStyle final : public ComplexStyle
         const auto mark = paint ? paint->onAccent : c.accentText;
         const auto bg = filled ? (c.highContrast ? (paint ? paint->accent : c.primary) : c.accent)
                               : down ? c.choicePressed : QColor(Qt::transparent);
-        surface(p, r, radio ? size / 2.0 : size * 0.30, bg,
+        const qreal radius = paint ? size * qreal(Visual::formCheckRadius) / Visual::indicatorSize : size * 0.30;
+        const int stroke = paint ? Visual::formChoiceStroke : 2;
+        surface(p, r, radio ? size / 2.0 : radius, bg,
                 hover ? c.choiceHover : paint ? paint->border : c.choiceBorder,
-                filled || (down && !c.highContrast) ? 0 : 2);
+                filled || (down && !c.highContrast) ? 0 : stroke);
         if (filled) {
             p->setRenderHint(QPainter::Antialiasing);
             p->translate(r.topLeft());
@@ -319,7 +323,7 @@ class ThemeBridgeStyle final : public ComplexStyle
             if (radio) {
                 p->setPen(Qt::NoPen);
                 p->setBrush(mark);
-                const auto dot = paint ? 4.0 : 4.5;
+                const auto dot = paint ? Visual::formRadioDot / 2.0 : 4.5;
                 p->drawEllipse(QPointF(10, 10), dot, dot);
             } else if (o->state & State_NoChange) {
                 p->drawLine(QPointF(5, 10), QPointF(15, 10));
@@ -708,9 +712,12 @@ public:
                 // 独立文字按钮按真实助记标签申请空间，图文、菜单仍使用原生内容请求。
                 if (auto layout = WidgetNavigation::controlLayout(w);
                     layout && !b->text.isEmpty() && b->icon.isNull() && !extra) {
+                    auto font = w->font();
+                    if (WidgetNavigation::controlPaint(w) && !(b->features & QStyleOptionButton::Flat))
+                        font.setWeight(WidgetNavigation::formWeight());
                     const auto text = b->text.contains('&')
-                        ? b->fontMetrics.size(Qt::TextShowMnemonic, b->text)
-                        : WidgetNavigation::textRequest(w->font(), b->fontMetrics.fontDpi(), b->text);
+                        ? QFontMetrics(font, w).size(Qt::TextShowMnemonic, b->text)
+                        : WidgetNavigation::textRequest(font, b->fontMetrics.fontDpi(), b->text);
                     const int minimum = layout->value("controlHeight").toInt();
                     s.setWidth(qMax(minimum, text.width() + 2 * layout->value("buttonPadding").toInt()));
                     s.setHeight(qMax(minimum, text.height() + 2 * layout->value("buttonPaddingY").toInt()));
@@ -1225,13 +1232,15 @@ public:
         case CE_ComboBoxLabel:
             if (auto paint = WidgetNavigation::controlPaint(w)) {
                 if (auto combo = qstyleoption_cast<const QStyleOptionComboBox *>(o);
-                    combo && !combo->editable && (o->state & State_Enabled)) {
+                    combo && !combo->editable) {
                     auto label = *combo;
-                    label.palette.setColor(QPalette::ButtonText, paint->text);
+                    if (o->state & State_Enabled)
+                        label.palette.setColor(QPalette::ButtonText, paint->text);
                     p->save();
                     auto font = p->font();
-                    font.setWeight(QFont::DemiBold);
+                    font.setWeight(WidgetNavigation::formWeight());
                     p->setFont(font);
+                    label.fontMetrics = p->fontMetrics();
                     ComplexStyle::drawControl(ce, &label, p, w);
                     p->restore();
                     return;
