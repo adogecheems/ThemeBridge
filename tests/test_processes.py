@@ -123,7 +123,7 @@ class ProcessTests(unittest.TestCase):
             self.process(9, library + mapping(module, actual=True))
             result = self.report(9)
             self.assertIn(f"GTK {version}　未知（无法从映射确认 CSS）", result)
-            self.assertIn(label + "　已加载", result.splitlines()[-1])
+            self.assertIn(label + "　已加载", [line.strip() for line in result.splitlines()])
             self.assertEqual(result.count("未检查控件外观"), 1)
             self.process(9, library + mapping("/other/" + module.name))
             self.assertIn(label + "　未知", self.report(9))

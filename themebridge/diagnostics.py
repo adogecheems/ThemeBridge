@@ -144,6 +144,10 @@ def check_theme(current, high_contrast):
                 reports["Qt 5/6 Widgets"] = results.pop("qt5")
                 results.pop("qt6")
             reports.update((REGISTRY[key].name, report) for key, report in results.items())
+            if qt_request is None and len(reports) > 1:
+                first = next(iter(reports.values()))
+                if not first.has_problem and all(item == first for item in reports.values()):
+                    reports = {"、".join(reports): first}
             if "qt" not in INSTALLED:
                 reports["Qt"] = ThemeCheck("未安装适配器")
             if "gtk" not in INSTALLED:
@@ -151,7 +155,7 @@ def check_theme(current, high_contrast):
             elif high_contrast:
                 reports["GTK"] = ThemeCheck("系统高对比度优先，跳过普通主题检查")
             elif not entry:
-                reports["GTK"] = ThemeCheck("主题库无法识别当前 GTK 主题，跳过加载检查")
+                reports["GTK"] = ThemeCheck("当前主题不在主题库中，已跳过检查")
             else:
                 for title, task in gtk.items():
                     reports[title] = _report(task)

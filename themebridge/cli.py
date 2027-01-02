@@ -104,7 +104,7 @@ def main():
             from .processes import wait_for_exit
 
             def ready():
-                print(f"等待 PID {args.pid} 退出。请保存工作并退出应用。", flush=True)
+                print(f"正在等待 PID {args.pid} 退出。请保存工作并退出应用。", flush=True)
 
             wait_for_exit(args.pid, ready)
             print(f"PID {args.pid} 的原进程已退出，可以重开应用。")
@@ -177,7 +177,7 @@ def main():
                 print("已安装的适配器有变化，请重新应用主题或恢复桌面集成")
             if follow := applied.gtk_status(app.autostart.is_file(), high_contrast):
                 print(follow)
-            if rows:
+            if rows and state:
                 print(entry_text(rows, terminal=args.terminal))
             print("主题诊断（独立测试）")
             print(probe)
