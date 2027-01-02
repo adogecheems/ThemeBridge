@@ -497,6 +497,11 @@ void ThemeBridgeBase::unpolish(QWidget *w)
 int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWidget *w, QStyleHintReturn *data) const
 {
     switch (hint) {
+    case SH_ComboBox_Popup:
+        // 原生列表弹层在字段下方展开，底部空间不足时由 Qt 改向上方。
+        // 保留选择器自己的模型、委托、键盘输入和屏幕边界处理。
+        if (WidgetNavigation::controlPaint(w)) return false;
+        break;
     case SH_FormLayoutWrapPolicy: return QFormLayout::WrapLongRows;
     case SH_FormLayoutFieldGrowthPolicy: return QFormLayout::AllNonFixedFieldsGrow;
     case SH_FormLayoutFormAlignment: return Qt::AlignLeading | Qt::AlignTop;

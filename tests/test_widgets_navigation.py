@@ -57,6 +57,13 @@ class SettingsListTests(unittest.TestCase):
                                 keys = ("window", "window", "card", "border", "border", "card",
                                         "accent", "button", "button", "button")
                                 self.assertEqual(run["surfaces"], [colors[k] for k in keys])
+                                popup = run["popup"]
+                                for condition in ("open", "canceled", "chosen", "buddy", "pending", "commit", "default", "hints"):
+                                    self.assertTrue(popup[condition], popup)
+                                self.assertEqual(popup["width"], run["fields"][0])
+                                self.assertEqual(popup["height"], layout["controlHeight"])
+                                self.assertEqual(popup["total"], popup["height"] * 2)
+                                self.assertLessEqual(popup["overlap"], 0)
                             state = data["horizontal"]["states"]
                             self.assertEqual([sample[1:] for sample in run["edge"]],
                                              [[state["normal"]["fill"], 1], [state["hover"]["fill"], 0]] * 2)
