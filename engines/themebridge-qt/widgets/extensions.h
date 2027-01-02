@@ -22,6 +22,7 @@ bool heading(const QWidget *widget);
 bool editor(const QWidget *widget);
 bool card(const QWidget *widget);
 bool cardList(const QWidget *widget);
+bool singleCardRow(const QWidget *widget);
 bool fieldButton(const QWidget *widget);
 bool symbols(const QWidget *widget);
 QHBoxLayout *pageBar(const QWidget *widget);

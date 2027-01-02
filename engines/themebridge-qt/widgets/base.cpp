@@ -145,8 +145,9 @@ using ThemeBridgeExtension::Surface;
 class ListShadow final : public QGraphicsEffect
 {
     int radius;
+    QColor windowFill;
 public:
-    explicit ListShadow(int r) : radius(r) {}
+    explicit ListShadow(int r, QColor window) : radius(r), windowFill(window) {}
     QRectF boundingRectFor(const QRectF &rect) const override
     {
         constexpr int m = CardShadow::margin;
@@ -154,28 +155,32 @@ public:
     }
     void draw(QPainter *p) override
     {
-        CardShadow::paint(p, sourceBoundingRect(), radius);
+        auto bounds = sourceBoundingRect();
+        if (windowFill.isValid())
+            bounds.adjust(0, 1, 0, -1);
+        CardShadow::paint(p, bounds, radius, windowFill);
         drawSource(p);
     }
-    void setRadius(int r)
+    void setAppearance(int r, QColor window)
     {
-        if (radius != r) {
+        if (radius != r || windowFill != window) {
             radius = r;
+            windowFill = window;
             update();
         }
     }
 };
 
-void listShadow(QWidget *w, bool enabled, int radius)
+void listShadow(QWidget *w, bool enabled, int radius, QColor window = {})
 {
     auto effect = w->graphicsEffect();
     auto shadow = dynamic_cast<ListShadow *>(effect);
     if (enabled && !effect)
-        w->setGraphicsEffect(new ListShadow(radius));
+        w->setGraphicsEffect(new ListShadow(radius, window));
     else if (shadow && !enabled)
         w->setGraphicsEffect(nullptr);
     else if (shadow)
-        shadow->setRadius(radius);
+        shadow->setAppearance(radius, window);
 }
 
 // Set only the roles the control needs. The application retains ownership
@@ -191,7 +196,9 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
                 palette.setColor(group, color, source.color(group, color));
     } else if (role == Surface::Card) {
         const auto view = static_cast<QListView *>(w);
-        listShadow(w, c.nativeControls && !c.highContrast && !view->viewport()->autoFillBackground(), c.cardRadius);
+        const bool single = c.highContrast && ThemeBridgeExtension::singleCardRow(w);
+        listShadow(w, c.nativeControls && (!c.highContrast || single) && !view->viewport()->autoFillBackground(),
+                   c.cardRadius, single ? c.window : QColor());
         palette.setColor(QPalette::Base, c.card);
     } else if (role == Surface::Browse) {
         palette.setColor(QPalette::Base, c.browse);

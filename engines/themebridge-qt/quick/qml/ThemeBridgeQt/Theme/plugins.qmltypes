@@ -47,6 +47,8 @@ Module {
         exports: ["ThemeBridgeQt.Theme/CardShadowItem 1.0"]
         exportMetaObjectRevisions: [256]
         Property { name: "radius"; type: "double"; notify: "radiusChanged" }
+        Property { name: "contrastWindow"; type: "QColor"; notify: "contrastWindowChanged" }
+        Signal { name: "contrastWindowChanged" }
         Signal { name: "radiusChanged" }
     }
     Component {

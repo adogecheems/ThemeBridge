@@ -18,8 +18,18 @@ class CardShadowItem : public QQuickPaintedItem
 {
     Q_OBJECT
     Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged)
+    Q_PROPERTY(QColor contrastWindow READ contrastWindow WRITE setContrastWindow NOTIFY contrastWindowChanged)
     qreal corner = 0;
+    QColor windowFill;
 public:
+    QColor contrastWindow() const { return windowFill; }
+    void setContrastWindow(const QColor &value)
+    {
+        if (value == windowFill) return;
+        windowFill = value;
+        update();
+        emit contrastWindowChanged();
+    }
     qreal radius() const { return corner; }
     void setRadius(qreal value)
     {
@@ -31,10 +41,11 @@ public:
     void paint(QPainter *p) override
     {
         constexpr int m = CardShadow::margin;
-        CardShadow::paint(p, boundingRect().adjusted(m, m, -m, -m), corner);
+        CardShadow::paint(p, boundingRect().adjusted(m, m, -m, -m), corner, windowFill);
     }
 signals:
     void radiusChanged();
+    void contrastWindowChanged();
 };
 
 class ShadowProvider final : public QQuickImageProvider
