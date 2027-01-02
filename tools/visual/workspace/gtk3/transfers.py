@@ -94,7 +94,7 @@ class Transfers(Page):
 
     def refresh(self):
         # 筛选会移除原生模型中的行。按稳定标识恢复重现的项目，行号可能已随排序改变。
-        selected = {row["id"] for row in self.selected()}
+        selected = {row["id"] for row in self.selected(include_hidden=True)}
         with self.selection.handler_block(self.selection_signal):
             self.filtered.refilter()
             for row in self.sorted:
@@ -105,9 +105,12 @@ class Transfers(Page):
         self.empty.set_visible(not len(self.filtered))
         self.changed()
 
-    def selected(self):
+    def selected(self, *, include_hidden=False):
+        """默认只操作原生可见选区。筛选前的标识仅供恢复选区和读取完整选区时使用。"""
         model, paths = self.selection.get_selected_rows()
-        keys = self.hidden_selection | {model[path][0] for path in paths}
+        keys = {model[path][0] for path in paths}
+        if include_hidden:
+            keys.update(self.hidden_selection)
         return [row for key, row in self.rows.items() if key in keys]
 
     def changed(self):
@@ -263,12 +266,14 @@ class Transfers(Page):
         cell.set_property("text", f"{model[iterator][index]}{suffix}")
 
     def values(self):
-        rows = self.selected()
+        rows = self.selected(include_hidden=True)
+        active = next((row for row in rows if row["id"] not in self.hidden_selection), None)
         headers = [col.get_title() for col in self.table.get_columns() if col.get_visible()]
-        values = dict(transferColumns=headers, filter=self.search.get_text(), selected=[row["id"] for row in rows],
+        values = dict(transferColumns=headers, filter=self.search.get_text(),
+                      selected=[row["id"] for row in rows],
                       scroll=self.table.get_visible_rect().y, scrollRaw=self.viewport.get_vadjustment().get_value(),
                       filterCategory=self.category,
                       detail="history" if self.tabs.get_current_page() == 1 else "summary")
-        if rows:
-            values.update(category=rows[0]["category"], transferStatus=rows[0]["status"])
+        if active:
+            values.update(category=active["category"], transferStatus=active["status"])
         return values

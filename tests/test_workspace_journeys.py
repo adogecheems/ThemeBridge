@@ -3,7 +3,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
-from tools.visual.transfer_layout import column_order, geometry
+from tools.visual.transfer_layout import column_check, column_order, geometry, handoff_check, panel_check, scan_grid
 from tools.visual.workspace import matrix, review
 from tools.visual.workspace.replay import journeys
 from tools.visual.workspace.replay.audit import verify_input
@@ -133,6 +133,80 @@ class JourneyTests(TestCase):
         del state["objects"]["sortName"]
         with self.assertRaises(ValueError):
             journeys.physical_drag(state, "columnGrip", step["vector"])
+
+    def test_splitter_tracks_actual_motion_and_restores_both_panes(self):
+        def frame(key, offset, narrow=False):
+            objects = {name: dict(rect=rect) for name, rect in {
+                "toolbar": [0, 30, 480, 46], "menubar": [0, 0, 480, 30],
+                "preferences": [350, 36, 104, 34], "overflow": [48, 36, 70, 34],
+                "splitter": [0, 400 + offset, 480, 1], "list": [0, 120, 480, 280 + offset],
+                "details": [0, 401 + offset, 480, 200 - offset]}.items()}
+            if key not in ("collapse", "small"):
+                objects["sidebar"] = dict(rect=[0, 76, 128, 480])
+            if key == "menu":
+                objects["menu"] = dict(rect=[0, 72, 110, 160])
+            return dict(step=key, state=dict(window=dict(width=480 if narrow else 960, height=700, scale=2),
+                                             objects=objects, values=dict(detail="history", selected=["t01"])),
+                        input=dict(pathPx=[[200, 800], [200, 704]]))
+
+        steps = [frame(k, 0 if i < 2 else -48, k == "small") for i, k in enumerate(
+            ("ready", "history", "drag", "collapse", "expand", "small", "menu", "close", "wide"))]
+        self.assertTrue(all(v is not False for v in panel_check(steps, "classic").values()))
+        steps[2] = frame("drag", -36)
+        result = panel_check(steps, "classic")
+        self.assertFalse(result["followsPointer"])
+        self.assertTrue(result["restoredSize"])
+        self.assertFalse(result["splitRestored"])
+        steps[2] = frame("drag", -48)
+        steps[-1]["state"]["objects"]["list"]["rect"][3] -= 1
+        self.assertFalse(panel_check(steps, "classic")["splitRestored"])
+        steps[-1]["state"]["objects"]["toolbar"]["rect"][3] -= 2
+        self.assertFalse(panel_check(steps, "classic")["barAligned"])
+
+    def test_filter_clear_distinguishes_hidden_selection_and_missing_rows(self):
+        steps = [dict(step=name, state=dict(objects={"row.t01": {}}, values=dict(selected=["t01"], filter="")))
+                 for name in ("select", "drag", "sort", "reverse", "none", "clear")]
+        empty, restored = steps[-2]["state"], steps[-1]["state"]
+        empty["objects"] = {}
+        empty["values"]["filter"] = "zzz"
+        self.assertTrue(column_check(steps)["filterCleared"])
+        self.assertTrue(column_check(steps)["selectionRestored"])
+        restored["objects"].clear()
+        self.assertFalse(column_check(steps)["filterCleared"])
+        restored["values"]["selected"] = []
+        self.assertFalse(column_check(steps)["selectionRestored"])
+
+    def test_restore_requires_real_common_row_and_selected_items(self):
+        steps = [dict(step=label, state=dict(
+            values=dict(selected=["t01", "t03"], narrow=label == "narrow", filter="sync", scroll=50),
+            objects={"row.t11": dict(rect=[5, 91, 120, 34]), "list": dict(rect=[5, 80, 360, 240])}))
+                 for label in ("scroll", "cancel", "narrow", "restore")]
+        self.assertTrue(handoff_check(steps)["contentRestored"])
+        restored = steps[-1]["state"]
+        restored["objects"]["row.t11"]["rect"][1] += 1
+        self.assertFalse(handoff_check(steps)["contentRestored"])
+        del restored["objects"]["row.t11"]
+        self.assertFalse(handoff_check(steps)["contentRestored"])
+        restored["values"]["selected"] = ["t01"]
+        self.assertFalse(handoff_check(steps)["multiselectKept"])
+
+    def test_grid_gap_without_contrast_is_not_a_measured_line(self):
+        import cairo
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        steps = [dict(screenshot="sample.png", state=dict(window=dict(scale=1),
+                 objects={"row.t01": dict(rect=[0, 0, 60, 33]), "row.t02": dict(rect=[0, 34, 60, 33])}))] * 3
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 60, 68)
+            image.write_to_png(str(path / "sample.png"))
+            self.assertFalse(scan_grid(path, steps)["lineConfirmed"])
+            brush = cairo.Context(image)
+            brush.set_source_rgb(.7, .7, .7)
+            brush.rectangle(0, 33, 60, 1)
+            brush.fill()
+            image.write_to_png(str(path / "sample.png"))
+            self.assertTrue(scan_grid(path, steps)["lineConfirmed"])
 
     def test_splitter_requires_real_panel_resize(self):
         before = dict(objects=dict(splitter=dict(rect=[0, 200, 600, 4]), details=dict(rect=[0, 204, 600, 96])),

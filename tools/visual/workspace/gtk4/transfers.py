@@ -171,7 +171,7 @@ class Transfers(Page):
 
     def refresh(self):
         # 筛选会移除原生模型中的行。按稳定标识恢复重现的项目，行号可能已随排序改变。
-        selected = {row["id"] for row in self.selected()}
+        selected = {row["id"] for row in self.selected(include_hidden=True)}
         with self.selection.handler_block(self.selection_signal):
             self.filter.changed(Gtk.FilterChange.DIFFERENT)
             for pos, item in enumerate(self.sorted):
@@ -183,9 +183,11 @@ class Transfers(Page):
         self.empty.set_visible(not self.filtered.get_n_items())
         self.changed()
 
-    def selected(self):
+    def selected(self, *, include_hidden=False):
+        """默认只操作原生可见选区。筛选前的标识仅供恢复选区和读取完整选区时使用。"""
         selected = {item.data["id"] for pos, item in enumerate(self.sorted) if self.selection.is_selected(pos)}
-        selected.update(self.hidden_selection)
+        if include_hidden:
+            selected.update(self.hidden_selection)
         return [row for row in self.data["transfers"] if row["id"] in selected]
 
     def changed(self):
@@ -211,8 +213,9 @@ class Transfers(Page):
 
     def move(self):
         self.context.popdown()
-        self.last_move = {row["id"]: row["category"] for row in self.selected()}
-        for row in self.selected():
+        rows = self.selected()
+        self.last_move = {row["id"]: row["category"] for row in rows}
+        for row in rows:
             row["category"] = "work"
         self.undo.set_sensitive(bool(self.last_move))
         self.refresh()
@@ -235,13 +238,15 @@ class Transfers(Page):
         self.changed()
 
     def values(self):
-        rows = self.selected()
+        rows = self.selected(include_hidden=True)
+        active = next((row for row in rows if row["id"] not in self.hidden_selection), None)
         # ColumnView 重排时按逻辑像素定位行。原始调整值同时保存，以便复核小数差异。
         offset = max(0, self.viewport.get_vadjustment().get_value())
         headers = [field.get_title() for field in self.table.get_columns() if field.get_visible()]
-        values = dict(transferColumns=headers, filter=self.search.get_text(), selected=[row["id"] for row in rows],
+        values = dict(transferColumns=headers, filter=self.search.get_text(),
+                      selected=[row["id"] for row in rows],
                       scroll=round(offset), scrollRaw=offset,
                       detail=self.tabs.get_visible_child_name())
-        if rows:
-            values.update(category=rows[0]["category"], transferStatus=rows[0]["status"])
+        if active:
+            values.update(category=active["category"], transferStatus=active["status"])
         return values
