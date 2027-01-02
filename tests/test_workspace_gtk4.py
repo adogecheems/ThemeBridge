@@ -106,7 +106,7 @@ def check_widgets(framework):
     with test.assertRaises(ValueError):
         populate_sample(home, [{"name": "loop", "parent": "loop", "id": "loop", "kind": "folder"}])
 
-    def read(page, *objects, navigation=()):
+    def read(page, *objects, navigation=(), width=None):
         limit = time.monotonic() + 8
         state = {}
         while time.monotonic() < limit:
@@ -119,7 +119,8 @@ def check_widgets(framework):
                 # 首选项切换时可能先分配按钮，下一帧才分配子图像和文字。
                 ready = all({"icon", "text", "baseline"} <= state["objects"].get(key, {}).keys()
                             for key in navigation)
-                if state["page"] == page and set(objects).issubset(state["objects"]) and ready:
+                if (state["page"] == page and set(objects).issubset(state["objects"]) and ready
+                        and (width is None or state["window"]["width"] == width)):
                     validate.validate_state(state, manifest)
                     test.assertGreater(state["window"]["xid"], 0)
                     test.assertEqual(state["window"]["pid"], os.getpid())
@@ -198,6 +199,14 @@ def check_widgets(framework):
             test.assertLess(top, nav["baseline"])
             test.assertLessEqual(nav["baseline"], top + height)
         test.assertEqual("settingsDialog" in settings["objects"], layout == "classic")
+        if layout == "modern":
+            # 导航侧栏在首选项中始终隐藏，切换断点仍需发布新的控件坐标。
+            for size in ("small", "wide"):
+                width, height = data["window"][size]
+                app.window.set_default_size(width, height)
+                changed = read("preferences", "notify", "footer", width=width)
+                test.assertNotIn("sidebar", changed["objects"])
+                test.assertTrue(changed["values"]["notify"])
         if layout == "classic":
             frame = settings["window"]
             test.assertEqual(settings["objects"]["settingsDialog"]["rect"], [0, 0, frame["width"], frame["height"]])
