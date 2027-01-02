@@ -56,6 +56,9 @@ class WorkspaceGtk3Tests(unittest.TestCase):
     def test_directory_refresh(self):
         self.run_isolated("refresh")
 
+    def test_resize_publishes_only_reallocated_rows(self):
+        self.run_isolated("resize")
+
     def test_transfer_filter_restores_native_selection(self):
         self.run_isolated("selection")
 
@@ -198,6 +201,43 @@ def directory_refresh(home):
     return 0
 
 
+def resize_states(home):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    sys.path.insert(0, str(FRONTEND.parent))
+    import observe
+    from ui import GLib
+    from workspace import Workspace
+
+    data = validate.read_json(DATA)
+    options = SimpleNamespace(page="transfers", layout="modern", state=home / "resize.json")
+    folder = home / "sample"
+    folder.mkdir()
+    app = Workspace(options, data, folder)
+    snapshots = []
+
+    def collect(path, state):
+        row = state["objects"].get("row.t01")
+        if row:
+            snapshots.append((state["window"]["width"], row["rect"], row.get("hit")))
+
+    with patch.object(observe, "write_state", collect):
+        app.start()
+        for size in ("wide", "small", "wide"):
+            width, height = data["window"][size]
+            snapshots.clear()
+            app.window.resize(width, height)
+            loop = GLib.MainLoop()
+            GLib.timeout_add(480, loop.quit)
+            loop.run()
+            rows = [item for item in snapshots if item[0] == width]
+            if not rows or rows[0] != rows[-1] or (rows[0][1][0] == 0) != (size == "small"):
+                raise AssertionError((size, rows))
+        app.window.destroy()
+    return 0
+
+
 def exercise(scenario):
     home = Path.home()
     if (os.getenv("GSETTINGS_BACKEND") != "memory" or os.getenv("TMPDIR") != str(home)
@@ -250,6 +290,8 @@ def exercise(scenario):
         return 0
     if scenario == "refresh":
         return directory_refresh(home)
+    if scenario == "resize":
+        return resize_states(home)
     spec = validate.load_manifest()
     connection = x11.connect()
     for page, layout in (("transfers", "classic"), ("files", "modern")):

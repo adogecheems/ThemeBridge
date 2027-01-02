@@ -228,6 +228,11 @@ def snapshot(app):
 def update(app):
     if app.window.get_mapped():
         app.resize()
+        # 切换分栏会安排下一轮分配。同一帧内的定时器与事件回调仍会读到旧命中区。
+        if app.resize_frame is not None:
+            if app.window.get_frame_clock().get_frame_counter() == app.resize_frame:
+                return True
+            app.resize_frame = None
         state = snapshot(app)
         if state and state != app.previous:
             app.previous = state
