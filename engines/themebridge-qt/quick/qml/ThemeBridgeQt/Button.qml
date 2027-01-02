@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Controls.impl
 import QtQuick.Controls.Basic as Basic
 import ThemeBridgeQt.Theme
 
@@ -24,6 +25,20 @@ Basic.Button {
                         : Qt.tint(ThemeBridge.window, ThemeBridge.accentText.alpha(ThemeBridge.highContrast ? 0.4 : 0.5))
     palette.highlight: ThemeBridge.ink
 
+    FormText {
+        parent: root
+        original: root.contentItem
+        face: root.font
+        caption: root.text
+        ink: root.checked || root.highlighted ? root.palette.brightText
+             : root.flat && !root.down ? (root.visualFocus ? root.palette.highlight : root.palette.windowText)
+             : root.palette.buttonText
+        managed: !!root._formPaint && original instanceof IconLabel
+                 && !root.icon.name && !root.icon.source.toString()
+                 && root.display !== Basic.AbstractButton.IconOnly
+        availableWidth: original?.width ?? 0
+        availableHeight: original?.height ?? 0
+    }
     background: ButtonSurface {
         control: root
         form: root._formPaint
