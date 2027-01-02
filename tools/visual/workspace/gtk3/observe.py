@@ -79,6 +79,8 @@ def describe(widget, window, frame, focus):
     obj = record(rect, frame, states, widget.__gtype__.name)
     if not obj:
         return
+    if "focused" in states:
+        obj["focusVisible"] = focus.has_visible_focus()
     context = widget.get_style_context()
     obj.update(padding=edges(context.get_padding(flags)), margin=edges(context.get_margin(flags)),
                border=edges(context.get_border(flags)))

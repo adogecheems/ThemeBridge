@@ -96,6 +96,26 @@ static void tb_input(GtkWidget *window, gboolean keyboard)
         tb_refresh(focus);
 }
 
+// 只在已接管的导航或表单内结束键盘提示，避免焦点线随回焦带回主窗口。
+static void tb_pointer_focus(GtkWidget *window, GtkWidget *target)
+{
+    if (!gtk_window_get_focus_visible(GTK_WINDOW(window)))
+        return;
+    for (GtkWidget *p = target; p; p = gtk_widget_get_parent(p)) {
+        if (g_object_get_data(G_OBJECT(p), "themebridge-nav") ||
+            g_object_get_data(G_OBJECT(p), "themebridge-page")) {
+#if GTK_MAJOR_VERSION < 4
+            // GTK 3 修改属性后不会自行刷新原来的焦点控件。
+            GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(window));
+            if (focus)
+                gtk_widget_queue_draw(focus);
+#endif
+            gtk_window_set_focus_visible(GTK_WINDOW(window), FALSE);
+            break;
+        }
+    }
+}
+
 #if GTK_MAJOR_VERSION >= 4
 static GtkWidget *tb_boundary(GtkWidget *window, double x, double y, GtkGesture *gesture)
 {
@@ -139,17 +159,7 @@ static void tb_motion(GtkEventController *controller, double x, double y, TbInpu
 static void tb_pressed(GtkGesture *gesture, gint count G_GNUC_UNUSED, double x, double y, TbInput *input)
 {
     GtkWidget *window = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
-    // GTK 4 会短时保留上一次按键的焦点线。仅在点击已接管的导航或表单时
-    // 结束键盘提示，避免关闭设置页后焦点线跟到主窗口的按钮上。
-    if (gtk_window_get_focus_visible(GTK_WINDOW(window))) {
-        for (GtkWidget *p = gtk_widget_pick(window, x, y, GTK_PICK_DEFAULT); p; p = gtk_widget_get_parent(p)) {
-            if (g_object_get_data(G_OBJECT(p), "themebridge-nav") ||
-                g_object_get_data(G_OBJECT(p), "themebridge-page")) {
-                gtk_window_set_focus_visible(GTK_WINDOW(window), FALSE);
-                break;
-            }
-        }
-    }
+    tb_pointer_focus(window, gtk_widget_pick(window, x, y, GTK_PICK_DEFAULT));
     input->x = x;
     input->y = y;
     input->has_pointer = TRUE;
@@ -185,9 +195,11 @@ static gboolean tb_event(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count 
                          const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *window = tb_root(g_value_get_object(args));
-    const GdkEvent *event = g_value_get_boxed(args + 1);
+    GdkEvent *event = g_value_get_boxed(args + 1);
     if (!GTK_IS_WINDOW(window) || !event || !g_object_get_data(G_OBJECT(window), TB_INPUT))
         return TRUE;
+    if (event->type == GDK_BUTTON_PRESS && event->button.button == GDK_BUTTON_PRIMARY)
+        tb_pointer_focus(window, gtk_get_event_widget(event));
     if (event->type == GDK_KEY_PRESS)
         tb_input(window, TRUE);
     else if (event->type == GDK_BUTTON_PRESS || event->type == GDK_MOTION_NOTIFY ||
