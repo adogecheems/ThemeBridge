@@ -12,7 +12,7 @@ Page {
     height: 306
     header: ToolBar {
         id: bar
-        Label { text: "设置" }
+        Label { id: heading; text: "设置"; font.bold: false }
     }
     footer: DialogButtonBox {
         id: buttons
@@ -129,6 +129,32 @@ Page {
             combo.Layout.preferredWidth = -1
             tryCompare(combo, "width", formSize.comboWidth)
         }
+        function test_header() {
+            waitForPolish(form)
+            if (!formSize.paint) {
+                compare(heading.x, 0)
+                verify(!heading.font.bold)
+                return
+            }
+            function centered() {
+                const center = heading.mapToItem(bar, heading.width / 2, heading.height / 2)
+                return Math.abs(center.x - bar.width / 2) <= 0.5
+                    && Math.abs(center.y - bar.height / 2) <= 0.5
+            }
+            tryVerify(centered)
+            verify(heading.font.bold)
+            const label = heading.text
+            heading.text = "传输与设备管理"
+            tryVerify(centered)
+            heading.text = label
+            const extra = createTemporaryObject(secondTitle, bar.contentItem)
+            verify(extra)
+            tryCompare(heading, "x", 0)
+            verify(!heading.font.bold)
+            extra.destroy()
+            tryVerify(centered)
+        }
+        Component { id: secondTitle; Label { text: "其他" } }
         function test_surfaces() {
             waitForPolish(form)
             const paint = formSize.paint
@@ -175,6 +201,8 @@ Page {
             const icon = other.icon.name
             other.icon.name = ""
             tryCompare(done, "_formPaint", null)
+            compare(heading.x, 0)
+            verify(!heading.font.bold)
             compare(card.topInset, 0)
             compare(amount._formPaint, null)
             compare(field._formPaint, null)

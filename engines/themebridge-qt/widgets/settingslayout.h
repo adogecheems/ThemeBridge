@@ -325,6 +325,8 @@ class SettingsLayout final : public QObject
     QPointer<QToolBar> header;
     QPointer<QLabel> title;
     Qt::Alignment oldAlignment;
+    QFont managedTitle;
+    bool managedWeight = false;
     QPointer<QWidget> pane;
     int oldHeight = 0, barHeight = 0;
 
@@ -382,8 +384,21 @@ class SettingsLayout final : public QObject
             header->setMinimumHeight(active ? barHeight : oldHeight);
         if (header && settingsPaint()) {
             header->setProperty("_themeBridgeSettingsHeader", active ? QVariant(true) : QVariant());
-            if (title && title->alignment() == (active ? oldAlignment : Qt::AlignCenter))
-                title->setAlignment(active ? Qt::AlignCenter : oldAlignment);
+            if (title) {
+                if (title->alignment() == (active ? oldAlignment : Qt::AlignCenter))
+                    title->setAlignment(active ? Qt::AlignCenter : oldAlignment);
+                // 只覆盖继承的字重。离开设置页时保留应用随后指定的字体。
+                if (active && !title->testAttribute(Qt::WA_SetFont)) {
+                    QFont font;
+                    font.setBold(true);
+                    title->setFont(font);
+                    managedTitle = title->font();
+                    managedWeight = true;
+                } else if (!active && managedWeight) {
+                    if (title->font() == managedTitle) title->setFont(QFont());
+                    managedWeight = false;
+                }
+            }
             header->update();
         }
         if (active) alignPane();

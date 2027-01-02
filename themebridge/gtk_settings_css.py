@@ -131,7 +131,7 @@ def _surfaces(paint, gtk4):
         box-shadow: none;
         color: {text};
     }}
-    .tb-settings-title {{
+    .tb-settings-title, headerbar.tb-settings-bar label.tb-settings-heading {{
         font-weight: bold;
     }}
     .tb-settings-card {{
