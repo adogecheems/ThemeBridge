@@ -38,6 +38,18 @@ def probe(scenario, layout, read, record, window, button, key, wait):
         record("extra-" + step, now)
         return now
 
+    def navigation(step, target, **values):
+        def active(state):
+            return ("focused" in state["objects"][target]["states"]
+                    and "selected" in state["objects"][target]["states"])
+
+        expect = {"page": page, "focus": target, "values": values}
+        now = wait(expect, [target], condition=active)
+        record("extra-" + step, now)
+        window.move(*point(target))
+        now = wait(expect, [target], condition=lambda s: active(s) and "hover" in s["objects"][target]["states"])
+        record("extra-" + step + "-hover", now)
+
     page = read()["page"]
     if scenario == "handoff":
         # 继续使用原筛选。前两项在原始模型里不相邻。
@@ -110,6 +122,15 @@ def probe(scenario, layout, read, record, window, button, key, wait):
             click("back")
             capture("list", "list", selected=["t01"])
     elif scenario == "file-chooser":
+        click("file.photos")
+        before = {"same": "locked"}
+        key(0xff54)
+        navigation("list-down", "file.notes", fileSelection="notes", fileChecks=before, folder="home")
+        click("grid")
+        click("file.photos")
+        key(0xff53 if read()["load"]["direction"] == "ltr" else 0xff51)
+        navigation("grid-next", "file.notes", fileSelection="notes", fileChecks=before, folder="home")
+        click("fileList")
         click("file.notes")
         key(0xffbf)  # F2
         capture("rename", "rename")
@@ -158,6 +179,10 @@ def probe(scenario, layout, read, record, window, button, key, wait):
         wait({"page": page, "focus": "browse", "absent": ["pathDialog"]})
     elif scenario == "device-pair":
         click("device.phone")
+        key(0xff54)
+        navigation("tablet", "device.tablet", device="tablet", deviceStatus="paired", expanded=False)
+        key(0xff52)
+        navigation("phone", "device.phone", device="phone", deviceStatus="paired", expanded=False)
         click("expand")
         click("share")
         capture("sharing", "send", expanded=True, share=True)
