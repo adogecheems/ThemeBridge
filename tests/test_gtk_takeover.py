@@ -19,6 +19,7 @@ from themebridge.custom_gtk import render_tokens
 from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE
 from themebridge.integration import INTEGRATION_VERSION, MARKER, change_file
 from themebridge.packages import read_theme, register
+from tools.visual.workspace.replay.session import private_desktop
 
 GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 FRAMEWORKS = ("gtk3", "gtk4", "libadwaita")
@@ -282,9 +283,12 @@ print(json.dumps([Gtk.Settings.get_default().props.gtk_theme_name, loaded,
 """
 
         def inspect(framework):
-            command = ["xvfb-run", "-a", "-w", "1", "dbus-run-session", "--", sys.executable, "-c", script,
-                       framework, str(self.bundle / (GTK3_MODULE if framework == "gtk3" else GTK4_MODULE))]
-            result = subprocess.run(command, text=True, env=env | self.generated(), capture_output=True, timeout=30)
+            # 每个实例独占显示和总线，保留测试账号的登录环境及同一份 keyfile。
+            with private_desktop() as (session, prefix):
+                command = [*prefix, sys.executable, "-c", script, framework,
+                           str(self.bundle / (GTK3_MODULE if framework == "gtk3" else GTK4_MODULE))]
+                result = subprocess.run(command, text=True, env=session | env | self.generated(),
+                                        capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
