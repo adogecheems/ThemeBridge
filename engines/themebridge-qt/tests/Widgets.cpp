@@ -32,6 +32,7 @@
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QTabBar>
 #include <QTableWidget>
 #include <QToolBar>
@@ -464,6 +465,100 @@ static void checkPageButtons(QApplication &app)
     }
 }
 
+static void checkGridBands(bool dark)
+{
+    // 委托把单元格全部涂成独立颜色，便于发现与网格的重叠或空隙。
+    struct Cells : QStyledItemDelegate {
+        const QColor fill = QColor("#843e77");
+        void paint(QPainter *p, const QStyleOptionViewItem &item, const QModelIndex &) const override
+        {
+            p->fillRect(item.rect, fill);
+        }
+    } cells;
+    QTableWidget table;
+    table.setItemDelegate(&cells);
+    table.horizontalHeader()->hide();
+    table.verticalHeader()->hide();
+    table.setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table.resize(298, 178);
+    table.show();
+    QApplication::processEvents();
+    const auto &standard = ThemeBridgeTokens::styles[0];
+    const auto border = QColor::fromRgb((dark ? standard.dark : standard.light).border);
+    const auto image = [&] {
+        QApplication::processEvents();
+        check(table.itemDelegate() == &cells, "应用委托被替换");
+        return table.viewport()->grab().toImage();
+    };
+    const auto empty = image();
+    check(empty.pixelColor(20, 20) == table.viewport()->palette().base().color(), "空表出现网格");
+    table.setColumnCount(8);
+    table.setRowCount(10);
+    table.horizontalHeader()->setDefaultSectionSize(76);
+    table.verticalHeader()->setDefaultSectionSize(34);
+    table.setSpan(1, 1, 2, 2);
+    for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+        table.setLayoutDirection(direction);
+        QApplication::processEvents();
+        table.horizontalScrollBar()->setValue(13);
+        table.verticalScrollBar()->setValue(17);
+        const auto shot = image();
+        const int scale = qRound(shot.devicePixelRatio());
+        const bool rtl = direction == Qt::RightToLeft;
+        const int x = table.columnViewportPosition(1) + table.columnWidth(1) / 2;
+        const int y = table.rowViewportPosition(1) + table.rowHeight(1) / 2;
+        const auto edge = [&](int col) {
+            return table.columnViewportPosition(col) + (rtl ? 0 : table.columnWidth(col) - 1);
+        };
+        const auto bottom = [&](int row) { return table.rowViewportPosition(row) + table.rowHeight(row) - 1; };
+        check(table.horizontalScrollBar()->value() == 13 && table.verticalScrollBar()->value() == 17,
+              "测试未发生预期的双向滚动");
+        for (int offset = 0; offset < scale; ++offset) {
+            check(shot.pixelColor(x * scale, bottom(1) * scale + offset) == cells.fill
+                  && shot.pixelColor(edge(1) * scale + offset, y * scale) == cells.fill,
+                  "网格穿过合并的单元格");
+            for (int section : {0, 2}) {
+                check(shot.pixelColor(x * scale, bottom(section) * scale + offset) == border,
+                      "横向分隔带没有填满主题边框色");
+                check(shot.pixelColor(edge(section) * scale + offset, y * scale) == border,
+                      "纵向分隔带没有填满主题边框色");
+            }
+        }
+        check(shot.pixelColor(x * scale, bottom(0) * scale - 1) == cells.fill
+              && shot.pixelColor(x * scale, (bottom(0) + 1) * scale) == cells.fill,
+              "分隔带越过单元格边缘");
+        table.setShowGrid(false);
+        check(image().pixelColor(x * scale, bottom(0) * scale) == cells.fill, "关闭网格后仍有分隔线");
+        table.setShowGrid(true);
+        table.setGridStyle(Qt::DotLine);
+        const auto dotted = image();
+        check(table.gridStyle() == Qt::DotLine
+              && dotted.pixelColor(x * scale, bottom(0) * scale) != border, "点线被替换为主题实线");
+        table.setGridStyle(Qt::SolidLine);
+        table.setStyleSheet("QTableView { gridline-color: #3cab65; }");
+        check(image().pixelColor(x * scale, bottom(0) * scale) == QColor("#3cab65"), "应用网格色被覆盖");
+        table.setStyleSheet({});
+    }
+    table.clearSpans();
+    table.setViewport(new QWidget);
+    table.horizontalHeader()->moveSection(0, 7);
+    table.hideColumn(7);
+    table.hideRow(8);
+    QApplication::processEvents();
+    table.horizontalScrollBar()->setValue(table.horizontalScrollBar()->maximum());
+    table.verticalScrollBar()->setValue(table.verticalScrollBar()->maximum());
+    const auto tail = image();
+    const int scale = qRound(tail.devicePixelRatio());
+    const int edge = table.columnViewportPosition(0);
+    const int bottom = table.rowViewportPosition(9) + table.rowHeight(9) - 1;
+    check(edge == 0 && bottom == table.viewport()->height() - 1, "移动并隐藏表头后没有滚动到末格");
+    for (int offset = 0; offset < scale; ++offset)
+        check(tail.pixelColor(edge * scale + offset, (bottom - 4) * scale) == border
+              && tail.pixelColor((edge + 4) * scale, bottom * scale + offset) == border,
+              "替换视口后末格边缘缺少网格线");
+}
+
 static void checkDetails(QApplication &app, bool dark)
 {
     const auto palette = app.palette();
@@ -509,8 +604,13 @@ static void checkDetails(QApplication &app, bool dark)
     host.resize(350, 300);
     host.show();
     app.processEvents();
-    check(legacy.itemDelegate() == &delegate && legacy.palette().highlight() == field.palette().highlight()
-          && legacy.palette().highlight() != palette.highlight(), "Delegate or selection colors lost");
+    check(legacy.itemDelegate() == &delegate, "表格的应用委托被替换");
+    // test-widgets.sh 固定标准变体和粉色 #d56199。表格按 mix.selected 混入 25%，
+    // 正文按 30% 预乘叠色。分别在浅色 #ffffff 和深色 #1d1d20 上核对实际颜色。
+    const auto cell = legacy.palette().color(QPalette::Active, QPalette::Highlight);
+    const auto text = field.palette().color(QPalette::Active, QPalette::Highlight);
+    check(cell == QColor(dark ? "#4b2e3e" : "#f5d8e6"), "表格选中色异常 " + cell.name());
+    check(text == QColor(dark ? "#543144" : "#f3d0e1"), "正文选区色异常 " + text.name());
     check(custom.palette().highlight() == customColors.highlight(), "Explicit selection changed");
     for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
         view.setLayoutDirection(direction);
@@ -762,6 +862,7 @@ int main(int argc, char **argv)
     check(grid->showGrid() && grid->frameWidth() <= 1, "Grid editor acquired card margins");
     if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS")) {
         checkDetails(app, dark);
+        checkGridBands(dark);
         QTableWidget tableRows(2, 2);
         tableRows.setHorizontalHeaderLabels({"名称", "状态"});
         tableRows.setSelectionBehavior(QAbstractItemView::SelectRows);
