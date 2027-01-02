@@ -56,6 +56,13 @@ def inspect(folder, scale, dark):
             strokes = (side(12, 23, 36, 37), side(233, 244, 36, 37),
                        side(128, 129, 19, 30), side(128, 129, 42, 53))
             values["focusWidth"] = [len(line) / scale ** 2 for line in strokes]
+            # 从较近的画布边沿量到第一处变化，双倍截图按逻辑像素复算。
+            def edge(line, horizontal):
+                size = width if horizontal else image.get_height()
+                positions = (i % width if horizontal else i // width for i in line)
+                return min((min(x, size - 1 - x) / scale for x in positions), default=None)
+
+            values["focusEdges"] = [edge(line, axis < 2) for axis, line in enumerate(strokes)]
             values["focusContrast"] = [round(max((contrast(pixels[i], fill) for i in line), default=1), 3)
                                        for line in strokes]
         states[state] = values
@@ -89,6 +96,9 @@ def review(readings):
         strength = min(outline["focusContrast"])
         if min(outline["focusWidth"]) < 1:
             errors.append(f"{key} 选中行焦点缺边")
+        if high and any(a is None or b is None or abs(a - b) > 1 for a, b in
+                        zip(outline["focusEdges"], native["focus"]["focusEdges"])):
+            errors.append(f"{key} 焦点四边偏离原生轮廓超过 1 个逻辑像素")
         if high and (text < 7 or strength < 3):
             errors.append(f"{key} 文字对比度 {text}，焦点对比度 {strength}")
         edge = None

@@ -545,6 +545,17 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
                 buttonFocus.navigate(view->window()->windowHandle());
                 view->viewport()->update();
             }
+            // 高对比度下，贴边的卡片行需把焦点画到视口以外，避开同色边线。
+            if (colors().highContrast && ThemeBridgeExtension::cardList(view)
+                && !view->viewport()->autoFillBackground() && !view->isWindow()) {
+                if (itemFocusVisible(view)) {
+                    if (!focusFrame)
+                        focusFrame = new QFocusFrame(view->parentWidget());
+                    focusFrame->setWidget(view);
+                } else if (externalFocus(view)) {
+                    focusFrame->setWidget(nullptr);
+                }
+            }
         }
     }
     if (event->type() == QEvent::FocusIn || click) {

@@ -321,6 +321,14 @@ class ThemeBridgeStyle final : public ComplexStyle
             && !static_cast<const QListView *>(w)->viewport()->autoFillBackground();
     }
 
+    // 只有整行占满卡片时才可借用外框。滚动、分行及自绘视口仍在项目内绘制。
+    bool cardFocus(const QAbstractItemView *view) const
+    {
+        return colors().nativeControls && colors().highContrast && externalFocus(view)
+            && flushList(view) && view->currentIndex().isValid()
+            && view->visualRect(view->currentIndex()) == view->viewport()->rect();
+    }
+
     void paintCard(const QStyleOption *o, QPainter *p, const QWidget *w) const
     {
         const auto &c = colors();
@@ -945,6 +953,9 @@ public:
                         || (view->selectionModel() && view->selectionModel()->isSelected(view->currentIndex()));
                     const auto outline = fileColors(view) ? (c.dark ? QColor(206, 206, 206, 128) : QColor(99, 99, 99, 128))
                         : c.highContrast && selected && !qobject_cast<const QListView *>(view) ? c.accentText : c.focus;
+                    if (cardFocus(view))
+                        return surface(p, rect, c.cardRadius - 1, Qt::transparent, c.focus,
+                                       Visual::focusWidth - 1);
                     return surface(p, rect, table ? c.compactRadius : c.radius,
                                    Qt::transparent, outline, Visual::focusWidth);
                 }
@@ -1085,6 +1096,13 @@ public:
         case CE_FocusFrame:
             if (focusFrame && focusFrame == w && focusFrame->widget()) {
                 auto *button = focusFrame->widget();
+                if (auto view = qobject_cast<const QListView *>(button)) {
+                    if (cardFocus(view) && itemFocusVisible(view))
+                        surface(p, r.adjusted(Visual::focusWidth, Visual::focusWidth,
+                                              -Visual::focusWidth, -Visual::focusWidth),
+                                c.cardRadius + 1, Qt::transparent, c.focus, 1);
+                    return;
+                }
                 auto rect = r;
                 int radius = c.radius + 2;
                 if (isSwitch(button)) {
