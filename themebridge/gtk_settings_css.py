@@ -2,6 +2,14 @@
 """GTK 的原生入口和隔离回放共用样式生成器，不导入图形库。"""
 import re
 
+if __package__:
+    from .visual import FORM_STYLE
+else:
+    # 预览宿主只提供独立的导航模块目录，按相邻文件取同一份定义。
+    from pathlib import Path
+    from runpy import run_path
+    FORM_STYLE = run_path(str(Path(__file__).with_name("visual.py")))["FORM_STYLE"]
+
 LENGTHS = ("margin", "inset", "minWidth", "minHeight", "paddingX", "paddingY", "rowGap",
            "gap", "iconSize", "stroke", "radius", "focusInset", "focusWidth")
 STATES = tuple(
@@ -111,34 +119,46 @@ def _validate_paint(paint):
         raise ValueError("设置页圆角或描边尺寸无效")
 
 
-def _contrast_controls(paint):
-    # 保留原生符号源，以前景色重染对勾、圆点和半选短线。
-    if paint["stroke"] != 2:
+def _choices(layout):
+    paint, size = layout["paint"], layout.get("indicatorSize")
+    stroke = FORM_STYLE["formChoiceStroke"]
+    radius = FORM_STYLE["formCheckRadius"]
+    dot = FORM_STYLE["formRadioDot"]
+    if size is None or size < max(dot, 2 * stroke + 1):
         return ""
-    indicators = [
-        f"{parent} > {node}"
-        for parent in (".tb-settings-choice", ".tb-settings-row")
-        for node in ("check", "radio")
-    ]
-    outlines = ",\n    ".join(indicators)
-    selected = ",\n    ".join(
-        f"{indicator}:{state}"
-        for indicator in indicators
-        for state in ("checked", "indeterminate")
-    )
+    primary, mark = paint["accent"], paint["onAccent"]
+    # 受管行和后缀分开识别。指示器外沿始终是同一个盒子，保留原生焦点和半选符号。
+    def nodes(name, state=""):
+        return ",\n    ".join(f"{parent}:not(:disabled) > {name}{state}"
+                              for parent in (".tb-settings-choice", ".tb-settings-row"))
+
     return f"""
-    {outlines} {{
+    {nodes("check")}, {nodes("radio")} {{
         background-image: none;
         background-color: {paint["card"]};
-        border-color: {paint["border"]};
-        box-shadow: inset 0 0 0 {paint["stroke"]}px {paint["border"]};
+        border: none;
+        min-width: {size}px;
+        min-height: {size}px;
+        padding: 0;
+        box-shadow: inset 0 0 0 {stroke}px {paint["border"]};
     }}
-    {selected} {{
+    {nodes("check")} {{
+        border-radius: {radius}px;
+    }}
+    {nodes("radio")} {{
+        border-radius: 100%;
+    }}
+    {nodes("check", ":checked")}, {nodes("check", ":indeterminate")},
+    {nodes("radio", ":checked")}, {nodes("radio", ":indeterminate")} {{
         background-image: none;
-        background-color: {paint["accent"]};
-        border-color: {paint["accent"]};
-        color: {paint["onAccent"]};
+        background-color: {primary};
+        color: {mark};
         box-shadow: none;
+    }}
+    {nodes("radio", ":checked:not(:indeterminate)")} {{
+        -gtk-icon-source: none;
+        background-color: {mark};
+        box-shadow: inset 0 0 0 {(size - dot) / 2:g}px {primary};
     }}
     """
 
@@ -238,8 +258,12 @@ def _surfaces(layout, gtk4):
         box-shadow: none;
         color: {text};
     }}
-    .tb-settings-title, headerbar.tb-settings-bar label.tb-settings-heading {{
-        font-weight: bold;
+    .tb-settings-title, headerbar.tb-settings-bar label.tb-settings-heading,
+    .tb-settings-bar.top-bar headerbar label.heading,
+    button.tb-settings-button, button.tb-settings-button > label,
+    dropdown.tb-settings-button > button label, combobox.tb-settings-button button.combo cellview {{
+        font-size: inherit;
+        font-weight: {FORM_STYLE["formStrongWeight"]};
     }}
     .tb-settings-card {{
         background: {card};
@@ -290,7 +314,7 @@ def _surfaces(layout, gtk4):
     button.tb-settings-button.suggested-action:active {{
         background-color: mix({primary}, {on_primary}, 0.20);
     }}
-    """ + _contrast_controls(paint) + _scale_track(paint, layout.get("indicatorSize")) + _spin_steps(layout)
+    """ + _choices(layout) + _scale_track(paint, layout.get("indicatorSize")) + _spin_steps(layout)
 
 
 def settings_sheet(layout, gtk4):

@@ -13,6 +13,7 @@ from themebridge.catalog import load_catalog
 from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE
 from themebridge.gtk_settings_css import settings_resource, settings_sheet
 from themebridge.navigation_runtime import compile_settings
+from themebridge.visual import FORM_STYLE
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "build/bundle"
@@ -67,15 +68,37 @@ class SettingsResourceTest(unittest.TestCase):
                             rule = sheet.split(f"{scale}.{orientation} trough highlight {{", 1)[1].split("}", 1)[0]
                             self.assertIn(f"min-{dimension}: 4px", rule)
                     self.assertNotIn(scale, settings_sheet({k: v for k, v in layout.items() if k != "paint"}, gtk4))
-                    for selector in (".tb-settings-choice > radio:checked",
-                                     ".tb-settings-row > check:checked",
-                                     ".tb-settings-choice > check:indeterminate",
-                                     scale + " trough highlight {"):
-                        self.assertNotIn(selector, normal)
+                    selected = scale + " trough highlight {"
+                    self.assertNotIn(selected, normal)
+                    rule = css.split(selected, 1)[1].split("}", 1)[0]
+                    self.assertIn(f'background-color: {layout["paint"]["accent"]}', rule)
+                    self.assertIn(f'color: {layout["paint"]["onAccent"]}', rule)
+                    self.assertIn("background-image: none", rule)
+
+    def test_form_weight_and_native_choices_use_common_style(self):
+        catalog = load_catalog(ROOT)
+        for contrast in (False, True):
+            layout = compile_settings(catalog.profiles["soft"], catalog.tokens["accents"]["blue"], "dark", contrast)
+            for gtk4 in (False, True):
+                with self.subTest(gtk4=gtk4, contrast=contrast):
+                    css = settings_sheet(layout, gtk4)
+                    weight = f'font-weight: {FORM_STYLE["formStrongWeight"]};'
+                    for label in ("label.tb-settings-heading", ".tb-settings-title, headerbar", "button.tb-settings-button > label",
+                                  "button.combo cellview", "dropdown.tb-settings-button > button label"):
+                        rule = css.split(label, 1)[1].split("}", 1)[0]
+                        self.assertIn(weight, rule)
+                        self.assertIn("font-size: inherit", rule)
+                    for selector in (".tb-settings-choice:not(:disabled) > radio:checked",
+                                     ".tb-settings-row:not(:disabled) > check:checked",
+                                     ".tb-settings-choice:not(:disabled) > check:indeterminate"):
                         rule = css.split(selector, 1)[1].split("}", 1)[0]
                         self.assertIn(f'background-color: {layout["paint"]["accent"]}', rule)
                         self.assertIn(f'color: {layout["paint"]["onAccent"]}', rule)
-                        self.assertIn("background-image: none", rule)
+                        self.assertIn("box-shadow: none", rule)
+                    self.assertIn(f'border-radius: {FORM_STYLE["formCheckRadius"]}px', css)
+                    inset = (layout["indicatorSize"] - FORM_STYLE["formRadioDot"]) / 2
+                    self.assertIn(f'inset 0 0 0 {inset:g}px {layout["paint"]["accent"]}', css)
+                    self.assertIn(f'inset 0 0 0 {FORM_STYLE["formChoiceStroke"]}px {layout["paint"]["border"]}', css)
 
     def test_resource_follows_resolved_theme_and_version(self):
         catalog = load_catalog(ROOT)
