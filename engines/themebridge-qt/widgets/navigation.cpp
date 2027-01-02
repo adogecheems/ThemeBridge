@@ -317,13 +317,14 @@ int Settings::frame() const
 
 using TextSize = ThemeBridgeGlyphs::Line;
 
-static TextSize textSize(const QFont &font, int dpi, const QString &text)
+static TextSize textSize(const QFont &font, int dpi, const QString &text, bool roundPositions)
 {
 #ifdef THEMEBRIDGE_NAVIGATION_PANGO
-    auto shaped = ThemeBridgeGlyphs::shape(font, dpi, text);
+    auto shaped = ThemeBridgeGlyphs::shape(font, dpi, text, roundPositions);
     if (shaped.layout) return shaped;
 #else
     Q_UNUSED(dpi)
+    Q_UNUSED(roundPositions)
 #endif
     QTextLayout fallback(text, font);
     fallback.beginLayout();
@@ -334,13 +335,13 @@ static TextSize textSize(const QFont &font, int dpi, const QString &text)
     return {qCeil(line.naturalTextWidth()), qCeil(line.ascent() + line.descent()), line.ascent()};
 }
 
-static TextSize measure(const QFont &font, int dpi, const QString &text)
+static TextSize measure(const QFont &font, int dpi, const QString &text, bool roundPositions = true)
 {
     // 大小请求、子区域查询与绘制复用同一逻辑行框。
     static QCache<QString, TextSize> cache(64);
-    const auto id = font.key() + QChar(0) + QString::number(dpi) + QChar(0) + text;
+    const auto id = font.key() + QChar(0) + QString::number(dpi) + QChar(roundPositions ? 1 : 0) + text;
     if (auto request = cache.object(id)) return *request;
-    auto request = textSize(font, dpi, text);
+    auto request = textSize(font, dpi, text, roundPositions);
     if (id.size() <= 1024) cache.insert(id, new TextSize(request));
     return request;
 }
@@ -354,10 +355,49 @@ static QFont labelFont(const QStyleOptionViewItem &item)
     return font;
 }
 
-QSize textRequest(const QFont &font, int dpi, const QString &text)
+static bool inheritedFormLabel(const QWidget *widget, const QString &text)
 {
-    const auto box = measure(font, dpi, text);
+    return widget && !widget->testAttribute(Qt::WA_SetFont) && !widget->testAttribute(Qt::WA_SetPalette)
+        && !widget->testAttribute(Qt::WA_SetStyle) && !widget->testAttribute(Qt::WA_StyleSheetTarget)
+        && ThemeBridgeGlyphs::inheritedRow(widget->font(), text) && !text.contains('&');
+}
+
+QSize textRequest(const QFont &font, int dpi, const QString &text, const QWidget *formAction)
+{
+    const auto box = measure(font, dpi, text, !inheritedFormLabel(formAction, text));
     return {box.width, box.height};
+}
+
+bool drawFormLabel(QPainter *p, const QWidget *widget, const QString &text, const QRect &rect,
+                   Qt::LayoutDirection direction, Qt::Alignment alignment, const QColor &ink)
+{
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+    // Qt 可能对已匹配的可变粗体再次合成加粗。整行交给统一排版，保留混排回退。
+    if (!inheritedFormLabel(widget, text)) return false;
+    const auto line = measure(p->font(), p->fontMetrics().fontDpi(), text, false);
+    if (!line.layout || line.width > rect.width() || line.height > rect.height()) return false;
+    PangoRectangle bounds;
+    pango_layout_get_pixel_extents(line.layout.data(), &bounds, nullptr);
+    if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > line.width
+        || bounds.y + bounds.height > line.height) return false;
+    const auto image = ThemeBridgeGlyphs::raster(line, p->device()->devicePixelRatioF(), ink);
+    if (image.isNull()) return false;
+    const auto box = QStyle::alignedRect(direction, alignment, QSize(line.width, line.height), rect);
+    p->save();
+    p->setClipRect(rect, Qt::IntersectClip);
+    p->drawImage(box.topLeft(), image);
+    p->restore();
+    return true;
+#else
+    Q_UNUSED(p)
+    Q_UNUSED(widget)
+    Q_UNUSED(text)
+    Q_UNUSED(rect)
+    Q_UNUSED(direction)
+    Q_UNUSED(alignment)
+    Q_UNUSED(ink)
+    return false;
+#endif
 }
 
 // 字形和基线由同一份排版结果提供。Qt 5 与 Qt 6 原生文字图集会先取整字号与装饰线位置。

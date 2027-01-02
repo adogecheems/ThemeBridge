@@ -84,6 +84,8 @@ public:
 
 Settings *lookup(const QWidget *widget);
 const QJsonObject *controlLayout(const QWidget *widget);
-QSize textRequest(const QFont &font, int dpi, const QString &text);
+QSize textRequest(const QFont &font, int dpi, const QString &text, const QWidget *formAction = nullptr);
+bool drawFormLabel(QPainter *painter, const QWidget *widget, const QString &text, const QRect &rect,
+                   Qt::LayoutDirection direction, Qt::Alignment alignment, const QColor &ink);
 void install(QWidget *widget);
 }

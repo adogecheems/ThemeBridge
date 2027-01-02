@@ -80,12 +80,23 @@ static void checkFormText()
     struct Ink : QPaintEngine {
         Ink() : QPaintEngine(AllFeatures) {}
         int weight = -1;
+        QImage label;
+        QRectF box;
         bool begin(QPaintDevice *) override { return true; }
         bool end() override { return true; }
         Type type() const override { return User; }
         void updateState(const QPaintEngineState &) override {}
         void drawPath(const QPainterPath &) override {}
+        // Qt 5 默认的两种多边形绘制会互相转交。这里只记录文字和位图。
+        void drawPolygon(const QPointF *, int, PolygonDrawMode) override {}
+        void drawPolygon(const QPoint *, int, PolygonDrawMode) override {}
         void drawPixmap(const QRectF &, const QPixmap &, const QRectF &) override {}
+        void drawImage(const QRectF &rect, const QImage &image, const QRectF &, Qt::ImageConversionFlags) override
+        {
+            weight = painter()->font().weight();
+            label = image;
+            box = rect;
+        }
         void drawTextItem(const QPointF &, const QTextItem &item) override { weight = item.font().weight(); }
     };
     struct Probe : QImage {
@@ -97,7 +108,7 @@ static void checkFormText()
     QPushButton action;
     QGroupBox group;
     QComboBox combo;
-    const auto caption = QStringLiteral("Settings");
+    const auto caption = QStringLiteral("HTTPS");
     for (bool managed : {false, true}) {
         auto prepare = [&](QWidget &widget, QStyleOption &option) {
             widget.setProperty("_themeBridgeSettingsControl", managed);
@@ -105,23 +116,66 @@ static void checkFormText()
             option.rect = target.rect();
             painter.setFont(widget.font());
             target.ink.weight = -1;
+            target.ink.label = {};
         };
+#ifdef CHECK_FORM_GLYPHS
+        const bool unified = managed;
+#else
+        const bool unified = false;
+#endif
         QStyleOptionButton button;
         prepare(action, button);
         button.text = caption;
         action.style()->drawControl(QStyle::CE_PushButton, &button, &painter, &action);
         check(target.ink.weight == (managed ? QFont::Bold : QFont::DemiBold), "动作按钮实际字重错误");
+        check(!target.ink.label.isNull() == unified, "动作按钮绘制路径错误");
+        button.text = "&Settings";
+        target.ink.label = {};
+        action.style()->drawControl(QStyle::CE_PushButton, &button, &painter, &action);
+        check(target.ink.label.isNull(), "带助记符的按钮丢失原生绘制");
         QStyleOptionGroupBox title;
         prepare(group, title);
         title.text = caption;
         title.subControls = QStyle::SC_GroupBoxLabel;
         group.style()->drawComplexControl(QStyle::CC_GroupBox, &title, &painter, &group);
         check(target.ink.weight == (managed ? QFont::Bold : QFont::DemiBold), "分组标题实际字重错误");
+        check(!target.ink.label.isNull() == unified, "分组标题绘制路径错误");
         QStyleOptionComboBox label;
         prepare(combo, label);
         label.currentText = caption;
         combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
         check(target.ink.weight == (managed ? QFont::Bold : combo.font().weight()), "非编辑下拉文字实际字重错误");
+        check(!target.ink.label.isNull() == unified, "非编辑下拉文字绘制路径错误");
+        if (unified) {
+            const auto latin = target.ink.label;
+            const auto left = target.ink.box;
+            label.direction = Qt::RightToLeft;
+            combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
+            check(target.ink.label == latin && target.ink.box.right() == label.rect.width() - left.left(),
+                  "右向布局改变了文字内容或没有镜像位置");
+            label.currentText += QStringLiteral(" 网络设置");
+            combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
+            check(target.ink.label.width() > latin.width(), "混排中文回退丢失");
+            target.ink.label = {};
+            label.rect.setWidth(40);
+            combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
+            check(target.ink.label.isNull(), "空间不足未交回原生省略");
+            prepare(combo, label);
+            QPixmap icon(8, 8);
+            icon.fill(Qt::blue);
+            label.currentIcon = QIcon(icon);
+            label.currentText = caption;
+            combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
+            check(target.ink.label.isNull(), "带图标的下拉框被纯文字绘制覆盖");
+            label.currentIcon = {};
+            auto font = combo.font();
+            font.setItalic(true);
+            combo.setFont(font);
+            prepare(combo, label);
+            combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
+            check(target.ink.label.isNull(), "显式字体的下拉框被纯文字绘制覆盖");
+            combo.setFont(QFont());
+        }
         combo.setEditable(true);
         check(combo.lineEdit()->font().weight() == QFont::Normal, "改变了下拉编辑框的字重");
         combo.setEditable(false);
