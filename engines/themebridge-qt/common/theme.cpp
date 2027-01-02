@@ -382,6 +382,9 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.pushButtonPressed = overrideButton ? mix(c.pushButton, tint, Visual::buttonPress) : c.buttonPressed;
     // 高对比度、内置主题和验证失败均未发布个人选择。
     const auto controls = c.selection.value("profile").toObject().value("controls").toObject();
+    // 主题只覆盖独立按钮和开关。滚动条及进度提示继续采用系统动画偏好。
+    c.buttonTransition = animate ? controls.value("button").toObject().value("transition").toInt(c.duration) : 0;
+    c.switchTransition = animate ? controls.value("switch").toObject().value("transition").toInt(c.duration) : 0;
     const auto mode = dark ? QStringLiteral("dark") : QStringLiteral("light");
     for (auto effect : {"gradient", "outerShadow", "innerShadow"}) {
         const auto group = QLatin1String(effect) == QLatin1String("innerShadow") ? "entry" : "button";

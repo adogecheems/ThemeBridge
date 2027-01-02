@@ -16,15 +16,14 @@ OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
 ACTIONS = {"generate": "生成", "preview": "预览", "deploy": "应用", "refresh": "同步",
            "diagnose": "诊断", "export": "导出"}
 STATUS = {"ready": "文件就绪", "missing": "缺少文件", "absent": "未安装"}
-_COMMON = ("navigation.text", "navigation.icon", "button.background", "button.gradient",
-           "button.outerShadow", "entry.innerShadow", "button.radius",
-           "button.hover", "button.pressed", "entry.focus",
-           "row.selected", "slider.accent", "switch.accent", "search.translucent")
+_COMMON = ("navigation.text", "navigation.icon", "button.transition", "switch.transition",
+           "button.background", "button.gradient", "button.outerShadow", "entry.innerShadow",
+           "button.radius", "button.hover", "button.pressed", "entry.focus",
+           "row.selected", "slider.accent", "switch.accent", "switch.animation", "search.translucent")
 _QUICK_FILES = tuple(f"{QT_QML}/{file}" for file in
                      ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml",
                       "Frame.qml", "Card.qml"))
-_QUICK_EFFECTS = (*_COMMON, "switch.animation")
-_GTK_EFFECTS = (*_COMMON, "search.inset", "switch.animation")
+_GTK_EFFECTS = (*_COMMON, "search.inset")
 _GTK = ("generate", "deploy", "refresh", "diagnose")
 _QT = ("deploy", "refresh", "diagnose")
 
@@ -129,11 +128,11 @@ REGISTRY = registry(
     _widgets("qt6", "Qt 6 Widgets"),
     Framework("quick", "Qt Quick 6", "ThemeBridge Qt", "qt", (*_QT, "preview"),
               _QUICK_FILES, "quick", qml_samples=("Reading.qml",),
-              effects=_QUICK_EFFECTS, fallback="保留 Quick 样式的默认效果"),
+              effects=_COMMON, fallback="保留 Quick 样式的默认效果"),
     Framework("kirigami", "Qt 6 Kirigami", "ThemeBridge Qt", "qt", (*_QT, "preview"),
               (KIRIGAMI_PLUGIN, *_QUICK_FILES), "quick", optional=True,
               qml_samples=("ReadingKirigami.qml", "Reading.qml"),
-              effects=(*_QUICK_EFFECTS, "card.background", "card.radius", "card.spacing", "header.background"),
+              effects=(*_COMMON, "card.background", "card.radius", "card.spacing", "header.background"),
               fallback="沿用 Kirigami 的默认效果，保留应用自定外观"),
 )
 # 模块归相应适配器包所有。已安装的适配器缺少单个文件时仍须报错。

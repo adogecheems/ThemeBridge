@@ -175,6 +175,8 @@
 
 `button.transition` 设置普通文字按钮的悬停底色过渡。`switch.transition` 控制 Qt 中由引擎绘制的开关滑块，在 GTK 中控制轨道底色。GTK 的滑块位移由原生控件计时。查询时分别使用同名效果。系统关闭动画或控件缺少相应能力时保留终态颜色、焦点和光影。
 
+Qt Widgets 的普通开关采用引擎提供的 `themeBridgeSwitch` 结构标记。普通复选框、工具条按钮、滚动条与进度提示保留原时序。能力查询中的 `switch.animation` 报告现有开关反馈，`switch.transition` 报告可配置的部分。JSON 的 `transitionLimits` 列出框架限制，`transitionFallback` 说明关闭后的静态反馈。
+
 ### 根据错误字段修改配置
 
 先校验 `defaults`，再校验每个变体。即使所有变体都覆盖了某个错误的默认值，整份文件也会被拒绝。导入海港时若出现 `variants.swell.metrics.radius`，请检查“涌浪”的控件圆角。写成 `16.0` 或 `1.6e1` 都会被拒绝，应写成整数 `16`。圆角还受卡片圆角与控件高度限制，省略的尺寸按继承值参与比较。

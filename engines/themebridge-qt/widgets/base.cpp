@@ -424,7 +424,7 @@ void ThemeBridgeBase::polish(QWidget *w)
     }
     if (auto box = qobject_cast<QCheckBox *>(w); box && box->property("themeBridgeSwitch").toBool()) {
         box->installEventFilter(this);
-        connect(box, &QCheckBox::toggled, this, [this, box](bool on) { fade(box, on, colors().duration); });
+        connect(box, &QCheckBox::toggled, this, [this, box](bool on) { fade(box, on, colors().switchTransition); });
     }
 }
 
@@ -658,8 +658,13 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
         }
     }
     if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-        if (auto w = qobject_cast<QAbstractButton *>(obj); w && w->isEnabled() && !qobject_cast<QCheckBox *>(w))
-            fade(w, event->type() == QEvent::Enter, colors().duration);
+        if (auto w = qobject_cast<QAbstractButton *>(obj); w && w->isEnabled() && !qobject_cast<QCheckBox *>(w)) {
+            const auto push = qobject_cast<QPushButton *>(w);
+            const bool ordinary = push && !push->isDefault() && !push->isFlat() && !push->isCheckable()
+                && !push->text().isEmpty() && !push->menu() && !compactControl(w)
+                && !ThemeBridgeExtension::pageStack(w) && w->palette().button().color() == colors().button;
+            fade(w, event->type() == QEvent::Enter, ordinary ? colors().buttonTransition : colors().duration);
+        }
     return QProxyStyle::eventFilter(obj, event);
 }
 
@@ -680,7 +685,7 @@ QColor ThemeBridgeBase::buttonFill(const QWidget *w, QColor normal, QColor hover
 
 qreal ThemeBridgeBase::switchPosition(const QWidget *w, bool checked) const
 {
-    if (const auto a = transition(w); colors().duration && a)
+    if (const auto a = transition(w); colors().switchTransition && a)
         return a->currentValue().toReal();
     return checked;
 }

@@ -37,6 +37,7 @@ struct ThemeBridgeColors
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false, layered = false;
     int duration = ThemeBridgeVisual::buttonDuration;
+    int buttonTransition = duration, switchTransition = duration;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
     static constexpr int indicatorSize = ThemeBridgeVisual::indicatorSize, switchWidth = 46, switchHeight = 26;
@@ -126,6 +127,8 @@ public:
     THEMEBRIDGE_ROLE(QColor, card)
     THEMEBRIDGE_ROLE(QColor, tabBar)
     THEMEBRIDGE_ROLE(int, duration)
+    THEMEBRIDGE_ROLE(int, buttonTransition)
+    THEMEBRIDGE_ROLE(int, switchTransition)
     Q_PROPERTY(QVariantList buttonEasing READ buttonEasing CONSTANT)
     QVariantList buttonEasing() const
     {

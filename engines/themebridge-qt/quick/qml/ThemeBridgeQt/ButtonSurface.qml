@@ -114,5 +114,13 @@ Rectangle {
         border.width: ThemeBridge.focusWidth
         border.color: ThemeBridge.nativeControls ? ThemeBridge.focus : ThemeBridge.accentText
     }
-    Behavior on color { ColorAnimation { duration: ThemeBridge.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: ThemeBridge.buttonEasing } }
+    readonly property int transitionTime: ordinary ? ThemeBridge.buttonTransition : ThemeBridge.duration
+    Behavior on color {
+        enabled: surface.transitionTime > 0
+        ColorAnimation {
+            duration: surface.transitionTime
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: ThemeBridge.buttonEasing
+        }
+    }
 }

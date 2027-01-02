@@ -107,6 +107,8 @@ Module {
         Property { name: "tabBar"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonEasing"; type: "QVariantList"; isReadonly: true; isConstant: true }
         Property { name: "duration"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "buttonTransition"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "switchTransition"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "radius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "cardRadius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "controlHeight"; type: "int"; isReadonly: true; notify: "changed" }
