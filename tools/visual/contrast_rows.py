@@ -29,6 +29,31 @@ def contrast(a, b):
     return (light + .05) / (dark + .05)
 
 
+def row_ink(pixels, stride, scale, ink, fill):
+    """按行底和前景的绿色通道复算字形覆盖面积与边界，坐标为物理像素。"""
+    foreground, background = (value >> 8 & 255 for value in (ink, fill))
+    if foreground == background:
+        return None
+    points = []
+    area = 0.
+    # 复用高对比度选中行原图复核的固定阈值。每帧重新算阈值会把底色
+    # 的一个通道舍入差放大为字形变化。深色按相反方向读取覆盖。
+    light = background > foreground
+    # 取控件正文区，避开卡片左端焦点圆角。反例里深色焦点会落入原采样框。
+    for y in range(24 * scale, 48 * scale):
+        for x in range(28 * scale, 86 * scale):
+            green = pixels[y * stride + x] >> 8 & 255
+            fraction = (background - green) / (background - foreground)
+            area += fraction
+            if (green if light else 255 - green) < 126:
+                points.append((x, y))
+    if not points:
+        return None
+    xs, ys = zip(*points)
+    return dict(bounds=[min(xs), min(ys), max(xs) + 1, max(ys) + 1],
+                pixels=len(points), coverage=round(area, 3))
+
+
 def inspect(folder, scale, dark):
     states = {}
     for state in ("normal", "hover", "pressed", "focus"):
@@ -41,6 +66,7 @@ def inspect(folder, scale, dark):
                                     for x in range(24 * scale, 84 * scale))
         fill = pixels[36 * scale * width + 191 * scale] & 0xffffff
         values = dict(fill=fill, ink=ink, textContrast=round(contrast(ink, fill), 3))
+        values["label"] = row_ink(pixels, width, scale, ink, fill)
         # 保留静态细边及其内外合成色，逐个物理像素核对。双倍图同一逻辑边
         # 的两个采样点可有不同的投影强度，不能只读取其中一个或取平均。
         mid = image.get_height() // 2 * width
@@ -116,6 +142,13 @@ def review(readings):
             errors.append(f"{key} 选中行焦点缺边")
         if high:
             for name, row in actual.items():
+                body, target = row["label"], native[name]["label"]
+                if not body or not target:
+                    errors.append(f"{key} {name} 缺少可见的选中行文字")
+                elif body["bounds"] != target["bounds"]:
+                    errors.append(f"{key} {name} 选中行字形边界 {body['bounds']}，原生 {target['bounds']}")
+                elif body["pixels"] != target["pixels"]:
+                    errors.append(f"{key} {name} 选中行字形覆盖 {body['pixels']}，原生 {target['pixels']}")
                 difference = delta(row["ink"], native[name]["ink"])
                 if difference > 1:
                     errors.append(f"{key} {name} 选中行文字原图单通道最大偏差 {difference}")

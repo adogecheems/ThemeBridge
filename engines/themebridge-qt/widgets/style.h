@@ -3,6 +3,7 @@
 
 #include "complex.h"
 #include "../common/lighting.h"
+#include "../common/navigationglyphs.h"
 #include "extensions.h"
 #include "navigation.h"
 #include <QStackedWidget>
@@ -345,6 +346,41 @@ class ThemeBridgeStyle final : public ComplexStyle
             && ThemeBridgeExtension::singleCardRow(view) && view->currentIndex().isValid()
             && view->visualRect(view->currentIndex()) == view->viewport()->rect();
     }
+
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+    // 样式委托另加焦点留白。普通卡片按视口边框和主题内容边距求正文起点，
+    // 换行、图标、编辑中、文字裁切或模型自定字体时交还原有委托。
+    bool cardLabel(QPainter *p, const QStyleOptionViewItem &item, const QWidget *w) const
+    {
+        if (!colors().nativeControls || !flushList(w) || !item.index.isValid()
+            || !(item.state & State_Enabled)
+            || !(item.features & QStyleOptionViewItem::HasDisplay)
+            || (item.features & (QStyleOptionViewItem::HasDecoration | QStyleOptionViewItem::HasCheckIndicator))
+            || item.displayAlignment != (Qt::AlignLeading | Qt::AlignVCenter)
+            || item.index.data(Qt::FontRole).isValid() || w->testAttribute(Qt::WA_SetFont)
+            || !ThemeBridgeGlyphs::inheritedRow(item.font, item.text)) return false;
+        const auto view = static_cast<const QListView *>(w);
+        const auto bounds = view->viewport()->geometry();
+        const int left = qMax(0, Visual::buttonPadding - bounds.left());
+        const int right = qMax(0, Visual::buttonPadding - (view->width() - bounds.right() - 1));
+        const auto rect = item.rect.adjusted(left, 0, -right, 0);
+        const auto line = ThemeBridgeGlyphs::shape(item.font, item.fontMetrics.fontDpi(), item.text, false);
+        if (!line.layout || line.width > rect.width() || line.height > rect.height()) return false;
+        const auto role = item.state & State_Selected ? QPalette::HighlightedText : QPalette::Text;
+        const auto ink = item.palette.color(item.state & State_Active ? QPalette::Active : QPalette::Inactive, role);
+        auto image = ThemeBridgeGlyphs::raster(line, p->device()->devicePixelRatioF(), ink);
+        if (image.isNull()) return false;
+        auto frame = item;
+        frame.text.clear();
+        ComplexStyle::drawControl(CE_ItemViewItem, &frame, p, w);
+        const auto box = alignedRect(item.direction, item.displayAlignment, QSize(line.width, line.height), rect);
+        p->save();
+        p->setClipRect(rect, Qt::IntersectClip);
+        p->drawImage(box.topLeft(), image);
+        p->restore();
+        return true;
+    }
+#endif
 
     void paintCard(const QStyleOption *o, QPainter *p, const QWidget *w) const
     {
@@ -1361,6 +1397,9 @@ public:
                 copy.palette.setColor(QPalette::HighlightedText, contrastRow ? listText : c.controlSelectedText);
                 if (copy.palette.text().color() == c.text)
                     copy.palette.setColor(QPalette::Text, c.controlText);
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+                if (cardLabel(p, copy, w)) return;
+#endif
                 return ComplexStyle::drawControl(ce, &copy, p, w);
             }
             break;

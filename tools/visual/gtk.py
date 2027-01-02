@@ -453,6 +453,22 @@ def main():
             win, controls = sample(details)
             try:
                 capture_states(win, controls, x11, display, xtest)
+                if os.getenv("TB_VISUAL_ROWS") and framework == "adw":
+                    label = controls["selected"].get_selected_row().get_child()
+                    layout = label.get_layout()
+                    run = layout.get_iter().get_run_readonly()
+                    desc = run.item.analysis.font.describe_with_absolute_size()
+                    x, y = label.get_layout_offsets()
+                    _, bounds = label.compute_bounds(win)
+                    info["rowFont"] = dict(requested=label.get_pango_context().get_font_description().to_string(),
+                                           resolved=desc.get_family(), weight=int(desc.get_weight()),
+                                           pixels=desc.get_size() / 1024,
+                                           hint=Gtk.Settings.get_default().get_property("gtk-xft-hintstyle"),
+                                           rounded=label.get_pango_context().get_round_glyph_positions(),
+                                           textOrigin=[bounds.get_x() + x,
+                                                       bounds.get_y() + y + layout.get_baseline() / 1024
+                                                       - list(controls).index("selected") * HEIGHT],
+                                           size=layout.get_pixel_size())
                 for key, widget in controls.items():
                     info["geometry"][key] = [widget.get_allocated_width(), widget.get_allocated_height()]
             finally:

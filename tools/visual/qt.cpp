@@ -12,6 +12,10 @@
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QFontInfo>
+#include <QStyleOptionViewItem>
+#include <QTextLayout>
+#include <QGlyphRun>
 #include <QPushButton>
 #include <QSlider>
 #include <QStyle>
@@ -19,6 +23,7 @@
 #if QT_VERSION_MAJOR >= 6
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QQuickStyle>
 #endif
 
@@ -29,6 +34,28 @@ static const QStringList names{"button", "suggested", "slider", "switch", "entry
 static constexpr int focusCount = 4;
 static constexpr int width = 256, height = 72;
 static QJsonObject geometry;
+static QJsonObject typeMetrics;
+
+// 使用控件最终继承的字体，另取真实字串的后备字形。只查主字体会漏掉汉字回退。
+static QJsonObject fontEvidence(const QFont &font, const QString &text)
+{
+    const QFontInfo resolved(font);
+    const QFontMetricsF metrics(font);
+    QTextLayout layout(text, font);
+    layout.beginLayout();
+    auto line = layout.createLine();
+    line.setLineWidth(10000);
+    layout.endLayout();
+    QJsonArray glyphs;
+    for (const auto &run : layout.glyphRuns()) {
+        const auto raw = run.rawFont();
+        glyphs.append(QJsonObject{{"family", raw.familyName()}, {"style", raw.styleName()},
+                                  {"weight", int(raw.weight())}, {"pixels", raw.pixelSize()}});
+    }
+    return {{"requested", font.family()}, {"resolved", resolved.family()}, {"points", font.pointSizeF()},
+            {"weight", int(font.weight())}, {"dpi", metrics.fontDpi()}, {"ascent", line.ascent()},
+            {"height", line.height()}, {"advance", line.horizontalAdvance()}, {"glyphs", glyphs}};
+}
 static const bool search = qEnvironmentVariableIsSet("TB_VISUAL_SEARCH");
 
 static void require(bool ok, const QString &message)
@@ -51,6 +78,8 @@ static void report(QObject *plugin, bool quick, const QJsonObject &platform = {}
                        {"geometry", geometry}};
     if (!platform.isEmpty())
         result.insert("kirigami", platform);
+    if (!typeMetrics.isEmpty())
+        result.insert("rowFont", typeMetrics);
     // TB-40 之前无此属性，保留新版插件提供的空字符串。
     const auto field = plugin->property(quick ? "validationField" : "themeBridgeValidationField");
     if (field.isValid())
@@ -281,6 +310,14 @@ int main(int argc, char **argv) try
             controls << control;
         }
         capture(window, controls, out, [&] { return window->grabWindow(); });
+        if (qEnvironmentVariableIsSet("TB_VISUAL_ROWS")) {
+            auto *row = controls[names.indexOf("selected")];
+            const auto content = row->property("contentItem").value<QQuickItem *>();
+            require(content, "无法读取 Quick 行内容");
+            typeMetrics = fontEvidence(row->property("font").value<QFont>(), row->property("text").toString());
+            const auto at = content->mapToScene(QPointF(0, content->baselineOffset()));
+            typeMetrics.insert("textOrigin", QJsonArray{at.x(), at.y() - names.indexOf("selected") * height});
+        }
         report(window->property("inspectedTheme").value<QObject *>(), true, platform);
         return 0;
     }
@@ -347,6 +384,18 @@ int main(int argc, char **argv) try
     window.show();
     capture(window.windowHandle(), QList<QObject *>(controls.cbegin(), controls.cend()), out,
             [&] { return window.grab().toImage(); });
+    if (qEnvironmentVariableIsSet("TB_VISUAL_ROWS")) {
+        typeMetrics = fontEvidence(selected.font(), selected.currentItem()->text());
+        QStyleOptionViewItem option;
+        option.initFrom(&selected);
+        option.features |= QStyleOptionViewItem::HasDisplay;
+        option.rect = selected.visualItemRect(selected.currentItem());
+        option.text = selected.currentItem()->text();
+        const auto text = app.style()->subElementRect(QStyle::SE_ItemViewItemText, &option, &selected);
+        const auto start = selected.viewport()->mapTo(&window, text.topLeft());
+        typeMetrics.insert("textBox", QJsonArray{start.x(), start.y() - names.indexOf("selected") * height,
+                                                 text.width(), text.height()});
+    }
     report(app.style(), false);
 } catch (const std::runtime_error &error) {
     std::fprintf(stderr, "%s\n", error.what());

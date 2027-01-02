@@ -26,6 +26,8 @@ Module {
         Property { name: "font"; type: "QFont"; notify: "fontChanged" }
         Property { name: "color"; type: "QColor"; notify: "colorChanged" }
         Property { name: "themeBridgePaintedText"; type: "bool"; isReadonly: true; notify: "paintedChanged" }
+        Property { name: "cardLabel"; type: "bool"; notify: "cardLabelChanged" }
+        Signal { name: "cardLabelChanged" }
         Signal { name: "paintedChanged" }
         Signal { name: "textChanged" }
         Signal { name: "fontChanged" }
