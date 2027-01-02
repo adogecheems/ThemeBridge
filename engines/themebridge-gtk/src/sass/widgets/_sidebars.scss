@@ -24,14 +24,19 @@
   color: inherit;
 }
 
-.sidebar {
-  border-style: none;
+// GtkTreeView 同时带有 .view。使显式的侧栏用途与浏览区规则同级，保留行状态。
+.sidebar,
+treeview.sidebar {
   background-color: $sidebar_bg_color;
   color: $sidebar_fg_color;
 
   &:backdrop {
     background-color: $sidebar_backdrop_color;
   }
+}
+
+.sidebar {
+  border-style: none;
 
   &:not(separator) {
     @at-root %sidebar_left,

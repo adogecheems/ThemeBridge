@@ -84,6 +84,9 @@ def check_widgets(framework):
     x, display, _ = x11.connect()
     x.XCloseDisplay(display)
     from tools.visual.workspace.spec import validate
+    from unittest.mock import patch
+    from tools.visual.workspace.replay.display import hit_point
+    import observe
     from ui import GLib, Gtk
     from files import populate_sample
     from workspace import Workspace
@@ -138,6 +141,31 @@ def check_widgets(framework):
         first = read("transfers", "row.t01", "progress.t01", "category.all", "columnGrip",
                      "header" if layout == "modern" else "splitter")
         test.assertIn("hit", first["objects"]["columnGrip"])
+        if layout == "modern":
+            write = observe.write_state
+            rows = []
+
+            def record(path, state):
+                row = state["objects"].get("row.t01")
+                if row:
+                    rows.append((state["window"]["width"], row["rect"], hit_point(row, state["window"])))
+                write(path, state)
+
+            with patch.object(observe, "write_state", record):
+                for size, target in (("small", "drawerButton"), ("wide", "sidebar")):
+                    width, height = data["window"][size]
+                    app.window.set_default_size(width, height)
+                    after = read("transfers", "row.t01", target)
+                    row = after["objects"]["row.t01"]
+                    test.assertEqual(next(r for r in rows if r[0] == width),
+                                     (width, row["rect"], hit_point(row, after["window"])))
+                    # libadwaita 的客户区可能带有外框，按实际侧栏的占位核对。
+                    start = first["objects"]["row.t01"]["rect"][0]
+                    if size == "small":
+                        test.assertNotIn("sidebar", after["objects"])
+                        test.assertLess(row["rect"][0], start)
+                    else:
+                        test.assertEqual(row["rect"][0], start)
         transfers = app.transfers
         transfers.search.set_text("SYNC")
         transfers.selection.select_item(0, True)
