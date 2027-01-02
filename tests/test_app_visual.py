@@ -247,7 +247,7 @@ class TransferHoverTests(unittest.TestCase):
                     self.trace = json.loads((win.dest / "hover.json").read_text())
 
     def test_wait_for_actual_fourth_and_third_hover_without_theme_color(self):
-        for scale, hover in ((1, 8), (2, 173)):
+        for scale, hover in ((1, 5), (2, 173)):
             with self.subTest(scale=scale, hover=hover):
                 self.collect_rows(scale, [(8, 1, 8, 1), (14, 14, 8, 1), (14, 14, 8, hover)],
                                   [(14, 14, 8, hover), (14, 14, hover, 1)])
@@ -269,10 +269,27 @@ class TransferHoverTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "初始任务行"):
             self.collect_rows(1, [], [], initial=(8, 1, 8, 2))
 
-    def test_scroll_even_when_hover_matches_alternating_row(self):
+    def test_scroll_between_hovers_loses_selection(self):
         with self.assertRaisesRegex(RuntimeError, "rows 超时"):
-            self.collect_rows(1, [(14, 14, 8, 8)], [(14, 14, 8, 1)], scrolled=True)
+            self.collect_rows(1, [(14, 14, 8, 5)], [(14, 14, 5, 1)], scrolled=True)
         self.assertFalse(self.trace["rows"]["sameSelection"])
+
+    def test_transfer_waits_for_all_stopped_tasks_before_selecting(self):
+        def frame(total=9, updating=None):
+            def at(x, y):
+                row = (y - 144) // 28
+                return int(row < total and (x in (173, 461) or (row == updating and x == 505)))
+            return at
+
+        self.assertFalse(app_windows.transfer_loaded(frame(total=8)))
+        self.assertFalse(app_windows.transfer_loaded(frame(updating=1)))
+        self.assertTrue(app_windows.transfer_loaded(frame()))
+
+    def test_hover_must_differ_from_both_row_backgrounds(self):
+        with self.assertRaisesRegex(RuntimeError, "fourth 超时"):
+            self.collect_rows(1, [(14, 14, 8, 8)], [(14, 14, 8, 1)])
+        self.assertFalse(self.trace["fourth"]["complete"])
+        self.assertNotIn("rows", self.trace)
 
     def test_missing_hover_wrong_row_or_lost_selection_is_not_ready(self):
         for colors in [(14, 14, 8, 1), (14, 14, 5, 5), (14, 1, 5, 1), (14, 14, 14, 1)]:

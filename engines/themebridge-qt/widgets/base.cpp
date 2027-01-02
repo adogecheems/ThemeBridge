@@ -228,7 +228,9 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
     } else if (role == Surface::Selection) {
         palette.setColor(QPalette::Highlight, c.textSelection);
         palette.setColor(QPalette::Inactive, QPalette::Highlight, c.retainedSelection);
-        palette.setColor(QPalette::HighlightedText, c.highContrast ? c.accentText : palette.text().color());
+        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+            palette.setBrush(group, QPalette::HighlightedText,
+                             c.highContrast ? QBrush(c.accentText) : palette.brush(group, QPalette::Text));
     } else if (role == Surface::Track) {
         palette.setColor(QPalette::Base, c.track);
         palette.setColor(QPalette::Dark, c.highContrast ? c.text : c.track);
@@ -342,6 +344,10 @@ void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
         }
         w->setProperty("_themeBridgePalette", w->testAttribute(Qt::WA_SetPalette) ? w->palette() : QPalette());
         adaptSurfaces(w, colors(), role);
+        if (role == Surface::Selection) {
+            w->setProperty("_themeBridgeSelection", true);
+            w->installEventFilter(this);
+        }
         connect(&desktop, &ThemeBridgeTheme::changed, w, [this, w, role] { adaptSurfaces(w, colors(), role); });
         if ((role == Surface::Panel || role == Surface::Track)
             && !w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly))
@@ -452,7 +458,7 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
             w->setAutoFillBackground(fill.toBool());
             w->setProperty("_themeBridgeSidebarPane", {});
         }
-        for (auto key : {"_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette"})
+        for (auto key : {"_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette", "_themeBridgeSelection"})
             w->setProperty(key, {});
         w->setPalette(saved.value<QPalette>());
     }
@@ -565,6 +571,16 @@ bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidg
 
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+    // Qt 6 混合应用可能在样式初始化后才把父级色板传给编辑区。
+    if (event->type() == QEvent::PaletteChange && obj->property("_themeBridgeSelection").toBool()
+        && !colors().highContrast) {
+        auto w = static_cast<QWidget *>(obj);
+        auto palette = w->palette();
+        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+            palette.setBrush(group, QPalette::HighlightedText, palette.brush(group, QPalette::Text));
+        if (palette != w->palette())
+            w->setPalette(palette);
+    }
     if (event->type() == QEvent::Paint && colors().layered && obj->property("_themeBridgePageBar").toBool()) {
         auto host = static_cast<QWidget *>(obj);
         if (auto strip = ThemeBridgeExtension::pageBar(host)) {

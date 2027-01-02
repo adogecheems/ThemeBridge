@@ -473,13 +473,13 @@ class ThemeBridgeStyle final : public ComplexStyle
         const auto &c = colors();
         if (!c.nativeControls || c.layered || c.highContrast)
             return (table ? c.cells : c.rows).fill(selected, hover, down);
+        if (!selected && hover && !down) {
+            if (table) return c.cells.hover;
+            if (!ThemeBridgeExtension::cardList(w)) return c.listHover;
+        }
         auto tint = c.rows.fill(selected, hover, down);
         if (selected && fileColors(w)) {
             tint.setRgb(149, 149, 149, tint.alpha());
-        } else if (!selected && hover && !down && qRound(tint.alphaF() * 100) == 3
-                   && !ThemeBridgeExtension::cardList(w)) {
-            // libadwaita 的普通列表行悬停为 4%，卡片内的行沿用 3%。
-            tint.setAlphaF(.04);
         }
         if (!table) return tint;
         const auto mix = [&](int base, int ink) {
