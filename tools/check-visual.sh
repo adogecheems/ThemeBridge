@@ -2,12 +2,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+if [[ "${1:-}" == --workspace ]]; then
+    shift
+    exec python3 -m tools.visual.workspace "$@"
+fi
 module=tools.visual.check
 if [[ "${1:-}" == --apps ]]; then
     module=tools.visual.applications
     shift
 elif [[ "${1:-}" == --files ]]; then
     module=tools.visual.files
+    shift
+elif [[ "${1:-}" == --transitions ]]; then
+    module=tools.visual.transitions
+    shift
+elif [[ "${1:-}" == --lighting ]]; then
+    module=tools.visual.lighting
     shift
 elif [[ "${1:-}" == --buttons ]]; then
     module=tools.visual.buttons

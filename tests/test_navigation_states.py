@@ -22,6 +22,25 @@ class NavigationStatesTests(unittest.TestCase):
         variant = resolve_theme(self.data, self.tokens)[name]
         return variant, variant["controls"]["navigation"]["horizontal"]
 
+    def test_icon_and_label_overrides_are_independent(self):
+        variant, row = self.resolve()
+        before = evaluate(row, variant, self.blue, "selected+focus")
+        self.defaults["states"] = {"selected": {"icon": "@ink"}, "focus": {"text": "#983812"}}
+        variant, row = self.resolve()
+        both = evaluate(row, variant, self.blue, "selected+focus")
+        self.assertEqual(both["values"], dict(before["values"], text="#983812", icon=self.blue["light"]))
+        self.assertEqual(both["sources"]["icon"][0], "defaults.controls.navigation.states.selected.icon")
+        self.assertTrue(both["visible"]["icon"])
+        for state, key in (("selected", "text"), ("focus", "icon")):
+            colors = evaluate(row, variant, self.blue, state)
+            self.assertNotIn("controls.navigation", colors["sources"][key][0])
+        contrast = evaluate(row, variant, self.blue, "selected+focus", high_contrast=True)
+        self.assertEqual(contrast["values"]["icon"], contrast["values"]["text"])
+        for color in ("#fff", "red", "@host", None):
+            self.defaults["states"] = {"selected": {"icon": color}}
+            with self.assertRaisesRegex(ValueError, "states.selected.icon"):
+                self.resolve()
+
     def test_change_only_pressed_fill(self):
         variant, row = self.resolve()
         before = {state: evaluate(row, variant, self.blue, state) for state in STATES}
@@ -72,7 +91,7 @@ class NavigationStatesTests(unittest.TestCase):
     def test_invalid_rules_rejected_even_in_unused_variant(self):
         for patch in (False, {"unknown": {}}, {"hover+pressed": {"fill": "@base"}},
                       {"selected+selected": {"text": "@text"}}, {"inactive+focus": {"focus": "@ink"}},
-                      {"disabled+pressed": {"fill": "#abcdef"}}, {"hover": {"icon": "@text"}},
+                      {"disabled+pressed": {"fill": "#abcdef"}}, {"hover": {"unknown": "@text"}},
                       {"hover": {"text": "@host"}}, {"pressed": {"fill": False}}, {"focus": {}},
                       {"selected+focus": {"fill": "@ink"}, "focus+selected": {"text": "@view"}}):
             with self.subTest(patch=patch):

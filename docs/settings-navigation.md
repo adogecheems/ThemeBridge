@@ -1,0 +1,75 @@
+# 在七个框架的真实设置页检查导航
+
+迭代 10 在隔离进程中接入设置导航、配套表单和页脚。可以检查同一份主题声明在真实控件上的执行结果，日常预览与桌面导入仍保留原有边界。这里的“标准”和“宽间隔”指[测试主题](../tests/fixtures/settings.tbtheme)的两个导航变体。两个变体的控件最小高度都是 40，表单单行高度都是 60。测试窗口其余部分继续使用 Adwaita 柔和。
+
+## 快速复现
+
+先按[构建说明](../tools/BUILD.md)准备完整引擎和 Kirigami 扩展，再构建综合样例。实窗回放需要 Xvfb、xauth、xvfb-run、XTest、xrandr 和独立会话总线。每次使用一个新目录。
+
+```sh
+python3 tools/build.py --kirigami on
+python3 tools/build.py --check --kirigami on
+tools/visual/workspace/widgets/build
+tools/visual/workspace/quick/build
+python3 -m tools.visual.workspace.replay --framework qt6 --layout classic \
+    --scenario settings --navigation-theme tests/fixtures/settings.tbtheme \
+    --navigation-variant wide --output build/settings-one
+python3 -m tools.visual.workspace.replay --audit build/settings-one
+```
+
+这段回放从首选项开始，按 Tab 到达横排、纵排导航，单击网络项，修改通知并应用，逐帧检查焦点、草稿、目标窗口和插件。单案回放成功只说明操作和记录完整。颜色与位置需另查。
+
+## 复验固定的双布局样例
+
+主线与正在联合验收的 TB-148 样例具有不同的表单结构。跨框架对照固定使用 `ea09abf` 的样例，保留当前引擎与回放工具。可在包含本轮引擎的提交上导出隔离副本。目录中不应已有同名输出。仅在该副本中构建，原工作树及原有证据保持不变。
+
+```bash
+set -euo pipefail
+mkdir -p build
+out=$(mktemp -d "$PWD/build/settings-XXXXXXXX")
+git archive HEAD | tar -xf - -C "$out"
+git archive ea09abf tools/visual/workspace/{gtk3,gtk4,quick,widgets,spec,benchmark,chooser.py,filemodel.py,scroll.py} | tar -xf - -C "$out"
+cd "$out"
+python3 tools/build.py --kirigami on
+python3 tools/build.py --check --kirigami on
+tools/visual/workspace/widgets/build
+tools/visual/workspace/quick/build
+```
+
+## 七端对照
+
+```sh
+python3 -m tools.visual.navigation_check build/settings-light
+python3 -m tools.visual.navigation_check build/settings-dark --dark --scale 2
+python3 -m tools.visual.navigation_check build/settings-rtl --scale 2 --rtl --large-text
+python3 -m tools.visual.navigation_check build/settings-contrast --high-contrast
+python3 -m tools.visual.navigation_check build/settings-pixels --scale 2 --pixel-probe
+python3 -m tools.visual.navigation_check build/settings-trace --scale 2 --trace
+python3 -m tools.visual.navigation_check build/settings-light --audit
+```
+
+每组预先生成七端、两种布局和两种间隔共 28 案。每案单独启动，不改现有用户的设置。复核沿用原始计划和本轮全部画面。发现缺项、不同构建、真实偏差或缺少跨框架读数时命令返回非零，详见各组的 `measurements.json`。
+
+- `failures` 记录无法采集或验证的案例，保留原始错误和操作日志。
+- `cases` 保存焦点内外逐像素取色、鼠标点击、图标、文字、行距、基线、两行中心距和操作按钮。横排和纵排各用真实指针探测四边的最内点与相邻外点，每案检查 16 次悬停变化。选中并悬停时，四边应恢复为填充色。本样例的文字和符号图标均应出现声明的前景色。另量取各自区域中相对填充色达到一半通道色差的墨迹范围，用于复核字形位置，不能替代基线。单行区域按实际分配核查，大字号引起的最小请求变化单独复核。
+- `--pixel-probe` 会在每次指针移入和移出后固定等待 120 毫秒，保留导航项原始像素、两侧内距的取色与同期快照。复核按坐标和哈希重读原图。控件上报与可见反馈单独记录，任一不符都计入差异。静态取色比目标时点迟一帧以上也计入差异。此模式用于静态设置页，不能测量动画或响应时间。
+- `--trace` 在同一落点分别记录第 24、64、120 和 240 毫秒的原图、状态序号和实际采集时间。只用第 120 毫秒判断，末帧不能替换迟到或错误的反馈。导航检查使用隔离会话专用的运行目录在进程间交换快照，减少同步写盘对界面线程的干扰。退出后将最后一份快照保存在原始记录旁。
+- `pairs` 检查只把水平间隔从 8 改为 12 的影响。固定宽度内应只移动文字。按内容申请自然宽度时，父容器也可能重新分配空间，保留坐标以便核对。
+- `crossFramework` 分别列出同布局内的整窗坐标、相对位置、尺寸和缺失基线。`baselines` 另列逻辑读数与取整后的物理像素。标题栏、应用结构、字体排版差异仍需逐项解释。某端没有基线读数时不能用行高代替。表单按下拉、数字、应用、取消四个定位点和包含复选、单选、滑块、路径、浏览、分组与页脚的全部 12 个区域分别统计。`crossDifferences` 的导航、定位点和完整表单三项都会列出有差异的组数。
+
+## 运行边界
+
+[参数编译](../tools/visual/navigation_profile.py)复用版本 2 主题解析和 18 种状态的求值。行高使用共享基础值，加上本变体的控件高度相对基础高度的增量。回放器只向隔离子进程传递求值结果，复查时按原始请求重算两份摘要。选择官方原生参照时禁止加载导航规则。
+
+[GTK 后端](../engines/themebridge-gtk/navigation/README.md)在 PyGObject 宿主加载，按图文切换组的结构接管。Qt Widgets 使用样式插件处理单选导航列表，Quick 和 Kirigami 复用成组图文委托。自定模板、其他用途的列表与普通按钮需要单独核对。未启用时保持原有引擎路径。这里未提供向原生 GTK 二进制程序自动加载新规则的桌面部署。
+
+除上述检查外，还需要核对不同宿主默认值、不同版本与回退、实际应用、[性能](visual-roadmap.md#性能预算)和[两人两轮盲测](../AGENTS.md#主题与框架盲测)。若录制过的控件结构变动，应保留旧构建和证据，在新构建下重新采集。
+
+## 宿主间距干预
+
+```sh
+python3 -m tools.visual.navigation_host build/settings-host
+python3 -m tools.visual.navigation_host build/settings-host --audit
+```
+
+原始样例与一次性副本分别执行两种布局的六步真实回放。副本将承载横排和纵排导航的原生容器初始间距都设为 13，重编译受影响的 Widgets 宿主。其他前端源码、引擎、业务数据与操作保持不变。旧路径与启用导航后各执行一次，总计 56 案。按 `host.json` 的每组四案复核。只有在旧路径两个方向的实测间距都被扰动、接管后定位和原始导航区域像素均不受影响时，才算该组通过。该检查只干预导航容器间距，其他基础样式和版本须另验。

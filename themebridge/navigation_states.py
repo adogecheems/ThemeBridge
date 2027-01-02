@@ -5,7 +5,7 @@ import re
 from .rules import FIXED, MODES, RGB, ROLES, field_path, keys, validate_colors
 from .visual import press_weight, pressed_weight
 
-FIELDS = ("fill", "text", "border", "focus")
+FIELDS = ("fill", "text", "icon", "border", "focus")
 FLAGS = ("selected", "hover", "pressed", "focus", "disabled", "inactive")
 # 按下时使用独立反馈。失活或禁用时仍保留选区。
 STATES = tuple(
@@ -29,6 +29,12 @@ def _canonical(state, path):
     return name
 
 
+def validate_ink(color, source):
+    if not isinstance(color, str) or not (
+            re.fullmatch(RGB, color) or color.startswith("@") and color[1:] in ROLES + FIXED):
+        raise ValueError(f"{source} 请填写 #RRGGBB 或 @色板角色")
+
+
 def _merge_rules(layers):
     """变体逐字段覆盖默认层相同条件下的声明。"""
     rules = {}
@@ -50,10 +56,7 @@ def _merge_rules(layers):
             rule = rules.setdefault(selector, {})
             for field, color in patch.items():
                 source = f"{origin}.{field}"
-                if not isinstance(color, str) or not (
-                        re.fullmatch(RGB, color) or
-                        color.startswith("@") and color[1:] in ROLES + FIXED):
-                    raise ValueError(f"{source} 请填写 #RRGGBB 或 @色板角色")
+                validate_ink(color, source)
                 rule[field] = (color, source)
 
     return rules
@@ -103,7 +106,7 @@ def _fill_weight(mix, flags):
     return (), 0
 
 
-def _base_colors(variant, accent, mode, flags):
+def _base_colors(variant, accent, mode, flags, blend):
     palette, mix = variant["palette"][mode], variant["mix"]
     origins = {role: f"palette.{mode}.{role}" for role in palette}
     if "accent" not in palette:
@@ -117,7 +120,7 @@ def _base_colors(variant, accent, mode, flags):
     foreground = "muted" if {"inactive", "disabled"} & flags else "text"
     neutral_hover = "hover" in flags and not selected and variant.get("drawingStyle") == "relaxed"
     tint = "text" if neutral_hover else "accent"
-    values = dict(fill=_blend(palette["window"], palette[tint], weight),
+    values = dict(fill=blend(palette["window"], palette[tint], weight),
                   text=palette[foreground], border=palette["border"], focus=palette["ink"])
     sources = dict(fill=[origins["window"]], text=[origins[foreground]],
                    border=[origins["border"]], focus=[origins["ink"]])
@@ -126,7 +129,7 @@ def _base_colors(variant, accent, mode, flags):
         if tint == "text":
             sources["fill"].append("drawingStyle")
     if selected and foreground == "text":
-        values["text"] = _blend(values["text"], palette["ink"], mix["selectedText"])
+        values["text"] = blend(values["text"], palette["ink"], mix["selectedText"])
         sources["text"].extend([origins["ink"], "mix.selectedText"])
     return values, sources, palette, origins
 
@@ -140,7 +143,7 @@ def _contrast(mode, flags):
     return dict(fill=_blend(paper, ink, weight), text=text, border=ink, focus=ink)
 
 
-def evaluate(row, variant, accent, state="normal", *, mode="light", high_contrast=False):
+def evaluate(row, variant, accent, state="normal", *, mode="light", high_contrast=False, blend=_blend):
     """row 是单个排列的解析结果。accent 使用 tokens.json 中一种强调色的完整记录。"""
     state = _canonical(state, "state")
     if mode not in MODES or type(high_contrast) is not bool:
@@ -148,9 +151,13 @@ def evaluate(row, variant, accent, state="normal", *, mode="light", high_contras
     flags = set(state.split("+"))
     if high_contrast:
         values = _contrast(mode, flags)
+        values["icon"] = values["text"]
         sources = {key: [f"highContrast.{mode}.{state}.{key}"] for key in FIELDS}
     else:
-        values, sources, palette, origins = _base_colors(variant, accent, mode, flags)
+        values, sources, palette, origins = _base_colors(variant, accent, mode, flags, blend)
+        # 两个前景色共用基础色，随后独立接收状态覆盖。
+        values["icon"] = values["text"]
+        sources["icon"] = list(sources["text"])
         patch = row["states"][state]
         for key, color in patch["values"].items():
             sources[key] = list(patch["sources"][key])
@@ -159,7 +166,7 @@ def evaluate(row, variant, accent, state="normal", *, mode="light", high_contras
                 color = palette[role]
                 sources[key].append(origins[role])
             values[key] = color
-    visible = dict(fill=True, text=True, border=row["values"]["stroke"] > 0, focus="focus" in flags)
+    visible = dict(fill=True, text=True, icon=True, border=row["values"]["stroke"] > 0, focus="focus" in flags)
     return dict(state=state, values=values, sources=sources, visible=visible)
 
 

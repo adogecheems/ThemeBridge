@@ -4,10 +4,12 @@ import argparse
 from pathlib import Path
 import sys
 
+import cairo
+
 from ..replay.session import write
 from ..spec.validate import read_json
 from .judge import compare
-from .samples import DEFAULT, PLANS, prepare, verify
+from .samples import DEFAULT, LATEST, PLANS, prepare, verify
 
 
 def main():
@@ -18,7 +20,10 @@ def main():
     create.add_argument("output", type=Path, help="新目录，只让评审者查看其中的 public")
     create.add_argument("--scenario", choices=PLANS, default="handoff")
     create.add_argument("--condition", default=DEFAULT)
-    create.add_argument("--run", type=int, default=1)
+    selection = create.add_mutually_exclusive_group()
+    selection.add_argument("--run", type=int, default=1, help="各组使用同一指定运行编号，默认 1")
+    selection.add_argument("--latest", action="store_const", const=LATEST, dest="run",
+                           help="逐组只取最后一次，任一组失败都中止")
     create.add_argument("--previous", type=Path, help="复测时指定初测目录")
     check = commands.add_parser("verify", help="复核样本、原图与匿名目录")
     check.add_argument("output", type=Path)
@@ -40,10 +45,10 @@ def main():
             batch = prepare(args.cases, args.output, args.scenario, args.condition, args.run, args.previous)
         else:
             batch = verify(args.output, args.cases)
-    except (OSError, ValueError, KeyError, IndexError, RuntimeError, TypeError) as error:
+    except (OSError, ValueError, KeyError, IndexError, RuntimeError, TypeError, AttributeError, cairo.Error) as error:
         parser.exit(1, f"待验证，{error}\n")
     total = sum(len(s["frames"]) for s in batch["samples"])
-    print(f"两布局共 14 份，{total} 张原图。人工判断待验证。只分发 {args.output/'public'}")
+    print(f"两布局共 14 份，{total} 张匿名图。人工判断待验证。只分发 {args.output/'public'}")
     if batch["findings"]["sizeDifferences"]:
         print("实窗尺寸不一致，详见私有答案表。本轮不能判为通过。")
 

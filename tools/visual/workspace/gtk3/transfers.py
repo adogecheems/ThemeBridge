@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GtkTreeView 的筛选模型、排序列、原生多选和详情面板。"""
-from observe import bounds, native_bounds, record, tree_rows
+from observe import bounds, cell_backdrop, native_bounds, record, tree_rows
 from ui import Gdk, Gtk, H, V, Page, Pango, box, column, label, scroll
 
 STATUS = {"running": "传输中", "paused": "已暂停", "done": "已完成"}
@@ -205,6 +205,7 @@ class Transfers(Page):
         if not self.app.modern:
             for path, item, _ in tree_rows(self.tree, window):
                 records["category." + self.tree.get_model()[path][0]] = item
+        progress_cells = [cell for cell in self.progress.get_cells() if cell.get_visible()]
         for path, item, view in tree_rows(self.table, window):
             key = self.sorted[path][0]
             extra = []
@@ -221,7 +222,8 @@ class Transfers(Page):
             records["row." + key] = item
             p = self.table.get_cell_area(path, self.progress)
             geo = [view[0] + p.x, view[1] + p.y, p.width, p.height]
-            progress = record(geo, view, [], "GtkCellRendererProgress")
+            states = ["inactive"] if cell_backdrop(self.table, progress_cells, item["states"]) else []
+            progress = record(geo, view, states, "GtkCellRendererProgress")
             if progress:
                 progress["value"] = self.sorted[path][2]
                 records["progress." + key] = progress

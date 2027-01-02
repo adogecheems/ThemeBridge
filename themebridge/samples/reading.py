@@ -57,6 +57,23 @@ def show(app):
     text.set_mnemonic_widget(numbers)
 
     titles = ["设计中的留白", "色彩与构图", "版式的节奏"]
+    if "--navigation-preview" in sys.argv:
+        sidebar = add(column, styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL),
+                                     "navigation-sidebar" if gtk4 else "sidebar"))
+        for title, icon, current in (("阅读清单", "document-open-symbolic", True),
+                                     ("已归档", "folder-symbolic", False)):
+            button = add(sidebar, Gtk.ToggleButton(active=current, sensitive=current))
+            pair = Gtk.Box()
+            if gtk4:
+                button.set_child(pair)
+            else:
+                button.add(pair)
+            if gtk4:
+                image = Gtk.Image.new_from_icon_name(icon)
+            else:
+                image = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            add(pair, image)
+            add(pair, Gtk.Label(label=title))
     items = add(column, styled(Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE), "boxed-list"))
     # 裸标签也为每行留出 40 像素，内边距交给主题，大字号仍可自然增高。
     styled(items, "reading-list")

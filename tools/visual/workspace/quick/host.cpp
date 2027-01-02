@@ -15,6 +15,7 @@
 #include <QStandardItemModel>
 #include <QTemporaryDir>
 #include <QTimer>
+#include "paint.h"
 
 // 高负载时不能只靠下一次轮询观察短暂的按住状态。事件由 Qt 正常分发后立即读取。
 class Application : public QGuiApplication
@@ -52,9 +53,16 @@ static void labelBoxes(QQuickItem *item, QJsonObject &entry)
         if (!frame(child).isEmpty()) {
             if (child->inherits("QQuickImage"))
                 entry["icon"] = rect(frame(child));
-            if (child->inherits("QQuickText")) {
+            const bool painted = child->inherits("QQuickPaintedItem")
+                && child->property("themeBridgePaintedText").toBool()
+                && !child->property("text").toString().isEmpty();
+            if (child->inherits("QQuickText") || painted) {
                 entry["text"] = rect(frame(child));
-                entry["baseline"] = child->mapToScene({0, child->baselineOffset()}).y();
+                const auto offset = child->baselineOffset();
+                if (offset > 0 && offset <= child->height()) {
+                    entry["baseline"] = child->mapToScene({0, offset}).y();
+                    entry["baselineSource"] = painted ? "paintedText" : "quickText";
+                }
             }
         }
         labelBoxes(child, entry);
@@ -67,6 +75,41 @@ struct Snapshot {
     QQuickItem *focused;
     QString dialog;
     bool active;
+    QJsonObject pageLinks{};
+    QJsonObject chooserParts{};
+    QQuickItem *places = nullptr;
+    QQuickItem *actions = nullptr;
+
+    // 只读 QtQuick.Dialogs 已创建的侧栏、目录代理和原生按钮组。
+    void observeChooser(QQuickItem *item, const QRectF &box, const QRectF &visible)
+    {
+        if (visible.isEmpty()) return;
+        auto part = [&] {
+            return QJsonObject{{"rect", rect(box)}, {"clip", rect(visible)},
+                               {"type", item->metaObject()->className()}};
+        };
+        if (item->inherits("QQuickSideBar")) {
+            places = item;
+            chooserParts["sidebar"] = part();
+        } else if (item->inherits("QQuickDialogButtonBox")) {
+            actions = item;
+            chooserParts["buttons"] = part();
+        } else if (item->inherits("QQuickAbstractButton")) {
+            if (places && places->isAncestorOf(item) && item->property("folderName").isValid()
+                    && item->property("index").isValid() && item->property("index").toInt() == 0) {
+                auto row = part();
+                labelBoxes(item, row);
+                chooserParts["firstRow"] = row;
+            }
+            if (actions && actions->isAncestorOf(item)) {
+                auto group = chooserParts["buttons"].toObject();
+                auto buttons = group["actions"].toArray();
+                buttons.append(rect(box));
+                group["actions"] = buttons;
+                chooserParts["buttons"] = group;
+            }
+        }
+    }
 
     void collect(QQuickItem *item, QRectF clip)
     {
@@ -74,7 +117,10 @@ struct Snapshot {
             return;
         auto box = frame(item);
         auto visible = box.intersected(clip);
+        if (dialog == "chooser") observeChooser(item, box, visible);
         auto name = item->objectName();
+        if (name.startsWith("pageLink:") && !visible.isEmpty())
+            pageLinks[name.mid(9)] = rect(visible);
         name = name.startsWith("tb:") ? name.mid(3) : QString();
         // QtQuick.Dialogs 的非原生对话框在窗口的 Overlay 中，读取真正的按钮。
         if (!dialog.isEmpty() && (item->inherits("QQuickPopupItem") || !item->parentItem()))
@@ -184,9 +230,32 @@ int main(int argc, char **argv)
         if (!all) { categories.appendRow(item); all = item; }
         else all->appendRow(item);
     }
+    // 文件页的树负责目录层次。勾选和文件移动使用该页自己的记录。
+    QStandardItemModel directories;
+    directories.setItemRoleNames(categories.roleNames());
+    auto home = new QStandardItem("主目录");
+    home->setData("home", Qt::UserRole);
+    directories.appendRow(home);
+    QHash<QString, QStandardItem *> parents{{"home", home}};
+    auto appendDirectories = [&](auto &&visit, const QString &parent) -> void {
+        for (const auto &entry : data["files"].toArray()) {
+            const auto record = entry.toObject();
+            if (record["parent"] != parent ||
+                (record["kind"] != "folder" && record["kind"] != "locked")) continue;
+            const auto key = record["id"].toString();
+            if (parents.contains(key)) continue;
+            auto directory = new QStandardItem(record["name"].toString());
+            directory->setData(key, Qt::UserRole);
+            parents[parent]->appendRow(directory);
+            parents.insert(key, directory);
+            visit(visit, key);
+        }
+    };
+    appendDirectories(appendDirectories, "home");
     QQmlApplicationEngine engine;
     auto context = engine.rootContext();
     context->setContextProperty("categoryModel", &categories);
+    context->setContextProperty("directoryModel", &directories);
     context->setContextProperty("workspaceData", data.toVariantMap());
     context->setContextProperty("workspaceInitialPage", page);
     context->setContextProperty("workspaceClassic", layout == "classic");
@@ -197,6 +266,18 @@ int main(int argc, char **argv)
     auto main = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto workspace = main ? main->findChild<QQuickItem *>("workspace") : nullptr;
     if (!workspace) return error("找不到工作区");
+    const int fd = qEnvironmentVariableIntValue("THEMEBRIDGE_WORKSPACE_FRAME_FD");
+    if (fd >= 3) {
+        recordRendering(main, fd);
+        // 在对话框真正显示时才读取窗口号，避免为了计时提前创建原生窗口。
+        for (auto window : QGuiApplication::allWindows()) {
+            auto settings = qobject_cast<QQuickWindow *>(window);
+            if (!settings || settings->objectName() != "settingsWindow") continue;
+            QObject::connect(settings, &QWindow::visibleChanged, settings, [settings, fd](bool visible) {
+                if (visible) recordRendering(settings, fd);
+            }, Qt::SingleShotConnection);
+        }
+    }
     QTimer timer;
     QJsonObject previous;
     auto sample = [&] {
@@ -229,11 +310,27 @@ int main(int argc, char **argv)
             {"status", "ready"}, {"framework", framework}, {"layout", layout},
             {"page", workspace->property("page").toString()},
             {"window", QJsonObject{{"title", window->title().isEmpty() ? main->title() : window->title()}, {"width", window->width()},
-                {"height", window->height()}, {"xid", qint64(window->winId())},
+                {"height", window->height()}, {"xid", QGuiApplication::platformName() == "xcb" ? qint64(window->winId()) : 0},
                 {"x", origin.x()}, {"y", origin.y()}, {"scale", window->devicePixelRatio()}}},
             {"load", load}, {"objects", snapshot.objects}, {"active", window->isActive()},
             {"focus", snapshot.focus}, {"values", object(workspace, "valuesJson")}
         };
+        if (QGuiApplication::platformName().startsWith("wayland")) {
+            auto info = state["window"].toObject();
+            const auto m = window->frameMargins();
+            info["frameMargins"] = QJsonArray{m.left(), m.top(), m.right(), m.bottom()};
+            state["window"] = info;
+        }
+        if (!snapshot.pageLinks.isEmpty()) {
+            auto values = state["values"].toObject();
+            values["pageLinks"] = snapshot.pageLinks;
+            state["values"] = values;
+        }
+        if (snapshot.objects.contains("chooser") && dialog == "chooser") {
+            auto values = state["values"].toObject();
+            values["chooserParts"] = snapshot.chooserParts;
+            state["values"] = values;
+        }
         if (previous == state) return;
         previous = state;
         if (!publish(state)) app.exit(error("写入状态失败"));

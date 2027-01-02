@@ -1,9 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """生成专属预览设置，独立核对进程映射和窗口中的活动样式。"""
+from hashlib import sha256
 import os
 from pathlib import Path
 
 from .session import FRONTENDS, ROOT, WORKSPACE, fingerprint
+
+
+def navigation_manifest(options, env=None):
+    """固定设置页的定义摘要。启动时把同一份数据传给宿主。"""
+    from ...navigation_profile import VARIABLE, encode, runtime, runtime_layout
+
+    payload, digest = runtime(options)
+    form = encode(runtime_layout(options))
+    fields = dict(navigation=digest, settingsLayout=sha256(form.encode()).hexdigest())
+    if env is not None:
+        env.update({VARIABLE: payload, "THEMEBRIDGE_SETTINGS_LAYOUT": form})
+    folder = FRONTENDS[options["framework"]]
+    if folder in ("gtk3", "gtk4"):
+        loader = ROOT / "engines/themebridge-gtk/navigation"
+        if not (loader / "sitecustomize.py").is_file():
+            raise ValueError("此构建缺少 GTK 导航加载器")
+        fields["navigationLoader"] = fingerprint(loader)
+        if env is not None:
+            env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=folder[-1])
+    return fields
 
 
 def configure(options):
@@ -22,6 +43,10 @@ def configure(options):
     contrast, native = options["high_contrast"], options["native"]
     if native and framework != "libadwaita":
         raise ValueError("独立原生参照只适用于 libadwaita")
+    imported = {}
+    if "catalogSource" in options:
+        from .catalog import install
+        imported = install(options, home)
     scale = str(options["scale"])
     font = "Adwaita Sans " + ("16" if options["large_text"] else "11")
     name = "Default" if native else core.theme_name(accent, dark, style)
@@ -42,10 +67,13 @@ enable-animations={str(options["animations"]).lower()}
 high-contrast={str(contrast).lower()}
 """)
     if framework in ("gtk3", "gtk4", "libadwaita"):
+        if imported and not contrast and framework != "libadwaita":
+            core.prepare_theme(core.BUNDLE, home / "data", accent, dark, style)
         if framework != "libadwaita":
             env.update(gtk_adapter.preview_environment(core.BUNDLE, target, name, dark, contrast))
         elif not (native or contrast):
-            sheet = core.prepare_theme(core.BUNDLE, home, accent, dark, style) / "gtk-4.0/accent-widgets.css"
+            env.update(gtk_adapter.gtk4_environment(core.BUNDLE, env))
+            sheet = core.prepare_theme(core.BUNDLE, home / "data", accent, dark, style) / "gtk-4.0/accent-widgets.css"
             css = home / "config/gtk-4.0/gtk.css"
             css.parent.mkdir(parents=True)
             css.write_text(gtk_state.overlay_block(sheet))
@@ -63,9 +91,14 @@ high-contrast={str(contrast).lower()}
     folder = FRONTENDS[framework]
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
+    if imported:
+        if {"THEMEBRIDGE_NAVIGATION", "THEMEBRIDGE_SETTINGS_LAYOUT", "PYTHONPATH"}.intersection(env):
+            raise ValueError("个人主题回放不得通过额外导航参数接管控件")
+        manifest.update(imported)
+    if "navigation" in options:
+        manifest.update(navigation_manifest(options, env))
     binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
     if binary.is_file():
-        from hashlib import sha256
         manifest["executable"] = sha256(binary.read_bytes()).hexdigest()
     return env, manifest, dict(theme=name, font=font, renderer=env["GSK_RENDERER"] if folder.startswith("gtk")
                                else env["QT_QUICK_BACKEND"] if folder == "quick" else "raster")
@@ -77,7 +110,7 @@ def mapped_files(pid):
 
 
 def verify_load(options, theme, state, mapped):
-    from themebridge.engines import QT_STYLE, REGISTRY
+    from themebridge.engines import GTK4_LOADER, GTK4_MODULE, QT_STYLE, REGISTRY
 
     key = options["framework"]
     load = state.get("load")
@@ -87,8 +120,13 @@ def verify_load(options, theme, state, mapped):
         raise ValueError("窗口未按从右向左排列")
     gtk = key in ("gtk3", "gtk4", "libadwaita")
     managed = not (options["native"] or gtk and options["high_contrast"])
-    required = [p.resolve() for p in REGISTRY[key].paths(ROOT / "build/bundle", theme)
-                if p.suffix == ".so" and managed]
+    bundle = ROOT / "build/bundle"
+    # 引导库注册后会卸载。仅旧版回放另行使用隔离的 Python 导航接入。
+    excluded = {bundle / GTK4_LOADER}
+    if "navigation" in options:
+        excluded.add(bundle / GTK4_MODULE)
+    required = [p.resolve() for p in REGISTRY[key].paths(bundle, theme)
+                if p.suffix == ".so" and managed and p not in excluded]
     for path in required:
         if path not in mapped:
             raise ValueError(f"本次构建的插件没有加载 {path}")

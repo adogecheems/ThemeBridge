@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 
 
-MODES = ("smoke", "full", "rapid")
+APPS_MODES = ("apps", "apps-smoke")
+MODES = ("smoke", "full", "rapid", *APPS_MODES)
 KEYS = ("QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "GTK3_MODULES")
 FRAMEWORKS = ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami")
 PREFIX = "TBSESSION "
@@ -16,7 +17,9 @@ GUEST = "themebridge.test=disposable"
 def schedule(mode):
     if mode == "smoke":
         return [("fresh", "smoke")]
-    if mode == "full":
+    if mode == "apps-smoke":
+        return [("fresh", "apply"), ("fresh", "active")]
+    if mode in ("full", "apps"):
         phases = ("apply", "active", "restored")
         return [(account, phase) for account in ("fresh", "existing") for phase in phases]
     if mode == "rapid":
@@ -150,7 +153,7 @@ def validate_sessions(mode, records, *, processes=True):
         if phase == "apply":
             check(item["confirmed"] == (user == "existing"), "预检未正确区分原有样式覆盖")
             check(item["entry"] == "ThemeBridge-soft-pink", "首次应用后入口不符")
-        if phase == "active":
+        if phase == "active" and mode not in APPS_MODES:
             check(item["watching"] is True, "重新登录后同步服务未运行")
             check(item["entries"] == ["ThemeBridge-soft-pink", "ThemeBridge-soft-teal",
                                       "ThemeBridge-soft-teal-dark", "ThemeBridge-teal-dark"],
@@ -174,7 +177,7 @@ def validate_sessions(mode, records, *, processes=True):
                               f"{key} 变体不符")
                         if key in ("quick", "kirigami"):
                             check(value["loaded"] is True, f"{key} 实控件未加载")
-        if phase != "apply":
+        if phase != "apply" and mode not in APPS_MODES:
             app = item["menu"]
             check(app["exe"] == "kdeconnect-app" and app["pid"] > 1 and app["ticks"] > 0,
                   "菜单未进入 KDE Connect 实例")
@@ -191,7 +194,8 @@ def validate_sessions(mode, records, *, processes=True):
         if phase == "restored":
             check(not item["residue"] and not item["watching"] and item["gtk"] == "Adwaita",
                   "恢复后仍有受管入口或自动启动")
-            check(item["manual"] == ["teal", "prefer-dark"], "恢复覆盖了用户后续选择")
+            choice = ["pink", "default"] if mode in APPS_MODES else ["teal", "prefer-dark"]
+            check(item["manual"] == choice, "恢复覆盖了用户后续选择")
     return warnings
 
 
@@ -237,13 +241,15 @@ def review_result(review, output, *, activation):
               "提交后框架或冲突与预检不符")
 
 
-def validate_actions(item, *, activation):
+def validate_actions(item, *, activation, apps=False):
     phase = item["phase"]
     if phase not in ("apply", "active"):
         return
     first = phase == "apply"
     action = item["apply"]
     style, target = ("soft", "ThemeBridge-soft-pink") if first else ("enhanced", "ThemeBridge-teal-dark")
+    if not first and apps:
+        target = "ThemeBridge-pink"
     review = action["review"]
     review_apply(item["account"], style, target, first, review, activation=activation)
     review_result(review, action["output"], activation=activation)

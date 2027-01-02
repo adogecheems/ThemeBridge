@@ -10,7 +10,7 @@ import stat
 import tempfile
 
 from .core import ACCENTS, TOKENS, gtk_template, xdg
-from .engines import INSTALLED
+from .engines import GTK3_MODULE, GTK4_MODULE, INSTALLED
 from .gtk_resources import SHARED, check_shared
 
 # 每项含九色明暗共 18 个目录。缓存只存引擎资源，不保存桌面恢复记录。
@@ -81,11 +81,18 @@ def source_key(bundle, profile):
             templates[source.name] = file_manifest(source, skip="shared" if shared else None, source=True)
     if (bundle / SHARED).exists():
         templates[str(bundle.resolve() / SHARED)] = file_manifest(bundle / SHARED, source=True)
+    # navigation.ini 和叠加样式也由 Python 生成，原生事件模块会按同版格式读取。
+    sources = ("core.py", "gtk_state.py", "gtk_adapter.py", "gtk_resources.py", "custom_gtk.py",
+               "gtk_navigation_css.py", "gtk_settings_css.py", "navigation.py", "navigation_runtime.py",
+               "navigation_states.py", "rules.py", "visual.py", "capabilities.py", "catalog.py")
     renderer = {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                for name in ("core.py", "gtk_state.py", "gtk_adapter.py", "gtk_resources.py", "custom_gtk.py",
-                             "visual.py", "capabilities.py", "catalog.py")}
-    qt = file_manifest(bundle / "qt", source=True) if "qt" in INSTALLED else {}
-    return _digest([profile, TOKENS, templates, renderer, qt])
+                for name in sources}
+    modules = {folder: file_manifest(bundle / folder, source=True)
+               for folder in (Path(GTK3_MODULE).parts[0], Path(GTK4_MODULE).parts[0])
+               if (bundle / folder).exists()}
+    if "qt" in INSTALLED:
+        modules["qt"] = file_manifest(bundle / "qt", source=True)
+    return _digest([profile, TOKENS, templates, renderer, modules])
 
 
 def stamp(key, files):

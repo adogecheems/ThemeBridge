@@ -16,19 +16,42 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CapabilityTests(unittest.TestCase):
+    def test_navigation_is_scoped_to_text_and_symbolic_icons(self):
+        actions = ("navigation.text", "navigation.icon", "navigation.font", "navigation.image")
+        profile = {"style": "sample", "controls": {"navigation": {}}}
+        targets = query(profile, effects=actions)["frameworks"]
+        for key, item in targets.items():
+            limits = item["navigation"]
+            self.assertTrue(limits["declared"])
+            self.assertEqual(limits["preview"], "preview" in item["actions"])
+            self.assertIn("高对比度", limits["highContrast"])
+            self.assertEqual(set(item["unsupportedEffects"]), {"navigation.font", "navigation.image"})
+            if key in ("qt5", "qt6", "quick", "kirigami"):
+                self.assertIn("1024", limits["fontFallback"])
+        self.assertFalse(query({"style": "standard"}, "gtk4")["frameworks"]["gtk4"]["navigation"]["declared"])
+
     def test_effects_have_per_framework_fallbacks(self):
         report = query({"style": "sample", "drawingStyle": "soft"},
-                              effects=("search.inset", "button.gradient", "button.hover", "switch.animation"))
+                       effects=("search.inset", "button.gradient", "button.outerShadow", "entry.innerShadow",
+                                "button.hover", "switch.animation", "button.innerShadow"))
         self.assertEqual(report["apiVersion"], 2)
         targets = report["frameworks"]
         self.assertEqual(set(targets), {"gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami"})
         for key, target in targets.items():
             missing = target["unsupportedEffects"]
-            self.assertEqual(missing["button.gradient"], "unsupported-effect")
+            self.assertEqual(missing["button.innerShadow"], "unsupported-effect")
+            for effect in ("button.gradient", "button.outerShadow", "entry.innerShadow"):
+                self.assertIn(effect, target["effects"])
+                self.assertNotIn(effect, missing)
             self.assertNotIn("button.hover", missing)
             self.assertIn("button.background", target["effects"])
             self.assertEqual("search.inset" in missing, key in ("qt5", "qt6", "quick", "kirigami"))
-            self.assertEqual("switch.animation" in missing, key in ("qt5", "qt6"))
+            self.assertNotIn("switch.animation", missing)
+            for effect in ("button.transition", "switch.transition"):
+                self.assertIn(effect, target["effects"])
+            self.assertIn("终态", target["transitionFallback"])
+            self.assertEqual("switch.transition" in target.get("transitionLimits", {}),
+                             key in ("gtk3", "gtk4", "libadwaita"))
             self.assertTrue(target["fallback"])
 
     def test_kirigami_has_platform_effects_and_its_own_fallback(self):
@@ -61,14 +84,14 @@ class CapabilityTests(unittest.TestCase):
         with (patch.object(cli, "Desktop", side_effect=AssertionError),
               patch.object(cli, "DesktopIntegration", side_effect=AssertionError),
               patch("sys.argv", ["themebridge", "capabilities", "--style", "soft", "--framework", "quick",
-                                 "--drawing-style", "future", "--effect", "button.gradient", "--json"]),
+                                 "--drawing-style", "future", "--effect", "button.innerShadow", "--json"]),
               redirect_stdout(out)):
             self.assertEqual(cli.main(), 0)
         result = json.loads(out.getvalue())
         self.assertEqual(result["styleId"], "soft")
         self.assertEqual(result["drawingStyle"], "enhanced")
         self.assertEqual(result["drawingFallbackReason"], "unknown-drawing-style")
-        self.assertIn("button.gradient", result["frameworks"]["quick"]["unsupportedEffects"])
+        self.assertIn("button.innerShadow", result["frameworks"]["quick"]["unsupportedEffects"])
         self.assertEqual(cli.CATALOG.profiles["soft"]["drawingStyle"], "relaxed")
 
     def test_renamed_copies_and_unspecified_template(self):

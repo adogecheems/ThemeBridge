@@ -45,7 +45,7 @@ python3 -m tools.takeover --audit build/entry/all
 | 应用与框架 | 适用入口 | 核对的操作和画面 |
 |---|---|---|
 | KDE Connect，Kirigami | menu、terminal | 设备侧栏上下、标题栏、窗口、卡片与卡片悬停 |
-| qBittorrent，Qt 6 Widgets | menu、terminal、file | 1240×840 主窗的菜单、工具栏、侧栏、浏览区和工具按钮悬停。关联文件会先显示添加对话框，保存原图后按 Esc 取消 |
+| qBittorrent，Qt 6 Widgets | menu、terminal、file | 1240×840 主窗的菜单、工具栏、侧栏、浏览区和工具按钮悬停。侧栏取固定夹具的原生与加宽分栏共有区域，核对四个纵向位置和底色覆盖，避免把右侧主表当成侧栏。关联文件会先显示添加对话框，保存原图后按 Esc 取消 |
 | Nautilus，libadwaita | menu、terminal、file、dbus | 1090×738 列表侧栏和浏览区。用键盘选中前两行，再悬停第三行，分别取色 |
 
 默认执行所选应用适用的全部入口。指定入口时按表取交集，每个所选应用和入口至少要有一个适用组合。文件关联只写临时账户。用 `gio open` 打开本地私有种子样本或含七份测试文件的文件夹。种子样本没有 Tracker，临时用户默认停止添加的任务，测试不提交任务。Nautilus 使用系统 D-Bus 服务文件的副本，显式激活调用 `org.freedesktop.Application.Open`，逐次核对服务所有者、实例和窗口归属。桌面文件由 gtk-launch 打开，终端由普通 bash 直接启动。沙箱没有桌面门户，libadwaita 从临时 GSettings 读取外观偏好。所有入口共用显示设置，不为某个应用注入主题变量。

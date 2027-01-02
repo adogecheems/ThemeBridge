@@ -25,8 +25,159 @@
   --tb-navigation-height: 36px;
   --tb-navigation-gap: 2px;
   --tb-icon-size: 16px;
+  --tb-indicator-size: 20px;
   --tb-focus-width: 2px;
   --tb-action-height: 54px;
   --tb-action-padding: 14px;
   --tb-action-spacing: 12px;
+}
+@media (prefers-contrast: no-preference) and (prefers-color-scheme: light) {
+box.navigation-sidebar { padding: 6px; }
+box.navigation-sidebar > button.toggle { border: none; margin: 0; padding: 2px 14px; min-height: 32px; min-width: 0px; border-radius: 6px; transition: none; text-shadow: none; outline: none; box-shadow: none; opacity: 1; }
+box.navigation-sidebar > button.toggle:disabled { filter: none; }
+box.navigation-sidebar > button.toggle:not(:last-child) { margin-bottom: 2px; }
+box.navigation-sidebar > button.toggle > box > image { min-width: 16px; min-height: 16px; -gtk-icon-shadow: none; -gtk-icon-size: 16px; }
+box.navigation-sidebar > button.toggle > box { border-spacing: 8px; }
+box.navigation-sidebar > button.toggle { background: #fafafb; color: #2e2e32; }
+box.navigation-sidebar > button.toggle:hover { background: mix(#fafafb, @accent_bg_color, 0.07); color: #2e2e32; }
+box.navigation-sidebar > button.toggle:active { background: mix(#fafafb, @accent_bg_color, 0.16); color: #2e2e32; }
+box.navigation-sidebar > button.toggle:focus-visible { background: #fafafb; color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:hover:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.07); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:active:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.16); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:disabled { background: #fafafb; color: #606066; }
+box.navigation-sidebar > button.toggle:backdrop { background: #fafafb; color: #606066; }
+box.navigation-sidebar > button.toggle:disabled:backdrop { background: #fafafb; color: #606066; }
+box.navigation-sidebar > button.toggle:checked { background: mix(#fafafb, @accent_bg_color, 0.25); color: #2e2e32; }
+box.navigation-sidebar > button.toggle:checked:hover { background: mix(#fafafb, @accent_bg_color, 0.32); color: #2e2e32; }
+box.navigation-sidebar > button.toggle:checked:active { background: mix(#fafafb, @accent_bg_color, 0.39); color: #2e2e32; }
+box.navigation-sidebar > button.toggle:checked:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.25); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:checked:hover:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.32); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:checked:active:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.39); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:checked:disabled { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+box.navigation-sidebar > button.toggle:checked:backdrop { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+box.navigation-sidebar > button.toggle:checked:disabled:backdrop { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+list.navigation-sidebar { padding: 6px; }
+list.navigation-sidebar > row { border: none; margin: 0; padding: 2px 14px; min-height: 32px; min-width: 0px; border-radius: 6px; transition: none; text-shadow: none; outline: none; box-shadow: none; opacity: 1; }
+list.navigation-sidebar > row:disabled { filter: none; }
+list.navigation-sidebar > row:not(:last-child) { margin-bottom: 2px; }
+list.navigation-sidebar > row > box > image { min-width: 16px; min-height: 16px; -gtk-icon-shadow: none; -gtk-icon-size: 16px; }
+list.navigation-sidebar > row > box { border-spacing: 8px; }
+list.navigation-sidebar > row { background: #fafafb; color: #2e2e32; }
+list.navigation-sidebar > row:hover { background: mix(#fafafb, @accent_bg_color, 0.07); color: #2e2e32; }
+list.navigation-sidebar > row:active { background: mix(#fafafb, @accent_bg_color, 0.16); color: #2e2e32; }
+list.navigation-sidebar > row:focus-visible { background: #fafafb; color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:hover:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.07); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:active:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.16); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:disabled { background: #fafafb; color: #606066; }
+list.navigation-sidebar > row:backdrop { background: #fafafb; color: #606066; }
+list.navigation-sidebar > row:disabled:backdrop { background: #fafafb; color: #606066; }
+list.navigation-sidebar > row:selected { background: mix(#fafafb, @accent_bg_color, 0.25); color: #2e2e32; }
+list.navigation-sidebar > row:selected:hover { background: mix(#fafafb, @accent_bg_color, 0.32); color: #2e2e32; }
+list.navigation-sidebar > row:selected:active { background: mix(#fafafb, @accent_bg_color, 0.39); color: #2e2e32; }
+list.navigation-sidebar > row:selected:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.25); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:selected:hover:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.32); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:selected:active:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.39); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:selected:disabled { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+list.navigation-sidebar > row:selected:backdrop { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+list.navigation-sidebar > row:selected:disabled:backdrop { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child { padding: 30px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle { border: none; margin: 0; padding: 6px 6px; min-height: 24px; min-width: 0px; border-radius: 6px; transition: none; text-shadow: none; outline: none; box-shadow: none; opacity: 1; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:disabled { filter: none; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:dir(ltr):not(:last-child) { margin-right: 2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:dir(rtl):not(:last-child) { margin-left: 2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle > box > image { min-width: 16px; min-height: 16px; -gtk-icon-shadow: none; -gtk-icon-size: 16px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle > box { border-spacing: 8px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle { background: #fafafb; color: #2e2e32; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:hover { background: mix(#fafafb, @accent_bg_color, 0.07); color: #2e2e32; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:active { background: mix(#fafafb, @accent_bg_color, 0.16); color: #2e2e32; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:focus-visible { background: #fafafb; color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:hover:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.07); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:active:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.16); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:disabled { background: #fafafb; color: #606066; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:backdrop { background: #fafafb; color: #606066; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:disabled:backdrop { background: #fafafb; color: #606066; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked { background: mix(#fafafb, @accent_bg_color, 0.25); color: #2e2e32; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:hover { background: mix(#fafafb, @accent_bg_color, 0.32); color: #2e2e32; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:active { background: mix(#fafafb, @accent_bg_color, 0.39); color: #2e2e32; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.25); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:hover:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.32); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:active:focus-visible { background: mix(#fafafb, @accent_bg_color, 0.39); color: #2e2e32; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:disabled { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:backdrop { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:disabled:backdrop { background: mix(#fafafb, @accent_bg_color, 0.25); color: #606066; }
+}
+@media (prefers-contrast: no-preference) and (prefers-color-scheme: dark) {
+box.navigation-sidebar { padding: 6px; }
+box.navigation-sidebar > button.toggle { border: none; margin: 0; padding: 2px 14px; min-height: 32px; min-width: 0px; border-radius: 6px; transition: none; text-shadow: none; outline: none; box-shadow: none; opacity: 1; }
+box.navigation-sidebar > button.toggle:disabled { filter: none; }
+box.navigation-sidebar > button.toggle:not(:last-child) { margin-bottom: 2px; }
+box.navigation-sidebar > button.toggle > box > image { min-width: 16px; min-height: 16px; -gtk-icon-shadow: none; -gtk-icon-size: 16px; }
+box.navigation-sidebar > button.toggle > box { border-spacing: 8px; }
+box.navigation-sidebar > button.toggle { background: #222226; color: #f5f5f6; }
+box.navigation-sidebar > button.toggle:hover { background: mix(#222226, @accent_bg_color, 0.07); color: #f5f5f6; }
+box.navigation-sidebar > button.toggle:active { background: mix(#222226, @accent_bg_color, 0.16); color: #f5f5f6; }
+box.navigation-sidebar > button.toggle:focus-visible { background: #222226; color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:hover:focus-visible { background: mix(#222226, @accent_bg_color, 0.07); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:active:focus-visible { background: mix(#222226, @accent_bg_color, 0.16); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:disabled { background: #222226; color: #c2c2c6; }
+box.navigation-sidebar > button.toggle:backdrop { background: #222226; color: #c2c2c6; }
+box.navigation-sidebar > button.toggle:disabled:backdrop { background: #222226; color: #c2c2c6; }
+box.navigation-sidebar > button.toggle:checked { background: mix(#222226, @accent_bg_color, 0.25); color: #f5f5f6; }
+box.navigation-sidebar > button.toggle:checked:hover { background: mix(#222226, @accent_bg_color, 0.32); color: #f5f5f6; }
+box.navigation-sidebar > button.toggle:checked:active { background: mix(#222226, @accent_bg_color, 0.39); color: #f5f5f6; }
+box.navigation-sidebar > button.toggle:checked:focus-visible { background: mix(#222226, @accent_bg_color, 0.25); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:checked:hover:focus-visible { background: mix(#222226, @accent_bg_color, 0.32); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:checked:active:focus-visible { background: mix(#222226, @accent_bg_color, 0.39); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar > button.toggle:checked:disabled { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+box.navigation-sidebar > button.toggle:checked:backdrop { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+box.navigation-sidebar > button.toggle:checked:disabled:backdrop { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+list.navigation-sidebar { padding: 6px; }
+list.navigation-sidebar > row { border: none; margin: 0; padding: 2px 14px; min-height: 32px; min-width: 0px; border-radius: 6px; transition: none; text-shadow: none; outline: none; box-shadow: none; opacity: 1; }
+list.navigation-sidebar > row:disabled { filter: none; }
+list.navigation-sidebar > row:not(:last-child) { margin-bottom: 2px; }
+list.navigation-sidebar > row > box > image { min-width: 16px; min-height: 16px; -gtk-icon-shadow: none; -gtk-icon-size: 16px; }
+list.navigation-sidebar > row > box { border-spacing: 8px; }
+list.navigation-sidebar > row { background: #222226; color: #f5f5f6; }
+list.navigation-sidebar > row:hover { background: mix(#222226, @accent_bg_color, 0.07); color: #f5f5f6; }
+list.navigation-sidebar > row:active { background: mix(#222226, @accent_bg_color, 0.16); color: #f5f5f6; }
+list.navigation-sidebar > row:focus-visible { background: #222226; color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:hover:focus-visible { background: mix(#222226, @accent_bg_color, 0.07); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:active:focus-visible { background: mix(#222226, @accent_bg_color, 0.16); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:disabled { background: #222226; color: #c2c2c6; }
+list.navigation-sidebar > row:backdrop { background: #222226; color: #c2c2c6; }
+list.navigation-sidebar > row:disabled:backdrop { background: #222226; color: #c2c2c6; }
+list.navigation-sidebar > row:selected { background: mix(#222226, @accent_bg_color, 0.25); color: #f5f5f6; }
+list.navigation-sidebar > row:selected:hover { background: mix(#222226, @accent_bg_color, 0.32); color: #f5f5f6; }
+list.navigation-sidebar > row:selected:active { background: mix(#222226, @accent_bg_color, 0.39); color: #f5f5f6; }
+list.navigation-sidebar > row:selected:focus-visible { background: mix(#222226, @accent_bg_color, 0.25); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:selected:hover:focus-visible { background: mix(#222226, @accent_bg_color, 0.32); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:selected:active:focus-visible { background: mix(#222226, @accent_bg_color, 0.39); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+list.navigation-sidebar > row:selected:disabled { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+list.navigation-sidebar > row:selected:backdrop { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+list.navigation-sidebar > row:selected:disabled:backdrop { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child { padding: 30px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle { border: none; margin: 0; padding: 6px 6px; min-height: 24px; min-width: 0px; border-radius: 6px; transition: none; text-shadow: none; outline: none; box-shadow: none; opacity: 1; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:disabled { filter: none; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:dir(ltr):not(:last-child) { margin-right: 2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:dir(rtl):not(:last-child) { margin-left: 2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle > box > image { min-width: 16px; min-height: 16px; -gtk-icon-shadow: none; -gtk-icon-size: 16px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle > box { border-spacing: 8px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle { background: #222226; color: #f5f5f6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:hover { background: mix(#222226, @accent_bg_color, 0.07); color: #f5f5f6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:active { background: mix(#222226, @accent_bg_color, 0.16); color: #f5f5f6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:focus-visible { background: #222226; color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:hover:focus-visible { background: mix(#222226, @accent_bg_color, 0.07); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:active:focus-visible { background: mix(#222226, @accent_bg_color, 0.16); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:disabled { background: #222226; color: #c2c2c6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:backdrop { background: #222226; color: #c2c2c6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:disabled:backdrop { background: #222226; color: #c2c2c6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked { background: mix(#222226, @accent_bg_color, 0.25); color: #f5f5f6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:hover { background: mix(#222226, @accent_bg_color, 0.32); color: #f5f5f6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:active { background: mix(#222226, @accent_bg_color, 0.39); color: #f5f5f6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:focus-visible { background: mix(#222226, @accent_bg_color, 0.25); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:hover:focus-visible { background: mix(#222226, @accent_bg_color, 0.32); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:active:focus-visible { background: mix(#222226, @accent_bg_color, 0.39); color: #f5f5f6; outline: 2px solid @accent_color; outline-offset: -2px; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:disabled { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:backdrop { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
+box.navigation-sidebar + scrolledwindow > viewport > box > box.linked:first-child > button.toggle:checked:disabled:backdrop { background: mix(#222226, @accent_bg_color, 0.25); color: #c2c2c6; }
 }

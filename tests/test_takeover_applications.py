@@ -7,8 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import cairo
+
 from tools.takeover.applications import (APPS, BROWSE, ROWS, command, expected_css,
-                                         feedback, identify_app, matrix)
+                                         feedback, files_ready, identify_app, matrix, read_frame)
 from tools.takeover.contract import EXPECTED, audit, digest, write
 from tools.takeover.report import render
 from tools.takeover.review import apply_reviewed
@@ -30,6 +32,48 @@ def colors(style):
     main["sidebar"] = EXPECTED[style]["sidebar"]
     selected, hover = ROWS[style]
     return main, dict(main, first=selected, second=selected, third=hover)
+
+
+class TransferPanel(unittest.TestCase):
+    def render(self, width, *, covered=False, mark_only=False, style="soft"):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, *APPS["qbittorrent"].size)
+        ctx = cairo.Context(image)
+
+        def paint(x, y, w, h, rgb):
+            ctx.set_source_rgb(*(((rgb >> shift) & 255) / 255 for shift in (16, 8, 0)))
+            ctx.rectangle(x, y, w, h)
+            ctx.fill()
+
+        side = EXPECTED[style]["sidebar"]
+        paint(0, 0, 1240, 840, BROWSE[style])
+        paint(0, 0, 1240, 84, EXPECTED[style]["bar"])
+        if mark_only:
+            for x, y in ((18, 178), (18, 375), (18, 565), (20, 659)):
+                paint(x, y, 1, 1, side)
+        else:
+            paint(9, 90, width, 718, side)
+        if covered:
+            paint(10, 550, 95, 25, 0x123456)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"frame.png"
+            image.write_to_png(str(path))
+            return read_frame(path, "qbittorrent")
+
+    def test_narrow_and_wide_panels_have_the_same_theme(self):
+        for style in EXPECTED:
+            with self.subTest(style=style):
+                narrow = self.render(120, style=style)
+                self.assertEqual(narrow, self.render(190, style=style))
+                self.assertEqual(identify_app("qbittorrent", narrow), style)
+
+    def test_missing_and_wrong_variant_stay_distinct(self):
+        self.assertIsNone(identify_app("qbittorrent", self.render(0)))
+        self.assertNotEqual(identify_app("qbittorrent", self.render(120, style="enhanced")), "soft")
+
+    def test_one_sample_or_a_covered_anchor_is_not_enough(self):
+        for option in ("mark_only", "covered"):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "传输侧栏"):
+                self.render(120, **{option: True})
 
 
 class EntryMatrix(unittest.TestCase):
@@ -98,6 +142,55 @@ class EntryMatrix(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "权限"):
                 window.Process((72, 442), "nautilus")
 
+    def test_list_wait_accepts_wrong_style_but_rejects_missing_files(self):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, *APPS["nautilus"].size)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(.2, .4, .6)
+        ctx.paint()
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "main.png"
+
+        def inspect():
+            image.write_to_png(str(path))
+            return read_frame(path, "nautilus")
+
+        def draw(x, y, w, h):
+            ctx.set_source_rgb(.9, .8, .7)
+            ctx.rectangle(x, y, w, h)
+            ctx.fill()
+
+        with self.assertRaisesRegex(ValueError, "完整七行"):
+            inspect()
+        for i in range(7):
+            draw(262, 112 + i * 52, 15, 20)
+        for i in range(7):
+            with self.subTest(names=i), self.assertRaisesRegex(ValueError, "完整七行"):
+                inspect()
+            draw(285, 114 + i * 52, 40, 12)
+        self.assertIsNone(identify_app("nautilus", inspect()))
+        ctx.set_source_rgb(.2, .4, .6)
+        ctx.rectangle(262, 112 + 3 * 52, 15, 20)
+        ctx.fill()
+        with self.assertRaisesRegex(ValueError, "完整七行"):
+            inspect()
+
+    def test_wait_for_listing_before_input_and_recheck_after_input(self):
+        from tools.takeover import launch
+        win = Mock(xid=42)
+        win.windows.return_value = [42]
+        actions = []
+        win.capture.side_effect = lambda path, size, **kw: actions.append((path.name, kw.get("ready")))
+        with patch.object(launch, "instances", return_value={win.process.identity}), \
+                patch.object(launch, "key", side_effect=lambda win, *keys: actions.append(keys)), \
+                patch.object(launch.time, "sleep"):
+            launch.sample(win, Path("."), "nautilus", "menu")
+            self.assertEqual(actions, [("main.png", files_ready), ("Home",), ("Shift_L", "Down"),
+                                       ("active.png", files_ready)])
+            actions.clear()
+            win.capture.side_effect = RuntimeError("等待实窗超时")
+            with self.assertRaisesRegex(RuntimeError, "超时"):
+                launch.sample(win, Path("."), "nautilus", "menu")
+            self.assertEqual(actions, [])
+
     def test_multiselect_and_hover_are_required(self):
         for style in BROWSE:
             main, active = colors(style)
@@ -115,6 +208,8 @@ class EntryMatrix(unittest.TestCase):
     def test_qt_mapping_cannot_hide_fallback_or_stolen_path(self):
         row = dict(phase="soft", app="qbittorrent", entry="menu", mode="fresh",
                    requested="soft", configured=True, observed="soft", feedback=True, status="effective",
+                   component=dict(name="工具栏按钮", effect="button.hover", status="effective",
+                                  label="实际受控", reason="实测悬停"),
                    probe="soft", plugins=dict(managed=["qt6"], old=[]),
                    evidence=[[key, outcome, "已核对"] for key, outcome in
                              (("entry", "match"), ("config", "match"), ("qt6", "match"),
@@ -159,16 +254,20 @@ class EvidenceAudit(unittest.TestCase):
             folder = self.base / "-".join(row)
             folder.mkdir()
             record = dict(phase=phase, app=app, entry=entry, mode=mode, instance=identity, busInstance=identity,
-                          xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None, environment={},
+                          xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None,
+                          environment={"GIO_EXTRA_MODULES": "/test/build/bundle/gtk4/modules"} if style else {},
                           command=command(app, entry, "clean"), build=request["build"], main=main, active=active,
                           requested=style, observed=loaded or "standard", probe=style, configured=bool(style),
                           status="pending" if mode == "resident" else "effective" if style else "baseline",
-                          feedback=True, plugins=dict(managed=[], old=[]), exited=True,
+                          feedback=True, plugins=dict(managed=["gtk4-module"] if style else [], old=[]), exited=True,
                           css=expected_css(style) if style and mode != "resident" else [], hashes={})
             checks = [("entry", "match"), ("config", "match"), ("control", "match"), ("window", "observed")]
             checks += ([("instance", "resident"), ("instance", "restart")] if mode == "resident" else
-                       [("instance", "new"), ("libadwaita-profile", "match")])
+                       [("instance", "new"), ("libadwaita-profile", "match"), ("gtk4-module", "match")])
             record["evidence"] = [[name, outcome, "实窗"] for name, outcome in checks]
+            if style:
+                record["component"] = dict(name="文件列表选区", effect="row.selected", status=record["status"],
+                                           label="待生效" if mode == "resident" else "实际受控", reason="实窗")
             for name in ("main", "active"):
                 path = folder / (name + ".png")
                 path.write_text(name + str(n))
@@ -185,13 +284,20 @@ class EvidenceAudit(unittest.TestCase):
         result = self.verify(self.data)
         render(self.base, result)
         html = (self.base / "index.html").read_text()
-        for text in ("旧实例待重开", "D-Bus 激活", "关窗后复用"):
+        for text in ("旧实例待重开", "D-Bus 激活", "关窗后复用", "文件列表选区（row.selected）实际受控"):
             self.assertIn(text, html)
 
     def test_changed_instance_or_missing_evidence_cannot_pass(self):
+        for key, value in (("name", "相邻一行"), ("effect", "button.hover"), ("status", "unknown"),
+                           ("label", "未测"), ("reason", "")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "控件"):
+                data = deepcopy(self.data)
+                data["entries"][3]["component"][key] = value
+                self.verify(data)
         for index, changes in [(2, dict(xid=8)), (2, dict(instance=[77, 12], busInstance=[77, 12])),
                                (2, dict(status="effective")), (3, dict(busInstance=None)),
                                (3, dict(instance=[11, 12], busInstance=[11, 12])), (3, dict(exited=False)),
+                               (3, dict(plugins=dict(managed=[], old=[]))), (3, dict(environment={})),
                                (3, dict(css=[])), (3, dict(command=["themebridge", "run", "nautilus"])),
                                (3, dict(status="unknown")), (3, dict(observed="soft")),
                                (3, dict(evidence=[["instance", "unknown", "权限不足"]])),
@@ -200,6 +306,10 @@ class EvidenceAudit(unittest.TestCase):
                 data = deepcopy(self.data)
                 data["entries"][index].update(changes)
                 self.verify(data)
+
+    def test_capture_error_survives_restoration(self):
+        with self.assertRaisesRegex(ValueError, "原采集失败，文件列表未加载"):
+            self.verify(self.data | dict(error="文件列表未加载"))
 
     def test_incomplete_or_damaged_output_cannot_pass(self):
         for item in [dict(restored=False), dict(incomplete={"status": "unknown"}), dict(entries=[]),

@@ -40,6 +40,11 @@ class ReportTests(unittest.TestCase):
                          ["clip", "fill", "icon", "label", "focus", "restore"])
         self.assertEqual(frame["paint"][-2]["rect"], item["layout"]["rects"]["item"])
         self.assertEqual(len(item["engineSupport"]), 7)
+        details = item["navigationSupport"]
+        self.assertEqual(set(details), set(item["engineSupport"]))
+        self.assertFalse(details["libadwaita"]["preview"])
+        self.assertTrue(details["quick"]["preview"])
+        self.assertIn("Qt", details["qt5"]["fontFallback"])
         self.assertEqual(set(item["engineSupport"].values()), {"unsupported-effect"})
 
     def test_visible_single_field_and_transitions(self):

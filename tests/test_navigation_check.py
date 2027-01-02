@@ -1,0 +1,239 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""独立量取原图，错位的四边、输入方向和单项覆盖不能漏报。"""
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import cairo
+
+from tools.visual import navigation_check as check
+
+
+class NavigationChecks(unittest.TestCase):
+    def test_rounds_and_cases(self):
+        cases = check.plan(1, False, False, False, False)
+        self.assertEqual(len(cases), 28)
+        folders = {check.case_folder(Path(), key, case) for key, case in cases.items()}
+        self.assertEqual(len(folders), 28)
+        self.assertIn(Path("wide/cases/gtk4/classic/settings/soft-blue-default-1x/run-1"), folders)
+
+    def test_personal_plans_use_the_catalog_for_every_backend(self):
+        for form in ("sparse", "expanded", "renamed"):
+            cases = check.plan(1, False, False, False, False, personal=form)
+            self.assertEqual(len(cases), 28)
+            for key, options in cases.items():
+                self.assertNotIn("navigation", options)
+                variant = key.split("/")[0]
+                source = options["catalogSource"]
+                self.assertEqual(source["variant"], variant)
+                family = "settings-copy" if form == "renamed" else "settings"
+                self.assertEqual(options["style"], f"user-{family}-{variant}")
+                self.assertEqual("metrics" in source["theme"]["variants"][variant], form == "expanded")
+
+    def test_heading_and_list_are_two_observed_widgets(self):
+        body = dict(type="GtkListBox", rect=[94, 200, 1026, 360])
+        title = [94, 164, 1026, 36]
+        frame = dict(type="GtkFrame", rect=[94, 164, 1026, 396])
+        self.assertEqual(check.group_bounds(dict(body, headingRect=title), 36),
+                         check.group_bounds(frame, 36))
+        self.assertEqual(body["rect"], [94, 200, 1026, 360])
+        with self.assertRaises(ValueError):
+            check.group_bounds(frame, 36, separate=True)
+        for fields in ({}, dict(headingRect=title, headingClip=[94, 165, 1026, 35]),
+                       dict(headingRect=[94, 163, 1026, 36]), dict(headingRect=[94, 165, 1026, 36]),
+                       dict(headingRect=[94, 165, 1026, 35]), dict(headingRect=[94, 164, 1025, 36])):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                check.group_bounds(dict(body, **fields), 36)
+
+    def test_form_edges_and_primary_button_are_real_pixels(self):
+        layout = dict(groupTitleHeight=10, paint=dict(window="#ffffff", card="#ffffff",
+                                                      border="#000000", button="#ffffff",
+                                                      accent="#0000ff", stroke=1))
+        boxes = dict(group=[20, 10, 60, 50], footer=[0, 70, 90, 30], apply=[66, 75, 20, 20])
+        boxes.update({name: [30, 32, 18, 14] for name in ("cancel", "browse", "path", "connections", "protocol")})
+        for scale in (1, 2):
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 90 * scale, 100 * scale)
+            ctx = cairo.Context(image)
+            ctx.scale(scale, scale)
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.paint()
+            ctx.set_source_rgb(0, 0, 0)
+            ctx.rectangle(20, 20, 60, 40)
+            ctx.rectangle(0, 70, 90, 1)
+            ctx.fill()
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.rectangle(21, 21, 58, 38)
+            ctx.fill()
+            ctx.set_source_rgb(0, 0, 1)
+            ctx.rectangle(*boxes["apply"])
+            ctx.fill()
+
+            def mismatches():
+                readings = check.surface_probes(image, boxes, [0, 0, 18, 6], layout, scale, False)
+                return {k for k, v in readings.items() if not check.matches(v["actual"], v["expected"])}
+
+            self.assertFalse(mismatches())
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.rectangle(*boxes["apply"])
+            ctx.rectangle(20, 20, 60, 1 / scale)
+            ctx.fill()
+            self.assertEqual(mismatches(), {"apply", "card.top.0"})
+
+    def test_horizontal_and_vertical(self):
+        first = dict(rect=[6, 6, 82, 36], icon=[20, 16, 16, 16], text=[44, 13, 30, 22], baseline=30)
+        other = dict(rect=[6, 44, 82, 36])
+        result = check.geometry(first, other, False, False)
+        self.assertEqual((result["gap"], result["rowGap"], result["relativeBaseline"]), (8, 2, 24))
+        rtl = dict(first, icon=[58, 16, 16, 16], text=[20, 13, 30, 22])
+        self.assertEqual(check.geometry(rtl, other, False, True)["gap"], 8)
+        stacked = dict(rect=[74, 30, 42, 58], icon=[87, 36, 16, 16], text=[80, 60, 30, 22])
+        result = check.geometry(stacked, dict(rect=[30, 30, 42, 58]), True, True)
+        self.assertEqual((result["gap"], result["rowGap"]), (8, 2))
+        self.assertIsNone(result["relativeBaseline"])
+
+    def test_focus_and_missing_right(self):
+        for scale in (1, 2):
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 40 * scale, 32 * scale)
+            ctx = cairo.Context(image)
+            ctx.scale(scale, scale)
+            ctx.set_source_rgb(0, 1, 0)
+            ctx.paint()
+            ctx.set_source_rgb(0, 0, 1)
+            ctx.rectangle(2, 2, 36, 28)
+            ctx.fill()
+            rect = [0, 0, 40, 32]
+            samples = check.edges(image, rect, scale, 2)
+            self.assertEqual(samples, [["#00ff00"] * 4] * (2 * scale) + [["#0000ff"] * 4])
+            ctx.rectangle(38, 0, 2, 32)
+            ctx.fill()
+            self.assertEqual(check.edges(image, rect, scale, 2)[0].count("#00ff00"), 3)
+            with self.assertRaises(ValueError):
+                check.edges(image, [-1, 0, 40, 32], scale, 2)
+
+    def test_ink_requires_requested_foreground(self):
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 20, 24)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(1, 1, 1)
+        ctx.paint()
+        paint = dict(text="#0000ff", fill="#ffffff")
+        rect = [1, 2, 8, 9]
+        self.assertIsNone(check.ink(image, rect, 2, paint)["boundsPx"])
+        for blue, expected in [(0, 0), (1, 12)]:
+            ctx.set_source_rgb(0, 0, blue)
+            ctx.rectangle(5, 6, 4, 3)
+            ctx.fill()
+            self.assertEqual(check.ink(image, rect, 2, paint),
+                             dict(boundsPx=[3, 2, 4, 3], foregroundPixels=expected))
+        with self.assertRaises(ValueError):
+            check.ink(image, [1, 2, 12, 12], 2, paint)
+
+    def test_channel_tolerance(self):
+        self.assertTrue(check.matches("#fe0200", "#ff0100"))
+        self.assertFalse(check.matches("#fd0200", "#ff0100"))
+
+    def test_no_substitution_when_missing(self):
+        with TemporaryDirectory() as tmp:
+            report = check.review(Path(tmp), check.plan(1, False, False, False, False))
+            self.assertEqual(report["counts"]["failed"], 28)
+            self.assertEqual(report["counts"]["pairErrors"], 14)
+            self.assertEqual(report["counts"]["crossFramework"], 4)
+
+    def test_hover_each_edge(self):
+        from tools.visual.workspace.replay.navigation import TARGETS, points, verify
+        rect = [2, 4, 80, 36]
+        events = []
+        for key in TARGETS:
+            for edge, hover, pos in points(rect, 2):
+                events.append(dict(key=key, edge=edge, hover=hover, pointPx=[v * 2 for v in pos],
+                                   seq=len(events) + 2))
+        self.assertEqual(events[2]["pointPx"][0], 163)
+        self.assertEqual(events[3]["pointPx"][0], 164)
+        self.assertEqual(events[7]["pointPx"][1], 80)
+        report = dict(options=dict(scale=2), navigationHits=events, steps=[
+            dict(step="network", state=dict(seq=1, objects={k: dict(rect=rect) for k in TARGETS}),
+                 originPx=[0, 0]),
+            dict(step="modify", input=dict(beforeSeq=17))])
+        verify(report)
+        events[3]["hover"] = True
+        with self.assertRaisesRegex(ValueError, "right"):
+            verify(report)
+        events[3]["hover"] = False
+        events.pop()
+        with self.assertRaisesRegex(ValueError, "bottom"):
+            verify(report)
+
+    def test_pointer_color_and_snapshot_must_both_match(self):
+        from tools.visual.workspace.replay.navigation import _background
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 164, 72)
+        ctx = cairo.Context(image)
+        ctx.set_source_rgb(0, 0, 1)
+        ctx.paint()
+        colors = _background(image, 2)
+        self.assertEqual(colors, ["#0000ff"] * 2)
+        profile = dict(horizontal=dict(states=dict(hover=dict(fill="#0000ff"), normal=dict(fill="#ffffff"))))
+        inside = dict(key="nav.general", edge="left", before=12, seq=13, hover=True, colors=colors)
+        outside = dict(inside, before=13, seq=14, hover=False, colors=["#ffffff"] * 2)
+        self.assertEqual(check.hit_differences([inside, outside], profile), [])
+        outside.update(hover=True, seq=13)
+        self.assertIn("快照", check.hit_differences([inside, outside], profile)[0])
+        outside.update(hover=False, seq=14, colors=colors)
+        self.assertIn("实窗颜色", check.hit_differences([inside, outside], profile)[0])
+        delayed = dict(inside, targetMs=120, captureNs=137_000_000)
+        self.assertIn("迟于", check.hit_differences([delayed], profile)[0])
+
+    def test_trace_frames_are_not_interchangeable(self):
+        from tools.visual.workspace.replay.navigation import TARGETS, TRACE_MS, points, verify
+        cases = check.plan(2, False, False, False, False, trace=True)
+        self.assertTrue(all(o["navigationTrace"] and o["navigationProbe"] == "pixels" for o in cases.values()))
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, 80, 50)
+        rect = [10, 5, 40, 25]
+        events = []
+        report = dict(options=next(iter(cases.values())), navigationHits=events, steps=[
+            dict(step="network", state=dict(seq=1, objects={k: dict(rect=rect) for k in TARGETS}),
+                 originPx=[0, 0]),
+            dict(step="modify", input=dict(beforeSeq=17))])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for key in TARGETS:
+                for edge, hover, pos in points(rect, 2):
+                    trace = []
+                    for delay in TRACE_MS:
+                        suffix = "" if delay == 120 else f"-{delay}"
+                        path = root / f"hit-{len(events):02}{suffix}.png"
+                        image.write_to_png(str(path))
+                        trace.append(dict(screenshot=path.name, sha256=sha256(path.read_bytes()).hexdigest(),
+                                          targetMs=delay, stateNs=delay*1_000_000, captureNs=delay*1_000_000+1,
+                                          seq=len(events)+2, hover=hover, colors=["#000000"] * 2))
+                    events.append(dict(trace[2], trace=trace, key=key, edge=edge, before=len(events)+1,
+                                       pointPx=[v*2 for v in pos]))
+            verify(report, root)
+            first = events[0]
+            first["trace"][2]["hover"] = False
+            with self.assertRaisesRegex(ValueError, "主取样"):
+                verify(report, root)
+            first["hover"] = False
+            verify(report, root)
+            states = dict(normal=dict(fill="#000000"), hover=dict(fill="#000000"))
+            profile = dict(horizontal=dict(states=states), vertical=dict(states=states))
+            self.assertEqual(len(check.hit_differences(events, profile)), 1)
+            early = first["trace"][1]
+            for key, bad, error in (("targetMs", 63, "时点"), ("stateNs", 10, "时点"),
+                                    ("captureNs", 0, "时点"), ("seq", 1, "回退"),
+                                    ("colors", ["#ffffff"], "取色"), ("sha256", "", "更改")):
+                with self.subTest(key=key):
+                    value, early[key] = early[key], bad
+                    with self.assertRaisesRegex(ValueError, error):
+                        verify(report, root)
+                    early[key] = value
+            first["trace"].pop()
+            with self.assertRaisesRegex(ValueError, "数量"):
+                verify(report, root)
+
+    def test_capture_region_cannot_escape_window(self):
+        from types import SimpleNamespace
+        from tools.visual.workspace.replay.display import Display
+        display = SimpleNamespace(size=[80, 60])
+        for region in ([-1, 0, 10, 10], [40, 50, 40, 11], [1, 0, 80, 25], [1, 1, 0, 2]):
+            with self.assertRaisesRegex(ValueError, "区域"):
+                Display.capture_frame(display, region_px=region)

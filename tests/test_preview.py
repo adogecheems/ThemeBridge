@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from themebridge.engines import GTK3_MODULE, KIRIGAMI_PLUGIN, REGISTRY, SAMPLES
+from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, KIRIGAMI_PLUGIN, REGISTRY, SAMPLES
 
 
 class PreviewTests(unittest.TestCase):
@@ -23,8 +23,9 @@ class PreviewTests(unittest.TestCase):
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import preview
-        (self.tmp / GTK3_MODULE).parent.mkdir()
-        (self.tmp / GTK3_MODULE).write_bytes(b"fixture")
+        for name in (GTK3_MODULE, GTK4_LOADER, GTK4_MODULE):
+            (self.tmp / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.tmp / name).write_bytes(b"fixture")
         self.preview = preview
 
     def test_cli_preview_respects_existing_choice_and_explicit_override(self):
@@ -58,6 +59,29 @@ class PreviewTests(unittest.TestCase):
                 launch.assert_called_once_with(cli.BUNDLE, "gtk4", "teal" if override else "green", True, expected)
                 desktop.return_value.write.assert_not_called()
 
+    def test_preview_navigation_switch_uses_standard_selection_channel(self):
+        from themebridge import preview
+        command = ["demo"]
+        profile = preview.CATALOG.profiles["standard"] | {"controls": {"navigation": {}}}
+        desktop = unittest.mock.MagicMock()
+        desktop.high_contrast = False
+        desktop.ui.get_value.return_value.print_.return_value = "false"
+        with (patch.dict(preview.CATALOG.profiles, standard=profile),
+              patch.object(preview, "check_engine"), patch.object(preview, "Desktop", return_value=desktop),
+              patch.object(preview, "_command", return_value=command), patch.object(preview, "_Window"),
+              patch.object(preview, "prepare_theme"), patch.object(preview, "write_preview_selection"),
+              patch.object(preview, "components", return_value={"gtk4": Path("test")}),
+              patch.object(preview.qt_adapter, "environment", side_effect=lambda root, target, env: env),
+              patch.object(preview.gtk_adapter, "preview_environment", return_value={})):
+            for key in ("gtk4", "qt5", "quick", "kirigami"):
+                preview.launch(self.tmp, key, "blue", False, "standard")
+                actual, env, sandbox = preview._Window.call_args.args
+                sandbox.cleanup()
+                expected = ["demo", "--"] if key in ("quick", "kirigami") else ["demo"]
+                self.assertEqual(actual, [*expected, "--navigation-preview"])
+                self.assertNotIn("THEMEBRIDGE_NAVIGATION", env)
+                self.assertEqual(command, ["demo"])
+
     def test_private_settings_and_cleanup(self):
         result = self.tmp / "result"
         # Observe what the launched process actually receives, without a display.
@@ -67,7 +91,7 @@ config = pathlib.Path(os.environ["XDG_CONFIG_HOME"])
 data = pathlib.Path(os.environ["XDG_DATA_HOME"])
 state = data / "themebridge/.themebridge-integration.json"
 keys = ["GSETTINGS_BACKEND", "GTK_THEME", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
-        "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT", "GTK3_MODULES"]
+        "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT", "GTK3_MODULES", "GIO_EXTRA_MODULES"]
 pathlib.Path(sys.argv[1]).write_text(json.dumps([
     str(config), (config / "glib-2.0/settings/keyfile").read_text(),
     {key: os.environ.get(key) for key in keys},
@@ -94,6 +118,10 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                     self.assertEqual(env["GSETTINGS_BACKEND"], "keyfile")
                     module = str(self.tmp / GTK3_MODULE) if framework == "gtk3" else None
                     self.assertEqual(env["GTK3_MODULES"], module)
+                    if framework == "gtk4":
+                        self.assertEqual(env["GIO_EXTRA_MODULES"].split(":")[0], str((self.tmp / GTK4_LOADER).parent))
+                    else:
+                        self.assertEqual(env["GIO_EXTRA_MODULES"], os.getenv("GIO_EXTRA_MODULES"))
                     if framework.startswith("gtk"):
                         self.assertIn(f"gtk-theme='{name}'", keyfile)
                         self.assertEqual(env["GTK_THEME"], name)

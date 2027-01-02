@@ -69,6 +69,9 @@ code{overflow-wrap:anywhere}i{display:inline-block;width:1em;height:1em;vertical
             extra = ""
         if item.get("css"):
             plugins.extend(item["css"])
+        if item.get("component"):
+            control = item["component"]
+            plugins.append(f'{control["name"]}（{control["effect"]}）{control["label"]}，{control["reason"]}')
         text = escape("、".join(plugins)) or "未观测到受管插件或样式访问"
         page.append(f"""<figure><h3>{name}<strong class="{status}">{STATES[status]}</strong></h3>
 <a href="{first}/{main}.png"><img src="{first}/{main}.png" loading="lazy" alt="{name}主窗口"></a>

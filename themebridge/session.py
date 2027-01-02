@@ -12,14 +12,14 @@ import tempfile
 from gi.repository import Gio, GLib
 
 from . import gtk_login, qt_login
-from .engines import GTK3_MODULE
+from .engines import GTK3_MODULE, GTK4_LOADER
 
 
 _BUS = "org.freedesktop.DBus"
 _SYSTEMD = "org.freedesktop.systemd1"
 _INTERFACE = _SYSTEMD + ".Manager"
 _GENERATOR = "/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator"
-_KEYS = frozenset((*qt_login.ACTIVATION_KEYS, "GTK3_MODULES", "GTK_THEME"))
+_KEYS = frozenset((*qt_login.ACTIVATION_KEYS, "GTK3_MODULES", "GIO_EXTRA_MODULES", "GTK_THEME"))
 _UNAVAILABLE = "无法核实用户服务管理器，快速重新登录可能仍沿用旧设置。请保存工作，完整注销并重新登录，再从原入口复查。"
 
 
@@ -111,6 +111,8 @@ def _keys(state):
                 keys.discard("QML2_IMPORT_PATH")
         if state.get("gtk3_module"):
             keys.add("GTK3_MODULES")
+        if state.get("gtk4_module"):
+            keys.add("GIO_EXTRA_MODULES")
         if state.get("gtk_clear_theme"):
             keys.add("GTK_THEME")
     return keys
@@ -155,6 +157,8 @@ def _without_prefix(state, key, value):
     bundle = Path(state["bundle"])
     if key == "GTK3_MODULES":
         prefix = str(bundle / GTK3_MODULE)
+    elif key == "GIO_EXTRA_MODULES":
+        prefix = str((bundle / GTK4_LOADER).parent)
     elif key in ("QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH"):
         env = qt_login.application_environment(bundle, {})
         prefix = env["QML_IMPORT_PATH" if key == "QML2_IMPORT_PATH" else key]
@@ -299,6 +303,12 @@ def prepare(manager, old, new, original, changes):
             desired["GTK3_MODULES"] = module + (":" + overrides["GTK3_MODULES"] if overrides["GTK3_MODULES"] else "")
             if gtk_login.entry_mismatch(bundle, "gtk3", desired):
                 raise RuntimeError("用户服务环境中的 GTK 3 模块与接管设置冲突，已保留原配置")
+        if "GIO_EXTRA_MODULES" in overrides:
+            folder = str((bundle / GTK4_LOADER).parent)
+            existing = overrides["GIO_EXTRA_MODULES"]
+            desired["GIO_EXTRA_MODULES"] = folder + (":" + existing if existing else "")
+            if gtk_login.entry_mismatch(bundle, "gtk4", desired):
+                raise RuntimeError("用户服务环境中的 GTK 4 模块与接管设置冲突，已保留原配置")
         new["activation"] = dict(scope=manager.scope, overrides=overrides,
                                  last={k: desired[k] for k in active if k in desired})
     refresh = changed or any(manager.initial.get(k) != desired.get(k) for k in keys)

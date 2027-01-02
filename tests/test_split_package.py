@@ -203,13 +203,22 @@ else:
         shutil.rmtree(self.record.parent / "gtk")
         for name in names:
             (public / name).symlink_to(Path(record["bundle"]) / "themes" / name)
-        for key in ("providers", "gtk_entry", "gtk3_module", "gtk_login", "gtk_clear_theme"):
+        for key in ("providers", "gtk_entry", "gtk3_module", "gtk4_module", "gtk_login", "gtk_clear_theme"):
             record.pop(key, None)
         (self.config / "environment.d/99-themebridge-gtk3.conf").unlink(missing_ok=True)
         self.record.write_text(json.dumps(record | {"themes": names, "files": {}}))
         self.setting("set", "ThemeBridge-pink-dark")
         self.remove("gtk")
         self.remove("qt")
+        # 新版模块信息残留在旧清单中时无法确定文件归属，不允许覆盖桌面设置。
+        legacy = self.record.read_bytes()
+        broken = json.loads(legacy) | {"gtk4_module": True}
+        self.record.write_text(json.dumps(broken))
+        self.assertIn("恢复记录不完整", self.command(self.cli, "apply", fail=True))
+        self.assertEqual(json.loads(self.record.read_text()), broken)
+        self.assertEqual(self.setting("get"), "'ThemeBridge-pink-dark'")
+        self.assertEqual(len(list(public.iterdir())), 54)
+        self.record.write_bytes(legacy)
         self.assertIn("适配器", self.command(self.cli, "apply", fail=True))
         self.assertEqual(len(list(public.iterdir())), 54)
         self.install("qt")

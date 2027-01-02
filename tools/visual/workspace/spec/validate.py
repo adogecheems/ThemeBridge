@@ -311,7 +311,7 @@ def validate_state(state, manifest):
     for key, item in objects.items():
         require(key in known, key, "未知对象")
         fields(item, ["rect", "states"], key, None)
-        for field in ("rect", "clip", "icon", "text", "focusRect"):
+        for field in ("rect", "clip", "icon", "text", "focusRect", "headingRect", "headingClip"):
             if field in item:
                 vector(item[field], 4, f"{key}.{field}")
         if "hit" in item:

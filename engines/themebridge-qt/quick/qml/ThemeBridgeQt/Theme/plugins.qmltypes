@@ -3,6 +3,35 @@
 import QtQuick.tooling 1.2
 Module {
     Component {
+        name: "NavigationInput"
+        prototype: "QObject"
+        exports: ["ThemeBridgeQt.Theme/NavigationInput 1.0"]
+        isCreatable: false
+        isSingleton: true
+        exportMetaObjectRevisions: [256]
+        Property { name: "profile"; type: "QVariantMap"; isReadonly: true; notify: "profileChanged" }
+        Property { name: "layout"; type: "QVariantMap"; isReadonly: true; notify: "profileChanged" }
+        Property { name: "keyboard"; type: "bool"; isReadonly: true; notify: "keyboardChanged" }
+        Signal { name: "keyboardChanged" }
+        Signal { name: "profileChanged" }
+        Method { name: "minimumAdvance"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
+        Method { name: "suffixWidth"; type: "double"; Parameter { name: "text"; type: "QString" }; Parameter { name: "font"; type: "QFont" } }
+    }
+    Component {
+        name: "NavigationText"
+        prototype: "QQuickPaintedItem"
+        exports: ["ThemeBridgeQt.Theme/NavigationText 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "text"; type: "QString"; notify: "textChanged" }
+        Property { name: "font"; type: "QFont"; notify: "fontChanged" }
+        Property { name: "color"; type: "QColor"; notify: "colorChanged" }
+        Property { name: "themeBridgePaintedText"; type: "bool"; isReadonly: true; notify: "paintedChanged" }
+        Signal { name: "paintedChanged" }
+        Signal { name: "textChanged" }
+        Signal { name: "fontChanged" }
+        Signal { name: "colorChanged" }
+    }
+    Component {
         name: "ButtonFocus"
         prototype: "QObject"
         exports: ["ThemeBridgeQt.Theme/ButtonFocus 1.0"]
@@ -12,6 +41,19 @@ Module {
         Property { name: "window"; type: "QWindow"; isPointer: true; isReadonly: true; notify: "windowChanged" }
         Signal { name: "windowChanged" }
         Method { name: "navigate"; Parameter { name: "target"; type: "QWindow"; isPointer: true } }
+    }
+    Component {
+        name: "ControlLightItem"
+        prototype: "QQuickPaintedItem"
+        exports: ["ThemeBridgeQt.Theme/ControlLightItem 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "layers"; type: "QVariantMap"; notify: "changed" }
+        Property { name: "radius"; type: "double"; notify: "changed" }
+        Property { name: "focusWidth"; type: "int"; notify: "changed" }
+        Property { name: "entry"; type: "bool"; notify: "changed" }
+        Property { name: "hovered"; type: "bool"; notify: "changed" }
+        Property { name: "pressed"; type: "bool"; notify: "changed" }
+        Signal { name: "changed" }
     }
     Component {
         name: "CardShadowItem"
@@ -65,11 +107,13 @@ Module {
         Property { name: "tabBar"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonEasing"; type: "QVariantList"; isReadonly: true; isConstant: true }
         Property { name: "duration"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "buttonTransition"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "switchTransition"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "radius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "cardRadius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "controlHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "barHeight"; type: "int"; isReadonly: true; notify: "changed" }
-        Property { name: "indicatorSize"; type: "int"; isReadonly: true; notify: "changed" }
+        Property { name: "indicatorSize"; type: "int"; isReadonly: true; isConstant: true }
         Property { name: "switchWidth"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "switchHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "window"; type: "QColor"; isReadonly: true; notify: "changed" }
@@ -93,6 +137,7 @@ Module {
         Property { name: "hover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "buttonPressed"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "lighting"; type: "QVariantMap"; isReadonly: true; notify: "changed" }
         Property { name: "pushButton"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "pushButtonHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "pushButtonPressed"; type: "QColor"; isReadonly: true; notify: "changed" }

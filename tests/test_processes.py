@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 
 from themebridge import cli, processes
 from themebridge.core import BUNDLE, FRAMEWORKS
-from themebridge.engines import QT_PLUGINS
+from themebridge.engines import GTK3_MODULE, GTK4_MODULE, QT_PLUGINS
 from themebridge.integration import DesktopIntegration
 
 
@@ -113,6 +113,19 @@ class ProcessTests(unittest.TestCase):
         other.write_text(self.app.files()[login])
         login.symlink_to(other)
         self.assertIn("登录文件　未知", self.report(1))
+
+    def test_gtk_process_snapshot_distinguishes_module_from_style(self):
+        for binary, version, label in ((GTK3_MODULE, 3, "GTK 3 事件模块"), (GTK4_MODULE, 4, "GTK 4 控件模块")):
+            module = self.active / binary
+            module.parent.mkdir(parents=True, exist_ok=True)
+            module.write_bytes(b"test")
+            library = mapping(f"/usr/lib/libgtk-{version}.so.0")
+            self.process(9, library + mapping(module, actual=True))
+            result = self.report(9)
+            self.assertIn(f"GTK {version}　未知（无法从映射确认 CSS）", result)
+            self.assertIn(label + "　已加载（仅确认可执行映射，控件效果待核实）", result)
+            self.process(9, library + mapping("/other/" + module.name))
+            self.assertIn(label + "　未知", self.report(9))
 
     def test_mixed_libraries_and_unverified_plugin(self):
         plugin = self.bundle / QT_PLUGINS["quick"]

@@ -79,7 +79,7 @@ python3 tools/build.py --check
 
 只看计划可运行 `./bin/themebridge apply --style standard --preflight`。不继续操作即取消。检查后决定继续时，运行输出中的确认命令。非交互调用遇到冲突会停止，不能自动确认。迁移也支持预检，见[命令行确认和复查](docs/takeover-feedback.md)。
 
-**首次应用、更换程序路径、增减适配器、调整登录设置或恢复后，请重新登录**，让新启动的应用继承 GTK 3 事件模块和 Qt 插件路径。旧版升级或增减适配器后，先退出原管理器，从新版重新应用一次。若应用仍显示旧外观，见[检查主题是否生效](#检查主题是否生效)。
+**首次应用、更换程序路径、增减适配器、调整登录设置或恢复后，请重新登录**，让新启动的应用继承 GTK 3 和 GTK 4 的模块路径及 Qt 插件路径。旧版升级或增减适配器后，先退出原管理器，从新版重新应用一次。若应用仍显示旧外观，见[检查主题是否生效](#检查主题是否生效)。
 
 Qt 5 应用默认随屏幕缩放，保留登录时已有的手动倍率。使用旧设置 `QT_DEVICE_PIXEL_RATIO=auto` 时请移除该项，改用默认自动缩放。自行关闭缩放或不继承登录环境的应用可能仍有差异。
 
@@ -129,7 +129,7 @@ Qt 5 应用默认随屏幕缩放，保留登录时已有的手动倍率。使用
 | `~/.local/share/themes/ThemeBridge-*` | 当前 GTK 配色的链接 |
 | `~/.config/themebridge/themes/` | 导入的个人主题，恢复后保留 |
 | `~/.config/gtk-4.0/gtk.css` | libadwaita 样式导入，标准变体沿用原生绘制 |
-| `~/.config/environment.d/99-themebridge-gtk3.conf` | GTK 3 开关和标签页的按住反馈、键鼠切换时的按钮焦点线，保留已有模块路径 |
+| `~/.config/environment.d/99-themebridge-gtk3.conf` | GTK 3 按住和焦点反馈，以及 GTK 3、GTK 4 的设置页模块。两个版本共用一个登录文件，保留已有模块路径 |
 | `~/.config/environment.d/99-themebridge.conf` | Qt 样式键 `ThemeBridgeQt`、插件搜索路径和高分屏缩放 |
 | `~/.config/autostart/themebridge-sync.desktop` | 登录后让 GTK 主题跟随系统配色 |
 | `~/.cache/themebridge/` | 锁文件和个人变体缓存 |
@@ -150,7 +150,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 | 重新登录后在普通终端中复查 | `./bin/themebridge status --terminal --after-login` |
 | 本地引擎文件是否齐全，各框架支持哪些操作 | `./bin/themebridge frameworks` |
 | 哪些控件效果受支持，不支持时如何绘制 | `./bin/themebridge capabilities` |
-| 运行中的应用是否加载 Qt 插件 | `./bin/themebridge processes` |
+| 运行中的应用是否加载 GTK 控件模块或 Qt 插件 | `./bin/themebridge processes` |
 
 管理器在启动、应用主题和进入“桌面集成”时自动检查。展开**配置与启动入口**查看各框架的结果，点击刷新按钮可**重新检查**。已配置只说明受管设置已核对。普通终端、应用菜单、文件关联和总线激活可能继承不同设置。管理器不会推断其他入口的结果，也不会自动采集窗口。出现“桌面主题加载异常”时，点击**查看详情**，修复后点击**重新检查**。检查不会改写主题文件或桌面设置。
 
@@ -198,7 +198,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 | 结果 | 含义 |
 | --- | --- |
-| 已加载 | 进程映射了本地或已部署的 Qt 插件。实际绘制仍可能回退或由应用接管 |
+| 已加载 | 进程映射了已部署的 GTK 模块，或本地及已部署目录中的 Qt 插件。实际绘制仍可能回退或由应用接管 |
 | 未加载 | 已找到 Qt 控件库，未见对应插件。请等窗口打开后再查，首次应用后需重新登录 |
 | 未知 | 进程已退出、读取受限、无法确认插件身份或 Widgets 可能是间接依赖。GTK 读取 CSS 后可解除映射，无法据此判断外观 |
 
@@ -208,7 +208,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 下一阶段的目标是让主题作者[一次编写，到处运行](docs/architecture.md#主题作者与引擎的分工)。作者只需描述设计和差异，ThemeBridge 负责跨框架的控件、布局与绘制适配。按[统一视觉路线图](docs/visual-roadmap.md)，重构前先建立双布局综合样例，后续结合真实应用验收。当前可用的字段见[版本 2 主题格式](docs/theme-format.md)。
 
-[离线检查设置导航](docs/theme-definition.md#不启动桌面解释一个设置导航项)可查看间隔、基线、焦点和状态颜色的来源，按[原生参照图](docs/navigation-reference.md)复核。含 `controls.navigation` 的草稿暂不支持导入桌面。
+[离线检查设置导航](docs/theme-definition.md#不启动桌面解释一个设置导航项)可查看间隔、基线、焦点和状态颜色的来源，按[原生参照图](docs/navigation-reference.md)复核。开发者可用[七端设置页回放](docs/settings-navigation.md)核对导航的实际图文间隔、焦点和命中。含 `controls.navigation` 的草稿暂不支持导入桌面。
 
 先运行 `python3 tools/check_workflow.py` 核对[项目看板](AGENTS.md)。另见[架构](docs/architecture.md)、[发行包暂存](tools/BUILD.md#为发行包暂存文件)、[版本管理与回退](docs/versioning.md)和[变更记录](CHANGELOG.md)。
 
@@ -221,6 +221,7 @@ python3 tools/tokens.py --check
 python3 -m unittest discover -s tests -v
 tools/check-import-qt.sh
 python3 tools/check-import-manager.py
+python3 tools/check-navigation-deployment.py
 python3 tools/check-thumbnails.py
 python3 tools/check-manager.py
 python3 tools/check-transitions.py

@@ -11,6 +11,9 @@ import cairo
 from ... import x11
 
 
+FRAME_NS = 1_000_000_000 // 60
+
+
 def prepare_display():
     # Xvfb 可分配大画布但仍只激活 1280×1024 的输出，超出部分无法点击。
     x, display, _ = x11.connect()
@@ -120,16 +123,36 @@ class Display(x11.Window):
         self.check_errors()
         return result
 
+    def managed_toplevel(self, xid):
+        # 对话框也可能设置临时父窗。只接受同进程、由 WM 管理的普通窗和独立对话框。
+        kinds = self.property(xid, b"_NET_WM_WINDOW_TYPE")
+        parent = self.property(xid, b"WM_TRANSIENT_FOR")
+        if not kinds:
+            return not parent
+        allowed = {self.x.XInternAtom(self.display, b"_NET_WM_WINDOW_TYPE_" + name, False)
+                   for name in (b"NORMAL", b"DIALOG")}
+        return kinds[0] in allowed and (not parent or self.property(parent[0], b"_NET_WM_PID") == [self.process.pid])
+
     def place(self, xid, frame):
         # 某些从右向左的顶层窗口将原点初始化为负的整窗宽度。
         # 只接管完全离屏的普通窗口位置，弹出层、窗口大小与内容布局保持原样。
         if frame.redirect or (frame.x < self.screen.width and frame.y < self.screen.height
                               and frame.x + frame.width > 0 and frame.y + frame.height > 0):
             return False
-        self.moves.append(dict(xid=xid, fromPx=[frame.x, frame.y], toPx=[0, 0]))
+        if not self.managed_toplevel(xid):
+            return False
+        self.relocate(xid, frame, "window-offscreen")
+        return True
+
+    def relocate(self, xid, frame, reason):
+        entry = dict(xid=xid, fromPx=[frame.x, frame.y], reason=reason)
+        self.moves.append(entry)
         self.x.XMoveWindow(self.display, xid, 0, 0)
         self.x.XSync(self.display, False)
-        return True
+        actual = self.attributes(xid)
+        entry["toPx"] = [actual.x, actual.y]
+        if entry["toPx"] != [0, 0] or (actual.width, actual.height) != (frame.width, frame.height):
+            raise RuntimeError("顶层位置未还原或窗口尺寸已改变")
 
     def sync(self, window=None):
         frames = self.windows()
@@ -163,17 +186,27 @@ class Display(x11.Window):
         self.origin = [attrs.x, attrs.y]
         return True
 
-    def capture_frame(self):
+    def capture_frame(self, *, target_ns=None, region_px=None):
         """在校验后的指定时点取像素。编码单独计时，不让 PNG 写盘延迟按下帧。"""
-        width, height = self.size
-        raw = self.x.XGetImage(self.display, self.xid, 0, 0, width, height, c.c_ulong(-1), 2)
+        left, top, width, height = 0, 0, *self.size
+        if region_px is not None:
+            left, top, width, height = region_px
+            if (left < 0 or top < 0 or min(width, height) < 1 or left + width > self.size[0]
+                    or top + height > self.size[1]):
+                raise ValueError("取色区域超出活动窗口")
+        self.request_ns = time.monotonic_ns()
+        if target_ns is not None and not 0 <= self.request_ns - target_ns <= FRAME_NS:
+            raise TimeoutError(f"错过采样时点，偏差 {(self.request_ns-target_ns)/1e6:.3f} 毫秒")
+        raw = self.x.XGetImage(self.display, self.xid, left, top, width, height, c.c_ulong(-1), 2)
         if not raw:
             raise RuntimeError("未读到窗口画面")
         try:
             image = raw.contents
             if image.bpp != 32 or image.stride != width * 4:
                 raise RuntimeError("不支持的 Xvfb 像素格式")
-            pixels = bytearray(c.string_at(image.data, image.stride * height))
+            size = image.stride * height
+            pixels = bytearray(size)
+            c.memmove((c.c_char * size).from_buffer(pixels), image.data, size)
         finally:
             self.x.XDestroyImage(raw)
         if not pixels or pixels.count(pixels[:4]) == width * height:
@@ -182,7 +215,24 @@ class Display(x11.Window):
 
     def move_to(self, obj, window):
         x, y = hit_point(obj, window)
-        px, py = (offset + math.floor(value * self.scale) for offset, value in zip(self.origin, (x, y)))
+        dx, dy = math.floor(x * self.scale), math.floor(y * self.scale)
+        px, py = self.origin[0] + dx, self.origin[1] + dy
+        if not (0 <= px < self.screen.width and 0 <= py < self.screen.height):
+            # 有的 RTL 窗口只露出一个像素。只有合法命中点离屏才移动普通顶层。
+            # 已在屏内但有遮挡时保留原状，仍按下方的指针回读判为失败。
+            xid = self.xid
+            frames = self.windows()
+            frame = frames.get(xid)
+            if (not frame or frame.redirect or list(frames)[-1] != xid
+                    or not self.managed_toplevel(xid)
+                    or self.origin != [frame.x, frame.y] or self.size != [frame.width, frame.height]
+                    or frame.width > self.screen.width or frame.height > self.screen.height):
+                raise RuntimeError("离屏目标不属于可移动的普通顶层")
+            self.relocate(xid, frame, "target-offscreen")
+            self.moves[-1]["targetFromPx"] = [px, py]
+            if not self.sync(window) or self.xid != xid or self.origin != [0, 0]:
+                raise RuntimeError("还原顶层后实际窗口不符")
+            px, py = dx, dy
         if not self.input.XTestFakeMotionEvent(self.display, 0, px, py, 0):
             raise RuntimeError("无法移动指针")
         root, child, mask = c.c_ulong(), c.c_ulong(), c.c_uint()

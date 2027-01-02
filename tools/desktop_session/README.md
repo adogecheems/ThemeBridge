@@ -17,7 +17,7 @@ python3 -m tools.desktop_session --fixture build/TB-189/fixture --mode rapid --o
 python3 -m tools.desktop_session --audit build/login-full
 ```
 
-每次采集使用新的输出目录。离线复核重读原始串口、启动镜像和原图，重新生成 `results.json`。退出码 0 表示所选计划的采集检查通过。1 表示缺证据、操作失败或实测与预期不符。2 表示完成了快速重登计划，目标窗口符合预期，但仍有环境或配置偏差。保留 `conflicts` 以及原记录，后续完整登录通过也不会覆盖先前的失败。
+每次采集使用新的输出目录。离线复核重读原始串口、启动镜像和原图，重新生成 `results.json`。退出码 0 表示所选计划的采集检查通过。1 表示缺证据、操作失败或实测与预期不符。2 表示仍有待验证项或未解决的入口偏差。保留 `conflicts` 以及原记录，后续完整登录通过也不会覆盖先前的失败。
 
 - `smoke` 验证一次真实登录、GNOME Console、桌面搜索、目标进程和自然注销。仅确认工具能运行。
 - `full` 两个账号分别执行首次登录并应用、完整重登并同步及切换、恢复后再完整重登。完整登录要求新会话、新 Shell 和新用户管理器。申请冲突确认时先获取当前命令的预检结果，再按该计划明确确认。检查原配置摘要、独立的终端环境、桌面与用户管理器环境、GTK 唯一入口、服务、用户后续改色和恢复。
@@ -40,3 +40,33 @@ python3 -m tools.desktop_session --audit build/login-full
 每次菜单检查保存 `NN-menu.png`、`NN-point.png`、`NN-window.png` 三张原图及其摘要。额外的 `NN-launch.png` 只作点击后的过渡排障，不能用来确认应用已就绪。离线复核重读图像和串口，核对 Wayland 客户端、鼠标坐标、窗口边界与两处侧栏、工具栏和主区域的取色。粉色柔和变体的期望值分别为 `#eae4e9`、`#eae4e9`、`#f9f4f7` 和 `#faf7fa`，单通道容差 1。仍须人工抽检整窗和设备页。
 
 `results.json` 的 `records` 保存原始配置、入口及过程记录，`colors` 按窗口给出测量和结论，`conflicts` 逐项列明来源。无接管烟测记为 `baseline`，实测生效为 `effective`，已撤销为 `restored`。快速重登若实窗颜色或插件与目标矛盾，窗口记为 `conflict`。保持原计划，继续采集后续登录和恢复。全部注销后写入完整报告并把总体结果记为 `failed`，退出码为 1。若窗口外观符合但菜单继承或配置仍有偏差，记为 `pending`。启动器、用户管理器和终端的偏差独立保留。窗口结论只覆盖本次 GNOME 菜单下的设备页。其他入口和交互需按各自证据验收。
+
+## 三款应用的普通入口
+
+`apps` 使用同一可信夹具和构建，固定英文 1280×800、粉色强调色、默认浅色。全新账号和原有 Fusion、Basic 账号分别执行首次登录、应用后完整登录和恢复后完整登录。每个账号在首次应用前、柔和、染色和恢复四个阶段分别打开九个新实例，共 72 窗。
+
+`apps-smoke` 供联调，仅运行全新账号前两次登录，核对初始、柔和、染色共 27 窗。随后执行恢复和注销，不含恢复后重登或已有配置账号。两模式都需要同树的 `app_images.py`。正式联合运行使用 TB-185 的命令提前冻结构建和工具，单独采集的结果只供专项复核。
+
+~~~sh
+python3 -m tools.desktop_session --fixture build/TB-189/fixture --mode apps-smoke --output build/apps-smoke
+python3 -m tools.desktop_session --fixture build/TB-189/fixture --mode apps --output build/apps
+python3 -m tools.desktop_session --audit build/apps
+~~~
+
+| 应用 | 入口 | 操作和实测依据 |
+|---|---|---|
+| KDE Connect | GNOME 搜索点击、Console | 设备页侧栏上下、主区、工具栏和 F-Droid 卡片悬停。受管时核实 Widgets、Quick、Kirigami 三份插件 |
+| qBittorrent | GNOME 搜索点击、Console、种子文件关联 | 传输列表和添加按钮悬停。关联打开无 Tracker 的本地私有样本，核实 Test.pdf 和同一进程的主窗，按 Esc 取消并确认回到主窗 |
+| Nautilus | GNOME 搜索点击、Console、目录关联、D-Bus 打开目录 | 在 archive 检查七份样本文件，前两行选中、第三行悬停。核对 libadwaita 与 GTK 4、总线归属、样式读取和实窗色阶 |
+
+只在临时账号中关闭 Nautilus 的文件搜索提供者，避免输入应用名称时提前激活文件管理器。应用搜索和实际桌面文件仍由 Shell 处理。终端由 Console 打开交互式 Bash，保留伪终端、Shell 身份及应用父进程。文件关联使用 `gio open`，核对内容类型、默认处理程序及返回码。总线调用 `org.freedesktop.Application.Open`，核对调用前无所有者及调用后名称归属。
+
+交互式 Bash 可能比 Console 的窗口更早就绪。每次启动都用独立的临时管道，让 Bash 等到其父进程的 Console 窗口在 Wayland 前台稳定一秒后才执行原命令。保留终端窗口序号、映射和焦点、进程身份及放行时间。离线复核要求终端先到达前台，证据仍然有效时放行，然后才有目标进程和目标前台窗口。没有这项记录的旧采集使用原版本复核。目标窗口仍需独立通过遮挡和交互检查。
+
+仅在客体内读取实际实例的主题环境，除五项登录键另查 `GTK_THEME` 和 `QML2_IMPORT_PATH`。两个账号都未预置旧版 QML 路径。受管登录时，`environment.d` 的条件展开将 `QML2_IMPORT_PATH` 设为空字符串。初始和恢复后应当没有这个变量，任何阶段都不应设置 `GTK_THEME`。Nautilus 启动期间通过 inotify 记录受管 CSS 的打开事件。事件本身不报告进程身份，需要结合唯一新实例、总线归属及图像一起判断。
+
+每次打开 qBittorrent 前和正常退出后，只读临时账号 `.config/qBittorrent/qBittorrent.conf` 中 `[MainWindow]` 的 `geometry`、`[GUI]` 的 `MainWindow\FiltersSidebarWidth` 和 `[TorrentProperties]` 的 `SplitterSizes`。侧栏宽度可能未写入，上下分栏的高度不能证明侧栏宽度。原始串口保留两次取值及时间。按账号核对上次退出值与下次启动前的值，解析 Qt 保存的外框、普通窗口和客户区尺寸，另留 Shell 的实测边界。只能据此说明窗口尺寸的保存过程，仍须核对恢复后的实际画面、布局和操作反馈。
+
+每次启动前确认旧进程已退出。等待实际映射并稳定取得前台。只有两次独立观察确认同一目标已在后台映射至少一秒、前台仍在另一程序时才尝试 Alt+Tab。切窗前保存进程与启动刻、两帧窗口身份和切换原图，切窗后继续确认同一进程、窗口序号、标题与边界，切到无关程序或始终没有映射都不能算通过。Nautilus 菜单先打开主目录，再通过地址栏进入 archive。首次操作未能进入目录时保留现场，在同一窗口按 Esc 后重试。主图等待内容绘出，控件尚未重绘时保留等待帧再取样。最终判定独立核对常态和交互原图。使用正常关闭或退出快捷键，等待程序自行结束。
+
+每次动作的原图摘要回传到客体，离线时核对 `serial.log`、`images.json` 和图片内容。正式图按 `登录序号-阶段-应用-入口-动作.png` 命名。每窗都有 main 和 active，菜单另有 menu 和 point，种子关联另有 dialog。每阶段 25 张正式图，完整模式固定 200 张。必要时另取 focus 切窗前原图，同样绑定串口摘要。额外等待帧和种子窗口切换前截图只供排障。结果中的 `records` 记录登录和设置，`windows` 分列窗口证据、图片名、测量和判定。恢复只与同账号、同程序和同入口的初始读数对照。缺少进程、前台、图像和操作证据不能通过，环境、加载和色阶冲突另列。

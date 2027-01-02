@@ -2,6 +2,7 @@
 #pragma once
 #include <QtWidgets>
 #include <functional>
+#include <optional>
 
 using Object = QJsonObject;
 using Array = QJsonArray;
@@ -18,7 +19,7 @@ struct Frame {
     QWidget *window;
     Object objects, values;
     QString focus;
-    const QPoint cursor = QCursor::pos();
+    QPointF cursor;
 
     void add(const QString &id, QWidget *widget, QRect area = {}, bool selected = false,
              bool current = false, QStringList states = {})
@@ -30,7 +31,9 @@ struct Frame {
         const QRect visible = region.intersected(widget->visibleRegion().boundingRect());
         if (visible.isEmpty()) return;
         const QPoint offset = widget->mapTo(window, QPoint());
-        const bool over = visible.contains(widget->mapFromGlobal(cursor)) && widget->underMouse();
+        // QRect 包含最后一个整像素。先向下取整再测半开区间，不能把半像素四舍五入到相邻控件。
+        const auto cell = QPoint(qFloor(cursor.x()), qFloor(cursor.y()));
+        const bool over = visible.contains(widget->mapFromGlobal(cell)) && widget->underMouse();
         QPoint hit = visible.center();
         if (over) states << "hover";
         if (!widget->isEnabled()) states << "disabled";
@@ -92,6 +95,7 @@ class Recorder : public QObject {
     Object last;
     int sequence = 0;
     QTimer timer;
+    std::optional<QPointF> lastPointer;
 public:
     QString page;
     Object values;
@@ -118,7 +122,23 @@ public:
             if (!window) window = QApplication::activeWindow();
             if (!window) window = main;
             if (!window->isVisible()) return;
-            Frame frame{window, {}, values, {}};
+            // 工具提示为独立顶层，读取被遮挡的父窗口会得到黑块。
+            // 活动状态沿用实际键盘所属窗口，几何和截图取提示窗口本身。
+            auto owner = window;
+            if (QToolTip::isVisible()) {
+                for (auto top : QApplication::topLevelWidgets()) {
+                    if (top->isVisible() && top->windowType() == Qt::ToolTip
+                            && top->windowHandle() && top->windowHandle()->isExposed()) {
+                        window = top;
+                        break;
+                    }
+                }
+            }
+            if (QToolTip::isVisible() && window == owner) return;
+            // 仅在系统整点位置仍对应同一个事件时使用事件的原始精度。
+            const auto position = QCursor::pos();
+            const bool precise = lastPointer && lastPointer->toPoint() == position;
+            Frame frame{window, {}, values, {}, precise ? *lastPointer : QPointF(position)};
             for (auto it = widgets.cbegin(); it != widgets.cend(); ++it)
                 if (pages[it.key()].isEmpty() || pages[it.key()] == page)
                     frame.add(it.key(), it.value());
@@ -132,16 +152,29 @@ public:
                 if (value.isValid())
                     load[QString::fromLatin1(name.left(1).toLower() + name.mid(1))] = QJsonValue::fromVariant(value);
             }
+            // Qt 5 映射提示期间可能重建平台窗口，QWidget 的旧编号此时已经失效。
+            auto handle = window->windowHandle();
+            if (!handle) return;
             Object info{{"title", window->windowTitle().isEmpty() ? main->windowTitle() : window->windowTitle()},
                         {"width", window->width()}, {"height", window->height()},
-                        {"scale", window->devicePixelRatioF()}, {"xid", int(window->winId())}};
+                        {"scale", window->devicePixelRatioF()},
+                        {"xid", QGuiApplication::platformName() == "xcb" ? int(handle->winId()) : 0}};
+            if (QGuiApplication::platformName().startsWith("wayland")) {
+                const auto m = handle->frameMargins();
+                info["frameMargins"] = QJsonArray{m.left(), m.top(), m.right(), m.bottom()};
+            }
             Object snapshot{{"version", 1}, {"status", "ready"}, {"framework", framework}, {"layout", layout},
                             {"pid", int(qApp->applicationPid())}, {"load", load}, {"page", page},
-                            {"active", window->isActiveWindow()}, {"window", info}, {"objects", frame.objects},
+                            {"active", owner->isActiveWindow()}, {"window", info}, {"objects", frame.objects},
                             {"focus", frame.focus.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(frame.focus)},
                             {"values", frame.values}};
             if (snapshot == last) return;
             last = snapshot;
+            // 附加读数不单独递增序号，避免仅指针平移被当作控件反馈。
+            if (precise) {
+                const auto local = frame.cursor - window->mapToGlobal(QPoint());
+                snapshot["pointerPosition"] = Array{local.x(), local.y()};
+            }
             snapshot["seq"] = ++sequence;
             if (!publish(path, snapshot)) {
                 qCritical() << "无法原子写入状态" << path;
@@ -154,9 +187,21 @@ public:
 
     bool eventFilter(QObject *, QEvent *event) override
     {
+        // Qt 5 在派发 QWidget 事件时会把局部点转为整数，屏幕坐标仍保留小数。
+        if (event->spontaneous() && (event->type() == QEvent::MouseMove
+                || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
+                || event->type() == QEvent::MouseButtonDblClick)) {
+            const auto mouse = static_cast<QMouseEvent *>(event);
+#if QT_VERSION_MAJOR >= 6
+            lastPointer = mouse->globalPosition();
+#else
+            lastPointer = mouse->screenPos();
+#endif
+        }
         // 合并同一轮输入、布局和绘制通知，空闲时不轮询控件。
         switch (event->type()) {
         case QEvent::Paint: case QEvent::Move: case QEvent::Resize: case QEvent::LayoutRequest:
+        case QEvent::Expose: case QEvent::WinIdChange: case QEvent::PlatformSurface:
         case QEvent::Show: case QEvent::Hide: case QEvent::Enter: case QEvent::Leave:
         case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::MouseMove:
         case QEvent::KeyPress: case QEvent::KeyRelease: case QEvent::Wheel:

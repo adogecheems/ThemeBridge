@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -103,6 +104,31 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
         auto *control = controls[i];
         geometry.insert(names[i], QJsonArray{control->property("width").toDouble(),
                                              control->property("height").toDouble()});
+    }
+    if (qEnvironmentVariableIsSet("TB_VISUAL_TRANSITIONS")) {
+        for (int i : {0, 3}) {
+            save(i, "before");
+            auto *widget = qobject_cast<QWidget *>(controls[i]);
+            QElapsedTimer clock;
+            clock.start();
+            if (!i)
+                QTest::mouseMove(window, {width/2, height/2});
+            else
+                controls[i]->setProperty("checked", false);
+            QCoreApplication::processEvents();
+            const bool changed = i ? !controls[i]->property("checked").toBool()
+                : widget ? widget->underMouse() : controls[i]->property("hovered").toBool();
+            require(changed, names[i] + " 触发输入失败");
+            constexpr struct { const char *name; int ms; } phases[] = {
+                {"first", 0}, {"middle", 160}, {"late", 390}, {"end", 1050}
+            };
+            for (const auto &frame : phases) {
+                if (clock.elapsed() < frame.ms)
+                    QTest::qWait(frame.ms - clock.elapsed());
+                save(i, QString::fromLatin1(frame.name) + '-' + QString::number(clock.elapsed()));
+            }
+        }
+        return;
     }
     if (qEnvironmentVariableIsSet("TB_VISUAL_NORMAL_ONLY")) {
         for (int i = 0; i < controls.size(); ++i)

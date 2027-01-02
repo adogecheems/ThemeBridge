@@ -50,6 +50,8 @@ MenuItem 6.0 MenuItem.qml
 MenuItem 2.0 MenuItem.qml
 MenuSeparator 2.1 MenuSeparator.qml
 MenuSeparator 6.0 MenuSeparator.qml
+internal SettingsLayout SettingsLayout.qml
+internal NavigationItem NavigationItem.qml
 internal OptionRow OptionRow.qml
 Page 6.0 Page.qml
 Page 2.0 Page.qml

@@ -113,6 +113,45 @@ class ThemeDefinitionTests(unittest.TestCase):
         self.assertEqual(self.data, data)
         self.assertEqual(self.tokens, tokens)
 
+    def test_lighting_inherits_modes_independently_without_materializing_palette(self):
+        gradient = dict(direction="down", **{"from": "#abcdef", "to": "#123456"}, opacity=85)
+        shadow = dict(x=1, y=-3, blur=4, color="#765432", opacity=25)
+        self.defaults["controls"] = {
+            "button": {"gradient": {"light": gradient, "dark": gradient}, "outerShadow": {"light": shadow}},
+            "entry": {"innerShadow": {"dark": shadow}},
+        }
+        self.variant["controls"] = {"button": {"gradient": {"light": dict(gradient, direction="left")}}}
+        result = resolve_theme(self.data, self.tokens, explicit_controls=True)
+        compact = result["compact"]["controls"]
+        self.assertEqual(compact["button"]["gradient"]["light"], dict(gradient, direction="left"))
+        self.assertEqual(compact["button"]["gradient"]["dark"], gradient)
+        self.assertNotIn("background", compact["button"])
+        compact["button"]["outerShadow"]["light"]["x"] = -2
+        self.assertEqual(compact["entry"]["innerShadow"]["dark"], shadow)
+        self.assertEqual(result["plain"]["controls"], self.defaults["controls"])
+        self.assertEqual(shadow["x"], 1)
+
+    def test_lighting_reports_bad_defaults_even_when_replaced(self):
+        shadow = dict(x=-8, y=8, blur=12, color="#123456", opacity=100)
+        self.defaults["controls"] = {"entry": {"innerShadow": {"light": shadow}}}
+        self.variant["controls"] = deepcopy(self.defaults["controls"])
+        self.check_errors([("x", -9), ("y", 9), ("blur", -1), ("blur", 13), ("opacity", 101),
+                           ("opacity", False), ("color", "#ff000000"), ("color", DELETE), ("unknown", 0)],
+                          "defaults.controls.entry.innerShadow.light.")
+        self.check_errors([("button.gradient", {}), ("button.gradient.light", []),
+                           ("entry.innerShadow.dark", None)], "variants.plain.controls.")
+
+    def test_transition_inherits_per_control_and_preserves_explicit_zero(self):
+        self.defaults["controls"] = {"button": {"transition": 2000}, "switch": {"transition": 75}}
+        self.variant["controls"] = {"button": {"transition": 0}}
+        result = resolve_theme(self.data, self.tokens, explicit_controls=True)
+        self.assertEqual(result["plain"]["controls"], self.defaults["controls"])
+        self.assertEqual(result["compact"]["controls"],
+                         {"button": {"transition": 0}, "switch": {"transition": 75}})
+        self.check_errors([("button.transition", -1), ("switch.transition", 2001), ("button.transition", True),
+                           ("switch.transition", 150.0), ("button.transition", None),
+                           ("entry.transition", 20)], "defaults.controls.")
+
     def test_old_layout_reports_unsupported_version_first(self):
         self.data["palette"] = self.data.pop("defaults")["palette"]
         self.data["version"] = 1

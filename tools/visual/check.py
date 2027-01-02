@@ -69,7 +69,7 @@ def prepare(home, root, frameworks):
     compile_probes(home, frameworks)
 
 
-def settings(home, accent, dark, theme, contrast):
+def settings(home, accent, dark, theme, contrast, *, animations=False):
     # 沿用 preview.launch 的键文件和主题路径。各窗口启动后只读取本次快照。
     path = home / "config/glib-2.0/settings/keyfile"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +79,7 @@ accent-color='{accent}'
 color-scheme='{scheme}'
 gtk-theme='{theme}'
 font-name='{FONT}'
-enable-animations=false
+enable-animations={str(animations).lower()}
 [org/gnome/desktop/a11y/interface]
 high-contrast={str(contrast).lower()}
 """)
@@ -127,11 +127,11 @@ def prepare_drawings(root):
     core.import_theme(path)
     forecasts = {}
     for scene in scenarios(["drawings"]):
-        report = query(core.CATALOG.profiles[scene.style], effects=("search.inset", "button.gradient"))
+        report = query(core.CATALOG.profiles[scene.style], effects=("search.inset", "button.gradient", "button.innerShadow"))
         if not scene.drawing_info().items() <= report.items():
             raise ValueError(f"{scene.name} 应用前查询与预期不符，{report}")
         for key in REGISTRY:
-            missing = {"button.gradient": "unsupported-effect"}
+            missing = {"button.innerShadow": "unsupported-effect"}
             if key in QT_FRAMEWORKS:
                 missing["search.inset"] = "unsupported-effect"
             if report["frameworks"][key]["unsupportedEffects"] != missing:

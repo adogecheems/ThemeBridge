@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "complex.h"
+#include "navigation.h"
 #include "../common/knobshadow.h"
 #include <QAbstractItemView>
 #include <QToolButton>
@@ -145,7 +146,10 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
     const QRect r = o->rect;
     const auto visual = [&](const QRect &part) { return visualRect(o->direction, r, part); };
     const int height = compactControl(w) ? colors().compactHeight : colors().controlHeight;
-    const int side = qBound(0, r.height() - 2, cc == CC_SpinBox ? height - 2 : 32);
+    const auto paint = WidgetNavigation::controlPaint(w);
+    const int side = paint && (cc == CC_SpinBox || cc == CC_ComboBox)
+        ? qMin(r.height(), 2 * WidgetNavigation::controlLayout(w)->value("buttonPadding").toInt())
+        : qBound(0, r.height() - 2, cc == CC_SpinBox ? height - 2 : 32);
     if (cc == CC_ComboBox) {
         const int arrow = qMin(side, r.width() / 2);
         if (sc == SC_ComboBoxArrow)
@@ -181,7 +185,13 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
         QStyleOptionSlider adjusted(*slider);
         const bool horizontal = slider->orientation == Qt::Horizontal;
         const bool plain = slider->tickPosition == QSlider::NoTicks;
-        if (plain) {
+        if (plain && paint) {
+            const int length = horizontal ? r.width() : r.height();
+            const int inset = qBound(0, (length - knobSize) / 4,
+                                     WidgetNavigation::controlLayout(w)->value("actionSpacing").toInt());
+            adjusted.rect = horizontal ? r.adjusted(inset, 0, -inset, 0)
+                                       : r.adjusted(0, inset, 0, -inset);
+        } else if (plain) {
             // QSlider uses both rectangles to convert drag positions to values.
             // Keep at least half the travel on unusually short sliders.
             const int length = horizontal ? r.width() : r.height();
@@ -230,7 +240,13 @@ QRect ComplexStyle::subControlRect(ComplexControl cc, const QStyleOptionComplex 
     } else if (cc == CC_GroupBox) {
         if (const auto *g = qstyleoption_cast<const QStyleOptionGroupBox *>(o)) {
             const int indicator = colors().indicatorSize;
-            const int title = groupTitleHeight(g, indicator);
+            int title = groupTitleHeight(g, indicator);
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                if (title) title = qMax(title, layout->value("groupTitleHeight").toInt());
+                if (sc == SC_GroupBoxContents) return r.adjusted(0, title, 0, 0);
+                if (paint && sc == SC_GroupBoxLabel && !g->subControls.testFlag(SC_GroupBoxCheckBox))
+                    return QRect(r.x(), r.y(), r.width(), title);
+            }
             const int inset = g->features.testFlag(QStyleOptionFrame::Flat) ? 0 : 6;
             if (sc == SC_GroupBoxFrame)
                 return r.adjusted(0, title, 0, 0);
@@ -291,8 +307,15 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
     const auto part = [&](SubControl sc) { return subControlRect(cc, o, sc, w); };
     const auto show = [&](SubControl sc) { return o->subControls.testFlag(sc); };
     const auto active = [&](SubControl sc) { return o->activeSubControls.testFlag(sc); };
-    const int fieldRadius = compactControl(w) ? c.compactRadius : c.radius;
+    const auto paint = WidgetNavigation::controlPaint(w);
+    const int fieldRadius = paint ? paint->radius : (compactControl(w) ? c.compactRadius : c.radius);
     const auto ring = [&](const QRect &rect, int radius, bool focused) {
+        if (paint) {
+            if (focused || paint->stroke > 1)
+                surface(p, rect, radius, Qt::transparent, focused ? paint->accent : paint->border,
+                        focused ? qMax(2, paint->stroke) : paint->stroke);
+            return;
+        }
         const auto outline = cc == CC_ComboBox || cc == CC_SpinBox ? c.fieldFocus : c.focus;
         if (focused || c.highContrast)
             surface(p, rect, radius, Qt::transparent, focused ? outline : ink, focused ? 2 : 1);
@@ -371,14 +394,16 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
     } else if (const auto *combo = cc == CC_ComboBox ? qstyleoption_cast<const QStyleOptionComboBox *>(o) : nullptr) {
         if (combo->frame && show(SC_ComboBoxFrame)) {
             const QColor normal = combo->editable ? c.field : c.button;
-            surface(p, o->rect, fieldRadius, down ? c.buttonPressed : hovered ? c.buttonHover : normal);
+            const auto fill = paint ? paint->background(false, hovered, down)
+                                    : down ? c.buttonPressed : hovered ? c.buttonHover : normal;
+            surface(p, o->rect, fieldRadius, fill);
             ring(o->rect, fieldRadius, focus);
         }
         if (show(SC_ComboBoxArrow))
             chevron(p, part(SC_ComboBoxArrow), !c.nativeControls && enabled && (hovered || focus) ? c.ink : ink);
     } else if (const auto *spin = cc == CC_SpinBox ? qstyleoption_cast<const QStyleOptionSpinBox *>(o) : nullptr) {
         if (spin->frame && show(SC_SpinBoxFrame))
-            surface(p, o->rect, fieldRadius, c.field);
+            surface(p, o->rect, fieldRadius, paint ? paint->button : c.field);
         for (const auto sc : {SC_SpinBoxDown, SC_SpinBoxUp}) {
             const QRect rect = part(sc);
             if (!show(sc) || rect.isEmpty()) continue;
@@ -389,9 +414,13 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
             if (hot && (hovered || down))
                 surface(p, rect.adjusted(2, 2, -2, -2), fieldRadius - 2, down ? c.pressed : c.hover);
             const int edge = o->direction == Qt::LeftToRight ? rect.left() : rect.right();
-            p->fillRect(QRect(edge, rect.top() + 5, 1, rect.height() - 10), c.border);
-            const QColor glyph = allowed ? (hot && !c.nativeControls ? c.ink : c.text) : c.disabled;
-            if (spin->buttonSymbols == QAbstractSpinBox::PlusMinus) {
+            if (paint)
+                p->fillRect(o->direction == Qt::LeftToRight ? edge : edge - paint->stroke + 1,
+                            rect.top(), paint->stroke, rect.height(), paint->border);
+            else
+                p->fillRect(QRect(edge, rect.top() + 5, 1, rect.height() - 10), c.border);
+            const QColor glyph = allowed ? (paint ? paint->text : hot && !c.nativeControls ? c.ink : c.text) : c.disabled;
+            if (paint || spin->buttonSymbols == QAbstractSpinBox::PlusMinus) {
                 const auto center = QRectF(rect).center();
                 p->setPen(QPen(glyph, 1.8, Qt::SolidLine, Qt::RoundCap));
                 p->drawLine(center + QPointF(-5, 0), center + QPointF(5, 0));
@@ -531,9 +560,9 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
                 p->save();
                 if (!enabled && show(SC_SliderHandle))
                     clipTrack(p, track, handle);
-                surface(p, s->upsideDown ? start : end, 2, hot ? c.troughHover : c.trough);
+                surface(p, s->upsideDown ? start : end, 2, paint ? paint->border : hot ? c.troughHover : c.trough);
                 surface(p, s->upsideDown ? end : start, 2,
-                        c.highContrast ? c.primary : hot ? c.accentHover : c.accent);
+                        paint ? paint->accent : c.highContrast ? c.primary : hot ? c.accentHover : c.accent);
                 p->restore();
             }
             if (show(SC_SliderHandle)) {
@@ -551,8 +580,12 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
             }
         }
     } else if (const auto *group = cc == CC_GroupBox ? qstyleoption_cast<const QStyleOptionGroupBox *>(o) : nullptr) {
-        if (show(SC_GroupBoxFrame) && !group->features.testFlag(QStyleOptionFrame::Flat))
-            surface(p, part(SC_GroupBoxFrame), c.cardRadius, c.card, c.highContrast ? ink : c.border, 1);
+        if (show(SC_GroupBoxFrame) && !group->features.testFlag(QStyleOptionFrame::Flat)) {
+            if (paint)
+                surface(p, part(SC_GroupBoxFrame), paint->cardRadius, paint->card, paint->border, paint->stroke);
+            else
+                surface(p, part(SC_GroupBoxFrame), c.cardRadius, c.card, c.highContrast ? ink : c.border, 1);
+        }
         if (show(SC_GroupBoxCheckBox)) {
             QStyleOptionButton mark;
             static_cast<QStyleOption &>(mark) = *o;
@@ -571,7 +604,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
             int flags = Qt::AlignVCenter | Qt::AlignLeading | Qt::TextShowMnemonic;
             if (!proxy()->styleHint(SH_UnderlineShortcut, o, w))
                 flags |= Qt::TextHideMnemonic;
-            p->setPen(enabled ? (c.nativeControls ? c.text : c.ink) : c.disabled);
+            p->setPen(enabled ? (paint ? paint->text : c.nativeControls ? c.text : c.ink) : c.disabled);
             p->drawText(rect, flags, p->fontMetrics().elidedText(group->text, Qt::ElideRight, rect.width(), flags));
         }
         const QRect title = part(SC_GroupBoxLabel).united(part(SC_GroupBoxCheckBox));

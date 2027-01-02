@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from themebridge import processes, qt_login
 from themebridge.diagnostics import TakeoverTarget
-from themebridge.engines import GTK3_MODULE, QT_PLUGINS
+from themebridge.engines import GTK3_MODULE, GTK4_MODULE, QT_PLUGINS
 
 
 def stat_line(pid=31, start=42, state="S"):
@@ -50,7 +50,8 @@ class InstanceEvidence(TestCase):
         self.before = replace(processes.launch_mark(self.target), previous=None, ticks=40)
 
     def make_plugin(self, key):
-        path = self.bundle / (GTK3_MODULE if key == "gtk3-module" else QT_PLUGINS[key])
+        paths = {**QT_PLUGINS, "gtk3-module": GTK3_MODULE, "gtk4-module": GTK4_MODULE}
+        path = self.bundle / paths[key]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"plugin")
         return path
@@ -199,15 +200,37 @@ class InstanceEvidence(TestCase):
             libs = mapping("libgtk-3.so.0" if key == "gtk3" else "libgtk-4.so.1")
             if key == "libadwaita":
                 libs += mapping("libadwaita-1.so.0")
-            if key == "gtk3":
-                module = self.make_plugin("gtk3-module")
-                libs += mapping(module, identity=module.stat())
+            module = self.make_plugin("gtk3-module" if key == "gtk3" else "gtk4-module")
+            libs += mapping(module, identity=module.stat())
             for extra in ("", mapping("gtk.css", "r--p")):
                 self.maps.write_text(libs + extra)
                 self.assertEqual(self.check(target).status, "unknown")
             self.assertEqual(self.check(target, evidence=[
                 target.evidence(stage, "match", "目标实例实测确认样式来源")]).status, "loaded")
         self.assertEqual(self.check(replace(self.target, framework="gtk4")).status, "unknown")
+
+    def test_gtk4_needs_real_control_module_even_with_matching_css_and_window(self):
+        for key, stage in (("gtk4", "gtk4-css"), ("libadwaita", "libadwaita-profile")):
+            target = replace(self.target, framework=key)
+            plugin = self.make_plugin("gtk4-module")
+            mark = replace(processes.launch_mark(target), previous=None, ticks=40)
+            libs = mapping("libgtk-4.so.1")
+            if key == "libadwaita":
+                libs += mapping("libadwaita-1.so.0")
+            evidence = checks(target) + [target.evidence(stage, "match", "样式来源已核实")]
+            for wrong in ("", mapping("libthemebridge-loader.so"), mapping(plugin),
+                          mapping(plugin, "r--p", identity=plugin.stat())):
+                self.maps.write_text(libs + wrong)
+                result = self.check(target, before=mark, evidence=evidence)
+                self.assertEqual(result.status, "unknown")
+                self.assertIn("GTK 4 控件模块", result.reason)
+            self.maps.write_text(libs + mapping(plugin, identity=plugin.stat()))
+            self.assertEqual(self.check(target, before=mark, evidence=evidence).status, "effective")
+            plugin.rename(plugin.with_suffix(".previous"))
+            self.make_plugin("gtk4-module")
+            self.assertEqual(self.check(target, before=mark, evidence=evidence).status, "conflict")
+            older = replace(mark, previous=target.instance)
+            self.assertEqual(self.check(target, before=older, evidence=evidence).status, "pending")
 
     def test_qt_versions_are_not_interchangeable(self):
         qt5 = replace(self.target, framework="qt5")

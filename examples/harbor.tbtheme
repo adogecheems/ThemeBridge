@@ -4,6 +4,7 @@
   "id": "harbor",
   "name": "海港",
   "defaults": {
+    "controls": {"navigation": {"base": "adwaita-1"}},
     "palette": {
       "light": {
         "window": "#e4f1ef",

@@ -10,7 +10,7 @@ import weakref
 
 from themebridge import core, processes, qt_login
 from themebridge.diagnostics import TakeoverTarget, assess_takeover
-from themebridge.engines import REGISTRY
+from themebridge.engines import GTK4_MODULE, REGISTRY
 from tools.visual.x11 import Window as XWindow, connect
 
 from .contract import HOME, KEYS, OLD, ROOT, color_delta, digest, identify, sample
@@ -74,6 +74,7 @@ class Process:
         mapped = {Path(fields[-1]) for row in (self.path / "maps").read_text().splitlines()
                   if len(fields := row.split(None, 5)) == 6 and "x" in fields[1]}
         current = {key: REGISTRY[key].paths(core.BUNDLE, "")[0] for key in ("qt6", "quick", "kirigami")}
+        current["gtk4-module"] = core.BUNDLE / GTK4_MODULE
         return dict(managed=sorted(k for k, lib in current.items() if lib in mapped),
                     old=sorted(p.name for p in mapped if p.is_relative_to(OLD) and p.suffix == ".so"))
 

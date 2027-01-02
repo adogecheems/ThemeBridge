@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from itertools import product
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import tempfile
 
 from . import gtk_login, gtk_state
-from .engines import GTK3_MODULE, REGISTRY, plan, present
+from .engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, REGISTRY, plan, present
 from .gtk_state import (css_path, entry_path, index, links, name, overlay_block, overlay_path, personal,
                         stylesheet, template, theme_path, valid_entries, valid_name)
 from .gtk_resources import SHARED
@@ -42,7 +43,9 @@ def generate(bundle, root, catalog, builtins, accent, dark, style, *, overlay_on
             if overlay_only:
                 render_overlay(source, folder, profile)
             else:
+                from .gtk_settings_css import write_settings
                 render_gtk(source, folder, dark, profile)
+                write_settings(folder, profile, catalog.tokens["accents"][accent])
                 (folder / "themebridge.json").write_text(json.dumps(profile))
             folder.rename(target)
     return target
@@ -66,12 +69,28 @@ def press_module(bundle):
     return path
 
 
+def gtk4_environment(bundle, environment):
+    """GIO 只扫描引导目录，带 GTK 依赖的实现库不得放入该目录。"""
+    for name in (GTK4_LOADER, GTK4_MODULE):
+        path = bundle / name
+        if path.is_symlink() or not present(path):
+            raise RuntimeError(f"GTK 4 设置模块不可用，请重新构建或安装。{path}")
+    directory = (bundle / GTK4_LOADER).parent
+    if (directory.is_symlink() or any(p.name != Path(GTK4_LOADER).name for p in directory.glob("*.so"))):
+        raise RuntimeError("GTK 4 模块目录含其他扩展或符号链接，已保留原配置")
+    folder = str(directory)
+    existing = environment.get("GIO_EXTRA_MODULES", "").split(os.pathsep)
+    return {"GIO_EXTRA_MODULES": os.pathsep.join([folder, *(p for p in existing if p and p != folder)])}
+
+
 def preview_environment(bundle, target, theme, dark, contrast):
     if contrast:
         system = "HighContrastInverse" if dark else "HighContrast"
         theme = system if target.preview == "gtk3" else "Default"
     elif target.preview == "gtk3":
         return {"GTK_THEME": theme, "GTK3_MODULES": str(press_module(bundle))}
+    else:
+        return {"GTK_THEME": theme, **gtk4_environment(bundle, os.environ)}
     return {"GTK_THEME": theme}
 
 
@@ -138,6 +157,9 @@ def check_entry(data, name, state=None):
              if path.is_relative_to(data / "themes")}
     if state and state.get("gtk3_module"):
         press_module(Path(state["bundle"]))
+    if state and state.get("gtk4_module"):
+        # 配色同步沿用现有登录文件。仍需核实模块没有在升级时丢失或被替换为链接。
+        gtk4_environment(Path(state["bundle"]), {})
     if not paths or not all(present(path) for path in paths):
         raise RuntimeError("主题文件不完整，已停止切换")
 
@@ -215,6 +237,7 @@ class GtkLoginPlan:
     issues: tuple[LoginIssue, ...]
     changes: tuple[tuple[Path, str | None, str | None], ...]
     clear_theme: bool
+    gtk4: bool = False
 
     @property
     def needs_confirmation(self):
@@ -224,6 +247,8 @@ class GtkLoginPlan:
     @property
     def record(self):
         fields = dict(gtk3_module=True, gtk_login=self.path.name)
+        if self.gtk4:
+            fields["gtk4_module"] = True
         if self.clear_theme:
             fields["gtk_clear_theme"] = True
         return fields
@@ -237,7 +262,7 @@ def _generated(config):
             capture_output=True, check=True, timeout=5, text=True,
         ).stdout
         return dict(line.split("=", 1) for line in shlex.split(output)
-                    if line.startswith(("GTK_THEME=", "GTK3_MODULES=", "GTK_MODULES=")))
+                    if line.startswith(("GTK_THEME=", "GTK3_MODULES=", "GTK_MODULES=", "GIO_EXTRA_MODULES=")))
     except (OSError, ValueError, subprocess.SubprocessError):
         raise RuntimeError("无法核对 GTK 登录环境，已保留原配置") from None
 
@@ -250,6 +275,9 @@ def preflight(bundle, config, env, *, previous=None, current=None, manager=None)
     if not frameworks:
         raise RuntimeError("GTK 适配器不支持桌面集成")
     module = press_module(bundle)
+    gtk4 = gtk_login.has_gtk4(bundle)
+    if gtk4:
+        gtk4_environment(bundle, {})
     old_path = old_text = None
     issues = []
     if previous is not None:
@@ -301,8 +329,14 @@ def preflight(bundle, config, env, *, previous=None, current=None, manager=None)
         if modules:
             issues.append(LoginIssue("gtk3", "existing", ("GTK3_MODULES",), "prepend"))
         expected = str(module) + (":" + modules if modules else "")
+        gio = original.get("GIO_EXTRA_MODULES", "")
+        expected_gio = str((bundle / GTK4_LOADER).parent) + (":" + gio if gio else "")
+        if gtk4 and gio:
+            issues.append(LoginIssue("gtk4", "existing", ("GIO_EXTRA_MODULES",), "prepend"))
         for name in candidates:
             fields = dict(bundle=str(bundle), gtk3_module=True, gtk_login=name)
+            if gtk4:
+                fields["gtk4_module"] = True
             if clear:
                 fields["gtk_clear_theme"] = True
             path, text = gtk_login.managed_login(config, fields)
@@ -317,13 +351,16 @@ def preflight(bundle, config, env, *, previous=None, current=None, manager=None)
                 keys = gtk_login.entry_mismatch(bundle, key, generated)
                 if key == "gtk3" and generated.get("GTK3_MODULES") != expected and "GTK3_MODULES" not in keys:
                     keys += ("GTK3_MODULES",)
+                if (gtk4 and key != "gtk3" and generated.get("GIO_EXTRA_MODULES") != expected_gio
+                        and "GIO_EXTRA_MODULES" not in keys):
+                    keys += ("GIO_EXTRA_MODULES",)
                 if keys:
                     conflicts.append(LoginIssue(key, "login", keys, "late"))
             if not conflicts:
                 changes = [(path, old_text if path == old_path else None, text)]
                 if old_path and old_path != path:
                     changes.append((old_path, old_text, None))
-                return GtkLoginPlan(path, text, tuple(issues), tuple(changes), clear)
+                return GtkLoginPlan(path, text, tuple(issues), tuple(changes), clear, gtk4)
             issues.extend(conflicts)
     keys = "、".join(dict.fromkeys(key for issue in conflicts for key in issue.keys))
     raise RuntimeError(f"GTK 登录设置仍有覆盖或重复模块（{keys}），已保留原配置")
@@ -398,6 +435,12 @@ def config_evidence(target, data, config, current, *, high_contrast=False):
             validate_profile(selection["profile"], state["style"])
         elif state["style"] not in BUILTINS.styles or selection != BUILTINS.selection(state["style"]):
             return target.evidence("config", "unknown", "内置主题记录与当前版本不符，请重新应用")
+        if target.framework != "gtk3" and (state.get("gtk4_module") or gtk_login.has_gtk4(Path(target.bundle))):
+            from .integration import read
+            gtk4_environment(Path(target.bundle), {})
+            login = gtk_login.managed_login(config, state)
+            if not state.get("gtk4_module") or not login or read(login[0]) != login[1]:
+                raise RuntimeError("GTK 4 设置模块登录设置缺失或已改变")
         if target.framework == "libadwaita":
             _check_overlay(state, data, config)
         else:

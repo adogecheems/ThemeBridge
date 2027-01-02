@@ -32,11 +32,21 @@ def wait(test, reason, *, timeout=90):
     raise TimeoutError(reason)
 
 
-def deliver(tty, home, action, index):
-    check(action in ("menu", "window"), "未知桌面请求")
-    emit("request", action=action, index=index)
+def deliver(tty, home, data, index):
+    action = data["action"]
+    if "app" in data:
+        from app_plan import valid_action
+        valid_action(index, action, data["app"])
+    else:
+        check(action in ("menu", "window"), "未知桌面请求")
+    emit("request", index=index, **data)
     check(select.select([tty], [], [], 135)[0], "虚拟显示无应答")
-    check(tty.readline().strip() == f"TBOK {index} {action}", "显示确认与当前请求不符")
+    reply = tty.readline().strip()
+    if "app" in data:
+        reply, _, hashes = reply.partition(" {")
+        signatures = json.loads("{" + hashes)
+        emit("captured", index=index, action=action, hashes=signatures)
+    check(reply == f"TBOK {index} {action}", "显示确认与当前请求不符")
     (home / ("captured-" + action)).touch()
 
 
@@ -65,7 +75,7 @@ def capture(tty, account, phase, index, keep):
             raise RuntimeError((home / "session.log").read_text()[-3000:])
         request = home / "input.json"
         if request.exists():
-            action = json.loads(request.read_text())["action"]
+            action = json.loads(request.read_text())
             request.unlink()
             deliver(tty, home, action, index)
         return (home / "signed-in").exists()
@@ -89,6 +99,9 @@ def capture(tty, account, phase, index, keep):
         log = (home / "session.log").read_text(errors="replace")[-2500:]
         if log:
             print("桌面日志", index, log, flush=True)
+    # 多入口时逐窗上报，将大记录拆开，避免超过系统日志的单行限制。
+    for window in record.pop("windows", []):
+        emit("window", index=index, data=window)
     emit("session", index=index, data=dict(record, session=session, manager=manager))
     if keep:
         run("loginctl", "enable-linger", account)

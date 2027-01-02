@@ -27,10 +27,10 @@ def copy(source, target):
 MODULES = {
     "core": ("__init__", "capabilities", "catalog", "cli", "core", "definition", "diagnostics",
              "engines", "feedback", "gtk_imports", "gtk_login", "gtk_resources", "gtk_state", "integration", "legacy",
-             "navigation", "navigation_layout", "navigation_report", "navigation_states", "packages",
+             "navigation", "navigation_layout", "navigation_report", "navigation_runtime", "navigation_states", "packages",
              "preview", "processes", "qt_login", "rules", "session", "sync", "theme_cache", "visual"),
     "manager": ("appearance", "gui", "library", "resident", "thumbnails"),
-    "gtk": ("custom_gtk", "gtk_adapter"),
+    "gtk": ("custom_gtk", "gtk_adapter", "gtk_navigation_css", "gtk_settings_css"),
     "qt": ("qt_adapter",),
     "kirigami": (),
 }

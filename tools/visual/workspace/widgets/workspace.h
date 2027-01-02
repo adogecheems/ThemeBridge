@@ -71,6 +71,18 @@ class Workspace : public QMainWindow {
         if (updateTransferLayout) updateTransferLayout();
     }
 
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        // 让弹窗和输入控件先处理 Escape。Qt 5 的子控件快捷键会抢在菜单之前触发。
+        if (!classic && settingsPage && pages->currentWidget() == settingsPage
+                && event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
+            event->accept();
+            if (!event->isAutoRepeat()) leaveSettings();
+            return;
+        }
+        QMainWindow::keyPressEvent(event);
+    }
+
     void closeEvent(QCloseEvent *event) override
     {
         if (confirmDiscard && !confirmDiscard()) {

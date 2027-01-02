@@ -28,7 +28,7 @@ class IntegrationTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import APP_ID, core, integration
         from themebridge.custom_gtk import OVERLAY_TEMPLATES
-        from themebridge.engines import GTK3_MODULE, REGISTRY
+        from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, REGISTRY
 
         # GIO caches its first backend process-wide. Refuse to touch a non-memory
         # backend even if another suite initialized GIO before this one.
@@ -51,7 +51,8 @@ class IntegrationTests(unittest.TestCase):
         shutil.copytree(core.ROOT / "builtins", self.bundle / "builtins")
         for path in REGISTRY["quick"].paths(self.bundle, ""):
             self.put(path)
-        self.put(self.bundle / GTK3_MODULE)
+        for module in (GTK3_MODULE, GTK4_MODULE, GTK4_LOADER):
+            self.put(self.bundle / module)
         self.put(self.bundle / "bin/themebridge")
         (self.bundle / "bin/themebridge").chmod(0o755)
         self.put(self.bundle / "assets" / (APP_ID + ".svg"))
@@ -61,6 +62,7 @@ class IntegrationTests(unittest.TestCase):
                 self.put(path)
             for framework in ("gtk3", "gtk4"):
                 self.put(files[framework].parent / "gtk-dark.css")
+                self.put(files[framework].parent / "navigation.ini")
             for name in ("accent-widgets.css", "libadwaita.css", "libadwaita-tweaks.css", "tokens.css",
                          *OVERLAY_TEMPLATES):
                 self.put(files["gtk4"].parent / name)
@@ -228,6 +230,43 @@ class IntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "符号链接"):
                 self.app.apply(style=style)
             self.assertEqual(self.snapshot(), before)
+
+    def test_navigation_upgrade_invalidates_live_and_cached_personal_resources(self):
+        from themebridge import theme_cache
+        from themebridge.engines import GTK3_MODULE, GTK4_MODULE, GTK4_LOADER
+
+        style = self.add_personal_theme()
+        before = self.snapshot()
+        # 隔离生成器的源码指纹，不改运行中加载的模块或项目文件。
+        sources = self.bundle / "renderer"
+        sources.mkdir()
+        for path in Path(theme_cache.__file__).parent.glob("*.py"):
+            shutil.copyfile(path, sources / path.name)
+        with patch.object(theme_cache, "__file__", str(sources / "theme_cache.py")):
+            self.app.apply(style=style)
+            current = self.app.state()["resources"]
+            with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+                self.app.apply(style=style)
+                render.assert_not_called()
+                for name, leave in (("gtk_settings_css.py", False), ("navigation_runtime.py", True)):
+                    if leave:
+                        self.app.apply(style="standard")
+                    source = sources / name
+                    source.write_bytes(source.read_bytes() + b"\n# v2\n")
+                    self.app.apply(style=style)
+                    self.assertEqual(render.call_count, 18, name)
+                    render.reset_mock()
+                    self.assertNotEqual(self.app.state()["resources"], current)
+                    current = self.app.state()["resources"]
+                    self.assert_single_entry()
+            profile = self.app.state()["selection"]["profile"]
+            for path in (sources / "gtk_navigation_css.py", sources / "navigation_states.py",
+                         self.bundle / GTK3_MODULE, self.bundle / GTK4_MODULE, self.bundle / GTK4_LOADER):
+                key = theme_cache.source_key(self.bundle, profile)
+                path.write_bytes(path.read_bytes() + b"\n")
+                self.assertNotEqual(theme_cache.source_key(self.bundle, profile), key, path)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
 
     def test_damaged_or_linked_cached_resources_are_never_deployed(self):
         style = self.add_personal_theme()
@@ -775,6 +814,7 @@ else:
         # 旧版恢复记录不含模块信息，不能接管同名文件。
         old = self.app.state()
         del old["gtk3_module"]
+        del old["gtk4_module"]
         del old["gtk_login"]
         self.put(self.app.marker, json.dumps(old))
         self.assertTrue(self.app.login_changed)
@@ -1130,6 +1170,39 @@ else:
         self.assertTrue(self.app.sync(automatic=True))
         self.assertFalse(self.app.sync())
         self.assert_single_entry()
+        self.assertTrue(self.app.restore())
+
+    def test_sync_requires_recorded_gtk4_module_and_loader_before_publishing(self):
+        from themebridge.engines import GTK4_LOADER, GTK4_MODULE
+
+        self.app.apply(style="soft")
+        self.assertTrue(self.app.state()["gtk4_module"])
+        self.desktop.write({"accent-color": "green", "color-scheme": "prefer-dark"})
+        expected = self.snapshot()
+        for name in (GTK4_MODULE, GTK4_LOADER):
+            binary = self.bundle / name
+            backup = binary.with_suffix(".old")
+            binary.rename(backup)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "GTK 4 设置模块不可用"):
+                    self.app.sync(automatic=True)
+                self.assertEqual(self.snapshot(), expected)
+                binary.symlink_to(backup)
+                with self.assertRaisesRegex(RuntimeError, "GTK 4 设置模块不可用"):
+                    self.app.sync()
+                self.assertEqual(self.snapshot(), expected)
+            finally:
+                backup.replace(binary)
+        alien = (self.bundle / GTK4_LOADER).with_name("other.so")
+        self.put(alien)
+        with self.assertRaisesRegex(RuntimeError, "GTK 4 模块目录"):
+            self.app.sync()
+        self.assertEqual(self.snapshot(), expected)
+        alien.unlink()
+        self.assertTrue(self.app.sync(automatic=True))
+        self.assert_single_entry()
+        self.assertEqual(self.desktop.current()["gtk-theme"], self.core.theme_name("green", True, "soft"))
+        self.assertFalse(self.app.sync())
         self.assertTrue(self.app.restore())
 
     def test_sync_and_manual_user_choices(self):

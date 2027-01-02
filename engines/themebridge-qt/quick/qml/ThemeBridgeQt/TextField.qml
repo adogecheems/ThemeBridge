@@ -5,11 +5,12 @@ import ThemeBridgeQt.Theme
 
 Basic.TextField {
     id: field
+    property var _formPaint: null
 
     padding: 6
     leftPadding: 10
     rightPadding: 10
-    palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
+    palette.text: enabled ? _formPaint?.text ?? ThemeBridge.controlText : ThemeBridge.disabled
     palette.placeholderText: ThemeBridge.muted
     palette.highlight: ThemeBridge.selected
     palette.highlightedText: ThemeBridge.controlSelectedText
@@ -22,8 +23,20 @@ Basic.TextField {
         target: null
     }
     background: FieldSurface {
+        id: fieldSurface
+        form: field._formPaint
         implicitWidth: 200
         focused: field.activeFocus || pointer.active
         hovered: field.hovered
+        Loader {
+            active: field.enabled && ThemeBridge.lighting.innerShadow !== undefined
+            anchors.fill: parent
+            sourceComponent: ControlLightItem {
+                entry: true
+                layers: ThemeBridge.lighting
+                radius: fieldSurface.radius
+                focusWidth: fieldSurface.border.width
+            }
+        }
     }
 }

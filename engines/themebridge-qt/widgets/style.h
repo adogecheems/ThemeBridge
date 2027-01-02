@@ -2,7 +2,9 @@
 #pragma once
 
 #include "complex.h"
+#include "../common/lighting.h"
 #include "extensions.h"
+#include "navigation.h"
 #include <QStackedWidget>
 #include <QButtonGroup>
 #include <QHeaderView>
@@ -74,6 +76,7 @@ class ThemeBridgeStyle final : public ComplexStyle
     {
         const auto &c = colors();
         const bool enabled = b.state & State_Enabled;
+        const auto paint = WidgetNavigation::controlPaint(w);
         const bool primary = b.features & QStyleOptionButton::DefaultButton;
         const bool checked = b.state & State_On;
         const bool down = enabled && (b.state & State_Sunken);
@@ -82,9 +85,16 @@ class ThemeBridgeStyle final : public ComplexStyle
         const auto *button = qobject_cast<const QAbstractButton *>(w);
         const bool toggle = c.layered && button && (button->isCheckable() || ThemeBridgeExtension::pageStack(w));
         const bool compact = compactControl(w);
-        const int radius = compact ? c.compactRadius : c.radius;
+        const int radius = paint ? paint->radius : (compact ? c.compactRadius : c.radius);
         QColor bg = b.palette.button().color(), fg = b.palette.buttonText().color();
-        if (primary) {
+        bool gradient = false;
+        if (paint && !flat && !toggle) {
+            bg = paint->background(primary, hover, down);
+            fg = primary ? paint->onAccent : paint->text;
+            gradient = !primary && enabled && !compact && !b.text.isEmpty()
+                    && !(button && button->isCheckable()) && !(b.features & QStyleOptionButton::HasMenu)
+                    && c.lighting.contains("gradient") && !ThemeBridgeExtension::pageStack(w);
+        } else if (primary) {
             bg = !enabled && !c.highContrast ? c.accent
                 : down ? c.primaryPressed : buttonFill(w, c.primary, c.primaryHover, hover);
             fg = c.accentText;
@@ -98,16 +108,17 @@ class ThemeBridgeStyle final : public ComplexStyle
             const bool ordinary = enabled && !flat && !compact && !b.text.isEmpty()
                                && !(button && button->isCheckable()) && !(b.features & QStyleOptionButton::HasMenu)
                                && bg == c.button;
-            if (ordinary)
+            if (ordinary) {
                 bg = down ? c.pushButtonPressed : buttonFill(w, c.pushButton, c.pushButtonHover, hover);
-            else
+                gradient = c.lighting.contains("gradient") && !ThemeBridgeExtension::pageStack(w);
+            } else
                 bg = down ? (flat ? c.pressed : c.buttonPressed)
                           : buttonFill(w, flat ? QColor(Qt::transparent) : bg, flat ? c.hover : c.buttonHover, hover);
             if (down || hover) fg = c.text;
             if (!enabled) fg = b.palette.color(QPalette::Active, QPalette::ButtonText);
         }
 
-        if (!primary && !checked && fg == c.text)
+        if (!paint && !primary && !checked && fg == c.text)
             fg = c.controlText;
 
         // 禁用按钮的文字和底色要作为整体淡出，避免底色透过文字。
@@ -127,7 +138,10 @@ class ThemeBridgeStyle final : public ComplexStyle
         target->save();
         if (!enabled)
             target->setOpacity(target->opacity() * (c.highContrast ? 0.4 : 0.5));
-        surface(p, b.rect, radius, bg, c.text, c.highContrast && !flat ? 1 : 0);
+        const int outline = paint ? (paint->stroke > 1 ? paint->stroke : 0) : int(c.highContrast);
+        surface(p, b.rect, radius, bg, paint ? paint->border : c.text, flat ? 0 : outline);
+        if (gradient)
+            ControlLighting::gradient(p, b.rect, radius, c.lighting, hover, down);
         if (buttonFocusVisible(&b, w) && !externalFocus(w)) {
             const int inset = c.nativeControls && !primary ? 0 : 2;
             surface(p, b.rect.adjusted(inset, inset, -inset, -inset), radius - inset,
@@ -268,7 +282,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         p->restore();
     }
 
-    void paintIndicator(const QStyleOption *o, QPainter *p, bool radio) const
+    void paintIndicator(const QStyleOption *o, QPainter *p, bool radio, const QWidget *w) const
     {
         const auto &c = colors();
         const bool filled = o->state & (State_On | State_NoChange);
@@ -280,19 +294,23 @@ class ThemeBridgeStyle final : public ComplexStyle
         if (!enabled)
             p->setOpacity(p->opacity() * 0.48);
         const bool down = enabled && (o->state & State_Sunken);
-        const auto bg = filled ? (c.highContrast ? c.primary : c.accent)
+        const auto paint = WidgetNavigation::controlPaint(w);
+        const auto mark = paint ? paint->onAccent : c.accentText;
+        const auto bg = filled ? (paint ? paint->accent : c.highContrast ? c.primary : c.accent)
                               : down ? c.choicePressed : QColor(Qt::transparent);
         surface(p, r, radio ? size / 2.0 : size * 0.30, bg,
-                hover ? c.choiceHover : c.choiceBorder, filled || (down && !c.highContrast) ? 0 : 2);
+                hover ? c.choiceHover : paint ? paint->border : c.choiceBorder,
+                filled || (down && !c.highContrast) ? 0 : 2);
         if (filled) {
             p->setRenderHint(QPainter::Antialiasing);
             p->translate(r.topLeft());
             p->scale(size / 20.0, size / 20.0);
-            p->setPen(QPen(c.accentText, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p->setPen(QPen(mark, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             if (radio) {
                 p->setPen(Qt::NoPen);
-                p->setBrush(c.accentText);
-                p->drawEllipse(QPointF(10, 10), 4.5, 4.5);
+                p->setBrush(mark);
+                const auto dot = paint ? 4.0 : 4.5;
+                p->drawEllipse(QPointF(10, 10), dot, dot);
             } else if (o->state & State_NoChange) {
                 p->drawLine(QPointF(5, 10), QPointF(15, 10));
             } else {
@@ -581,6 +599,7 @@ public:
                 return Visual::toolbarSpacing;
             return Visual::layoutSpacing;
         case PM_DefaultFrameWidth:
+            if (auto nav = WidgetNavigation::lookup(w)) return nav->frame();
             if (colors().nativeControls && ThemeBridgeExtension::navigation(w)) return Visual::navigationInset;
             if (flushList(w)) return colors().nativeControls && !colors().highContrast ? 0 : 1;
             if (ThemeBridgeExtension::card(w)) {
@@ -601,6 +620,11 @@ public:
     QSize sizeFromContents(ContentsType type, const QStyleOption *o, const QSize &contents,
                            const QWidget *w = nullptr) const override
     {
+        if (type == CT_ItemViewItem) {
+            if (auto nav = WidgetNavigation::lookup(w))
+                if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o))
+                    return nav->boxes(*item).request;
+        }
         QSize s = ComplexStyle::sizeFromContents(type, o, contents, w);
         const auto &c = colors();
         const int height = compactControl(w) ? c.compactHeight : c.controlHeight;
@@ -614,6 +638,18 @@ public:
                 const int padding = b->text.isEmpty() ? Visual::mediumSpacing
                                   : ThemeBridgeExtension::pageStack(w) ? Visual::contentMargin
                                   : Visual::buttonPadding + 1;
+                // QPushButton 在对话框按钮组内会预先按一段占位文字扩宽。
+                // 独立文字按钮按真实助记标签申请空间，图文、菜单仍使用原生内容请求。
+                if (auto layout = WidgetNavigation::controlLayout(w);
+                    layout && !b->text.isEmpty() && b->icon.isNull() && !extra) {
+                    const auto text = b->text.contains('&')
+                        ? b->fontMetrics.size(Qt::TextShowMnemonic, b->text)
+                        : WidgetNavigation::textRequest(w->font(), b->fontMetrics.fontDpi(), b->text);
+                    const int minimum = layout->value("controlHeight").toInt();
+                    s.setWidth(qMax(minimum, text.width() + 2 * layout->value("buttonPadding").toInt()));
+                    s.setHeight(qMax(minimum, text.height() + 2 * layout->value("buttonPaddingY").toInt()));
+                    break;
+                }
                 int label = contents.width();
                 if (c.nativeControls && !b->icon.isNull() && !b->text.isEmpty())
                     label = b->iconSize.width() + Visual::buttonSpacing
@@ -628,8 +664,19 @@ public:
                 else s.setWidth(8);
             }
             break;
+        case CT_ComboBox: case CT_SpinBox:
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                const auto key = type == CT_ComboBox ? "comboWidth" : "spinWidth";
+                s.setWidth(qMax(s.width(), layout->value(key).toInt()));
+                s.setHeight(qMax(s.height(), layout->value("controlHeight").toInt()));
+            }
+            break;
         case CT_LineEdit:
-            s.setHeight(qMax(height, contents.height() + 10));
+            if (auto layout = WidgetNavigation::controlLayout(w))
+                s.setHeight(qMax(layout->value("controlHeight").toInt(),
+                                 contents.height() + 2 * layout->value("buttonPaddingY").toInt()));
+            else
+                s.setHeight(qMax(height, contents.height() + 10));
             s.setWidth(contents.width() + 2 * (Visual::mediumSpacing + Visual::focusWidth));
             break;
         case CT_TabBarTab:
@@ -666,8 +713,19 @@ public:
                 break;
             }
             const int gap = contents.width() > 0 ? Visual::smallSpacing : 0;
-            s = QSize(contents.width() + c.indicatorSize + gap + 2 * Visual::smallSpacing,
-                      qMax(c.indicatorSize, contents.height()) + 2 * Visual::smallSpacing);
+            QSize label = contents;
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                auto button = qstyleoption_cast<const QStyleOptionButton *>(o);
+                if (button && button->icon.isNull() && !button->text.contains('&'))
+                    label = WidgetNavigation::textRequest(w->font(), button->fontMetrics.fontDpi(), button->text);
+                int padding = type == CT_CheckBox ? layout->value("actionPadding").toInt() : 0;
+                int gap = label.width() ? layout->value("buttonSpacing").toInt() : 0;
+                s = QSize(label.width() + c.indicatorSize + gap + 2 * padding,
+                          qMax(c.indicatorSize, label.height()) + 2 * layout->value("buttonPaddingY").toInt());
+                break;
+            }
+            s = QSize(label.width() + c.indicatorSize + gap + 2 * Visual::smallSpacing,
+                      qMax(c.indicatorSize, label.height()) + 2 * Visual::smallSpacing);
             if (ThemeBridgeExtension::groupLabel(w)) s.setHeight(qMax(29, s.height()));
             break;
         }
@@ -714,11 +772,36 @@ public:
     QRect subElementRect(SubElement element, const QStyleOption *o,
                          const QWidget *w = nullptr) const override
     {
+        if (element == SE_ItemViewItemText || element == SE_ItemViewItemDecoration
+            || element == SE_ItemViewItemFocusRect) {
+            if (auto nav = WidgetNavigation::lookup(w)) {
+                if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o)) {
+                    auto boxes = nav->boxes(*item);
+                    if (element == SE_ItemViewItemText) return boxes.label;
+                    if (element == SE_ItemViewItemDecoration) return boxes.icon;
+                    return boxes.focus;
+                }
+            }
+        }
         if (o && isSwitch(w) && element == SE_CheckBoxIndicator) {
             return alignedRect(o->direction, Qt::AlignLeading | Qt::AlignVCenter,
                                QSize(colors().switchWidth, colors().switchHeight), o->rect);
         }
         if (o && !isSwitch(w)) {
+            if (auto layout = WidgetNavigation::controlLayout(w)) {
+                const int side = colors().indicatorSize;
+                const int inset = qobject_cast<const QCheckBox *>(w) ? layout->value("actionPadding").toInt() : 0;
+                const auto frame = o->rect.adjusted(inset, 0, -inset, 0);
+                switch (element) {
+                case SE_CheckBoxIndicator: case SE_RadioButtonIndicator:
+                    return alignedRect(o->direction, Qt::AlignLeading | Qt::AlignVCenter, QSize(side, side), frame);
+                case SE_CheckBoxContents: case SE_RadioButtonContents:
+                    return visualRect(o->direction, frame, frame.adjusted(side + layout->value("buttonSpacing").toInt(), 0, 0, 0));
+                case SE_CheckBoxClickRect: case SE_RadioButtonClickRect:
+                    return o->rect;
+                default: break;
+                }
+            }
             switch (element) {
             case SE_CheckBoxIndicator: case SE_RadioButtonIndicator: {
                 const int size = colors().indicatorSize;
@@ -822,11 +905,18 @@ public:
         const auto &c = colors();
         const auto r = o->rect;
         switch (pe) {
+        case PE_Widget:
+            if (auto paint = WidgetNavigation::controlPaint(w); paint && qobject_cast<const QDialogButtonBox *>(w)) {
+                p->fillRect(r, paint->card);
+                p->fillRect(r.left(), r.top(), r.width(), paint->stroke, paint->border);
+                return;
+            }
+            break;
         case PE_IndicatorCheckBox:
             if (isSwitch(w)) return paintSwitch(o, p, w);
-            return paintIndicator(o, p, false);
+            return paintIndicator(o, p, false, w);
         case PE_IndicatorRadioButton: case PE_IndicatorItemViewItemCheck:
-            return paintIndicator(o, p, pe == PE_IndicatorRadioButton);
+            return paintIndicator(o, p, pe == PE_IndicatorRadioButton, w);
         case PE_PanelLineEdit:
         case PE_FrameLineEdit: {
             if (auto *field = qobject_cast<const QLineEdit *>(w); field && !field->hasFrame()) {
@@ -837,9 +927,26 @@ public:
                 break;
             }
             const bool focus = o->state & State_HasFocus;
+            if (const auto paint = WidgetNavigation::controlPaint(w)) {
+                const int line = focus ? Visual::focusWidth : paint->stroke > 1 ? paint->stroke : 0;
+                surface(p, r, paint->radius, pe == PE_PanelLineEdit ? paint->button : QColor(Qt::transparent),
+                        focus ? paint->accent : paint->border, line);
+                return;
+            }
             const bool search = w && w->property("themeBridgeSearch").toBool() && (o->state & State_Enabled);
             const auto fill = pe == PE_PanelLineEdit ? (search ? c.search : c.field) : QColor(Qt::transparent);
-            surface(p, r, compactControl(w) ? c.compactRadius : c.radius, fill, focus ? c.fieldFocus : c.border, focus ? 2 : c.highContrast ? 1 : 0);
+            const auto radius = compactControl(w) ? c.compactRadius : c.radius;
+            const auto outline = focus ? Visual::focusWidth : c.highContrast ? 1 : 0;
+            const bool inset = pe == PE_PanelLineEdit && c.lighting.contains("innerShadow")
+                && !search && (o->state & State_Enabled) && qobject_cast<const QLineEdit *>(w)
+                && !qobject_cast<const QComboBox *>(w->parentWidget())
+                && !qobject_cast<const QAbstractSpinBox *>(w->parentWidget());
+            surface(p, r, radius, fill, focus ? c.fieldFocus : c.border, inset ? 0 : outline);
+            if (inset) {
+                ControlLighting::shadow(p, r, radius, c.lighting.value("innerShadow").toMap(), true);
+                if (focus)
+                    surface(p, r, radius, Qt::transparent, c.fieldFocus, outline);
+            }
             return;
         }
         case PE_FrameFocusRect:
@@ -952,6 +1059,7 @@ public:
                 p->fillRect(r.left() + 7, r.center().y(), qMax(0, r.width() - 14), 1, c.border);
             return;
         case PE_PanelItemViewRow:
+            if (WidgetNavigation::lookup(w)) return;
             if (ThemeBridgeExtension::navigation(w)) return;
             if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o);
                 item && ThemeBridgeExtension::table(w) && ((item->state & (State_Selected | State_MouseOver))
@@ -961,6 +1069,7 @@ public:
             }
             break;
         case PE_PanelMenuBar: case PE_PanelToolBar:
+            if (w && w->property("_themeBridgeSettingsHeader").toBool()) return;
             if (!ThemeBridgeExtension::flatBar(w)) p->fillRect(r, c.bar);
             return;
         case PE_PanelStatusBar:
@@ -981,6 +1090,7 @@ public:
                 return paintItem(*item, p, w);
             break;
         case PE_Frame:
+            if (WidgetNavigation::lookup(w)) return;
             if (ThemeBridgeExtension::card(w)) return paintCard(o, p, w);
             break;
         default: break;
@@ -1008,6 +1118,43 @@ public:
                 }
                 surface(p, rect, radius, Qt::transparent, c.focus, 2);
                 return;
+            }
+            break;
+        case CE_CheckBox: case CE_RadioButton: {
+            const auto paint = WidgetNavigation::controlPaint(w);
+            const auto *button = qstyleoption_cast<const QStyleOptionButton *>(o);
+            if (!paint || !button || isSwitch(w)) break;
+            // Fusion 会另算文字与标记的位置。两者都取自当前样式，同时保留整行的点击区域。
+            const bool radio = ce == CE_RadioButton;
+            auto record = *button;
+            record.rect = subElementRect(radio ? SE_RadioButtonIndicator : SE_CheckBoxIndicator, o, w);
+            paintIndicator(&record, p, radio, w);
+            record.rect = subElementRect(radio ? SE_RadioButtonContents : SE_CheckBoxContents, o, w);
+            record.palette.setColor(QPalette::WindowText, paint->text);
+            ComplexStyle::drawControl(radio ? CE_RadioButtonLabel : CE_CheckBoxLabel, &record, p, w);
+            if (keyboardFocus(o)) {
+                QStyleOptionFocusRect ring;
+                ring.initFrom(w);
+                ring.state = o->state;
+                ring.rect = subElementRect(radio ? SE_RadioButtonFocusRect : SE_CheckBoxFocusRect, o, w);
+                drawPrimitive(PE_FrameFocusRect, &ring, p, w);
+            }
+            return;
+        }
+        case CE_ComboBoxLabel:
+            if (auto paint = WidgetNavigation::controlPaint(w)) {
+                if (auto combo = qstyleoption_cast<const QStyleOptionComboBox *>(o);
+                    combo && !combo->editable && (o->state & State_Enabled)) {
+                    auto label = *combo;
+                    label.palette.setColor(QPalette::ButtonText, paint->text);
+                    p->save();
+                    auto font = p->font();
+                    font.setWeight(QFont::DemiBold);
+                    p->setFont(font);
+                    ComplexStyle::drawControl(ce, &label, p, w);
+                    p->restore();
+                    return;
+                }
             }
             break;
         case CE_PushButton: case CE_PushButtonBevel:
@@ -1087,6 +1234,11 @@ public:
                 surface(p, r, 3, c.thumb);
             return;
         case CE_ToolBar: case CE_MenuBarEmptyArea:
+            if (ce == CE_ToolBar && w && w->property("_themeBridgeSettingsHeader").toBool())
+                if (auto paint = WidgetNavigation::settingsPaint()) {
+                    p->fillRect(r, paint->window);
+                    return;
+                }
             if (ThemeBridgeExtension::flatBar(w)) return;
             p->fillRect(r, c.bar);
             if (ce == CE_ToolBar) p->fillRect(r.left(), r.bottom(), r.width(), 1, c.border);
@@ -1126,6 +1278,10 @@ public:
             }
             break;
         case CE_ShapedFrame:
+            if (auto paint = WidgetNavigation::settingsPaint(); paint && WidgetNavigation::lookup(w)) {
+                p->fillRect(r, paint->window);
+                return;
+            }
             if (auto *frame = qobject_cast<const QFrame *>(w);
                 frame && (frame->frameShape() == QFrame::VLine || frame->frameShape() == QFrame::HLine)) {
                 if (frame->frameShape() == QFrame::VLine)
@@ -1137,6 +1293,9 @@ public:
             if (ThemeBridgeExtension::card(w)) return paintCard(o, p, w);
             break;
         case CE_ItemViewItem:
+            if (auto nav = WidgetNavigation::lookup(w))
+                if (auto item = qstyleoption_cast<const QStyleOptionViewItem *>(o))
+                    return nav->paint(*item, p);
             if (auto *item = qstyleoption_cast<const QStyleOptionViewItem *>(o)) {
                 if (ThemeBridgeExtension::navigation(w) && !(item->features & QStyleOptionViewItem::HasCheckIndicator)
                     && item->backgroundBrush.style() == Qt::NoBrush)

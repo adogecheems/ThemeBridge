@@ -10,6 +10,7 @@ import time
 from themebridge import core, preview, qt_adapter
 from themebridge.engines import REGISTRY
 from ... import x11
+from ..scroll import scroll_history, wait_scroll
 from ..spec import validate
 
 HERE = Path(__file__).parent
@@ -69,6 +70,7 @@ def main():
         raise ValueError("请使用新的输出目录")
     with subprocess.Popen([HERE / "run", "--framework", args.framework, "--layout", args.layout,
                            "--page", scenario["start"], "--data", DATA, "--state", state], env=env) as proc:
+        history = {}
         try:
             window = x11.Window(connection, proc, args.scale)
 
@@ -102,13 +104,14 @@ def main():
                         time.sleep(.04)
                 return time.monotonic()
 
-            def wait(expect, sample=(), delay=.10):
+            def wait(expect, sample=(), delay=.10, *, condition=None):
                 stable = since = None
 
                 def match():
                     nonlocal stable, since
                     now = read()
-                    if not now or not validate.matches(now, expect, history, sample):
+                    if (not now or not validate.matches(now, expect, history, sample)
+                            or condition is not None and not condition(now)):
                         stable = since = None
                         return None
                     if stable != now["seq"]:
@@ -123,7 +126,6 @@ def main():
                     window.capture(args.output / (name + ".png"), (size["width"], size["height"]))
                 (args.output / (name + ".json")).write_text(json.dumps(now, ensure_ascii=False))
 
-            history = {}
             current = wait(scenario["before"])
             record("start", current)
             print(current["load"], flush=True)
@@ -149,10 +151,16 @@ def main():
                 if action == "resize":
                     window.resize(*validate.read_json(DATA)["window"][step["size"]])
                 elif action == "tab-to":
+                    # 负载高时，下一次快照可能晚于两次按键。先等真实焦点移动，避免越过导航项。
+                    def focus_changed():
+                        now = read()
+                        if now and now["active"] and now["focus"] not in (None, current["focus"]):
+                            return now
+
                     for _ in range(25):
                         window.tab()
-                        time.sleep(.08)
-                        if read()["focus"] == target:
+                        current = window.wait(focus_changed, timeout=6)
+                        if current["focus"] == target:
                             break
                 elif action in ("key", "type"):
                     if target and current["focus"] != target:
@@ -192,8 +200,10 @@ def main():
                         raise RuntimeError(f"已错过 {step['id']} 的取样时间")
                     if not validate.matches(current, step["expect"], history, step["sample"]):
                         raise RuntimeError(f"未在指定时点观察到 {step['id']}")
+                elif action == "scroll":
+                    current = wait_scroll(window, read, step, history, timeout=10)
                 else:
-                    current = wait(step["expect"], step["sample"], .25 if action == "scroll" else .10)
+                    current = wait(step["expect"], step["sample"])
                 history[step["id"]] = current
                 record(step["id"], current, screenshot=step["id"] in {
                     "multi", "keyboard", "pointer", "narrow", "context", "choose", "expand", "vertical", "zoom", "prompt"})
@@ -204,6 +214,7 @@ def main():
         except Exception:
             if proc.poll() is None and state.exists():
                 last = read()
+                print(scroll_history(history, last))
                 print(last["focus"], last["values"], list(last["objects"])[:20])
                 record("failure", last)
             raise

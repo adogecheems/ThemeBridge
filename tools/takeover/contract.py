@@ -12,7 +12,7 @@ SYSTEM = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environme
 OLD = Path("/tmp/QtAdwaita")
 PROFILES = ("clean", "existing", "override", "combined")
 KEYS = ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH",
-        "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "GTK_THEME", "GTK3_MODULES")
+        "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "GTK_THEME", "GTK3_MODULES", "GIO_EXTRA_MODULES")
 POINTS = {"sidebar": (25, 162), "lowerSide": (25, 483), "bar": (730, 13),
           "window": (530, 506), "card": (596, 284)}
 # 固定粉色、浅色、1 倍。根据 Adwaita 区域规范独立列值，避免拿探针输出当预期。

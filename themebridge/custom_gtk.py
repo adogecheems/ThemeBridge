@@ -10,6 +10,7 @@ from .visual import (BUTTON_HOVER, BUTTON_PRESS, DARK_CARD, LAYOUT, NATIVE_METRI
                      PRIMARY_LIMIT, SIDEBARS, native_colors, press_weight, pressed_weight,
                      suggested_color, surface_weight, window_tint)
 from .engines import OVERLAY_TEMPLATES
+from .gtk_navigation_css import navigation_css
 from .gtk_resources import NATIVE, check_shared, relocate
 
 _GTK3_MARKER = "\n/* ThemeBridge GTK 3 profile */\n"
@@ -150,24 +151,91 @@ grid:not(.linked) > entry:not(.flat):not(.osd):not(.error):not(.warning):not(.su
     return css
 
 
-def _button_css(profile, scheme, *, gtk3=False):
-    """只为显式指定的模式生成独立文字按钮规则，避免改变共用底色的输入框。"""
-    color = profile.get("controls", {}).get("button", {}).get("background", {}).get(scheme)
-    if color is None:
+_TEXT_BUTTON = ("button.text-button:not(.flat):not(.suggested-action):not(.destructive-action)"
+                ":not(.opaque):not(.toggle):not(.circular):not(.pill):not(.card):not(.osd)"
+                ":not(.linked):not(:checked):not(:disabled)")
+
+
+def _lighting_css(controls, mode, gtk3):
+    button = controls.get("button", {})
+    gradient = button.get("gradient", {}).get(mode, {})
+    outer = button.get("outerShadow", {}).get(mode, {})
+    inner = controls.get("entry", {}).get("innerShadow", {}).get(mode, {})
+    if not any(layer.get("opacity") for layer in (gradient, outer, inner)):
         return ""
-    button = ("button.text-button:not(.flat):not(.suggested-action):not(.destructive-action)"
-              ":not(.opaque):not(.toggle):not(.circular):not(.pill):not(.card):not(.osd)"
-              ":not(.linked):not(:checked):not(:disabled)")
-    selectors = [f"{parent}:not(.linked) > {button}" for parent in ("box", "grid")]
+
+    def rule(target, declarations):
+        selectors = ",\n".join(f"{parent}:not(.linked) > {target}" for parent in ("box", "grid"))
+        return selectors + " { " + " ".join(declarations) + " }\n"
+
+    def shadow(layer):
+        # 按两档实际投影宽度折算。GTK 3 使用 GTK 4 一半的 CSS 模糊半径。
+        blur = layer["blur"] / 2 if gtk3 else layer["blur"]
+        return (f"{layer['x']}px {layer['y']}px {blur:g}px "
+                f"alpha({layer['color']}, {layer['opacity'] / 100})")
+
+    css = ""
+    if inner.get("opacity"):
+        entry = ("entry:not(.search):not(.flat):not(.osd):not(.error):not(.warning):not(.success)"
+                 ":not(:disabled):not(:drop(active))")
+        inset = "inset " + shadow(inner)
+        # GTK 3 从边框内缘绘制内阴影。把 _entries.scss 的 1px 透明边框计入原有
+        # 纵横内距，保持文字起点、总高度及点击区域，焦点环另绘于内阴影上方。
+        geometry = ["border-width: 0;", "padding: 1px 9px;"] if gtk3 else []
+        css += rule(entry, [*geometry, f"box-shadow: {inset};"])
+        if gtk3:
+            css += rule(entry + ":focus", [f"box-shadow: inset 0 0 0 2px alpha(@accent_color, 0.5), {inset};"])
+
+    if gradient.get("opacity") or outer.get("opacity"):
+        target = _TEXT_BUTTON + ":not(.default):not(.heading):not(.image-button)"
+        for state, percent in (("", 0), (":hover", BUTTON_HOVER), (":active", BUTTON_PRESS)):
+            declarations = []
+            if gradient.get("opacity"):
+                direction = {"up": "top", "down": "bottom", "left": "left", "right": "right"}[gradient["direction"]]
+                stops = [gradient["from"], gradient["to"]]
+                if state == ":active":
+                    stops.reverse()
+                if percent:
+                    stops = [_button_mix(color, percent, gtk3) for color in stops]
+                colors = ", ".join(f"alpha({color}, {gradient['opacity'] / 100})" for color in stops)
+                if gtk3:
+                    # GTK 3 的透明边框占一圈逻辑像素，按整个按钮计算色标，保留原有边框和焦点。
+                    declarations.append("background-origin: border-box;")
+                declarations.append(f"background-image: linear-gradient(to {direction}, {colors});")
+            if outer.get("opacity"):
+                cast = "none" if state == ":active" else shadow(outer)
+                declarations.append(f"box-shadow: {cast};")
+            css += rule(target + state, declarations)
+    return css
+
+
+def _button_mix(color, percent, gtk3):
+    return (f"mix({color}, @window_fg_color, {percent / 100})" if gtk3 else
+            f"color-mix(in srgb, var(--window-fg-color) {percent}%, {color})")
+
+
+def _button_css(profile, mode, *, gtk3=False):
+    controls = profile.get("controls", {})
+    effects = _lighting_css(controls, mode, gtk3)
+    # 保留模板已有的过渡属性与缓动，只替换明确声明的时长。
+    button_time = controls.get("button", {}).get("transition")
+    if button_time is not None:
+        target = _TEXT_BUTTON + ":not(.default):not(.heading):not(.image-button)"
+        for parent in ("box", "grid"):
+            effects += f"{parent}:not(.linked) > {target} {{ transition-duration: {button_time}ms; }}\n"
+    switch_time = controls.get("switch", {}).get("transition")
+    if switch_time is not None:
+        effects += f"switch:not(:disabled) {{ transition-duration: {switch_time}ms; }}\n"
+    color = controls.get("button", {}).get("background", {}).get(mode)
+    if color is None:
+        return effects
+    selectors = [f"{parent}:not(.linked) > {_TEXT_BUTTON}" for parent in ("box", "grid")]
     rules = []
     for state, percent in (("", 0), (":hover", BUTTON_HOVER), (":active", BUTTON_PRESS)):
-        fill = color
-        if percent:
-            fill = (f"mix({color}, @window_fg_color, {percent / 100})" if gtk3 else
-                    f"color-mix(in srgb, var(--window-fg-color) {percent}%, {color})")
+        fill = _button_mix(color, percent, gtk3) if percent else color
         selector = ",\n".join(item + state for item in selectors)
         rules.append(f"{selector} {{ background-color: {fill}; }}\n")
-    return "".join(rules)
+    return "".join(rules) + effects
 
 
 def render_tokens(profile: dict) -> str:
@@ -208,7 +276,7 @@ def render_tokens(profile: dict) -> str:
         css += _native_overrides(profile)
     for scheme in ("light", "dark"):
         palette = profile["palette"][scheme]
-        button = _button_css(profile, scheme)
+        button = navigation_css(profile, scheme) + _button_css(profile, scheme)
         if drawing in NATIVE_DRAWINGS:
             overrides = _native_palette(profile, scheme) + button
             if overrides:
@@ -486,7 +554,8 @@ list:not(.osd) > row:selected:not(.expander) {{
 
 def gtk3_overrides(profile: dict, dark: bool) -> str:
     render = _gtk3_native if drawing_style(profile) in NATIVE_DRAWINGS else _gtk3_profile
-    return render(profile, dark) + _button_css(profile, "dark" if dark else "light", gtk3=True)
+    mode = "dark" if dark else "light"
+    return render(profile, dark) + navigation_css(profile, mode, gtk3=True) + _button_css(profile, mode, gtk3=True)
 
 
 def render_gtk3(template: str, profile: dict, dark: bool) -> str:

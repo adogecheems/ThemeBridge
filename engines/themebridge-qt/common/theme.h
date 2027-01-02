@@ -32,12 +32,15 @@ struct ThemeBridgeColors
     static constexpr int apiVersion = ThemeBridgeTokens::apiVersion;
     QString requestedDrawingStyle, drawingStyle, drawingFallbackReason;
     QJsonObject selection;
+    QJsonObject settingsNavigation, settingsLayout;
+    QVariantMap lighting;
     QString variant, requestedTheme, styleId, fallbackReason, validationField;
     bool dark = false, highContrast = false, nativeControls = false, tinted = false, layered = false;
     int duration = ThemeBridgeVisual::buttonDuration;
+    int buttonTransition = duration, switchTransition = duration;
     int radius = 0, cardRadius = 0, controlHeight = 0, barHeight = 0;
     int compactHeight = 0, compactRadius = 0;
-    static constexpr int indicatorSize = 20, switchWidth = 46, switchHeight = 26;
+    static constexpr int indicatorSize = ThemeBridgeVisual::indicatorSize, switchWidth = 46, switchHeight = 26;
     QColor windowBase, search, card, header, tabBar, controlText, controlSelectedText;
     ThemeBridgeStates rows, navigation, tabs, toggles, cells;
     QColor browse, browseAlternate, choiceBorder, choiceHover, choicePressed;
@@ -86,6 +89,7 @@ public:
     THEMEBRIDGE_DIMENSION(navigationHeight)
     THEMEBRIDGE_DIMENSION(navigationGap)
     THEMEBRIDGE_DIMENSION(iconSize)
+    THEMEBRIDGE_DIMENSION(indicatorSize)
     THEMEBRIDGE_DIMENSION(focusWidth)
     THEMEBRIDGE_DIMENSION(actionHeight)
     THEMEBRIDGE_DIMENSION(actionPadding)
@@ -123,6 +127,8 @@ public:
     THEMEBRIDGE_ROLE(QColor, card)
     THEMEBRIDGE_ROLE(QColor, tabBar)
     THEMEBRIDGE_ROLE(int, duration)
+    THEMEBRIDGE_ROLE(int, buttonTransition)
+    THEMEBRIDGE_ROLE(int, switchTransition)
     Q_PROPERTY(QVariantList buttonEasing READ buttonEasing CONSTANT)
     QVariantList buttonEasing() const
     {
@@ -133,7 +139,6 @@ public:
     THEMEBRIDGE_ROLE(int, cardRadius)
     THEMEBRIDGE_ROLE(int, controlHeight)
     THEMEBRIDGE_ROLE(int, barHeight)
-    THEMEBRIDGE_ROLE(int, indicatorSize)
     THEMEBRIDGE_ROLE(int, switchWidth)
     THEMEBRIDGE_ROLE(int, switchHeight)
     THEMEBRIDGE_ROLE(QColor, window)
@@ -158,6 +163,7 @@ public:
     THEMEBRIDGE_ROLE(QColor, hover)
     THEMEBRIDGE_ROLE(QColor, buttonHover)
     THEMEBRIDGE_ROLE(QColor, buttonPressed)
+    THEMEBRIDGE_ROLE(QVariantMap, lighting)
     THEMEBRIDGE_ROLE(QColor, pushButton)
     THEMEBRIDGE_ROLE(QColor, pushButtonHover)
     THEMEBRIDGE_ROLE(QColor, pushButtonPressed)

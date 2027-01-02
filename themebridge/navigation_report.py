@@ -35,7 +35,7 @@ def _paint(layout, values, colors):
     if colors["visible"]["border"]:
         steps.append(dict(op="stroke", rect=r["item"], radius=radius,
                           width=values["stroke"], color=ink["border"]))
-    steps.append(dict(op="icon", rect=r["icon"], color=ink["text"]))
+    steps.append(dict(op="icon", rect=r["icon"], color=ink["icon"]))
     steps.append(dict(op="label", rect=r["label"], lines=layout["lines"], color=ink["text"]))
     if colors["visible"]["focus"]:
         steps.append(dict(op="focus", rect=r["focus"], width=values["focusWidth"],
@@ -82,6 +82,7 @@ def inspect_navigation(data, tokens, name, variant, *, orientation, width, advan
         "values": values, "sources": row["sources"], "layout": layout, "frames": frames,
         "colorInput": dict(palette=variant["palette"][mode], mix=variant["mix"],
                            accent=tokens["accents"][accent]),
+        "navigationSupport": {key: engines[key]["navigation"] for key in FRAMEWORKS},
         "engineSupport": {key: engines[key]["unsupportedEffects"].get(EFFECT, "supported")
                           for key in FRAMEWORKS},
     }

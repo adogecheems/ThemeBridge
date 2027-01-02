@@ -1,13 +1,62 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../common/theme.h"
 #include "../../common/buttonfocus.h"
+#include "../../common/navigation.h"
 #include "../../common/knobshadow.h"
 #include "../../common/cardshadow.h"
+#include "../../common/lighting.h"
+#include <QTextBoundaryFinder>
+#include <QFontMetricsF>
+#include <QPainterPath>
+#include "navigationtext.h"
 #include <QQuickImageProvider>
 #include <QQuickPaintedItem>
 #include <QGuiApplication>
 #include <QQmlExtensionPlugin>
 #include <QQmlEngine>
+
+class ControlLightItem : public QQuickPaintedItem
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap layers MEMBER layers NOTIFY changed)
+    Q_PROPERTY(qreal radius MEMBER radius NOTIFY changed)
+    Q_PROPERTY(int focusWidth MEMBER focusWidth NOTIFY changed)
+    Q_PROPERTY(bool pressed MEMBER pressed NOTIFY changed)
+    Q_PROPERTY(bool hovered MEMBER hovered NOTIFY changed)
+    Q_PROPERTY(bool entry MEMBER entry NOTIFY changed)
+    QVariantMap layers;
+    qreal radius = 0;
+    int focusWidth = 0;
+    bool pressed = false, hovered = false, entry = false;
+public:
+    ControlLightItem()
+    {
+        connect(this, &ControlLightItem::changed, this, [this] { update(); });
+    }
+    void paint(QPainter *p) override
+    {
+        using namespace ControlLighting;
+        const auto cast = layers.value("outerShadow").toMap();
+        const int m = entry ? 0 : margin(cast);
+        const auto rect = boundingRect().adjusted(m, m, -m, -m);
+        if (entry && focusWidth)
+            p->setClipPath(shape(rect.adjusted(focusWidth, focusWidth, -focusWidth, -focusWidth),
+                                 radius - focusWidth));
+        if (entry || !pressed) {
+            const auto layer = entry ? layers.value("innerShadow").toMap() : cast;
+            if (!layer.isEmpty())
+                shadow(p, rect, radius, layer, entry);
+        }
+        if (!entry && layers.contains("gradient")) {
+            if (focusWidth)
+                p->setClipPath(shape(rect.adjusted(focusWidth, focusWidth, -focusWidth, -focusWidth),
+                                     radius - focusWidth));
+            gradient(p, rect, radius, layers, hovered, pressed);
+        }
+    }
+signals:
+    void changed();
+};
 
 class CardShadowItem : public QQuickPaintedItem
 {
@@ -57,6 +106,90 @@ public:
     }
 };
 
+// Quick 会在鼠标移入时保留上一次的键盘焦点原因。只切换焦点线，
+// 不夺取应用的按键或指针抓取，也不改写选区。
+class NavigationInput final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
+    Q_PROPERTY(QVariantMap layout READ layout NOTIFY profileChanged)
+    Q_PROPERTY(bool keyboard READ keyboard NOTIFY keyboardChanged)
+    QVariantMap navigation, settings;
+    bool keyboardMode = true;
+public:
+    explicit NavigationInput(ThemeBridgeTheme *theme)
+    {
+        const auto sync = [this, theme] {
+            const auto page = ThemeBridgeNavigation::resolve(theme->colors());
+            auto profile = page.navigation.toVariantMap();
+            auto layout = page.layout.toVariantMap();
+            if (profile == navigation && layout == settings) return;
+            if (profile.isEmpty() != navigation.isEmpty()) {
+                if (profile.isEmpty()) qGuiApp->removeEventFilter(this);
+                else qGuiApp->installEventFilter(this);
+                if (!keyboardMode) {
+                    keyboardMode = true;
+                    emit keyboardChanged();
+                }
+            }
+            navigation = profile;
+            settings = layout;
+            emit profileChanged();
+        };
+        connect(theme, &ThemeBridgeTheme::changed, this, sync);
+        sync();
+    }
+
+    const QVariantMap &profile() const { return navigation; }
+    const QVariantMap &layout() const { return settings; }
+    bool keyboard() const { return keyboardMode; }
+    Q_INVOKABLE qreal suffixWidth(const QString &text, const QFont &font) const
+    {
+#ifdef THEMEBRIDGE_NAVIGATION_PANGO
+        const auto line = ThemeBridgeGlyphs::shape(font, QFontMetricsF(font).fontDpi(), text);
+        if (line.layout) {
+            QPainterPath glyphs;
+            glyphs.addText(QPointF(), font, text);
+            const auto ink = glyphs.boundingRect();
+            if (!ink.isEmpty() && ink.left() >= 0 && ink.right() <= line.width)
+                return line.width;
+        }
+#else
+        Q_UNUSED(text)
+        Q_UNUSED(font)
+#endif
+        return -1;
+    }
+    Q_INVOKABLE qreal minimumAdvance(const QString &text, const QFont &font) const
+    {
+        // 与 Text.WordWrap 使用相同的 Unicode 断行边界。字体最大字形可能来自无关字符。
+        QTextBoundaryFinder breaks(QTextBoundaryFinder::Line, text);
+        const QFontMetricsF metrics(font);
+        qreal width = 0;
+        int start = 0;
+        for (int end = breaks.toNextBoundary(); end >= 0; end = breaks.toNextBoundary()) {
+            width = qMax(width, metrics.horizontalAdvance(text.mid(start, end - start).trimmed()));
+            start = end;
+        }
+        return width;
+    }
+signals:
+    void keyboardChanged();
+    void profileChanged();
+protected:
+    bool eventFilter(QObject *target, QEvent *event) override
+    {
+        const auto type = event->type();
+        if ((type == QEvent::KeyPress || type == QEvent::MouseMove
+             || type == QEvent::MouseButtonPress || type == QEvent::TouchBegin)
+            && target == qGuiApp->focusWindow() && keyboardMode != (type == QEvent::KeyPress)) {
+            keyboardMode = type == QEvent::KeyPress;
+            emit keyboardChanged();
+        }
+        return false;
+    }
+};
+
 class SettingsPlugin final : public QQmlExtensionPlugin
 {
     Q_OBJECT
@@ -69,9 +202,20 @@ public:
 
     void registerTypes(const char *uri) override
     {
+        qmlRegisterSingletonType<NavigationInput>(uri, 1, 0, "NavigationInput", [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+            const int id = qmlTypeId("ThemeBridgeQt.Theme", 1, 0, "ThemeBridge");
+            auto theme = engine->singletonInstance<ThemeBridgeTheme *>(id);
+            if (!theme) {
+                qWarning("ThemeBridge 无法加载导航所需的主题对象");
+                return nullptr;
+            }
+            return new NavigationInput(theme);
+        });
         qmlRegisterSingletonType<ButtonFocus>(uri, 1, 0, "ButtonFocus", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new ButtonFocus;
         });
+        qmlRegisterType<NavigationText>(uri, 1, 0, "NavigationText");
+        qmlRegisterType<ControlLightItem>(uri, 1, 0, "ControlLightItem");
         qmlRegisterType<CardShadowItem>(uri, 1, 0, "CardShadowItem");
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {
             auto theme = new ThemeBridgeTheme;

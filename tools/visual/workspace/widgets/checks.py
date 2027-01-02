@@ -87,6 +87,27 @@ def verify_extra(driver, scenario, layout):
         replace_text("downloads")
         click("apply")
         driver.until(lambda s: s["page"] == "transfers", "修复路径后提交")
+        # 在尚未提交的表单上重放协议菜单的八次 Tab，首次 Escape 只能关闭菜单。
+        click("preferences")
+        original = driver.until(lambda s: s["active"] and s["focus"] == "cancel", "重新打开设置")
+        saved = original["values"]["draftNotify"]
+        click("notify")
+        owner = driver.until(lambda s: s["values"]["draftNotify"] != saved, "修改通知草稿")
+        draft = {k: v for k, v in owner["values"].items() if k.startswith("draft")}
+        click("protocol")
+        driver.until(lambda s: s["active"] and "protocolMenu" in s["objects"], "展开协议列表")
+        for _ in range(8):
+            driver.tab()
+            time.sleep(.12)
+            driver.until(lambda s: s["active"] and "protocolMenu" in s["objects"], "遍历后仍显示协议列表")
+        driver.key("Escape")
+        driver.until(lambda s: s["active"] and s["page"] == "preferences" and s["focus"] == "protocol"
+                     and s["window"]["xid"] == owner["window"]["xid"] and "protocolMenu" not in s["objects"]
+                     and all(s["values"].get(k) == v for k, v in draft.items()), "关闭协议列表并保留设置草稿")
+        driver.key("Escape")
+        driver.until(lambda s: s["active"] and s["page"] == "transfers" and s["focus"] == "preferences"
+                     and s["values"]["notify"] == saved and s["values"]["draftNotify"] == saved,
+                     "再次取消设置并回焦入口")
     if scenario == "edit-draft":
         click("find")
         replace_text("draft")

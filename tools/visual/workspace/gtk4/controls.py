@@ -25,11 +25,12 @@ class Controls(Page):
         self.submenu = self.add("submenu", Gtk.Popover(position=Gtk.PositionType.RIGHT))
         self.submenu.add_css_class("menu")
         self.submenu.set_child(button("执行", self.run_command))
-        self.menu.set_child(column(button("执行", self.run_command), Gtk.Separator(),
-                                   Gtk.MenuButton(label="更多", popover=self.submenu)))
+        more = self.add("submenuTrigger", Gtk.MenuButton(label="更多", popover=self.submenu))
+        self.menu.set_child(column(button("执行", self.run_command), Gtk.Separator(), more))
         self.popup = self.add("popover", Gtk.Popover())
         self.popup.set_child(column(Gtk.Label(label=data["tooltip"]), button("关闭", self.popup.popdown)))
         help_button = Gtk.MenuButton(icon_name="help-about-symbolic", popover=self.popup, has_tooltip=True)
+        self.add("infoTrigger", help_button)
         self.tip = self.add("tooltip", Gtk.Label(label=data["tooltip"]))
         help_button.connect("query-tooltip", self.tooltip)
 
@@ -115,7 +116,8 @@ class Controls(Page):
         GLib.timeout_add(800, finish)
 
     def values(self):
-        return dict(activations=self.activations, loading=self.spinner.get_spinning(),
+        return dict(activations=self.activations, readonlyText=self.widgets["readonly"].get_text(),
+                    loading=self.spinner.get_spinning(),
                     error="failed" if self.failure.get_visible() else "",
                     date=self.calendar.get_date().format("%F"), color=self.color.to_string(), font=self.font,
                     alignment="left" if self.left.get_active() else "right")

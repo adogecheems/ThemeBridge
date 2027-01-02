@@ -20,7 +20,7 @@ class Application:
 APPS = {
     "kdeconnect-app": Application("kirigami", "org.kde.kdeconnect.app", (945, 685), POINTS),
     "qbittorrent": Application("qt6", "org.qbittorrent.qBittorrent", (1240, 840),
-                               dict(sidebar=(138, 375), menu=(535, 17), bar=(568, 57),
+                               dict(sidebar=(18, 375), menu=(535, 17), bar=(568, 57),
                                     browse=(540, 461), button=(12, 54)), "application/x-bittorrent"),
     "nautilus": Application("libadwaita", "org.gnome.Nautilus", (1090, 738),
                             dict(sidebar=(38, 466), browse=(450, 570), first=(450, 120),
@@ -96,6 +96,20 @@ def matrix(profile, styles, apps, entries=None):
             yield [phase, *pair, "hold" if keep else "fresh"]
 
 
+def files_ready(at):
+    """固定目录有七行，每行都应绘出图标和文件名。这里只比较同一行内的差异。"""
+    for row in range(7):
+        y = 120 + 52 * row
+        if at(265, y + 4) == at(450, y + 4):
+            return False
+        # 按 3 像素间隔抽样文字区域，排除只有空行、分隔线或零星噪点的画面。
+        ink = sum(at(x, line) != at(450, line)
+                  for line in range(y - 7, y + 8, 3) for x in range(283, 361, 3))
+        if ink < 10:
+            return False
+    return True
+
+
 def read_frame(path, app):
     spec = APPS[app]
     image = cairo.ImageSurface.create_from_png(str(path))
@@ -103,7 +117,21 @@ def read_frame(path, app):
         raise ValueError(f"{app} 窗口尺寸不符")
     pixels = image.get_data().cast("I")
     stride = image.get_stride() // 4
-    return {name: pixels[y * stride + x] & 0xffffff for name, (x, y) in spec.points.items()}
+
+    def at(x, y):
+        return pixels[y * stride + x] & 0xffffff
+
+    if app == "nautilus" and not files_ready(at):
+        raise ValueError(f"{path.parent.name}/{path.name} 未显示完整七行文件")
+    samples = {name: at(x, y) for name, (x, y) in spec.points.items()}
+    if app == "qbittorrent":
+        # 固定夹具的原生分栏为 120，旧引擎曾强制撑宽。只在两者共有的侧栏内取样。
+        side = samples["sidebar"]
+        anchors = ((18, 178), (18, 565), (20, 659))
+        matches = sum(color_delta(side, at(x, y)) <= 1 for y in range(210, 610, 5) for x in range(14, 94, 5))
+        if any(color_delta(side, at(x, y)) > 1 for x, y in anchors) or matches < 16 * 80 * .45:
+            raise ValueError(f"{path.parent.name}/{path.name} 传输侧栏底色不连续或被遮挡")
+    return samples
 
 
 def identify_app(app, main):
@@ -118,6 +146,14 @@ def identify_app(app, main):
         if all(k in main and color_delta(main[k], value) <= 1 for k, value in expected.items()):
             return name
     return None
+
+
+# 与实际取色操作一一对应。只对该控件和效果给出结论。
+OBSERVATIONS = {
+    "nautilus": ("文件列表选区", "row.selected"),
+    "qbittorrent": ("工具栏按钮", "button.hover"),
+    "kdeconnect-app": ("设备卡片", "card.background"),
+}
 
 
 def feedback(app, main, active):

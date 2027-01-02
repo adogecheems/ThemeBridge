@@ -48,10 +48,14 @@ verify prefer-light "${harbor[@]}"
 # 仅修改临时目录中的部署副本。保留原文件，恢复后再测试下一轮应用。
 profile="$XDG_DATA_HOME/themebridge/.themebridge-integration.json"
 # 隐藏全部 GTK 入口，改用外部主题。Qt 仍读取已发布选择。
+gtk_theme=$(gsettings get org.gnome.desktop.interface gtk-theme)
 mv "$XDG_DATA_HOME/themes" "$tmp/gtk-hidden"
 gsettings set org.gnome.desktop.interface gtk-theme Adwaita
 probe "${harbor[@]}"
 mv "$tmp/gtk-hidden" "$XDG_DATA_HOME/themes"
+# 只复原本测试临时改动的键，否则下一轮切换会触发外部改选保护。
+gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme"
+test "$(gsettings get org.gnome.desktop.interface gtk-theme)" = "$gtk_theme"
 requested=""
 mv "$profile" "$tmp/saved.json"
 probe "${fallback[@]}" not-applied

@@ -23,6 +23,86 @@ tools/check-visual.sh --apps --high-contrast --audit build/apps-hc --output buil
 
 已构建 Kirigami 插件时，另需 KF6 Kirigami QML 模块。控件、阅读清单、焦点和改色检查默认覆盖可用的 Kirigami。未安装插件时默认检查原六个框架，控件与阅读清单报告会在 `uninstalledFrameworks` 中记录缺项。显式选择 `--framework kirigami` 时必须安装。空文件、损坏的链接、意外回退到 Kirigami 默认平台都会报错。
 
+### 按钮和开关过渡
+
+执行 `tools/check-visual.sh --transitions --output build/TB-61/transitions`，可加 `--framework gtk3 qt5` 指定范围。隔离用户与 Xvfb 内分别加载省略时长、两项 800 毫秒、仅按钮为 0、仅开关为 0，以及系统关闭动画的个人主题。每次保留相同的红色按钮外阴影。GTK 用 XTest，Qt 用 QTest 将指针移入普通按钮，再通过开关的公共属性切换到关闭状态。
+
+每次输入保存操作前、首帧和约 160、390、1050 毫秒的原尺寸画布。文件名记录实际取样时间，`results.json` 保存每帧相对起终帧的 RGB 通道绝对差总和。800 毫秒组在两次中途取样时都应区别于起终帧，缺省组在 390 毫秒时已稳定。关闭后首帧应达到终态，最终图与缺省组逐像素相同，外阴影仍可检出。GTK 的轨道着色和原生滑块位移可以有不同节奏。本项覆盖单次触发和启动时读取的系统偏好。
+
+### 按钮和输入框光影
+
+```sh
+tools/check-visual.sh --lighting --output build/TB-45/lighting
+```
+
+[光影专项](lighting.py)从湖畔主题生成五份输入，分别缺省光影、只加渐变、只加外阴影、只加内阴影、组合全部效果，另在高对比度下对照首尾两份。默认遍历浅色、深色与 1×、2×，可用 `--scheme light --scale 2 --framework gtk3` 选一个框架的一组。隔离预览沿用同一组实际控件和输入脚本。
+
+浅色用从上向下的绿蓝渐变，深色从右向左。沿渐变轴避开文字采两点，检查悬停、焦点和按下反向。红色外阴影在按钮下沿外侧取样，红色内阴影在输入框上沿内侧取样。禁用、主按钮、切换按钮、其他控件和高对比度对照要求同一框架同一状态逐像素相同。各组目录保留源文件、原图和探针日志，`lighting.json` 按框架记录加载结果与变化帧。阴影边缘、圆角抗锯齿和焦点描边需另核原图。
+
+## 传输与设备管理中心
+
+[综合样例协议](workspace/spec/README.md)统一七个框架、现代和传统两种布局、六个页面及七条操作链。根目录下运行以下命令。完整矩阵需要带 Kirigami 的构建，另需 xrandr 和 dbus-run-session。入口核实既有引擎，并按需构建所选样例。实际桌面入口由[真实应用专项](../../AGENTS.md#主题接管可靠性验收)单独验证。
+
+```sh
+# 查看计划，不启动窗口
+tools/check-visual.sh --workspace --matrix --plan
+# 只打开一个临时预览，可直接键鼠操作。需要当前会话的 X11 或 XWayland
+tools/check-visual.sh --workspace --interactive --framework qt6 --layout classic --page preferences
+# 只取指定页首帧
+tools/check-visual.sh --workspace --framework gtk4 --layout modern --page devices --output build/device-view
+# 独立窗口，筛选多选、键鼠交接、取消和回焦、收窄与还原
+tools/check-visual.sh --workspace --framework kirigami --layout modern --scenario handoff \
+    --scheme prefer-dark --style enhanced --scale 2 --output build/paired-run
+# 另测连续业务操作，可加 --scenario menus 等单独筛选
+tools/check-visual.sh --workspace --matrix journeys --jobs 2 --output build/workspace-journeys
+# 常规计划，续跑和复核
+tools/check-visual.sh --workspace --matrix --jobs 2 --output build/workspace-run
+tools/check-visual.sh --workspace --resume build/workspace-run --jobs 1
+tools/check-visual.sh --workspace --audit build/workspace-run
+```
+
+未指定矩阵或页面时默认回放 `handoff`，未筛选框架与布局时列出全部 14 组。其余六条常规场景可用 `--sizes` 在业务操作前增加收窄与复原。每步按[回放规则](workspace/replay/README.md)核对真实插件、页面、对象和输入。手动预览仅继承显示连接，使用临时设置和总线，没有自动输入，也不计为验收。
+
+| 范围 | 计划内容 |
+|---|---|
+| `--matrix core` | 柔和，七端两布局七场景各测明暗和 1×、2×，共 392 组。六页都核对宽窄 |
+| `--matrix variants` | 标准和染色额外复测导航焦点、文件选择和设备侧栏，共 336 组 |
+| `--matrix native` | 官方 libadwaita 在两布局独立复测七场景，共 56 组 |
+| `--matrix accessibility` | 交接场景逐项开启高对比度、大字号、从右向左、动画，共 56 组。常规场景关闭动画 |
+| `--matrix` | 上述 840 组。可再按框架、布局、场景、变体、明暗、倍率和辅助功能筛选 |
+| `--matrix journeys` | 独立补测 126 组连续操作，七端双布局、柔和、浅色、1×。宽窄切换在操作中完成，不能另加 `--sizes` |
+
+连续操作按 `zh_CN.UTF-8` 运行。`columns` 核对表头拖动、可见记录的中文名升降序和空筛选。`panels` 在现代窄窗操作抽屉、详情和返回，在传统布局拖动分隔条、折叠和展开面板、打开溢出菜单。`device-actions` 分开核对展开、共享开关和发送。`form-draft`、`form-fields`、`form-protocol` 覆盖两向导航、校验、数值、路径、协议、应用与取消后的重开。`dialogs`、`menus`、`calendar` 核对连体按钮、颜色及字体选择器、子菜单、气泡、工具提示、只读选区与日期变化。独立复核用上一步窗口原点和控件裁剪区回算点击、拖动和移出位置，并比对实际按键与业务值。
+
+每次运行先写 `plan.json` 与 `build.json`。同一目录仅允许相同提交、清单、源码和产物续跑。原始记录保留在 `cases/`，每次重试有独立子目录，汇总按最新一次记录重新核对。离线检查可在没有显示时执行。缺端、错操作、证据不全或跨构建都会返回非零。视觉参照沿用[首轮规则](../../docs/visual-roadmap.md#首个可验收的界面)，只用于定位差异，不能从旧引擎的实测结果倒推合格值。
+
+- `index.html` 和 `results.json` 按原计划列出通过或失败的采集，链接到原图、原始值和每步目标。筛选结果只覆盖相应范围。
+- `coverage.html` 与 `coverage.json` 按框架、布局、页和控件类型列出已观察的状态、缺项与逐项检查说明。重复数据保留原始标识，按清单中的对象模式汇总。对象已出现不代表命中点、全部交互或视觉已通过。
+- 每轮 `measure.json` 分开记录[布局、纯色取样与焦点四边](workspace/measure/README.md)。预期与实测有差异、条件不满足和未观察到分别标明。侧栏取样与文件选择器边距需回看原图，排除文字、圆角和应用自定约束。原生、高对比度和大字结果保留原图与对象，单独复核。
+- 计时数据仅供定位回放问题。性能独立运行。分数缩放、真实触摸、输入法、人工状态和盲测应另行记录，不能从 Xvfb 整数倍率或键鼠回放推断。
+
+### 七端联合复核
+
+在同一个工作树内先构建引擎，再固定联合计划。下列五项可分开启动。重复执行一项时只重跑未完成或复核失败的组，保留此前所有尝试。没有足够内存时先串行执行。常规矩阵和连续操作可用 `--jobs 2`。性能采集应另择空闲时段。
+
+```sh
+joint=tools.visual.workspace.joint
+root=build/workspace-verification
+python3 -m "$joint" "$root" --init
+python3 -m "$joint" "$root" --part matrix --jobs 2
+python3 -m "$joint" "$root" --part journeys --jobs 2
+python3 -m "$joint" "$root" --part files
+python3 -m "$joint" "$root" --part editor
+python3 -m "$joint" "$root" --part wayland
+python3 -m "$joint" "$root" --audit
+```
+
+计划含常规矩阵 840 组、连续操作 126 组、[文件树与拖放](workspace/filecheck/README.md) 14 组、[编辑与输入法](workspace/editorcheck/README.md) 14 组、[Wayland 分数缩放及触摸](workspace/fractional/README.md) 28 组，共 1,022 组。后两项需要独立的 IBus 拼音环境和支持测试输入的隔离合成器。每一组都重新验证原图、加载、输入和业务结果。复核不启动应用。打开联合目录的 `index.html` 查看 84 个起始页的覆盖数、失败与未执行项，再进入分组查看各次记录。提交、样例来源和引擎产物发生变化时应重新建目录。
+
+两种图文排列分别使用取得焦点前后的同窗、同项和同一选区。位置变动、窗口裁剪和未稳定的动画不作为焦点测量。文件选择器按实际侧栏、首行和按钮分组记录逻辑坐标，按钮实测并集和容器边缘分开。顶部或侧边操作不套用底部按钮的距离。仅实测的数值不计入视觉合格数。
+
+联合工具只核对五项采集。另见[逐控件状态](workspace/exercise/README.md)、[独立性能基线](workspace/benchmark/README.md)和[匿名材料](workspace/blind/README.md)。真实应用、普通桌面入口、视觉偏差与正式盲测各有自己的验收记录。
+
 ## 复现
 
 在同一台机器上，先保留一次审核过的结果，再改动源码并重新构建。每次使用新的输出目录。下例只检查标准的浅色 1×。
@@ -114,7 +194,7 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 
 - 标准增强须与标准有差异。GTK 及 libadwaita 的搜索框固定宽 224，实测图标距左侧从标准增强的 9 逻辑像素增至柔和的 13 逻辑像素。Qt 不支持 `search.inset`，柔和应与标准增强相同。“应有差异”对照在容差内没有差异时判为失败。
 - `future` 须与标准增强同图。Qt 5/6 Widgets、Quick 与 Kirigami 还需报告 `unknown-drawing-style`，保留变体标识，整份主题无回退。
-- `results.json` 的 `drawings` 保存应用前的效果查询，包含各框架不支持的 `button.gradient` 和 Qt 不支持的 `search.inset`。实测诊断在 `probes` 中。
+- `results.json` 的 `drawings` 保存应用前的效果查询，包含各框架支持的 `button.gradient`、不支持的 `button.innerShadow` 和 Qt 不支持的 `search.inset`。实测诊断在 `probes` 中。
 
 ### 控件与隔离
 
