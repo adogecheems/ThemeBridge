@@ -31,6 +31,14 @@ box.top-bar.raised, box.bottom-bar.raised {
   &:backdrop { background-color: var(--headerbar-backdrop-color); }
 }
 
+// 嵌入式 GtkHeaderBar 的底部阴影已在栏内。保留窗口装饰自身的边距。
+headerbar:not(.default-decoration):not(.titlebar) {
+  min-height: var(--themebridge-gtk-token-bar-height);
+  > windowhandle > box {
+    padding-bottom: var(--tb-toolbar-spacing);
+  }
+}
+
 // ******
 // Apps *
 // ******
