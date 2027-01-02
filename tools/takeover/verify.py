@@ -5,7 +5,8 @@ import re
 
 import cairo
 
-from .applications import APPS, command, expected_css, feedback, identify_app, matrix, read_frame
+from themebridge.diagnostics import COMPONENT_LABELS
+from .applications import APPS, OBSERVATIONS, command, expected_css, feedback, identify_app, matrix, read_frame
 from .contract import digest
 from .review import validate_plan
 
@@ -37,11 +38,16 @@ def _runtime(request, record, previous, root):
     loaded = set(record["plugins"]["managed"])
     status = record["status"]
     if style in ("before", "after"):
-        if loaded or status != "baseline" or record["requested"] is not None:
+        if loaded or status != "baseline" or record["requested"] is not None or "component" in record:
             raise ValueError("未接管窗口仍有受管插件或标记为已生效")
         return
     if record["requested"] != style or record["configured"] is not True or record["probe"] != style:
         raise ValueError("部署和探针与本步目标不符")
+    component = record.get("component")
+    if (not isinstance(component, dict) or (component.get("name"), component.get("effect")) != OBSERVATIONS[app]
+            or status not in COMPONENT_LABELS or component.get("status") != status
+            or component.get("label") != COMPONENT_LABELS[status] or not component.get("reason")):
+        raise ValueError("控件、效果或接管判定与本次操作不符")
     results = {(stage, outcome) for stage, outcome, detail in record["evidence"] if detail}
     if ("instance", "resident" if mode == "resident" else "new") not in results:
         raise ValueError("缺少实例新旧证据")
@@ -79,7 +85,12 @@ def _runtime(request, record, previous, root):
     else:
         if record["css"] != expected_css(style) or env.get("GTK_THEME"):
             raise ValueError("缺少受管样式读取或存在强制 GTK 主题")
-        checks.add(("libadwaita-profile", "match"))
+        folders = env.get("GIO_EXTRA_MODULES", "").split(":")
+        modules = str(root / "build/bundle/gtk4/modules")
+        if (folders[0] != modules or folders.count(modules) != 1
+                or loaded != {"gtk4-module"} or record["plugins"]["old"]):
+            raise ValueError("GTK 4 引导目录或控件模块与本次部署不符")
+        checks.update({("libadwaita-profile", "match"), ("gtk4-module", "match")})
     if not checks <= results or any(value in ("conflict", "unknown", "restart") for _, value in results):
         raise ValueError("目标进程、资源或交互证据未通过")
 

@@ -11,7 +11,7 @@ import time
 
 from .core import BUNDLE, CATALOG, FRAMEWORKS, components
 from .diagnostics import TAKEOVER_RESOURCES, assess_takeover
-from .engines import GTK3_MODULE, QT_PLUGINS, REGISTRY
+from .engines import GTK3_MODULE, GTK4_MODULE, QT_PLUGINS, REGISTRY
 from .integration import deployed, source_bundle
 from .qt_login import LOGIN_FILE, managed_login, session_check
 
@@ -22,7 +22,9 @@ _LIBRARIES = {
     b"libKirigamiPlatform": "kirigami",
 }
 _LIBRARY = re.compile(rb"(lib.+)\.so(?:\.[0-9]+)*")
-_PLUGIN_PATHS = {**QT_PLUGINS, "gtk3-module": GTK3_MODULE}
+_GTK_MODULES = {"gtk3-module": GTK3_MODULE, "gtk4-module": GTK4_MODULE}
+_MODULE_LABELS = {"gtk3-module": "GTK 3 事件模块", "gtk4-module": "GTK 4 控件模块"}
+_PLUGIN_PATHS = {**QT_PLUGINS, **_GTK_MODULES}
 _PLUGINS = {os.fsencode(Path(path).name): key for key, path in _PLUGIN_PATHS.items()}
 _MAPPING = re.compile(rb"[0-9a-f]+-[0-9a-f]+ ([-r][-w][-x][ps]) [0-9a-f]+ "
                       rb"([0-9a-f]+):([0-9a-f]+) ([0-9]+) *(.*)\n")
@@ -87,6 +89,10 @@ def _local(app, current):
             for identity in (local, deployed):
                 if identity:
                     plugins.setdefault(identity, set()).add(key)
+    for key, path in _GTK_MODULES.items():
+        _, identity = _artifact(active / path)
+        if identity:
+            plugins.setdefault(identity, set()).add(key)
     gtk = "已配置" if entry else "未配置"
     if not entry and current["gtk-theme"].startswith("ThemeBridge-"):
         gtk = "未知（当前目录无法识别所选主题）"
@@ -249,7 +255,7 @@ def _resources(target, current, mapped, evidence, age):
             if key not in seen:
                 yield target.evidence(key, "unknown", "GTK 读取后可解除映射，无法仅凭文件映射确认当前样式")
             continue
-        title = "GTK 3 事件模块" if key == "gtk3-module" else FRAMEWORKS[key] + " 插件"
+        title = _MODULE_LABELS.get(key) or FRAMEWORKS[key] + " 插件"
         old = "old-" + key
         if key in uncertain or old in uncertain or (key in loaded and old in loaded):
             yield target.evidence(key, "unknown", title + "存在重名、混用或身份不明的映射")
@@ -318,6 +324,11 @@ def _results(frameworks, loaded, uncertain):
     if "gtk4" in frameworks or "adw" in frameworks:
         label = "GTK 4 / libadwaita" if "adw" in frameworks else "GTK 4"
         results.append(f"{label}　未知（无法从映射确认 CSS）")
+    for key, label in _MODULE_LABELS.items():
+        if key in uncertain:
+            results.append(f"{label}　未知（无法核实模块文件身份）")
+        elif key in loaded:
+            results.append(f"{label}　已加载（仅确认可执行映射，控件效果待核实）")
     for key in QT_PLUGINS:
         if key in uncertain:
             status = "未知（无法核实插件文件身份）"

@@ -208,6 +208,8 @@ class EntryMatrix(unittest.TestCase):
     def test_qt_mapping_cannot_hide_fallback_or_stolen_path(self):
         row = dict(phase="soft", app="qbittorrent", entry="menu", mode="fresh",
                    requested="soft", configured=True, observed="soft", feedback=True, status="effective",
+                   component=dict(name="工具栏按钮", effect="button.hover", status="effective",
+                                  label="实际受控", reason="实测悬停"),
                    probe="soft", plugins=dict(managed=["qt6"], old=[]),
                    evidence=[[key, outcome, "已核对"] for key, outcome in
                              (("entry", "match"), ("config", "match"), ("qt6", "match"),
@@ -252,16 +254,20 @@ class EvidenceAudit(unittest.TestCase):
             folder = self.base / "-".join(row)
             folder.mkdir()
             record = dict(phase=phase, app=app, entry=entry, mode=mode, instance=identity, busInstance=identity,
-                          xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None, environment={},
+                          xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None,
+                          environment={"GIO_EXTRA_MODULES": "/test/build/bundle/gtk4/modules"} if style else {},
                           command=command(app, entry, "clean"), build=request["build"], main=main, active=active,
                           requested=style, observed=loaded or "standard", probe=style, configured=bool(style),
                           status="pending" if mode == "resident" else "effective" if style else "baseline",
-                          feedback=True, plugins=dict(managed=[], old=[]), exited=True,
+                          feedback=True, plugins=dict(managed=["gtk4-module"] if style else [], old=[]), exited=True,
                           css=expected_css(style) if style and mode != "resident" else [], hashes={})
             checks = [("entry", "match"), ("config", "match"), ("control", "match"), ("window", "observed")]
             checks += ([("instance", "resident"), ("instance", "restart")] if mode == "resident" else
-                       [("instance", "new"), ("libadwaita-profile", "match")])
+                       [("instance", "new"), ("libadwaita-profile", "match"), ("gtk4-module", "match")])
             record["evidence"] = [[name, outcome, "实窗"] for name, outcome in checks]
+            if style:
+                record["component"] = dict(name="文件列表选区", effect="row.selected", status=record["status"],
+                                           label="待生效" if mode == "resident" else "实际受控", reason="实窗")
             for name in ("main", "active"):
                 path = folder / (name + ".png")
                 path.write_text(name + str(n))
@@ -278,13 +284,20 @@ class EvidenceAudit(unittest.TestCase):
         result = self.verify(self.data)
         render(self.base, result)
         html = (self.base / "index.html").read_text()
-        for text in ("旧实例待重开", "D-Bus 激活", "关窗后复用"):
+        for text in ("旧实例待重开", "D-Bus 激活", "关窗后复用", "文件列表选区（row.selected）实际受控"):
             self.assertIn(text, html)
 
     def test_changed_instance_or_missing_evidence_cannot_pass(self):
+        for key, value in (("name", "相邻一行"), ("effect", "button.hover"), ("status", "unknown"),
+                           ("label", "未测"), ("reason", "")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "控件"):
+                data = deepcopy(self.data)
+                data["entries"][3]["component"][key] = value
+                self.verify(data)
         for index, changes in [(2, dict(xid=8)), (2, dict(instance=[77, 12], busInstance=[77, 12])),
                                (2, dict(status="effective")), (3, dict(busInstance=None)),
                                (3, dict(instance=[11, 12], busInstance=[11, 12])), (3, dict(exited=False)),
+                               (3, dict(plugins=dict(managed=[], old=[]))), (3, dict(environment={})),
                                (3, dict(css=[])), (3, dict(command=["themebridge", "run", "nautilus"])),
                                (3, dict(status="unknown")), (3, dict(observed="soft")),
                                (3, dict(evidence=[["instance", "unknown", "权限不足"]])),
