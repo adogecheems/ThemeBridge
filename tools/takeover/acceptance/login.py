@@ -30,7 +30,8 @@ def check_login(report, profile, root):
     require(bundle.is_absolute(), "缺少受测构建的原始位置")
     managed = dict(QT_PLUGIN_PATH=f"{bundle}/qt/qt6:{bundle}/qt/qt5", QML_IMPORT_PATH=f"{bundle}/qt/qml",
                    QT_STYLE_OVERRIDE="ThemeBridgeQt", QT_QUICK_CONTROLS_STYLE="ThemeBridgeQt",
-                   GTK3_MODULES=f"{bundle}/gtk3/libthemebridge-gtk3.so")
+                   GTK3_MODULES=f"{bundle}/gtk3/libthemebridge-gtk3.so",
+                   GIO_EXTRA_MODULES=f"{bundle}/gtk4/modules")
     if existing:
         for key in ("QT_PLUGIN_PATH", "QML_IMPORT_PATH"):
             managed[key] += ":" + prior[key]
@@ -47,9 +48,11 @@ def check_login(report, profile, root):
 
 
 def check_entry(row, profile, expected):
-    # Nautilus 经桌面文件或关联启动时由私有总线激活，不继承调用者的 Qt 环境。
+    # 桌面文件与关联会激活 Nautilus 的 D-Bus 服务。直接从终端启动时由命令进程打开。
     app, entry = row["app"], row["entry"]
-    env = {} if app == "nautilus" and entry != "terminal" else expected.copy()
+    if app == "nautilus":
+        require(row.get("serviceActivation") is (entry != "terminal"), "文件管理器实际激活方式与入口不符")
+    env = expected.copy()
     plugins = []
     if profile in NEGATIVE and entry in ("terminal", "run"):
         for key, path in (("QT_PLUGIN_PATH", f"{OLD}/qt6:{OLD}/qt5"), ("QML_IMPORT_PATH", f"{OLD}/qml")):

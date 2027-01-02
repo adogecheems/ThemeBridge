@@ -10,7 +10,8 @@ import sys
 import traceback
 from uuid import uuid4
 
-from .contract import HOME, KEYS, OLD, ROOT, SYSTEM, audit, build_id, digest, plan, write
+from .contract import (HOME, KEYS, OLD, PERSONAL, ROOT, SOURCE, SYSTEM, audit, build_id,
+                       digest, plan, saved_theme, write)
 
 
 def isolated():
@@ -46,6 +47,27 @@ def login():
         if key in KEYS:
             result[key] = value
     return result
+
+
+def activation_values(config, previous):
+    # GTK_THEME 即使为空也会覆盖应用默认样式。没有设置过的键必须保持缺省。
+    old = previous["generated"] if previous else {}
+    current = config["generated"]
+    return {key: current.get(key, "") for key in KEYS if key in current or key in old}
+
+
+def activate_login(config, previous=None):
+    """私有总线先于模拟登录启动，让新激活的服务继承本轮登录生成器的结果。"""
+    values = activation_values(config, previous)
+    if not values:
+        return
+    isolated()
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    # D-Bus 不提供移除键的接口。退出接管后清空上一阶段才有的键。
+    bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                  "UpdateActivationEnvironment", GLib.Variant("(a{ss})", (values,)), None,
+                  Gio.DBusCallFlags.NONE, 5000, None)
 
 
 def prepare(profile):
@@ -114,6 +136,17 @@ def exercise(folder, report):
     if build_id(ROOT / "build/bundle") != request["build"]:
         raise ValueError("构建已改变")
     prepare(request["profile"])
+    if PERSONAL in request["styles"]:
+        from themebridge import core
+        if request.get("personal") != digest(SOURCE):
+            raise ValueError("个人主题与采集计划不符")
+        run(cli, "import", SOURCE)
+        core.reload_themes()
+        if not core.is_imported(PERSONAL):
+            raise ValueError("导入后没有找到海港主题的清晨变体")
+        saved = core.theme_folder() / SOURCE.name
+        report["personal"] = {"imported": saved_theme(saved)}
+        (folder / "imported.tbtheme").write_bytes(saved.read_bytes())
     extended = request["version"] == 2
     if extended:
         from .applications import matrix
@@ -125,6 +158,8 @@ def exercise(folder, report):
     else:
         rows = plan(request["profile"], request["styles"])
     before = config()
+    if extended:
+        activate_login(before)
     report.update(session=session, before=before, steps=[])
     current = previous = None
     try:
@@ -137,14 +172,21 @@ def exercise(folder, report):
                 report["restore"] = run(cli, "restore", env=login())
                 current = None
                 report["after"] = config()
+                if extended:
+                    activate_login(report["after"], report["steps"][-1]["config"])
                 if report["after"] != before:
                     raise ValueError("未恢复原有 GTK 入口、样式、登录文件或自启动配置")
+                if PERSONAL in request["styles"]:
+                    report["personal"]["restored"] = saved_theme(saved)
+                    (folder / "restored.tbtheme").write_bytes(saved.read_bytes())
             if style and current != style:
                 step = {"style": style}
                 report["steps"].append(step)
                 apply_reviewed(run, login(), step, request["profile"], current is None)
                 current = style
                 step["config"] = config()
+                if extended:
+                    activate_login(step["config"], report["steps"][-2]["config"] if len(report["steps"]) > 1 else before)
                 step["configured"] = verify_selection(step["config"], style)
                 if not step["configured"]:
                     raise ValueError("所选变体、本次部署或 Qt 登录文件不符")

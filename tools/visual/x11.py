@@ -138,12 +138,13 @@ class Window:
 
     def capture(self, path, size, *, changed_at=None, ready=None):
         width, height = (v * self.scale for v in size)
-        previous = None
+        previous = rejected = None
 
         def stable():
-            nonlocal previous
+            nonlocal previous, rejected
             attrs = self.attributes(self.xid)
             if (attrs.width, attrs.height) != (width, height):
+                previous = None
                 return
             frame = self.x.XGetImage(self.display, self.xid, 0, 0, width, height, c.c_ulong(-1), 2)
             if not frame:
@@ -153,6 +154,7 @@ class Window:
                 if image.bpp != 32 or image.stride != width * 4:
                     raise RuntimeError("Xvfb 画布格式不符")
                 pixels = c.string_at(image.data, image.stride * height)
+                rejected = pixels
             finally:
                 self.x.XDestroyImage(frame)
             # 选区或按钮尚未响应输入时，不能把上一状态的稳定帧记作本次结果。
@@ -160,12 +162,14 @@ class Window:
                 x, y = changed_at
                 offset = (y * width + x) * self.scale * 4
                 if pixels[offset:offset + 3] == self.previous[offset:offset + 3]:
+                    previous = None
                     return
             if ready:
                 def at(x, y):
                     offset = (y * width + x) * self.scale * 4
                     return pixels[offset:offset + 3]
                 if not ready(at):
+                    previous = None
                     return
             if pixels == previous and pixels != pixels[:4] * (width * height):
                 return pixels
@@ -176,6 +180,11 @@ class Window:
         try:
             self.previous = bytearray(self.wait(stable))
         except RuntimeError as error:
+            # 单独保留尚未就绪的最后一帧，不让复核程序把它计作目标状态。
+            if rejected is not None:
+                data = bytearray(rejected)
+                surface = cairo.ImageSurface.create_for_data(data, cairo.FORMAT_RGB24, width, height)
+                surface.write_to_png(str(Path(path).with_suffix(".rejected.png")))
             raise RuntimeError(f"{path.name} {error}") from error
         surface = cairo.ImageSurface.create_for_data(self.previous, cairo.FORMAT_RGB24, width, height)
         surface.write_to_png(str(path))

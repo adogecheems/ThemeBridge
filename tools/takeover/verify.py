@@ -134,6 +134,7 @@ def audit_matrix(folder, request, report):
                                                for n in (*identity, item["xid"], item["startedAfter"]))
                 or item["command"] != command(app, entry, profile, root) or item["desktop"] != spec.desktop
                 or item["mime"] != (spec.mime if entry == "file" else None)
+                or (spec.service and item.get("serviceActivation") is not (entry != "terminal"))
                 or item["busInstance"] != (item["instance"] if spec.service else None)):
             raise ValueError("目标应用、入口或进程不符")
         if mode == "resident":

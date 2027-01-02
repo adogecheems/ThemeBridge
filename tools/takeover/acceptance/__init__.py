@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """同一提交和构建下的主题接管联合验收计划。"""
 from ..applications import APPS, ENTRIES, compatible, matrix
-from ..contract import PROFILES
+from ..contract import PERSONAL, PROFILES, personal_plan
 from ..faults import CASES, MANUAL
 
 FRAMEWORKS = ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami")
@@ -50,10 +50,10 @@ def application_plan(profile):
         apps = ["kdeconnect-app", "qbittorrent"]
         entries = ["menu", "terminal"]
     else:
-        styles = ["soft", "enhanced", "standard"]
+        styles = ["soft", "enhanced", "standard", PERSONAL]
         apps = list(APPS)
         entries = list(ENTRIES)
-    return dict(version=2, profile=profile, styles=styles, apps=apps, entries=entries,
+    return dict(version=2, profile=profile, styles=styles, apps=apps, entries=entries, **personal_plan(styles),
                 plan=list(matrix(profile, styles, apps, entries)))
 
 

@@ -245,6 +245,10 @@ def capture_app(folder, row, report, env, previous=None):
                       environment=process.environment(), plugins=process.plugins(), exited=False,
                       hashes={p.stem: digest(p) for p in dest.glob("*.png")},
                       main=read_frame(dest / "main.png", app), active=read_frame(dest / "active.png", app))
+        if bus:
+            # 只留激活方式，避免保存完整进程参数。相同的登录环境不能证明启动入口。
+            args = (process.path / "cmdline").read_bytes().split(b"\0")
+            record["serviceActivation"] = b"--gapplication-service" in args
         report["entries"].append(record)
         diagnose(record, bound, mark, bus)
         if mode == "hold":

@@ -2,10 +2,11 @@
 """把入口和实际窗口并排展示，排障启动单独标出。"""
 from html import escape
 
-from .contract import identify
+from .contract import PERSONAL, identify
 
 PROFILES = {"clean": "干净配置", "existing": "已有主题工具", "override": "QtAdwaita 覆盖", "combined": "组合冲突"}
-PHASES = {"before": "接管前", "after": "恢复后", "standard": "标准", "soft": "柔和", "enhanced": "染色"}
+PHASES = {"before": "接管前", "after": "恢复后", "standard": "标准", "soft": "柔和", "enhanced": "染色",
+          PERSONAL: "海港 清晨"}
 ENTRIES = {"menu": "桌面文件", "terminal": "普通终端", "run": "排障命令",
            "file": "文件关联", "dbus": "D-Bus 激活"}
 APPS = {"nautilus": "Nautilus", "qbittorrent": "qBittorrent", "kdeconnect-app": "KDE Connect"}

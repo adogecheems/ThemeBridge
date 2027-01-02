@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from .applications import APPS, ENTRIES, matrix
-from .contract import COLORS, HOME, OLD, PROFILES, ROOT, audit, build_id, plan, write
+from .contract import COLORS, HOME, OLD, PROFILES, ROOT, audit, build_id, personal_plan, plan, write
 from .report import render, summary
 
 BUS = """<busconfig>
@@ -39,7 +39,7 @@ def execute(profile, styles, bundle, output, legacy, apps=None, entries=None):
     if not directory.is_relative_to(build) or directory == build:
         raise ValueError("证据应放在当前工作树 build 下的新目录")
     request = dict(version=1, profile=profile, styles=styles, build=build_id(bundle),
-                   plan=list(plan(profile, styles)))
+                   plan=list(plan(profile, styles)), **personal_plan(styles))
     if apps:
         request.update(version=2, apps=apps, entries=entries, plan=list(matrix(profile, styles, apps, entries)))
     extra = legacy_modules(legacy.resolve()) if profile in ("override", "combined") else []

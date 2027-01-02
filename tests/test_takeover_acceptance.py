@@ -65,7 +65,8 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(set(table["pendingRoutes"]), {"quick"})
         for key, rows in table["x11"].items():
             negative = key in ("override", "combined")
-            self.assertEqual(len(rows), 20 if negative else 46)
+            self.assertEqual(len(rows), 20 if negative else 55)
+            self.assertEqual(sum(r["phase"] == "user-harbor-dawn" for r in rows), 0 if negative else 9)
             self.assertEqual(sum("conflict" in r["expected"] for r in rows), 4 if negative else 0)
             self.assertEqual(sum(r["entry"] == "run" for r in rows), 4 if negative else 0)
             self.assertEqual(sum(r["mode"] == "resident" for r in rows), 0 if negative else 1)
@@ -187,7 +188,8 @@ class Acceptance(unittest.TestCase):
         generated = dict(QT_STYLE_OVERRIDE="ThemeBridgeQt", QT_QUICK_CONTROLS_STYLE="ThemeBridgeQt",
                          QML_IMPORT_PATH=f"{bundle}/qt/qml:" + prior["QML_IMPORT_PATH"],
                          QT_PLUGIN_PATH=f"{bundle}/qt/qt6:{bundle}/qt/qt5:" + prior["QT_PLUGIN_PATH"],
-                         GTK3_MODULES=f"{bundle}/gtk3/libthemebridge-gtk3.so", QML2_IMPORT_PATH="")
+                         GTK3_MODULES=f"{bundle}/gtk3/libthemebridge-gtk3.so", QML2_IMPORT_PATH="",
+                         GIO_EXTRA_MODULES=f"{bundle}/gtk4/modules")
         files = before["files"] | {"config/autostart/themebridge-sync.desktop": "c" * 64,
                                     "data/themebridge/.themebridge-integration.json": "d" * 64}
         report = dict(before=before, after=before, restore="已恢复。请完整注销并重新登录。",
@@ -209,12 +211,14 @@ class Acceptance(unittest.TestCase):
 
     def test_private_bus_activation_cannot_impersonate_terminal(self):
         env = dict(QT_STYLE_OVERRIDE="Fusion")
-        row = dict(phase="before", app="nautilus", entry="file", environment={}, plugins=dict(old=[]))
+        row = dict(phase="before", app="nautilus", entry="file", environment=env, serviceActivation=True,
+                   plugins=dict(old=[]))
         for entry in ("menu", "dbus", "file"):
             check_entry(row | dict(entry=entry), "existing", env)
-        check_entry(row | dict(entry="terminal", environment=env), "existing", env)
-        for change in (dict(app="kdeconnect-app"), dict(entry="terminal"), dict(environment=env)):
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "实际环境"):
+        check_entry(row | dict(entry="terminal", serviceActivation=False), "existing", env)
+        for change in (dict(environment={}), dict(entry="terminal"), dict(serviceActivation=False),
+                       dict(serviceActivation=None)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "实际环境|实际激活方式"):
                 check_entry(row | change, "existing", env)
 
     def test_negative_terminal_requires_prior_plugin_after_restore(self):

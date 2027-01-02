@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import cairo
 
-from .contract import COLORS, EXPECTED, HOME, POINTS, ROOT, color_delta, plan
+from .contract import COLORS, EXPECTED, HOME, PERSONAL, POINTS, ROOT, color_delta, plan
 
 
 @dataclass(frozen=True)
@@ -28,9 +28,9 @@ APPS = {
 }
 ENTRIES = ("menu", "terminal", "file", "dbus")
 # 固定 Adwaita 浅色、粉色。文件浏览区和控件反馈按规范预设，不从本轮截图学习。
-BROWSE = {"standard": 0xffffff, "soft": 0xfffcfd, "enhanced": 0xfdf6f9}
+BROWSE = {"standard": 0xffffff, "soft": 0xfffcfd, "enhanced": 0xfdf6f9, PERSONAL: 0xffffff}
 ROWS = {"standard": (0xe4e4e4, 0xf7f7f7), "soft": (0xf8e2ec, 0xf1eeef),
-        "enhanced": (0xf2cadd, 0xf8e4ee)}
+        "enhanced": (0xf2cadd, 0xf8e4ee), PERSONAL: (0xe4e4e4, 0xf7f7f7)}
 
 
 DIRECTORY = HOME / "城市档案"
@@ -59,7 +59,7 @@ def command(app, entry, profile, root=ROOT):
 
 def expected_css(style):
     variants = {"standard": [], "soft": ["surfaces.css", "relaxed.css", "tinted.css"],
-                "enhanced": ["surfaces.css", "tinted.css"]}
+                "enhanced": ["surfaces.css", "tinted.css"], PERSONAL: []}
     return ["gtk.css", "accent-widgets.css", "tokens.css", *variants[style]]
 
 

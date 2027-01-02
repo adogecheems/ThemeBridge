@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HOME = Path("/tmp/ThemeBridge")
 SYSTEM = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 OLD = Path("/tmp/QtAdwaita")
+PERSONAL = "user-harbor-dawn"
+SOURCE = Path(__file__).with_name("harbor.tbtheme")
 PROFILES = ("clean", "existing", "override", "combined")
 KEYS = ("QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "QT_PLUGIN_PATH",
         "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "GTK_THEME", "GTK3_MODULES", "GIO_EXTRA_MODULES")
@@ -18,7 +20,8 @@ POINTS = {"sidebar": (25, 162), "lowerSide": (25, 483), "bar": (730, 13),
 # 固定粉色、浅色、1 倍。根据 Adwaita 区域规范独立列值，避免拿探针输出当预期。
 COLORS = {"standard": (0xebebed, 0xebebed, 0xfafafb, 0xfafafb, 0xffffff),
           "soft": (0xeae4e9, 0xeae4e9, 0xf9f4f7, 0xfaf7fa, 0xfffefe),
-          "enhanced": (0xe7d2de, 0xe7d2de, 0xf5e5ed, 0xf8f1f6, 0xfef9fb)}
+          "enhanced": (0xe7d2de, 0xe7d2de, 0xf5e5ed, 0xf8f1f6, 0xfef9fb),
+          PERSONAL: (0xe6f1f9, 0xe6f1f9, 0xe6f1f9, 0xe6f1f9, 0xf6fbff)}
 EXPECTED = {name: dict(zip(POINTS, values)) for name, values in COLORS.items()}
 
 
@@ -30,6 +33,27 @@ def write(path, data):
 
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
+
+
+def personal_plan(styles):
+    return {"personal": digest(SOURCE)} if PERSONAL in styles else {}
+
+
+def saved_theme(path):
+    from themebridge.packages import read_theme
+    if path.is_symlink() or not path.is_file() or read_theme(path) != read_theme(SOURCE):
+        raise ValueError("个人主题缺失、被替换或内容与导入前不符")
+    return digest(path)
+
+
+def verify_personal(folder, request, report):
+    if PERSONAL not in request.get("styles", ()):
+        return
+    before = saved_theme(folder / "imported.tbtheme")
+    after = saved_theme(folder / "restored.tbtheme")
+    if (request.get("personal") != digest(SOURCE) or before != after
+            or report.get("personal") != {"imported": before, "restored": after}):
+        raise ValueError("个人主题的采集计划、导入文件或恢复记录不一致")
 
 
 def build_id(bundle):
@@ -75,6 +99,7 @@ def plan(profile, styles):
 def audit(folder):
     report = json.loads((folder / "result.json").read_text())
     request = json.loads((folder / "request.json").read_text())
+    verify_personal(folder, request, report)
     if request.get("version") == 2:
         from .verify import audit_matrix
         return audit_matrix(folder, request, report)

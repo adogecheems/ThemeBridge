@@ -11,7 +11,8 @@ import cairo
 
 from tools.takeover.applications import (APPS, BROWSE, ROWS, command, expected_css,
                                          feedback, files_ready, identify_app, matrix, read_frame)
-from tools.takeover.contract import EXPECTED, audit, digest, write
+from tools.takeover.contract import (EXPECTED, PERSONAL, SOURCE, audit, digest, personal_plan,
+                                     verify_personal, write)
 from tools.takeover.report import render
 from tools.takeover.review import apply_reviewed
 from tools.takeover.verify import _runtime
@@ -77,6 +78,41 @@ class TransferPanel(unittest.TestCase):
 
 
 class EntryMatrix(unittest.TestCase):
+    def test_activation_only_clears_previously_published_keys(self):
+        from tools.takeover.desktop import activation_values
+        empty = {"generated": {}}
+        old = {"generated": {"QT_STYLE_OVERRIDE": "Fusion"}}
+        new = {"generated": {"GIO_EXTRA_MODULES": "/test", "QT_STYLE_OVERRIDE": "ThemeBridgeQt"}}
+        self.assertEqual(activation_values(empty, None), {})
+        self.assertEqual(activation_values(new, old), new["generated"])
+        self.assertEqual(activation_values(old, new), {"QT_STYLE_OVERRIDE": "Fusion", "GIO_EXTRA_MODULES": ""})
+        self.assertNotIn("GTK_THEME", activation_values(empty, new))
+
+    def test_import_must_survive_restore_and_keep_the_planned_definition(self):
+        request = dict(styles=[PERSONAL], **personal_plan([PERSONAL]))
+        self.assertEqual(personal_plan(["standard"]), {})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first, last = root / "imported.tbtheme", root / "restored.tbtheme"
+            output = json.dumps(json.loads(SOURCE.read_text()), separators=(",", ":"))
+            first.write_text(output)
+            last.write_text(output)
+            report = dict(personal=dict(imported=digest(first), restored=digest(last)))
+            verify_personal(root, request, report)
+            for bad in (request | {"personal": "0" * 64}, {"styles": [PERSONAL]}):
+                with self.assertRaisesRegex(ValueError, "个人主题"):
+                    verify_personal(root, bad, report)
+            for change in (output + "\n", output.replace("#e6f1f9", "#ffffff")):
+                last.write_text(change)
+                with self.assertRaisesRegex(ValueError, "个人主题"):
+                    verify_personal(root, request, report)
+            last.unlink()
+            with self.assertRaisesRegex(ValueError, "个人主题"):
+                verify_personal(root, request, report)
+            last.symlink_to(first)
+            with self.assertRaisesRegex(ValueError, "个人主题"):
+                verify_personal(root, request, report)
+
     def test_routes_and_reuse_are_explicit(self):
         rows = list(matrix("combined", ["soft", "enhanced"], list(APPS)))
         self.assertEqual(len(rows), 9 * 4 + 4 + 1)
@@ -254,6 +290,7 @@ class EvidenceAudit(unittest.TestCase):
             folder = self.base / "-".join(row)
             folder.mkdir()
             record = dict(phase=phase, app=app, entry=entry, mode=mode, instance=identity, busInstance=identity,
+                          serviceActivation=True,
                           xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None,
                           environment={"GIO_EXTRA_MODULES": "/test/build/bundle/gtk4/modules"} if style else {},
                           command=command(app, entry, "clean"), build=request["build"], main=main, active=active,
@@ -296,6 +333,7 @@ class EvidenceAudit(unittest.TestCase):
                 self.verify(data)
         for index, changes in [(2, dict(xid=8)), (2, dict(instance=[77, 12], busInstance=[77, 12])),
                                (2, dict(status="effective")), (3, dict(busInstance=None)),
+                               (0, dict(serviceActivation=False)), (3, dict(serviceActivation=None)),
                                (3, dict(instance=[11, 12], busInstance=[11, 12])), (3, dict(exited=False)),
                                (3, dict(plugins=dict(managed=[], old=[]))), (3, dict(environment={})),
                                (3, dict(css=[])), (3, dict(command=["themebridge", "run", "nautilus"])),
