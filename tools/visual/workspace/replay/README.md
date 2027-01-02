@@ -32,6 +32,19 @@ python3 -m tools.visual.workspace.replay --audit build/replay/qt6
 
 普通点击在移动前和按下前都检查目标的窗口、位置、裁剪和命中点。若同一点落入两个按钮，必须区分它们的层级。Quick 与 Kirigami 的 `popupOwner` 来自真实可视父级，页面按钮记为 `null`，弹层按钮记录所属弹层，无法识别时省略。只有目标属于当前可见的弹层、命中点在其有效区域内、重叠按钮明确属于底层页面时才可继续。同层重叠、层级不明或弹层已经移走均不通过。离线复核重读点击前的快照。
 
+## 核对大字号路径首字
+
+同一窗口先收窄、再展开，比较浅色设置页保存路径的可见字形。以双倍 RTL 为例，以下命令在本次新建的回放目录中读取原图。
+
+```sh
+python3 -m tools.visual.workspace --scenario settings --layout classic --framework qt5 \
+    --style enhanced --scale 2 --large-text --rtl --sizes --output build/path-test
+python3 -m tools.visual.field_ink \
+    build/path-test/cases/qt5/classic/settings/enhanced-blue-default-2x-large-text-rtl-sizes/run-1
+```
+
+先核对操作、原图摘要和路径值，再排除四边各 4 个逻辑像素的边线，比较三档阈值的墨迹。按字形右上角对齐，宽度和缺失、增加的点数均按物理像素记录。退出码 1 表示条件不满足或无法量测，2 表示存在差异。差异仍需核查原图，单凭两张图一致也无法排除两次都已截字。
+
 ## 从个人主题复核设置页
 
 在同一构建上分别执行三组，七个框架各测两种布局和两个变体。每组保存导入请求、实窗原图、点击和量测。复核时不需要原来的临时用户目录。
