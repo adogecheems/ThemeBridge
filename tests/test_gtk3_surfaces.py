@@ -149,6 +149,46 @@ for style in ('standard', 'soft', 'enhanced'):
             standard["palette"]["dark" if dark else "light"]["view"] = "#456789"
             self.assertNotIn("tb_file_selected", gtk3_overrides(standard, dark))
 
+    def test_tree_sidebar_has_its_own_surface_and_restores_browse(self):
+        path = os.pathsep.join((str(ROOT / "build/bin"), os.environ["PATH"]))
+        bundle = ROOT/"build/bundle"
+        if not (bundle/"themes/ThemeBridge-standard-pink").is_dir() or any(
+                not shutil.which(name, path=path) for name in ("xvfb-run", "Xvfb", "xauth")):
+            self.skipTest("请先构建 GTK 主题包并准备 Xvfb")
+        script = """
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+settings = Gtk.Settings.get_default()
+settings.set_property("gtk-enable-animations", False)
+tree = Gtk.TreeView()
+context = tree.get_style_context()
+def background(state):
+    return context.get_property("background-color", state).to_string()
+for variant in ("standard-", "soft-", ""):
+    for mode in ("", "-dark"):
+        theme = "ThemeBridge-" + variant + "pink" + mode
+        settings.set_property("gtk-theme-name", theme)
+        browse = background(Gtk.StateFlags.NORMAL)
+        context.add_class("sidebar")
+        for flag, role in ((Gtk.StateFlags.NORMAL, "sidebar_bg_color"),
+                           (Gtk.StateFlags.BACKDROP, "sidebar_backdrop_color")):
+            found, expected = context.lookup_color(role)
+            actual = background(flag)
+            assert found and actual == expected.to_string(), (theme, role, actual, expected.to_string())
+        assert background(Gtk.StateFlags.NORMAL) != browse, (theme, browse)
+        context.remove_class("sidebar")
+        assert background(Gtk.StateFlags.NORMAL) == browse
+"""
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(HOME=home, PATH=path, LANG="C.UTF-8", GSETTINGS_BACKEND="memory",
+                       XDG_CONFIG_HOME=home, XDG_DATA_DIRS=f"{bundle}:/usr/share", NO_AT_BRIDGE="1",
+                       GDK_BACKEND="x11", DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/disabled")
+            result = subprocess.run(["xvfb-run", "-a", "-w", "1", sys.executable, "-c", script],
+                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("Theme parsing error", result.stderr)
+
     def test_file_chooser_spacing_and_module_restore(self):
         from themebridge.engines import GTK3_MODULE
 
