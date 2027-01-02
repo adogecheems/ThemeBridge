@@ -252,11 +252,12 @@ bool flatBar(const QWidget *w)
 
 Surface surfaceFor(const QWidget *w)
 {
+    // 独立编辑窗也需要选区。应用可在初始化前后只指定部分画刷。
+    if ((qobject_cast<const QLineEdit *>(w) || editor(w)) && !styled(w))
+        return Surface::Selection;
     if (!w->parentWidget() || w->isWindow()) return Surface::None;
     if (needsTextRefresh(w)) return Surface::Status;
     if (styled(w)) return Surface::None;
-    if ((qobject_cast<const QLineEdit *>(w) || editor(w)) && !w->testAttribute(Qt::WA_SetPalette))
-        return Surface::Selection;
     if (auto view = qobject_cast<const QAbstractItemView *>(w)) {
         auto sidebar = w->property("themeBridgeSidebar");
         if (sidebar.isValid()) return sidebar.toBool() ? Surface::Navigation : Surface::None;

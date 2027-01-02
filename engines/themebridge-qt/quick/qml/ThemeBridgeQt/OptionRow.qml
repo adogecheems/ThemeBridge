@@ -22,7 +22,19 @@ Rectangle {
     topRightRadius: topLeftRadius
     bottomLeftRadius: !boxed || control.y + control.height >= (control.parent?.height ?? 0) ? radius : 0
     bottomRightRadius: bottomLeftRadius
-    color: (navigation ? ThemeBridge.navigation : ThemeBridge.rows)
+    // 用相同委托放入卡片时保留卡片反馈，普通列表沿用 Widgets 列表的悬停色。
+    readonly property bool plainList: {
+        const view = control.ListView.view
+        if (!view || navigation)
+            return false
+        for (let ancestor = view.parent; ancestor; ancestor = ancestor.parent) {
+            if (ancestor instanceof T.Frame || ancestor instanceof T.GroupBox)
+                return false
+        }
+        return true
+    }
+    color: plainList && !selected && control.enabled && control.hovered && !control.down
+           ? ThemeBridge.listHover : (navigation ? ThemeBridge.navigation : ThemeBridge.rows)
            .fill(selected, control.enabled && control.hovered, control.enabled && control.down)
     border.width: control.visualFocus ? ThemeBridge.focusWidth : 0
     border.color: selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : Qt.tint(color, ThemeBridge.focus)

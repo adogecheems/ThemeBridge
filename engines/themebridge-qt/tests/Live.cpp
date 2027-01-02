@@ -147,6 +147,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QProgressBar> bar;
     std::unique_ptr<QPushButton> button;
     std::unique_ptr<QLineEdit> field;
+    std::unique_ptr<QLineEdit> precolored;
     std::unique_ptr<QListWidget> card;
     std::unique_ptr<QListWidget> plain;
     std::unique_ptr<QListWidget> reading;
@@ -178,6 +179,15 @@ int main(int argc, char **argv)
         button->show();
         field = std::make_unique<QLineEdit>();
         field->resize(120, 40);
+        field->ensurePolished();
+        auto partial = field->palette();
+        partial.setColor(QPalette::Text, customText);
+        field->setPalette(partial);
+        precolored = std::make_unique<QLineEdit>(button.get());
+        QPalette original;
+        original.setColor(QPalette::Highlight, customFill);
+        precolored->setPalette(original);
+        precolored->ensurePolished();
         card = std::make_unique<QListWidget>(button.get());
         card->setProperty("themeBridgeCard", true);
         card->addItem("Test");
@@ -462,6 +472,12 @@ int main(int argc, char **argv)
                 check("编辑区自定正文", custom.text().color(), customText);
                 check("编辑区自定选区字色", custom.highlightedText().color(), customInk);
                 check("编辑区自定选区底色", custom.highlight().color(), customFill);
+                check("仅指定正文时保留选区底色", field->palette().highlight().color(), selection);
+                check("仅指定正文时更新选区字色", field->palette().highlightedText().color(),
+                      contrast ? QColor(Qt::white) : customText);
+                check("保留初始化前的选区底色", precolored->palette().highlight().color(), customFill);
+                check("初始化前只指定底色时同步字色", precolored->palette().highlightedText().color(),
+                      contrast ? QColor(Qt::white) : precolored->palette().text().color());
                 check("widget button height", button->sizeHint().height(), source.controlHeight);
                 check("widget card row height", card->sizeHintForRow(0), source.controlHeight - 8);
                 check("widget hover delivery", card->viewport()->testAttribute(Qt::WA_Hover), true);
@@ -709,6 +725,13 @@ int main(int argc, char **argv)
     set("color-scheme", "prefer-light");
     verify(last, false, false, true);
     if (customized) {
+        field->style()->unpolish(field.get());
+        precolored->style()->unpolish(precolored.get());
+        if (field->palette().text().color() != customText
+            || field->palette().isBrushSet(QPalette::Active, QPalette::Highlight)
+            || precolored->palette().highlight().color() != customFill
+            || precolored->palette().isBrushSet(QPalette::Active, QPalette::HighlightedText))
+            fail("移除样式时未按画刷恢复单行输入框的配色");
         customized->style()->unpolish(customized.get());
         const auto custom = customized->palette();
         if (custom.text().color() != customText || custom.highlight().color() != customFill

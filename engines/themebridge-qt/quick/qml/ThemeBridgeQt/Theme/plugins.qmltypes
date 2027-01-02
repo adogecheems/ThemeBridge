@@ -86,6 +86,7 @@ Module {
         Property { name: "compactHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "compactRadius"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "rows"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
+        Property { name: "listHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "navigation"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
         Property { name: "tabs"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }
         Property { name: "toggles"; type: "ThemeBridgeStates"; isReadonly: true; notify: "changed" }

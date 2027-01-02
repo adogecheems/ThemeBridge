@@ -112,6 +112,7 @@ public:
     THEMEBRIDGE_ROLE(bool, layered)
     THEMEBRIDGE_ROLE(QColor, browse)
     THEMEBRIDGE_ROLE(QColor, browseAlternate)
+    THEMEBRIDGE_ROLE(QColor, listHover)
     THEMEBRIDGE_ROLE(QColor, choiceBorder)
     THEMEBRIDGE_ROLE(QColor, choiceHover)
     THEMEBRIDGE_ROLE(QColor, choicePressed)
