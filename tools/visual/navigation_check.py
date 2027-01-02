@@ -10,6 +10,7 @@ import sys
 import cairo
 
 from themebridge.navigation_runtime import settings_for_font
+from themebridge.visual import FORM_MARK
 
 from .navigation_profile import read_theme, runtime, runtime_layout, selection_color
 from .workspace.replay.audit import audit
@@ -206,6 +207,46 @@ def selection_probes(image, boxes, layout, scale, rtl, fill):
             probes[f"{name}.selected.{index}"] = dict(pointPx=[px, py], actual=point(image, px, py),
                                                        expected=fill)
     return probes
+
+
+def check_mark(image, box, layout, scale, rtl, fill):
+    """按主题中心线检查勾号。镜像布局只移动指示器，不能反转笔画。"""
+    x, y, width, height = box
+    side, pad = layout["indicatorSize"], layout["actionPadding"]
+    unit = side / FORM_MARK["size"]
+    left = (x + width - pad - side if rtl else x + pad) * scale
+    top = (y + (height - side) / 2) * scale
+    radius = FORM_MARK["stroke"] * unit / 2
+    path = [(u * unit, v * unit) for u, v in FORM_MARK["tick"]]
+
+    def distance(u, v, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        rx, ry = u - a[0], v - a[1]
+        t = min(1, max(0, (rx * dx + ry * dy) / (dx * dx + dy * dy)))
+        return math.hypot(rx - t * dx, ry - t * dy)
+
+    def contrast(color):
+        return max(abs(int(color[i:i+2], 16) - int(fill[i:i+2], 16)) for i in (1, 3, 5))
+
+    strength = contrast(layout["paint"]["onAccent"])
+    if not strength:
+        raise ValueError("复选框勾号与填充色相同")
+    # 只检查指示器内区。若中心到轮廓的距离大于半条像素对角线，
+    # 该像素整体在轮廓同一侧，不能用边缘抗锯齿解释缺笔或额外的笔画。
+    margin = math.sqrt(0.5) / scale
+    missing, extra = [], []
+    total = 0
+    for py in range(math.ceil(top + 3 * unit * scale), math.floor(top + (side - 3 * unit) * scale)):
+        for px in range(math.ceil(left + 2 * unit * scale), math.floor(left + (side - 2 * unit) * scale)):
+            u, v = (px + .5 - left) / scale, (py + .5 - top) / scale
+            offset = min(distance(u, v, a, b) for a, b in zip(path, path[1:])) - radius
+            amount = min(strength, contrast(point(image, px, py)))
+            total += amount
+            if offset < -margin and amount * 2 < strength:
+                missing.append([px, py])
+            if offset > margin and amount * 2 >= strength:
+                extra.append([px, py])
+    return dict(coverage=round(total / (strength * scale ** 2), 2), missing=missing, extra=extra)
 
 
 def track_probes(image, box, scale, rtl, fill, paint):
@@ -455,6 +496,9 @@ def measure(folder, report):
             check("selected" in fields[name]["states"], f"{name} 未选中，不能核实选中颜色")
         check(items["network"]["state"]["values"].get("draftVolume") == 60, "滑块初值错误")
         fill = selection_color(options, form)
+        mark = readings["checkMark"] = check_mark(image, all_boxes["notify"], form, scale, options["rtl"], fill)
+        check(not mark["missing"] and not mark["extra"],
+              f'复选框勾号缺失 {len(mark["missing"])} 个像素，轮廓外多 {len(mark["extra"])} 个像素')
         readings["surfaces"].update(selection_probes(image, all_boxes, form, scale, options["rtl"], fill))
         readings["surfaces"].update(track_probes(image, all_boxes["volume"], scale, options["rtl"],
                                                  fill, form["paint"]))
@@ -517,6 +561,8 @@ def compare(a, b):
         errors.append("仅改变横排间隔时顶栏标题墨迹改变")
     if a["measurements"].get("formText") != b["measurements"].get("formText"):
         errors.append("仅改变横排间隔时表单文字墨迹改变")
+    if a["measurements"].get("checkMark") != b["measurements"].get("checkMark"):
+        errors.append("仅改变横排间隔时复选框勾号改变")
     for field in ("pitch", "buttonSpacing"):
         if a["measurements"]["form"][field] != b["measurements"]["form"][field]:
             errors.append("单独修改图文间隔影响表单 " + field)

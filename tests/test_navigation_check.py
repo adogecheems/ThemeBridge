@@ -198,6 +198,34 @@ class NavigationChecks(unittest.TestCase):
             self.assertEqual(differences(), {"path.edge.left.0", f"path.edge.left.{2 * scale}",
                                              "path.edge.bottom.-1"})
 
+    def test_check_mark_has_round_caps_and_keeps_its_direction(self):
+        for scale in (1, 2):
+            for rtl in (False, True):
+                image = cairo.ImageSurface(cairo.FORMAT_RGB24, 128 * scale, 48 * scale)
+                ctx = cairo.Context(image)
+                ctx.scale(scale, scale)
+                ctx.translate(94 if rtl else 14, 14)
+                form = dict(indicatorSize=20, actionPadding=14, paint=dict(onAccent="#ffffff"))
+
+                def read():
+                    return check.check_mark(image, [0, 0, 128, 48], form, scale, rtl, "#000000")
+
+                self.assertTrue(read()["missing"])
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+                ctx.set_line_join(cairo.LINE_JOIN_ROUND)
+                ctx.set_line_width(2.5)
+                ctx.move_to(4.5, 10)
+                ctx.line_to(8.5, 14)
+                ctx.line_to(15.5, 6.5)
+                ctx.stroke()
+                correct = read()
+                self.assertFalse(correct["extra"] or correct["missing"])
+                self.assertGreater(correct["coverage"], 0)
+                ctx.arc(15.5, 6.5, 2.5, 0, 2 * math.pi)
+                ctx.fill()
+                self.assertTrue(read()["extra"])
+
     def test_contrast_handle_is_separate_from_the_track(self):
         for rtl in (False, True):
             for scale in (1, 2):

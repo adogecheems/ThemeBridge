@@ -129,7 +129,10 @@ def _mark(path, size, color):
     points = [(x * scale, y * scale) for x, y in FORM_MARK[path]]
     layers, bounds, positions = [], [], []
     for x, y in points:
-        layers.append(f"radial-gradient(circle at {x:g}px {y:g}px, {color} {radius:g}px, transparent {radius:g}px)")
+        # 明确圆盘的实际半径。省略时 GTK 3 会按最远角计算渐变范围，
+        # 用分数长度指定的重复色标会向外扩散，短线端点也会变粗。
+        layers.append(f"radial-gradient(circle {radius:g}px at {x:g}px {y:g}px, "
+                      f"{color} 100%, transparent 100%)")
         bounds.append("100% 100%")
         positions.append("0 0")
     for (x, y), (u, v) in zip(points, points[1:]):
