@@ -81,6 +81,41 @@ Page {
     TestCase {
         name: "SettingsLayout"
         when: windowShown
+        Component {
+            id: tallButton
+            Button { text: "保存"; implicitHeight: 72 }
+        }
+        function test_footer_request() {
+            const host = createTemporaryObject(tallButton, page)
+            verify(host)
+            const originalWidth = page.width
+            page.width = 360
+            buttons.addItem(host)
+            try {
+                // 按钮盒可能先分配 72，再接入表单，等新增按钮本身也已托管。
+                if (formSize.paint) tryCompare(host, "_formPaint", formSize.paint)
+                tryCompare(done, "height", 72)
+                compare(host.height, 72)
+                // 分配完成后，宿主还可以单独指定按钮高度。
+                host.height = 83
+                for (const pixels of [15, 21, 27, 15]) {
+                    page.font = Qt.font({pixelSize: pixels})
+                    waitForPolish(buttons)
+                    compare(host.implicitHeight, 72)
+                    compare(host.height, 83)
+                    compare(done.height, 72)
+                }
+            } finally {
+                buttons.removeItem(host)
+                page.width = originalWidth
+                page.font = undefined
+            }
+            if (formSize.version === 2) {
+                tryCompare(host, "_formPaint", null)
+                tryCompare(done, "topPadding", formSize.buttonPaddingY)
+                tryCompare(done, "height", formSize.controlHeight)
+            }
+        }
         readonly property var formSize: NavigationInput.formLayout(NavigationInput.layout, page.font)
         function test_form() {
             waitForPolish(form)

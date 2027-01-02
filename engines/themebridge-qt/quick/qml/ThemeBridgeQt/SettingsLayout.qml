@@ -57,7 +57,9 @@ Item {
         id: sizing
         required property var modelData
         readonly property Item control: modelData
-        readonly property bool button: layout.unified && control instanceof T.Button
+        property bool attached: true
+        property bool footerButton: false
+        readonly property bool button: attached && layout.unified && control instanceof T.Button
         readonly property bool field: layout.unified && control instanceof T.TextField
         readonly property bool choice: layout.unified && (control instanceof T.RadioButton
                                                           || control instanceof T.CheckBox)
@@ -65,13 +67,14 @@ Item {
                                                            || control instanceof T.SpinBox)
         Binding {
             target: sizing.control
-            when: !!layout.paint && "_formPaint" in sizing.control
+            when: sizing.attached && !!layout.paint && "_formPaint" in sizing.control
             property: "_formPaint"
             value: layout.paint
         }
         Binding {
             target: sizing.control
             property: "implicitHeight"
+            when: sizing.attached && !sizing.footerButton
             value: Math.max(layout.sizes.controlHeight,
                             (sizing.field ? sizing.control.contentHeight : sizing.control.implicitContentHeight)
                             + sizing.control.topPadding + sizing.control.bottomPadding)
@@ -372,19 +375,40 @@ Item {
     Binding { target: layout.heading; when: layout.hasHeading; property: "verticalAlignment"; value: Text.AlignVCenter }
     Binding { target: layout.footer; property: "spacing"; when: layout.managed; value: layout.sizes.buttonSpacing }
     Binding { target: layout.footer; property: "padding"; when: layout.managed; value: layout.sizes.actionPadding }
+    // 只读可见按钮的隐式请求。盒子缓存的内容高度可能滞后，实际高度也不能回流。
+    readonly property var footerButtons: managed ? footer.contentChildren.filter(item => item instanceof T.Button) : []
+    readonly property real footerHeight: footerButtons.reduce(
+        (height, button) => button.visible ? Math.max(height, button.implicitHeight) : height, sizes.controlHeight ?? 0)
+    Binding {
+        target: layout.footer
+        property: "implicitHeight"
+        when: layout.managed && layout.unified
+        value: layout.footerHeight + layout.footer.topPadding + layout.footer.bottomPadding
+    }
     Instantiator {
-        model: layout.managed ? layout.footer.contentChildren.filter(item => item instanceof T.Button) : []
+        id: footerControls
+        model: []
+        // 代理实际销毁前先撤回配色和内距，防止新代理保存上轮覆盖值。
+        onObjectRemoved: (index, object) => object.attached = false
         delegate: ControlSize {
             id: footerSize
-            // DialogButtonBox 会保留上一次排版的实际高度。跟随含自然请求的隐式高度。
+            footerButton: layout.unified
             Binding {
                 target: footerSize.control
-                when: layout.unified
-                delayed: true
+                when: footerSize.attached && footerSize.footerButton
                 property: "height"
-                value: footerSize.control.implicitHeight
+                delayed: true
+                value: layout.footerHeight
             }
         }
+    }
+    // 盒子先处理成员变化，再安装新代理，避免旧高度在恢复时覆盖新的布局。
+    function syncFooter() {
+        footerControls.model = footerButtons
+    }
+    onFooterButtonsChanged: {
+        footerControls.model = []
+        Qt.callLater(syncFooter)
     }
 
     // 新增行高后，焦点移动与窗口缩窄均需使正在编辑的整行滚到可见区域。
