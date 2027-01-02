@@ -424,7 +424,7 @@ def run():
     win.running_apps.emit("activated")
     flush("running-offline")
     dialog = win.get_visible_dialog()
-    assert "themebridge processes" in dialog.get_extra_child().get_label()
+    assert dialog.get_extra_child().get_label() == "无法连接桌面会话，请稍后重试。"
     check_width(dialog.get_extra_child())
     dialog.close()
     flush()
@@ -432,7 +432,7 @@ def run():
     flush()
     with patch.object(type(win.store), "legacy", new_callable=PropertyMock, return_value=True):
         win.update_status()
-        assert "themebridge migrate" in win.active.get_subtitle()
+        assert "请先迁移旧版设置" in win.active.get_subtitle()
         win.apply_button.emit("clicked")
         flush("migration")
         dialog = win.get_visible_dialog()
@@ -468,8 +468,8 @@ def run():
     flush("dialog")
     dialog = win.get_visible_dialog()
     assert dialog.get_default_response() == "cancel"
-    assert "Adwaita 柔和" in dialog.get_body() and "重新登录" in dialog.get_body()
-    assert "更新 GNOME" not in dialog.get_body() and "GTK 主题跟随" not in dialog.get_body()
+    assert dialog.get_heading() == "应用主题？"
+    assert dialog.get_body() == "Adwaita 柔和"
     dialog.close()
     flush()
     assert before_apply == settings.explicit() and not win.store.integrated
@@ -496,8 +496,8 @@ def run():
     win.apply_button.emit("clicked")
     wait_for(lambda: not win.busy)
     dialog = win.get_visible_dialog()
-    assert dialog.get_default_response() == "cancel" and dialog.get_response_label("ok") == "确认接管"
-    assert "清空强制主题" in dialog.get_body() and "QT_STYLE_OVERRIDE" in dialog.get_body()
+    assert dialog.get_default_response() == "cancel" and dialog.get_response_label("ok") == "优先使用"
+    assert dialog.get_body() == "Adwaita 柔和\nGTK、Qt Widgets 将优先使用此主题。"
     flush("takeover-review")
     updated = original_settings + "QT_QUICK_CONTROLS_STYLE=Basic\n"
     third_party.write_text(updated)
@@ -505,7 +505,8 @@ def run():
     dialog.close()
     wait_for(lambda: not win.busy and win.get_visible_dialog() not in (None, dialog))
     renewed = win.get_visible_dialog()
-    assert "重新确认" in renewed.get_heading() and "QT_QUICK_CONTROLS_STYLE" in renewed.get_body()
+    assert "重新确认" in renewed.get_heading() and renewed.get_body() == (
+        "Adwaita 柔和\nGTK、Qt Widgets、Qt Quick 将优先使用此主题。")
     flush("takeover-changed")
     renewed.close()
     flush()
@@ -654,7 +655,7 @@ def run():
     flush("switch")
     dialog = win.get_visible_dialog()
     assert dialog.get_heading() == "切换主题？" and "重新登录" not in dialog.get_body()
-    assert "完全退出" in dialog.get_body()
+    assert dialog.get_body() == "Adwaita 柔和"
     dialog.close()
     flush()
     # 文件被改动时预检直接停止，不能确认接管。
@@ -690,7 +691,7 @@ def run():
     flush("restore")
     dialog = win.get_visible_dialog()
     assert "首次应用前" in dialog.get_heading()
-    assert all(text in dialog.get_body() for text in ("移除桌面集成", "手动更改", "已导入的主题", "重新登录"))
+    assert all(text in dialog.get_body() for text in ("移除桌面集成", "手动更改", "已导入的主题"))
     assert "卸载" not in dialog.get_body()
     confirm(True)
     assert latest == settings.explicit() and not win.store.integrated
@@ -707,8 +708,8 @@ def run():
     win.apply_button.emit("clicked")
     wait_for(lambda: not win.busy)
     dialog = win.get_visible_dialog()
-    assert dialog.get_response_label("ok") == "确认接管"
-    assert dialog.get_body().count("清空强制主题") == 1
+    assert dialog.get_response_label("ok") == "优先使用"
+    assert dialog.get_body() == "Adwaita 柔和\nGTK、Qt Widgets、Qt Quick 将优先使用此主题。"
     dialog.set_close_response("ok")
     dialog.close()
     wait_for(lambda: not win.busy and win.store.integrated and not win._checking)

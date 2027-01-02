@@ -75,15 +75,14 @@ class RunningApps(Adw.AlertDialog):
     """按桌面入口和会话名称匹配。连接状态无法证明窗口已加载某个主题。"""
 
     def __init__(self, bus):
-        super().__init__(heading="检查常驻应用", body="请保存工作，退出仍显示旧外观的应用。"
-                         "只关窗可能让应用留在后台。")
+        super().__init__(heading="后台应用")
         self.add_response("close", "关闭")
         self._watches = []
         self._closed = False
         self._owners = {}
         self._instances = {}
         self.connect("closed", self._cleanup)
-        unavailable = "无法连接桌面会话。请用 themebridge processes 检查进程。"
+        unavailable = "无法连接桌面会话，请稍后重试。"
         if bus is None or bus.is_closed():
             self._message(unavailable)
             return
@@ -96,7 +95,7 @@ class RunningApps(Adw.AlertDialog):
             else:
                 GLib.idle_add(self._show_apps, bus, apps)
 
-        self._message("正在检查桌面会话…")
+        self._message("正在查找应用…")
         Thread(target=load, daemon=True).start()
 
     def _message(self, text):
@@ -108,9 +107,9 @@ class RunningApps(Adw.AlertDialog):
         if self._closed:
             return
         if not apps:
-            self._message("未找到已注册的桌面应用。其他程序可能仍在后台运行。")
+            self._message("未找到后台应用。")
             return
-        self.set_body("点击应用核对进程。若仍显示旧外观，请保存工作后完全退出再重开。关窗或断开会话连接后，进程仍可能在后台运行。")
+        self.set_body("外观未更新时，请保存工作并重启应用。")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         for name, entry in apps:
@@ -129,14 +128,12 @@ class RunningApps(Adw.AlertDialog):
                 if connection is None or connection.is_closed():
                     item.set_subtitle("连接状态未知")
                 else:
-                    item.set_subtitle("已连接，点击核对实例" if owner else "已断开")
+                    item.set_subtitle("已连接" if owner else "已断开")
 
             self._watches.append(Gio.bus_watch_name_on_connection(
                 bus, name, Gio.BusNameWatcherFlags.NONE, changed, changed))
         box.append(Gtk.ScrolledWindow(child=rows, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                       propagate_natural_height=True, max_content_height=220))
-        box.append(Gtk.Label(label="仅显示打开此窗口时已注册的部分应用，无法判断实际外观。",
-                             wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"]))
         self.set_extra_child(box)
 
     def _inspect(self, item, bus, name):
@@ -151,7 +148,7 @@ class RunningApps(Adw.AlertDialog):
                 return
             item.set_activatable(True)
             if not identity:
-                item.set_subtitle("所有者已变更或无法核对进程")
+                item.set_subtitle("进程已变更或无法读取")
                 return
             previous = self._instances.get(name)
             status = "当前进程" if not previous else "仍为原实例" if identity == previous else "已换为另一实例"
