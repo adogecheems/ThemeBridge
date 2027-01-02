@@ -214,7 +214,7 @@ GTK 适配器首次应用个人变体时，会为九种强调色生成明暗共 
 
 [管理器](themebridge/gui.py)和[命令行](themebridge/cli.py)共用[桌面偏好](themebridge/core.py)、[集成与恢复](themebridge/integration.py)和[同步逻辑](themebridge/sync.py)。[GTK](engines/themebridge-gtk/README.zh-CN.md) 和 [Qt](engines/themebridge-qt/README.md) 引擎负责原生绘制，无需单独安装。
 
-修改[共享参数](tokens.json)或[内置主题](builtins/)后，运行 `python3 tools/tokens.py` 更新 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css)和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)，然后重新构建。构建完整主题包后可运行以下检查。图形测试需要显示环境，也可用 `xvfb-run -a` 在虚拟显示中运行。
+修改[共享参数](tokens.json)或[内置主题](builtins/)后，运行 `python3 tools/tokens.py` 更新 [GTK 3 色板](engines/themebridge-gtk/src/sass/_accent.scss.in)、[GTK 4 变量](engines/themebridge-gtk/src/theme-light/gtk4/tokens.css)和 [Qt 头文件](engines/themebridge-qt/common/tokens.h)，然后重新构建。以下是检查命令示例，按[改动范围](AGENTS.md#测试选择与停止条件)选择，完整验收按[阶段安排](docs/visual-roadmap.md#交付顺序)执行。图形测试需要显示环境，也可用 `xvfb-run -a` 在虚拟显示中运行。
 
 ```sh
 python3 tools/tokens.py --check
