@@ -256,6 +256,9 @@ def verify_apps(dest, plan, events):
         from .app_images import measure
     except ModuleNotFoundError as error:
         raise ValueError("尚无窗口与交互图像复核，不能确认普通入口生效") from error
+    # 同一轮使用冻结的可执行文件。跨账号或变体换用其他版本的画面不可混入。
+    titles = {w["before"]["title"] for w in windows if w["application"] == "qbittorrent"}
+    check(len(titles) <= 1, "同批传输主窗的版本标题不一致")
     baselines = {}
     expected = dict(before="baseline", soft="effective", enhanced="effective", restored="restored")
     # 只从完整串口重建的同一批窗口中配对。原始入口、进程和每帧摘要已经独立核对。

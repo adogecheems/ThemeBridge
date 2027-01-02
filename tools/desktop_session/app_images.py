@@ -2,6 +2,7 @@
 """重读英文 1280×800 GNOME 测试机的整屏原图。窗口坐标包含客户区标题栏。"""
 from collections import Counter
 from pathlib import Path
+import re
 from struct import pack
 
 import cairo
@@ -15,7 +16,8 @@ _HOVER = {
     "kdeconnect-app": ("card", {"soft": 0xf0eff0, "enhanced": 0xf9e7ee}),
     "qbittorrent": ("button", {"soft": 0xeae6ea, "enhanced": 0xe7d8e0}),
 }
-_CENTERED = {"kdeconnect-app": "KDE Connect", "qbittorrent": "qBittorrent Enhanced Edition v5.3.1.10"}
+_CENTERED = {"kdeconnect-app", "qbittorrent"}
+_TRANSFER_TITLE = re.compile(r"qBittorrent Enhanced Edition v[0-9]+(?:\.[0-9]+){3}")
 _TITLE_LIMIT = 14
 
 
@@ -332,7 +334,11 @@ def _foreground(window, app):
     # 正式采集由 app_review 对照进程与原始串口，这里交叉核实每张图使用的标题和边界。
     if not any(window.get(key) is not None for key in ("before", "middle", "after", "dialogView", "cancel")):
         return
-    title = _CENTERED.get(app, "archive")
+    title = "KDE Connect" if app == "kdeconnect-app" else "archive"
+    if app == "qbittorrent":
+        before = window.get("before")
+        title = before.get("title") if isinstance(before, dict) else None
+        check(isinstance(title, str) and _TRANSFER_TITLE.fullmatch(title), "传输主窗标题或版本不符")
     keys = ["before", "middle", "after"]
     if app == "qbittorrent" and window["entry"] == "file":
         keys.extend(("dialogView", "cancel"))
@@ -395,6 +401,7 @@ def _corroborate(dest, window, data, reference):
     check(all(window[key] and window[key] == reference[key] for key in (
         "account", "session", "manager", "application", "phase", "style", "frame")),
         "对照窗口的账号、登录、应用、阶段或边界不符")
+    check(window["before"]["title"] == reference["before"]["title"], "交叉复核的主窗标题不一致")
     check(window["pid"] != reference["pid"] and window["ticks"] != reference["ticks"]
           and window["before"]["sequence"] != reference["before"]["sequence"]
           and (window["exited"] < reference["start"] or reference["exited"] < window["start"]),
