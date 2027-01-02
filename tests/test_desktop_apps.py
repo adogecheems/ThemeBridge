@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """只检验多入口判据，手工记录不能充当实窗证据。"""
 from copy import deepcopy
+import json
 from pathlib import Path
 import shlex
 import subprocess
@@ -10,9 +11,11 @@ from unittest.mock import Mock, call, patch
 
 from themebridge import qt_login
 from tools.desktop_session.app_display import hover_position, interact
-from tools.desktop_session.app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
-from tools.desktop_session.app_review import raw_windows, review_instance, review_requests
-from tools.desktop_session.protocol import digest, expected_env, schedule, write
+from tools.desktop_session.app_plan import (DESKTOP, MIME, PERSONAL, PHASES, ROUTES, TARGETS,
+                                             invocation, personal_evidence, valid_action)
+from tools.desktop_session.app_review import raw_windows, review_instance, review_requests, review_switches
+from tools.desktop_session.protocol import FRAMEWORKS, digest, expected_env, schedule, write
+from tools.takeover.contract import SOURCE
 from tools.takeover.applications import APPS, ENTRIES, compatible, expected_css
 
 
@@ -20,7 +23,7 @@ GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-enviro
 
 
 def example(app="nautilus", entry="terminal", phase="soft"):
-    active = phase in ("soft", "enhanced")
+    active = phase in PHASES["active"]
     env = expected_env("fresh", active)
     libraries, plugins, title = {
         "nautilus": (["libgtk-4.so", "libadwaita-1.so"], ["gtk4"], "archive"),
@@ -36,7 +39,7 @@ def example(app="nautilus", entry="terminal", phase="soft"):
     first = dict(pid=31, focused=True, hidden=False, mapped=True, overview=False, client=0, sequence=4,
                  frame=frame, title=title, wmClass=app, appId=DESKTOP[app], since=1600000,
                  stamp=2800000, cursor=[640, 160], windows=[[4, title]])
-    gtk = {"soft": "ThemeBridge-soft-pink", "enhanced": "ThemeBridge-pink"}.get(phase, "Adwaita")
+    gtk = TARGETS.get(phase, "Adwaita")
     row = dict(application=app, entry=entry, phase=phase, hz=100, before=first, owned=False,
                middle=dict(first, stamp=3500000, cursor=[12, 12]),
                after=dict(first, stamp=4000000, cursor=list(hover_position(app, frame))),
@@ -61,6 +64,41 @@ def example(app="nautilus", entry="terminal", phase="soft"):
 
 
 class AppSessions(unittest.TestCase):
+    def test_switch_and_persist_personal_theme(self):
+        env = expected_env("fresh", True)
+        switches = {}
+        for style in ("standard", PERSONAL):
+            changes = dict(operation="apply", style=style, target=TARGETS[style], login_changed=False,
+                           activation="unchanged", issues=[])
+            switches[style] = dict(review=dict(changes, needs_confirmation=False),
+                                   output=dict(changes, status="configured", configured_frameworks=FRAMEWORKS),
+                                   activation="unchanged", userManager=env)
+        with tempfile.TemporaryDirectory() as folder:
+            saved = Path(folder) / SOURCE.name
+            saved.write_text(json.dumps(json.loads(SOURCE.read_text()), ensure_ascii=False, separators=(",", ":")))
+            evidence = personal_evidence(SOURCE, saved)
+            self.assertEqual(evidence, dict(source=digest(SOURCE), saved=digest(saved)))
+            saved.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "个人主题"):
+                personal_evidence(SOURCE, saved)
+            saved.unlink()
+            saved.symlink_to(SOURCE)
+            with self.assertRaisesRegex(ValueError, "个人主题"):
+                personal_evidence(SOURCE, saved)
+        record = dict(account="fresh", phase="active", userManager=env, switches=switches,
+                      imported=evidence, retained=evidence)
+        review_switches(record)
+        review_switches(dict(phase="restored", retained=evidence))
+        for change in (dict(imported=None), dict(retained={}), dict(switches={"standard": switches["standard"]}),
+                       dict(userManager=expected_env("fresh", False)), dict(phase="restored", retained=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                review_switches(record | change)
+        for wrong in (dict(target=TARGETS["soft"]), dict(style="enhanced"), dict(login_changed=True)):
+            altered = deepcopy(record)
+            altered["switches"][PERSONAL]["review"].update(wrong)
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                review_switches(altered)
+
     def test_leave_hover_before_exiting_each_route(self):
         for app, entry in ROUTES:
             with self.subTest(app=app, entry=entry), patch("tools.desktop_session.app_display.time.sleep"):
@@ -81,7 +119,7 @@ class AppSessions(unittest.TestCase):
         self.assertEqual(set(ROUTES), {(app, entry) for app in APPS for entry in ENTRIES if compatible(app, entry)})
         self.assertEqual(len(ROUTES), 9)
         self.assertEqual(len({(account, stage, app, route) for account, session in schedule("apps")
-                              for stage in PHASES[session] for app, route in ROUTES}), 72)
+                              for stage in PHASES[session] for app, route in ROUTES}), 108)
         self.assertEqual(DESKTOP, {k: v.desktop + ".desktop" for k, v in APPS.items()})
         for group in PHASES.values():
             for phase in group:
@@ -91,7 +129,7 @@ class AppSessions(unittest.TestCase):
 
     def test_smoke_does_not_include_restored_or_existing(self):
         self.assertEqual(schedule("apps-smoke"), [("fresh", "apply"), ("fresh", "active")])
-        self.assertEqual(sum(len(PHASES[phase]) * len(ROUTES) for _, phase in schedule("apps-smoke")), 27)
+        self.assertEqual(sum(len(PHASES[phase]) * len(ROUTES) for _, phase in schedule("apps-smoke")), 45)
         self.assertNotEqual(schedule("apps-smoke"), schedule("apps"))
 
     def test_reject_unknown_actions_and_routes(self):
@@ -221,10 +259,10 @@ class AppSessions(unittest.TestCase):
 
     def test_legacy_import_key_follows_login_template_and_is_removed_on_restore(self):
         for user in ("fresh", "existing"):
-            for phase, value in (("before", None), ("soft", ""), ("enhanced", ""), ("restored", None)):
+            for phase, value in (("before", None), *((k, "") for k in TARGETS), ("restored", None)):
                 with self.subTest(user=user, phase=phase):
                     row = example("kdeconnect-app", "menu", phase)
-                    env = expected_env(user, phase in ("soft", "enhanced"))
+                    env = expected_env(user, phase in TARGETS)
                     actual = dict(env, GTK_THEME=None, QML2_IMPORT_PATH=value)
                     row["env"] = row["last"]["env"] = actual
                     self.assertEqual(review_instance(row, user), [])

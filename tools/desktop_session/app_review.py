@@ -5,12 +5,13 @@ import json
 import re
 
 from tools.takeover.applications import expected_css
+from tools.takeover.contract import SOURCE
 from .app_display import hover_position, target
 from .app_focus import console_ready, mapped_dialog, verify_switch
 from .app_geometry import review_geometry
-from .app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation, valid_action
+from .app_plan import DESKTOP, MIME, PHASES, ROUTES, TARGETS, invocation, personal_evidence, valid_action
 from .display import pointed
-from .protocol import check, digest, expected_env, schedule, validate_actions, validate_sessions, write
+from .protocol import check, digest, expected_env, schedule, validate_action, validate_actions, validate_sessions, write
 
 
 def view_matches(view, pid, app):
@@ -91,7 +92,7 @@ def review_instance(row, account):
                  "qbittorrent": {"libQt6Widgets.so"}, "kdeconnect-app": {"libQt6Quick.so", "libQt6Widgets.so"}}
     check(libraries[app] <= set(row["libraries"]), "缺少目标应用实际加载的框架库")
     same_window(row)
-    active = phase in ("soft", "enhanced")
+    active = phase in TARGETS
     env = expected_env(account, active)
     issues = []
     # 两个测试账号都没有旧版导入路径。受管登录模板会把条件展开为空串，撤下模板后才缺省。
@@ -99,8 +100,7 @@ def review_instance(row, account):
         issues.append("environment")
     if entry == "terminal" and row["terminal"]["env"] != env:
         issues.append("terminal")
-    names = {"soft": "ThemeBridge-soft-pink", "enhanced": "ThemeBridge-pink"}
-    if row["gtk"] != names.get(phase, "Adwaita"):
+    if row["gtk"] != TARGETS.get(phase, "Adwaita"):
         issues.append("gtk-theme")
     if row["css"] != (expected_css(phase) if active and app == "nautilus" else []):
         issues.append("css")
@@ -180,6 +180,22 @@ def review_requests(index, row, requests, dest, images):
                 dialog=dialog, dialogFrame=frame, dialogView=row.get("dialog"))
 
 
+def review_switches(record):
+    phase = record["phase"]
+    if phase == "apply":
+        return
+    evidence = personal_evidence(SOURCE)
+    check(record.get("retained") == evidence, "撤销或重登后个人主题不完整")
+    if phase == "active":
+        check(record.get("imported") == evidence, "导入的个人主题不符")
+        switches = record.get("switches", {})
+        check(set(switches) == set(TARGETS) - {"soft", "enhanced"}, "缺少变体切换或有未计划的操作")
+        for style, action in switches.items():
+            validate_action(record["account"], style, TARGETS[style], False, action, activation=True)
+            check(action["activation"] == "unchanged" and action["userManager"] == record["userManager"],
+                  "切换变体改变了登录环境")
+
+
 def raw_windows(dest, events, mode="apps"):
     cursor = 1
     records, images, windows, seen, conflicts = [], {}, [], set(), []
@@ -212,6 +228,7 @@ def raw_windows(dest, events, mode="apps"):
               "未完整注销对应登录会话")
         records.append(record)
         validate_actions(record, activation=True, apps=True)
+        review_switches(record)
         if phase == "active":
             check(record["watching"] is True, "同步自动启动未生效")
         for event, spec in zip(group[:-2], expected, strict=True):
@@ -260,10 +277,10 @@ def verify_apps(dest, plan, events):
     titles = {w["before"]["title"] for w in windows if w["application"] == "qbittorrent"}
     check(len(titles) <= 1, "同批传输主窗的版本标题不一致")
     baselines = {}
-    expected = dict(before="baseline", soft="effective", enhanced="effective", restored="restored")
+    expected = dict(before="baseline", restored="restored", **dict.fromkeys(TARGETS, "effective"))
     # 只从完整串口重建的同一批窗口中配对。原始入口、进程和每帧摘要已经独立核对。
     paired = {(w["account"], w["phase"], w["application"], w["entry"]): w for w in windows
-              if w["phase"] in ("soft", "enhanced") and w["entry"] in ("menu", "terminal")}
+              if w["phase"] in TARGETS and w["entry"] in ("menu", "terminal")}
     for row in windows:
         phase = row["phase"]
         key = row["account"], row["application"], row["entry"]

@@ -52,6 +52,8 @@ def pack(fixture, dest, mode):
     sp.run([sys.executable, "tools/build.py", "--check", "--kirigami", "on"], cwd=ROOT, check=True)
     rev = sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     paths = ["bin", "builtins", "engines", "themebridge", "tokens.json"]
+    if mode in APPS_MODES:
+        paths.append("tools/takeover/harbor.tbtheme")
     sp.run(["git", "diff", "--exit-code", "HEAD", "--", *paths], cwd=ROOT, check=True)
     source = fixture / "initram"
     check((source / "init").is_file() and (source / "rootfs/opt/setup").is_file(), "未找到受信任的测试客体")
@@ -173,7 +175,8 @@ def execute(fixture, dest, mode):
                       stdout=sp.PIPE, stderr=sp.STDOUT) as process:
             try:
                 with closing(Display(address, dest)) as display:
-                    serial(process, dest, display, 470 * len(schedule(mode)) + 180)
+                    per_login = 900 if mode in APPS_MODES else 470
+                    serial(process, dest, display, per_login * len(schedule(mode)) + 180)
             finally:
                 if process.poll() is None:
                     process.terminate()

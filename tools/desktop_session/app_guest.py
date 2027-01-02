@@ -12,7 +12,7 @@ import time
 import activation
 from app_focus import acquire, await_process, console_command, console_ready, foreground, mapped_dialog
 from app_geometry import SOURCE, read_layout
-from app_plan import DESKTOP, MIME, PHASES, ROUTES, invocation
+from app_plan import DESKTOP, MIME, PERSONAL, PHASES, ROUTES, TARGETS, invocation, personal_evidence
 from protocol import KEYS, check, write
 
 HOME = Path.home()
@@ -54,12 +54,15 @@ def instances(app):
 def watch_css(g, phase, app):
     """只观察实际加载时间段内的文件访问。结合唯一进程和控件读数复核。"""
     files = []
-    if app != "nautilus" or phase not in ("soft", "enhanced"):
+    if app != "nautilus" or phase not in TARGETS:
         yield files
         return
-    folder = "ThemeBridge-soft-blue" if phase == "soft" else "ThemeBridge-blue"
-    source = g.BUNDLE / "themes" / folder / "gtk-4.0"
-    sheets = ["accent-widgets.css", "tokens.css", "surfaces.css", "tinted.css"]
+    folder = TARGETS[phase].removesuffix("-pink") + "-blue"
+    root = g.MARKER.parent if phase == PERSONAL else g.BUNDLE
+    source = root / "themes" / folder / "gtk-4.0"
+    sheets = ["accent-widgets.css", "tokens.css"]
+    if phase in ("soft", "enhanced"):
+        sheets.extend(["surfaces.css", "tinted.css"])
     if phase == "soft":
         sheets.append("relaxed.css")
     css = HOME / ".config/gtk-4.0/gtk.css"
@@ -99,17 +102,23 @@ def exercise_apps(g, phase):
         if phase == "active":
             g.wait(g.watching, "未见登录同步服务")
             g.chosen("ThemeBridge-soft-pink")
-        windows = []
+        windows, switches = [], {}
+        source = g.ROOT / "tools/takeover/harbor.tbtheme"
+        saved = HOME / ".config/themebridge/themes" / source.name
         for stage in PHASES[phase]:
-            if stage == "enhanced":
-                _, action = g.apply_style("enhanced", "ThemeBridge-pink", first=False)
-                g.chosen("ThemeBridge-pink")
+            if stage == PERSONAL:
+                check(not saved.exists() and not saved.is_symlink(), "初始账号已有同名个人主题")
+                g.run(g.CLI, "import", source)
+                result["imported"] = personal_evidence(source, saved)
+            if stage in TARGETS and stage != "soft":
+                _, switches[stage] = g.apply_style(stage, TARGETS[stage], first=False)
+                g.chosen(TARGETS[stage])
             check((g.preference("accent-color"), g.preference("color-scheme")) == ("pink", "default"),
                   "测试账号外观偏好变化")
             for app, entry in ROUTES:
                 windows.append(one(g, stage, app, entry))
                 write(HOME / "entry.json", windows[-1])
-            if stage != "enhanced":
+            if stage == PHASES[phase][0]:
                 terminal = next(w["terminal"] for w in windows if w["entry"] == "terminal")
                 result = g.session_info(service, phase, terminal)
         result["windows"] = windows
@@ -117,10 +126,12 @@ def exercise_apps(g, phase):
             result["confirmed"], result["apply"] = g.apply_style("soft", "ThemeBridge-soft-pink", first=True)
             result["entry"] = g.chosen("ThemeBridge-soft-pink")
         elif phase == "active":
-            result.update(watching=g.watching(), apply=action,
+            result.update(watching=g.watching(), apply=switches.pop("enhanced"), switches=switches,
                           restore=dict(output=g.run(g.CLI, "restore"), userManager=g.user_environment()))
+            result["retained"] = personal_evidence(source, saved)
         else:
             g.check_restored(result)
+            result["retained"] = personal_evidence(source, saved)
         write(HOME / "result.json", result)
     except Exception:
         print(g.run("journalctl", "--user", "-b", "--no-pager", "-n", "25"))

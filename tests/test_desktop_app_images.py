@@ -15,7 +15,7 @@ from tools.desktop_session.protocol import digest
 
 
 def window(app="kdeconnect-app", phase="soft", entry="menu"):
-    index = dict(before=0, soft=1, enhanced=1, restored=2)[phase]
+    index = {"before": 0, "soft": 1, "enhanced": 1, "standard": 1, "user-harbor-dawn": 1, "restored": 2}[phase]
     name = f"{index:02}-{phase}-{app}-{entry}-"
     bounds = {"kdeconnect-app": [144, 36, 992, 760], "nautilus": [195, 141, 890, 550],
               "qbittorrent": [182, 115, 916, 603]}
@@ -55,6 +55,8 @@ class Sample:
         side, bar, background, card, over = {
             "soft": (0xeae4e9, 0xf9f4f7, 0xfaf7fa, 0xfffefe, 0xf0eff0),
             "enhanced": (0xe7d2de, 0xf5e5ed, 0xf8f1f6, 0xfef9fb, 0xf9e7ee),
+            "standard": (0xebebed, 0xfafafb, 0xfafafb, 0xffffff, 0xf8f8f9),
+            "user-harbor-dawn": (0xe6f1f9, 0xe6f1f9, 0xe6f1f9, 0xf6fbff, 0xeff4f9),
             None: (0xeff0f1, 0xdee0e2, 0xf7f7f8, 0xffffff, 0xeff0f0),
         }[style]
         self.fill(0, 0, 992, 760, background)
@@ -222,8 +224,8 @@ class ImageTests(unittest.TestCase):
                         self.assertEqual(result["status"], "captured")
                         self.assertFalse(row["measured"]["geometry"]["passed"])
 
-    def test_both_device_variants_and_native(self):
-        for phase in ("before", "soft", "enhanced"):
+    def test_four_device_variants_and_native(self):
+        for phase in ("before", "soft", "enhanced", "standard", "user-harbor-dawn"):
             row = window(phase=phase)
             self.images(row)
             result = self.expect(row, "baseline" if phase == "before" else "effective")

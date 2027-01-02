@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.takeover.acceptance import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, GROUPS, MEDIAWRITER, MEDIA_APPS,
-                                      PHASES, TESTS,
+                                      APP_PHASES, PHASES, TESTS,
                                       additional_plan, application_plan, plan)
 from tools.takeover.acceptance.login import check_entry, check_login, private_restore
 from tools.takeover.acceptance.review import (activation_conflicts, additional, additional_rows,
@@ -562,7 +562,7 @@ class Acceptance(unittest.TestCase):
     def app_records(self):
         result = self.identity | dict(windows=[], images={})
         for account in ("fresh", "existing"):
-            for phase, (style, verdict) in PHASES.items():
+            for phase, (style, verdict) in APP_PHASES.items():
                 for app, routes in plan()["gnome"]["routes"].items():
                     for entry in routes:
                         n = len(result["windows"]) + 1
@@ -636,8 +636,12 @@ class Acceptance(unittest.TestCase):
             gnome_apps(result, self.identity)
 
     def test_apps_is_a_full_matrix_of_distinct_windows(self):
+        from tools.desktop_session.app_plan import PHASES as session_phases
+        from tools.takeover.contract import SOURCE, digest
+        self.assertEqual(list(APP_PHASES), [step for stages in session_phases.values() for step in stages])
+        self.assertEqual(plan()["gnome"]["apps"]["personal"], digest(SOURCE))
         result = self.app_records()
-        self.assertEqual(len(gnome_apps(result, self.identity)), 72)
+        self.assertEqual(len(gnome_apps(result, self.identity)), 108)
         for change in (dict(entry="run"), dict(pid=3, ticks=2), dict(measured={}), dict(phase="restored"),
                        dict(image="2.png"), dict(verdict="effective"), dict(style="soft"), dict(exe="probe")):
             bad = deepcopy(result)

@@ -8,6 +8,9 @@ FRAMEWORKS = ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami")
 MODES = ("full", "rapid", "apps")
 PHASES = {"before": (None, "baseline"), "soft": ("soft", "effective"),
           "enhanced": ("enhanced", "effective"), "restored": (None, "restored")}
+APP_PHASES = {"before": PHASES["before"], "soft": PHASES["soft"], "enhanced": PHASES["enhanced"],
+              "standard": ("standard", "effective"), PERSONAL: (PERSONAL, "effective"),
+              "restored": PHASES["restored"]}
 ADDITIONAL = {"additional-clean": "clean", "additional-existing": "existing"}
 MEDIAWRITER = {"mediawriter-clean": "clean", "mediawriter-existing": "existing"}
 MEDIA_APPS = {"mediawriter": ("quick", ["menu", "terminal"])}
@@ -88,9 +91,10 @@ def plan(*, mediawriter=False):
                 gnome=dict(full="新用户和已有第三方设置分别应用、重登、切换、恢复、重登",
                            rapid="已有设置，应用和恢复后各快速重登再完整重登",
                            apps=dict(accounts=["fresh", "existing"],
-                                     phases={k: list(v) for k, v in PHASES.items()}),
+                                     phases={k: list(v) for k, v in APP_PHASES.items()},
+                                     **personal_plan([PERSONAL])),
                            routes={app: [e for e in ENTRIES if compatible(app, e)] for app in APPS}),
                 pendingRoutes={} if mediawriter else PENDING_ROUTES,
                 limits=["沙箱限制和应用自定样式仅有判定测试，真实应用另验",
                         "系统高对比度和组件增减的配置测试不代替实窗",
-                        "迭代 12 还需个人主题和连续操作对照"])
+                        "个人主题实窗只覆盖海港清晨，连续操作与其他个人主题另验"])

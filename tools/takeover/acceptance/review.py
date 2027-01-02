@@ -8,7 +8,7 @@ import re
 import shutil
 from tempfile import TemporaryDirectory
 
-from . import (ADDITIONAL, EXTRA_APPS, FRAMEWORKS, MEDIAWRITER, MEDIA_APPS, MODES, PHASES, TESTS, additional_plan,
+from . import (ADDITIONAL, APP_PHASES, EXTRA_APPS, FRAMEWORKS, MEDIAWRITER, MEDIA_APPS, MODES, PHASES, TESTS, additional_plan,
                application_plan, expected_status)
 from .login import check_login, private_restore
 from ..applications import APPS, ENTRIES, compatible
@@ -193,7 +193,7 @@ def gnome_apps(result, signature):
     require(all(result[key] == signature[key] for key in ("build", "bundle", "harness")),
             "桌面应用记录与联合构建不符")
     expected = {(account, phase, app, entry)
-                for account, phase, app, entry in product(("fresh", "existing"), PHASES, APPS, ENTRIES)
+                for account, phase, app, entry in product(("fresh", "existing"), APP_PHASES, APPS, ENTRIES)
                 if compatible(app, entry)}
     seen, images, rows = set(), set(), []
     for window in result["windows"]:
@@ -201,7 +201,7 @@ def gnome_apps(result, signature):
         require(key in expected, "实际桌面入口重复或不适用")
         expected.remove(key)
         account, phase, app, entry = key
-        style, verdict = PHASES[phase]
+        style, verdict = APP_PHASES[phase]
         require(window["style"] == style and window["verdict"] in (verdict, "conflict", "pending"),
                 "目标变体或窗口判定不符")
         identity = (window["pid"], window["ticks"])

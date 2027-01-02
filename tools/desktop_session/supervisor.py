@@ -10,7 +10,7 @@ import termios
 import time
 import traceback
 
-from protocol import PREFIX, check, guard, schedule, write
+from protocol import APPS_MODES, PREFIX, check, guard, schedule, write
 
 
 def emit(kind, **record):
@@ -54,7 +54,7 @@ def properties(*cmd):
     return dict(row.split("=", 1) for row in run(*cmd).splitlines() if "=" in row)
 
 
-def capture(tty, account, phase, index, keep):
+def capture(tty, account, phase, index, keep, mode):
     home = Path("/home") / account
     uid = {"fresh": 1001, "existing": 1002}[account]
     unit = f"user@{uid}.service"
@@ -81,7 +81,9 @@ def capture(tty, account, phase, index, keep):
         return (home / "signed-in").exists()
 
     try:
-        wait(ready, "桌面证据采集超时", timeout=750 if phase == "active" else 500)
+        # 四种样式现在共用一次登录，单次启动、交互和退出仍按原时限核验。
+        active_limit = 1500 if mode in APPS_MODES else 750
+        wait(ready, "桌面证据采集超时", timeout=active_limit if phase == "active" else 500)
     except Exception:
         for filename in ("entry.json", "session.log"):
             if (home / filename).is_file():
@@ -129,7 +131,7 @@ def supervise():
              boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
         for index, (account, phase) in enumerate(order):
             keep = index + 1 < len(order) and order[index + 1][1].startswith("quick-")
-            capture(tty, account, phase, index, keep)
+            capture(tty, account, phase, index, keep, mode)
         emit("done", count=len(order))
 
 

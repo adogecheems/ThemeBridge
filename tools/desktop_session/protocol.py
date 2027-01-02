@@ -242,6 +242,14 @@ def review_result(review, output, *, activation):
               "提交后框架或冲突与预检不符")
 
 
+def validate_action(account, style, target, first, action, *, activation):
+    review = action["review"]
+    review_apply(account, style, target, first, review, activation=activation)
+    review_result(review, action["output"], activation=activation)
+    check(action["activation"] == review.get("activation") and set(action["userManager"]) == set(KEYS),
+          "应用后未核实用户管理器")
+
+
 def validate_actions(item, *, activation, apps=False):
     phase = item["phase"]
     if phase not in ("apply", "active"):
@@ -251,11 +259,7 @@ def validate_actions(item, *, activation, apps=False):
     style, target = ("soft", "ThemeBridge-soft-pink") if first else ("enhanced", "ThemeBridge-teal-dark")
     if not first and apps:
         target = "ThemeBridge-pink"
-    review = action["review"]
-    review_apply(item["account"], style, target, first, review, activation=activation)
-    review_result(review, action["output"], activation=activation)
-    check(action["activation"] == review.get("activation") and set(action["userManager"]) == set(KEYS),
-          "应用后未核实用户管理器")
+    validate_action(item["account"], style, target, first, action, activation=activation)
     if not first:
         check(item["restore"]["output"] and set(item["restore"]["userManager"]) == set(KEYS),
               "恢复后未核实用户管理器")

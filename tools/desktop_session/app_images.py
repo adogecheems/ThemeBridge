@@ -7,14 +7,18 @@ from struct import pack
 
 import cairo
 
+from tools.desktop_session.app_plan import PERSONAL, TARGETS
 from tools.desktop_session.protocol import check
 from tools.takeover.applications import APPS, compatible, feedback, identify_app
 from tools.takeover.contract import color_delta
 
 # 粉色浅色、单倍缩放下独立标注的悬停底色，分别来自 TB-147 卡片和 TB-188 工具按钮。
 _HOVER = {
-    "kdeconnect-app": ("card", {"soft": 0xf0eff0, "enhanced": 0xf9e7ee}),
-    "qbittorrent": ("button", {"soft": 0xeae6ea, "enhanced": 0xe7d8e0}),
+    # 标准和海港来自单独的 X11 实窗，同色静止或错误的悬停颜色都不算响应。
+    "kdeconnect-app": ("card", {"soft": 0xf0eff0, "enhanced": 0xf9e7ee,
+                                "standard": 0xf8f8f9, PERSONAL: 0xeff4f9}),
+    "qbittorrent": ("button", {"soft": 0xeae6ea, "enhanced": 0xe7d8e0,
+                              "standard": 0xebebed, PERSONAL: 0xd9e3eb}),
 }
 _CENTERED = {"kdeconnect-app", "qbittorrent"}
 _TRANSFER_TITLE = re.compile(r"qBittorrent Enhanced Edition v[0-9]+(?:\.[0-9]+){3}")
@@ -355,7 +359,7 @@ def _inspect(dest, window, data, reference=None):
     account, app, entry, phase = (window[k] for k in ("account", "application", "entry", "phase"))
     check(all(isinstance(s, str) for s in (account, app, entry, phase)), "窗口记录字段类型无效")
     check(account in ("fresh", "existing") and app in APPS and compatible(app, entry), "未登记的账号或入口")
-    sessions = dict(before=0, soft=1, enhanced=1, restored=2)
+    sessions = dict(before=0, restored=2, **dict.fromkeys(TARGETS, 1))
     check(phase in sessions and window["style"] == (phase if sessions[phase] == 1 else None), "目标变体与阶段不符")
     index = sessions[phase] + (3 if account == "existing" else 0)
 
@@ -388,14 +392,14 @@ def _inspect(dest, window, data, reference=None):
     else:
         check(window.get("dialog") is None and window.get("dialogFrame") is None, "入口有多余弹窗")
     data["feedback"] = _movement(app, original, active, labels) and feedback(app, first, last)
-    if app in _HOVER and data["observed"] in ("soft", "enhanced"):
+    if app in _HOVER and data["observed"] in TARGETS:
         key, expected = _HOVER[app]
         data["feedback"] &= color_delta(last[key], expected[data["observed"]]) <= 1
 
 
 def _corroborate(dest, window, data, reference):
     """只供已核对串口、实例与入口的记录使用。另一入口必须独立通过单窗判据。"""
-    check(window["phase"] in ("soft", "enhanced") and window["application"] in _CENTERED
+    check(window["phase"] in TARGETS and window["application"] in _CENTERED
           and {window["entry"], reference["entry"]} == {"menu", "terminal"},
           "仅交叉复核固定标题的受管主窗")
     check(all(window[key] and window[key] == reference[key] for key in (
@@ -436,7 +440,7 @@ def measure(dest: Path, window: dict, baseline: dict | None, *, reference: dict 
             data["geometry"] = error.geometry
             _corroborate(dest, window, data, reference)
         phase, observed = data["phase"], data["observed"]
-        if phase in ("soft", "enhanced"):
+        if phase in TARGETS:
             if observed != phase:
                 return dict(measured=dict(data, reason="实测色阶不符"), verdict="conflict")
             verdict = "effective"
