@@ -71,7 +71,7 @@ Page {
                         RowLayout {
                             Label { text: "名称" }
                             TextField { id: field; text: "新建" }
-                            Button { text: "生成" }
+                            Button { id: generate; text: "生成" }
                         }
                     }
                 }
@@ -234,11 +234,39 @@ Page {
             tryVerify(centered)
         }
         Component { id: secondTitle; Label { text: "其他" } }
+        function test_form_text() {
+            waitForPolish(form)
+            if (!formSize.paint)
+                return
+            for (const control of [heading, title, reset, done, generate, combo])
+                compare(control.font.weight, ThemeBridge.formStrongWeight)
+            const arrow = combo.indicator
+            const center = arrow.x + arrow.width / 2
+            compare(combo.mirrored ? center : combo.width - center,
+                    Math.min(formSize.buttonPadding, combo.height / 2, combo.width / 4))
+            const original = combo.editable
+            try {
+                combo.editable = true
+                compare(combo.font.weight, field.font.weight)
+            } finally {
+                combo.editable = original
+            }
+            compare(combo.font.weight, ThemeBridge.formStrongWeight)
+        }
+
         function test_form_selection() {
             waitForPolish(form)
             const paint = formSize.paint ?? null
             for (const control of [choice, first, progress])
                 compare(control._formPaint, paint)
+            if (paint) {
+                compare(choice.indicator.radius, ThemeBridge.formCheckRadius)
+                compare(first.indicator.border.width, ThemeBridge.formChoiceStroke)
+                const dot = first.indicator.children.find(item => item.color === first.indicator.symbol
+                                                         && item.width === item.height && item.width < first.indicator.width)
+                verify(!!dot)
+                compare(dot.width, ThemeBridge.formRadioDot)
+            }
             if (paint?.stroke !== 2) return
             compare(choice.indicator.border.color, paint.border)
             compare(first.indicator.border.color, paint.border)
@@ -391,6 +419,9 @@ Page {
             tryCompare(done, "_formPaint", null)
             compare(heading.x, 0)
             verify(!heading.font.bold)
+            compare(done.font.weight, Font.DemiBold)
+            compare(combo.font.weight, field.font.weight)
+            compare(title.font.weight, field.font.weight)
             compare(card.topInset, 0)
             compare(amount._formPaint, null)
             compare(field._formPaint, null)
