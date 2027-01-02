@@ -49,7 +49,7 @@ def check_runtime(row, request, generated):
     expected = expected_css(style) if key == "gtk4" and style else []
     require(row["css"] == expected, "GTK 样式读取顺序不完整")
     require(row["env"] == {k: v for k, v in generated.items() if v}, "入口与实际实例环境不同")
-    enabled = {key} if key != "gtk4" and style else set()
+    enabled = {key} if style else set()
     if style and row.get("application") == "mediawriter":
         # QApplication 加载 Widgets 样式，首屏的单选和按钮由 Quick Controls 绘制。
         enabled.add("qt6")
@@ -103,6 +103,7 @@ def check_config(report, *, require_activation=False):
                     "受管路径顺序或用户原有路径发生变化")
         require(config["gtk"] == repr(review["target"]) and config["entries"] == [review["target"]]
                 and not env.get("GTK_THEME") and env["GTK3_MODULES"] == str(bundle / PLUGINS["gtk3"])
+                and env.get("GIO_EXTRA_MODULES") == str(bundle / "gtk4/modules")
                 and env["QT_STYLE_OVERRIDE"] == env["QT_QUICK_CONTROLS_STYLE"] == "ThemeBridgeQt",
                 "登录顺序或受管主题入口不符")
         environments[style] = env

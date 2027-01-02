@@ -8,6 +8,24 @@ import time
 NAME = "org.themebridge.TestActivation"
 
 
+def executable_files(process):
+    """只接受进程实际执行映射的当前文件，排除旧版本、同名替换和只读映射。"""
+    paths = set()
+    for line in (process / "maps").read_text().splitlines():
+        fields = line.split(None, 5)
+        if len(fields) != 6 or "x" not in fields[1] or not fields[5].startswith("/"):
+            continue
+        name = fields[5]
+        try:
+            stat = Path(name).stat()
+        except (FileNotFoundError, PermissionError):
+            continue
+        device = tuple(int(n, 16) for n in fields[3].split(":"))
+        if int(fields[4]) == stat.st_ino and device == (os.major(stat.st_dev), os.minor(stat.st_dev)):
+            paths.add(name)
+    return paths
+
+
 def service_file(executable):
     return f"[D-BUS Service]\nName={NAME}\nExec=/usr/bin/python3 {executable} activation\n"
 

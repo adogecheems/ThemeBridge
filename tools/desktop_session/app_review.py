@@ -104,7 +104,7 @@ def review_instance(row, account):
         issues.append("gtk-theme")
     if row["css"] != (expected_css(phase) if active and app == "nautilus" else []):
         issues.append("css")
-    plugins = {"nautilus": [], "kdeconnect-app": ["kirigami", "quick", "widgets"], "qbittorrent": ["widgets"]}
+    plugins = {"nautilus": ["gtk4"], "kdeconnect-app": ["kirigami", "quick", "widgets"], "qbittorrent": ["widgets"]}
     if row["plugins"] != (plugins[app] if active else []):
         issues.append("plugins")
     return issues

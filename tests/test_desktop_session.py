@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """桌面采集必须区分登录、入口和目标实例。这里只核对判据，不模拟成实窗证据。"""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from tools.desktop_session.activation import executable_files
 from tools.desktop_session.host import assess_windows, choose_login, command, validate_source, verify
 from tools.desktop_session.protocol import (
     FRAMEWORKS, GUEST, PREFIX, digest, expected_env, guard, review_apply, review_result, schedule, sync_running,
@@ -57,6 +59,26 @@ def sample(mode):
 
 
 class DesktopSessionTests(unittest.TestCase):
+    def test_only_executable_mappings_of_current_files_identify_plugins(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            module = root / "控件 模块.so"
+            module.write_bytes(b"sample")
+            info = module.stat()
+            device = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}"
+            entry = f"10-20 r-xp 0000 {device} {info.st_ino} {module}\n"
+            maps = root / "maps"
+            maps.write_text(entry)
+            self.assertEqual(executable_files(root), {str(module)})
+            for invalid in (entry.replace("r-xp", "r--p"), entry.replace(device, "ff:ffff"),
+                            entry.replace(str(info.st_ino) + " ", "0 "), entry.rstrip() + " (deleted)\n"):
+                maps.write_text(invalid)
+                self.assertEqual(executable_files(root), set())
+            maps.write_text(entry)
+            module.rename(root / "旧版")
+            module.write_bytes(b"sample")
+            self.assertEqual(executable_files(root), set())
+
     def test_isolation(self):
         guard(GUEST, "/home/fresh", 1001)
         for args in ((GUEST, "/tmp", 1001), (GUEST, "/home/existing", 1001),
@@ -209,6 +231,7 @@ class DesktopSessionTests(unittest.TestCase):
 
     def test_control_and_fallback_are_checked_separately(self):
         for key, field, value in (("gtk3", "module", False), ("gtk4", "mapped", False),
+                                  ("gtk4", "module", False), ("libadwaita", "module", False),
                                   ("libadwaita", "marker", False), ("qt5", "styleId", "soft"),
                                   ("qt6", "drawingFallbackReason", "unknown"),
                                   ("quick", "loaded", False), ("kirigami", "fallbackReason", "missing")):

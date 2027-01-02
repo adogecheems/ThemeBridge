@@ -89,6 +89,17 @@ class AdditionalActions(unittest.TestCase):
             with self.subTest(framework=framework), self.assertRaises(ValueError):
                 check_runtime(dict(framework=framework, style=None, libraries=libs, css=[], env={}, plugins={}), {}, {})
 
+    def test_plain_gtk4_needs_the_current_native_module_as_well_as_css(self):
+        from tools.takeover.applications import expected_css
+        info = dict(path="/repo/build/bundle/" + PLUGINS["gtk4"], digest="a" * 64, identity=[2, 1, 87])
+        row = dict(framework="gtk4", style="soft", libraries=["libgtk-4.so.1"], env={},
+                   css=expected_css("soft"), plugins={"gtk4": info})
+        request = dict(root="/repo", sources={"gtk4": info["digest"]})
+        check_runtime(row, request, {})
+        for bad in ({}, {"gtk4": dict(info, path="/previous/module.so")}, {"gtk4": dict(info, digest="b" * 64)}):
+            with self.assertRaises(ValueError):
+                check_runtime(row | dict(plugins=bad), request, {})
+
 
 class AdditionalImages(unittest.TestCase):
     def setUp(self):
@@ -201,6 +212,7 @@ class AdditionalConfiguration(unittest.TestCase):
             output = dict(review, status="configured", next_step="请完整注销",
                           configured_frameworks=["gtk3", "gtk4", "qt5", "qt6", "quick", "libadwaita", "kirigami"])
             env = dict(GTK3_MODULES="/repo/build/bundle/gtk3/libthemebridge-gtk3.so",
+                       GIO_EXTRA_MODULES="/repo/build/bundle/gtk4/modules",
                        QT_PLUGIN_PATH="/repo/build/bundle/qt/qt6:/repo/build/bundle/qt/qt5:" + self.prior["QT_PLUGIN_PATH"],
                        QML_IMPORT_PATH="/repo/build/bundle/qt/qml:" + self.prior["QML_IMPORT_PATH"],
                        QT_STYLE_OVERRIDE="ThemeBridgeQt", QT_QUICK_CONTROLS_STYLE="ThemeBridgeQt")

@@ -8,7 +8,8 @@ import re
 
 APPS_MODES = ("apps", "apps-smoke")
 MODES = ("smoke", "full", "rapid", *APPS_MODES)
-KEYS = ("QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE", "GTK3_MODULES")
+KEYS = ("QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
+        "GTK3_MODULES", "GIO_EXTRA_MODULES")
 FRAMEWORKS = ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick", "kirigami")
 PREFIX = "TBSESSION "
 GUEST = "themebridge.test=disposable"
@@ -65,13 +66,14 @@ def sync_running(units):
 def expected_env(user, active):
     home = "/home/existing"
     old = [f"{home}/my qt/plugins:{home}/other", f"{home}/my qt/qml",
-           "Fusion", "Basic", None] if user == "existing" else [None] * 5
+           "Fusion", "Basic", None, None] if user == "existing" else [None] * len(KEYS)
     if not active:
         return dict(zip(KEYS, old))
     bundle = "/opt/tb/build/bundle"
     paths = (f"{bundle}/qt/qt6:{bundle}/qt/qt5", f"{bundle}/qt/qml")
     paths = [p + (":" + extra if extra else "") for p, extra in zip(paths, old)]
-    return dict(zip(KEYS, [*paths, "ThemeBridgeQt", "ThemeBridgeQt", f"{bundle}/gtk3/libthemebridge-gtk3.so"]))
+    return dict(zip(KEYS, [*paths, "ThemeBridgeQt", "ThemeBridgeQt", f"{bundle}/gtk3/libthemebridge-gtk3.so",
+                           f"{bundle}/gtk4/modules"], strict=True))
 
 
 def validate_foreground(app):
@@ -169,8 +171,7 @@ def validate_sessions(mode, records, *, processes=True):
                         check(value["marker"] and value["mapped"], f"{key} 未取得窗口样式标志")
                         if key != "libadwaita":
                             check(value["theme"] == measurement["entry"], f"{key} 主题名不符")
-                        if key == "gtk3":
-                            check(value["module"], "GTK 3 未加载事件模块")
+                        check(value.get("module") is True, f"{key} 未加载当前控件模块")
                     else:
                         check(value["styleId"] == measurement["style"]
                               and not value["fallbackReason"] and not value["drawingFallbackReason"],
@@ -187,7 +188,7 @@ def validate_sessions(mode, records, *, processes=True):
                       "菜单启动实例的插件集合不符")
             if quick or "env" in app:
                 check(set(app["env"]) == set(KEYS), "缺少菜单目标环境")
-                changed = [k for k in KEYS if k != "GTK3_MODULES" and app["env"][k] != expected[k]]
+                changed = [k for k in KEYS if k.startswith(("QT_", "QML_")) and app["env"][k] != expected[k]]
                 if changed:
                     check(quick, "完整登录的菜单实例继承不符")
                     warnings.append(dict(account=user, phase=phase, source="menu", keys=changed))

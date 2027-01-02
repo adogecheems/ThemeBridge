@@ -22,7 +22,7 @@ def example(app="nautilus", entry="terminal", phase="soft"):
     active = phase in ("soft", "enhanced")
     env = expected_env("fresh", active)
     libraries, plugins, title = {
-        "nautilus": (["libgtk-4.so", "libadwaita-1.so"], [], "archive"),
+        "nautilus": (["libgtk-4.so", "libadwaita-1.so"], ["gtk4"], "archive"),
         "qbittorrent": (["libQt6Widgets.so"], ["widgets"], "qBittorrent"),
         "kdeconnect-app": (["libQt6Widgets.so", "libQt6Quick.so"], ["kirigami", "quick", "widgets"], "KDE Connect"),
     }[app]
@@ -186,6 +186,12 @@ class AppSessions(unittest.TestCase):
             review_instance(row, "fresh")
 
     def test_env_css_and_plugin_conflicts(self):
+        row = example()
+        row["plugins"] = row["last"]["plugins"] = []
+        self.assertEqual(review_instance(row, "fresh"), ["plugins"])
+        row = example()
+        row["env"]["GIO_EXTRA_MODULES"] = row["last"]["env"]["GIO_EXTRA_MODULES"] = "/old"
+        self.assertEqual(review_instance(row, "fresh"), ["environment"])
         row = example()
         row["css"].remove("relaxed.css")
         self.assertEqual(review_instance(row, "fresh"), ["css"])

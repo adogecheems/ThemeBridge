@@ -3,12 +3,12 @@
 from pathlib import Path
 import shutil
 
-from themebridge.engines import GTK3_MODULE, QT_PLUGINS
+from themebridge.engines import GTK3_MODULE, GTK4_MODULE, QT_PLUGINS
 
 from .routes import CASES, DESKTOP, FRAMEWORKS, PROGRAM, ROUTES, describe
 from ..contract import HOME, ROOT, digest
 
-PLUGINS = dict(QT_PLUGINS, gtk3=GTK3_MODULE)
+PLUGINS = dict(QT_PLUGINS, gtk3=GTK3_MODULE, gtk4=GTK4_MODULE)
 
 PHASES = {"before": None, "soft": "soft", "enhanced": "enhanced", "restored": None}
 SIZES = {"xournalpp": (1120, 740), "rygel-preferences": (580, 540), "vlc": (960, 620),

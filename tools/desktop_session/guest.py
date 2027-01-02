@@ -20,6 +20,7 @@ CLI = ROOT / "bin/themebridge"
 MARKER = HOME / ".local/share/themebridge/.themebridge-integration.json"
 THEMES = HOME / ".local/share/themes"
 GTK3_MODULE = BUNDLE / "gtk3/libthemebridge-gtk3.so"
+GTK4_MODULE = BUNDLE / "gtk4/libthemebridge-gtk4.so"
 PLUGINS = dict(widgets="qt/qt6/styles/libthemebridgeqt6.so",
                quick="qt/qml/ThemeBridgeQt/Theme/libthemebridgeqttheme.so",
                kirigami="qt/qt6/kf6/kirigami/platform/ThemeBridgeQt.so")
@@ -128,8 +129,7 @@ def kdeconnect():
             if path.stat().st_uid != os.getuid() or (path / "exe").readlink().name != "kdeconnect-app":
                 continue
             ticks = int((path / "stat").read_text().rpartition(") ")[2].split()[19])
-            mapped = {s[5] for line in (path / "maps").read_text().splitlines()
-                      if len(s := line.split(None, 5)) == 6 and "x" in s[1]}
+            mapped = activation.executable_files(path)
             plugins = sorted(key for key, library in PLUGINS.items() if str(BUNDLE / library) in mapped)
             # 只保留被测入口的主题键。菜单进程可能与终端或用户管理器继承不同的值。
             env = activation.environment(path, KEYS)
@@ -226,8 +226,9 @@ def gtk_window(kind):
     marker, color = context.lookup_color("tb_tab_checked_active" if version == "3" else "tb_profile_loaded")
     if version == "4" and marker:
         marker = [round(getattr(color, c) * 255) for c in ("red", "green", "blue")] == [1, 2, 3]
+    target = GTK3_MODULE if version == "3" else GTK4_MODULE
     result = dict(marker=marker, mapped=win.get_mapped(), pid=os.getpid(),
-                  module=str(GTK3_MODULE) in Path("/proc/self/maps").read_text(),
+                  module=str(target) in activation.executable_files(Path("/proc/self")),
                   theme=win.get_settings().props.gtk_theme_name)
     win.destroy()
     return result

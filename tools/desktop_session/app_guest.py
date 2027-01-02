@@ -131,9 +131,10 @@ def exercise_apps(g, phase):
 def process(g, app, pid):
     proc = activation.inspect_process(pid, (*KEYS, "GTK_THEME", "QML2_IMPORT_PATH"))
     path = Path("/proc") / str(pid)
-    mapped = {fields[5] for line in (path / "maps").read_text().splitlines()
-              if len(fields := line.split(None, 5)) == 6 and "x" in fields[1]}
+    mapped = activation.executable_files(path)
     proc["plugins"] = sorted(key for key, name in g.PLUGINS.items() if str(g.BUNDLE / name) in mapped)
+    if str(g.GTK4_MODULE) in mapped:
+        proc["plugins"].append("gtk4")
     libs = ("libgtk-4.so", "libadwaita-1.so", "libQt6Widgets.so", "libQt6Quick.so")
     proc["libraries"] = sorted(lib for lib in libs if any(Path(s).name.startswith(lib) for s in mapped))
     proc["parent"] = int((path / "stat").read_text().rpartition(") ")[2].split()[1])
