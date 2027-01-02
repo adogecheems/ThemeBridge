@@ -115,6 +115,10 @@ def review(readings):
         if min(outline["focusWidth"]) < 1:
             errors.append(f"{key} 选中行焦点缺边")
         if high:
+            for name, row in actual.items():
+                difference = delta(row["ink"], native[name]["ink"])
+                if difference > 1:
+                    errors.append(f"{key} {name} 选中行文字原图单通道最大偏差 {difference}")
             for state in ("normal", "focus"):
                 for side, line, reference_line in zip("左右上下", actual[state]["cardSlices"],
                                                       native[state]["cardSlices"]):

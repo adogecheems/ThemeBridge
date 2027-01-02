@@ -99,7 +99,7 @@ ApplicationWindow {
               && navigation.leftPadding === 20 && navigation.spacing === 8, "导航项")
         if (contrast) {
             check(navigation.palette.highlightedText === ThemeBridge.controlSelectedText, "导航选中文字")
-            check(action.palette.highlightedText === ThemeBridge.text, "卡片行选中文字")
+            check(action.palette.highlightedText === ThemeBridge.rowSelectedText, "卡片行选中文字")
         }
         check(drawerList.background.color.a === 0, "抽屉列表延续侧栏底色")
         check(action.height === actionHeight && choice.height === actionHeight

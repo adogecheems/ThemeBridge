@@ -1357,7 +1357,8 @@ public:
                     copy.state = state;
                 }
                 copy.palette.setColor(QPalette::Highlight, contrastRow ? c.rows.selected : c.selected);
-                copy.palette.setColor(QPalette::HighlightedText, contrastRow ? c.text : c.controlSelectedText);
+                const auto listText = copy.state & State_Enabled ? c.rowSelectedText : c.text;
+                copy.palette.setColor(QPalette::HighlightedText, contrastRow ? listText : c.controlSelectedText);
                 if (copy.palette.text().color() == c.text)
                     copy.palette.setColor(QPalette::Text, c.controlText);
                 return ComplexStyle::drawControl(ce, &copy, p, w);
