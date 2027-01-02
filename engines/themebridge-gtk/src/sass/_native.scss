@@ -101,8 +101,14 @@ switch {
 }
 
 headerbar:not(.selection-mode) {
-  border-bottom: 1px solid $headerbar_shade_color;
-  box-shadow: none;
+  // 分隔线画在栏内，不增加一行布局高度。平坦栏仍由容器负责分隔。
+  border-bottom-width: 0;
+  box-shadow: inset 0 -1px $headerbar_shade_color;
+}
+
+toolbar.horizontal:not(.inline-toolbar):not(.osd) {
+  padding-top: accent.$tb-toolbar-spacing;
+  padding-bottom: accent.$tb-toolbar-spacing;
 }
 
 // 嵌入内容的标题栏没有窗口装饰的顶角。

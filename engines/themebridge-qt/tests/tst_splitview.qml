@@ -62,8 +62,8 @@ Item {
             view.orientation = data.vertical ? Qt.Vertical : Qt.Horizontal
             scene.LayoutMirroring.enabled = data.mirrored
             scene.LayoutMirroring.childrenInherit = true
-            details.SplitView.preferredWidth = view.width / 3
-            details.SplitView.preferredHeight = view.height / 3
+            details.SplitView.preferredWidth = Qt.binding(() => view.width / 3)
+            details.SplitView.preferredHeight = Qt.binding(() => view.height / 3)
             wait(120)
             compare(view.mirrored, data.mirrored)
             const handle = view.children.find(item => item.containmentMask)
@@ -100,6 +100,21 @@ Item {
             }
             compare(scene.clicks, clicks + 2)
             compare(origin(), end)
+            // 收窄再展开。拖动轴应保留手动分配，另一轴仍按应用的绑定更新。
+            const extent = () => data.vertical ? details.height : details.width
+            const untouched = () => data.vertical ? details.SplitView.preferredWidth
+                                                 : details.SplitView.preferredHeight
+            const preferred = extent()
+            try {
+                view.width -= 60
+                view.height -= 60
+                tryVerify(() => Math.abs(origin() - end + 60) < .001, 500)
+                compare(untouched(), 578 / 3)
+                compare(extent(), preferred)
+            } finally {
+                view.width = view.height = 638
+            }
+            tryVerify(() => Math.abs(origin() - end) < .001)
         }
     }
 }

@@ -82,6 +82,24 @@ struct Frame {
         if (objects.contains(id)) {
             auto entry = objects[id].toObject();
             entry["type"] = view->metaObject()->className();
+            // QTableView 的 visualRect 不含网格线。另读整行分配和边界命中，
+            // 保留原始单元格框、裁剪与鼠标落点，避免用行步距推断命中范围。
+            if (auto table = qobject_cast<QTableView *>(view); table && table->showGrid()
+                && table->selectionBehavior() == QAbstractItemView::SelectRows) {
+                auto viewport = table->viewport();
+                const int row = index.row();
+                const int top = table->rowViewportPosition(row);
+                const int height = table->rowHeight(row);
+                const int x = rect.intersected(viewport->rect()).center().x();
+                auto hitRow = [&](int y) {
+                    const QPoint point(x, y);
+                    return viewport->rect().contains(point) ? table->indexAt(point).row() : -1;
+                };
+                entry["gridRow"] = Object{
+                    {"index", row}, {"top", viewport->mapTo(window, QPoint(x, top)).y()},
+                    {"height", height}, {"first", hitRow(top)}, {"last", hitRow(top + height - 1)},
+                    {"next", hitRow(top + height)}};
+            }
             objects[id] = entry;
         }
     }

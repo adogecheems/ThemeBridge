@@ -10,7 +10,7 @@ from .workspace import matrix
 from .workspace.spec.validate import read_json
 
 
-def geometry(steps):
+def geometry(steps, *, grid=False):
     """初始、选中、拖动后均取同一对记录。排序后单独核对列宽和表头。"""
     frames = {step["step"]: step["state"]["objects"] for step in steps}
     height = NATIVE_METRICS["controlHeight"]
@@ -18,18 +18,31 @@ def geometry(steps):
     headers = [frames[key]["sortName"]["rect"] for key in names]
     widths = [rect[2] for rect in headers]
     heights = [rect[3] for rect in headers]
-    rows, strides = [], []
+    rows, cells, strides, probes = [], [], [], []
     for key in names[:3]:
-        first = frames[key]["row.t01"]["rect"]
-        second = frames[key]["row.t02"]["rect"]
-        rows.append(first[3])
-        strides.append(second[1] - first[1])
-    # 一些视图只上报单元格内容区。单独记录未被该读数覆盖的间隔，不把空隙推作已命中。
-    gaps = [stride - row for stride, row in zip(strides, rows)]
+        first, second = (frames[key][role] for role in ("row.t01", "row.t02"))
+        cells.append(first["rect"][3])
+        strides.append(second["rect"][1] - first["rect"][1])
+        if not grid:
+            rows.append(cells[-1])
+            continue
+        # 单元格框、整行分配及实际命中来自不同接口，不能用步距代替整行分配。
+        pair = [item.get("gridRow", {}) for item in (first, second)]
+        rows.append(pair[0].get("height"))
+        probes.append(dict(
+            rows=pair,
+            aligned=all(row.get("top") == item["rect"][1] and row.get("height") == height
+                        and item["rect"][3] == height - 1
+                        for row, item in zip(pair, (first, second))),
+            hit=all(type(row.get("index")) is int and row["index"] >= 0
+                    and row.get("first") == row.get("last") == row["index"] for row in pair)
+            and pair[0]["index"] != pair[1]["index"] and pair[0].get("next") == pair[1]["index"]))
+    gaps = [stride - cell for stride, cell in zip(strides, cells)]
     return dict(headerHeights=heights, columnWidths=widths, rowHeights=rows, pitches=strides,
-                pitchOutsideCell=gaps,
+                cellHeights=cells, pitchOutsideCell=gaps, gridProbes=probes,
                 headerAligned=all(isclose(h, height) for h in heights),
-                rowAligned=all(isclose(h, height) for h in rows),
+                rowAligned=all(p["aligned"] for p in probes) and all(isclose(h, height) for h in rows),
+                rowHitsAligned=all(p["hit"] for p in probes) if grid else None,
                 pitchAligned=all(isclose(d, height) for d in strides),
                 resized=all(isclose(w, widths[0] - 52) for w in widths[2:]))
 
@@ -188,10 +201,7 @@ def inspect_workspace(root):
             frames = matrix.verify_case(path, case, stamp)["steps"]
             layout = case["layout"]
             if scenario == "columns":
-                result = {**column_order(frames, layout), **geometry(frames), **column_check(frames)}
-                if layout == "classic" and case["framework"] in ("qt5", "qt6"):
-                    result["grid"] = scan_grid(path, frames)
-                    result["gridLineConfirmed"] = result["grid"]["lineConfirmed"]
+                result = {**column_geometry(path, frames, case), **column_check(frames)}
             elif scenario == "panels":
                 result = panel_check(frames, layout)
             elif scenario == "handoff":
@@ -207,6 +217,16 @@ def inspect_workspace(root):
                 failures={key: issues for key, issues in failures.items() if issues})
 
 
+def column_geometry(path, steps, case):
+    layout = case["layout"]
+    grid = layout == "classic" and case["framework"] in ("qt5", "qt6")
+    result = {**column_order(steps, layout), **geometry(steps, grid=grid)}
+    if grid:
+        result["grid"] = scan_grid(path, steps)
+        result["gridLineConfirmed"] = result["grid"]["lineConfirmed"]
+    return result
+
+
 def inspect(root):
     plan = matrix.read_plan(root)
     if plan["cases"] != matrix.get_plan({"scenario": "columns"})["cases"]:
@@ -219,8 +239,7 @@ def inspect(root):
             raise ValueError(f"尚未执行 {key}")
         report = matrix.verify_case(attempts[-1], case, stamp)
         steps = report["steps"]
-        rows[key] = dict(path=str(attempts[-1]), frames=len(steps),
-                         **column_order(steps, case["layout"]), **geometry(steps))
+        rows[key] = dict(path=str(attempts[-1]), frames=len(steps), **column_geometry(attempts[-1], steps, case))
     return dict(commit=stamp["commit"], height=NATIVE_METRICS["controlHeight"], records=rows,
                 totals={field: sum(r[field] for r in rows.values())
                         for field in ("frames", "columnsAligned", "headerAligned", "rowAligned", "pitchAligned", "resized")})
@@ -235,5 +254,4 @@ if __name__ == "__main__":
     print(json.dumps(data, ensure_ascii=False, indent=2))
     if args.workspace:
         raise SystemExit(1 if data["failures"] else 0)
-    raise SystemExit(0 if all(value == len(data["records"]) for field, value in data["totals"].items()
-                              if field != "frames") else 1)
+    raise SystemExit(int(any(value is False for row in data["records"].values() for value in row.values())))
