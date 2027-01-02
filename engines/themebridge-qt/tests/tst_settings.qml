@@ -143,6 +143,7 @@ Page {
             }
             tryVerify(centered)
             verify(heading.font.bold)
+            compare(heading.color, formSize.paint.text)
             const label = heading.text
             heading.text = "传输与设备管理"
             tryVerify(centered)

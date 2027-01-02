@@ -362,6 +362,12 @@ Item {
         value: layout.hasHeading ? Math.round((layout.toolbar.availableHeight - layout.heading.height) / 2) : 0
     }
     Binding { target: layout.heading; when: layout.hasHeading; property: "font.bold"; value: true }
+    Binding {
+        target: layout.heading
+        when: layout.hasHeading && layout.heading.enabled
+        property: "palette.windowText"
+        value: layout.paint?.text
+    }
     Binding { target: layout.heading; when: layout.hasHeading; property: "horizontalAlignment"; value: Text.AlignHCenter }
     Binding { target: layout.heading; when: layout.hasHeading; property: "verticalAlignment"; value: Text.AlignVCenter }
     Binding { target: layout.footer; property: "spacing"; when: layout.managed; value: layout.sizes.buttonSpacing }
