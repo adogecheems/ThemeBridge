@@ -25,6 +25,8 @@ def parse():
     entry = filters.add_mutually_exclusive_group()
     entry.add_argument("--page", choices=manifest["pages"], help="只取指定页面首帧")
     entry.add_argument("--scenario", choices=manifest["scenarios"] | matrix.JOURNEYS)
+    filters.add_argument("--settings-variant", choices=("standard", "wide"),
+                         help="仅用于设置页，固定导航定义和完整布局的构建摘要")
     filters.add_argument("--matrix", nargs="?", const="all", choices=matrix.SCOPES,
                          help="全量矩阵或指定子集，筛选后只验收所选范围")
     for key in ("style", "scheme", "accent", "scale"):
@@ -34,7 +36,7 @@ def parse():
         filters.add_argument("--" + key.replace("_", "-"), action="store_true", default=None)
     args = parser.parse_args()
     selection = {key: getattr(args, key) for key in ("framework", "layout", "page", "scenario", "matrix",
-                 "style", "scheme", "accent", "scale", *matrix.CONDITIONS) if getattr(args, key) is not None}
+                 "style", "scheme", "accent", "scale", "settings_variant", *matrix.CONDITIONS) if getattr(args, key) is not None}
     if args.interactive and (not args.framework or not args.layout or args.scenario or
                              args.matrix or args.output or args.sizes):
         parser.error("手动操作需指定一个框架和布局，可选初始页和主题环境")

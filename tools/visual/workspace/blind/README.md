@@ -55,3 +55,15 @@ python3 -m tools.visual.workspace.blind compare build/TB-148/blind/one build/bli
 复测检查等价数据结构、清单、环境、构建、两布局重新乱序、运行号和原图未重用。还须人工核实实际可见内容等价且未见过。错误、泄漏、自报演示、缺项、代号重复、整份判断雷同等会以退出码 1 中止，保持待验证。工具无法证明代号属于不同真人，程序生成记录不具验收效力。
 
 `review/report.json` 按人逐条列出判断、正确识别的框架或族。即使具体版本猜错，仍核对是否认出同一框架族。两轮中控件、状态和原因相同且判断命中同一框架或族时列在 `repeated`，退出码 2，请复核原画面。其余两轮同族命中保留在 `needsReview`，人工比对同义线索。退出码 0 只表示已完成整理，程序不会自动判为通过。任何一人凭同一可核实线索反复认出框架或族即未通过。人数、内容、证据或遮挡不足时保留待验证。修复后重新换样复测。
+
+## 设置页的独立主题定义
+
+采集前以 `--scenario settings --settings-variant standard` 或 `--scenario settings --settings-variant wide` 固定一种定义。两种定义各用独立目录。同一轮的七端都要核实导航、表单、宿主和插件摘要。两种定义不混合计数。示例命令在仓库根目录执行。
+
+```sh
+python3 -m tools.visual.workspace --scenario settings --settings-variant standard --output build/settings-standard
+python3 -m tools.visual.workspace.blind prepare build/settings-standard/cases build/first-standard --scenario settings --condition soft-blue-default-1x --latest
+python3 -m tools.visual.workspace.blind verify build/first-standard --cases build/settings-standard/cases
+```
+
+换用等价内容时，从相同提交和构建另取一份工作区，仅修改展示数据。用同一筛选条件重新采集，准备时指定初测目录 `--previous`，两轮分别复核原图。缺少采集前的计划、构建指纹或独立评审记录时，保留待验证状态。

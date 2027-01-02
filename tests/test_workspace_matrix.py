@@ -53,6 +53,34 @@ class MatrixTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             matrix.get_plan(dict(matrix="core", style="standard"))
 
+    def test_settings_variant_binds_plan_and_build(self):
+        for name in ("standard", "wide"):
+            filters = dict(scenario="settings", settings_variant=name)
+            plan = matrix.get_plan(filters)
+            self.assertEqual(len(plan["cases"]), 14)
+            self.assertTrue(all(c["navigation"]["variant"] == name for c in plan["cases"].values()))
+            filtered = matrix.get_plan(dict(filters, framework="gtk4"))
+            stamp = matrix.identity(filtered["cases"].values())
+            actual = stamp["builds"]["gtk4"]
+            self.assertTrue(all(len(actual[k]) == 64 for k in ("navigation", "navigationLoader", "settingsLayout")))
+            if name == "standard":
+                original = actual
+            else:
+                self.assertNotEqual(original["navigation"], actual["navigation"])
+                with self.assertRaisesRegex(ValueError, "不同的设置定义"):
+                    matrix.identity([*earlier, *filtered["cases"].values()])
+                combined = matrix.get_plan(dict(filters, framework="gtk3"))
+                with self.assertRaisesRegex(ValueError, "不同的设置定义"):
+                    matrix.identity([*earlier, *combined["cases"].values()])
+                ordinary = matrix.get_plan(dict(framework="gtk4", scenario="settings"))
+                with self.assertRaisesRegex(ValueError, "不能合用"):
+                    matrix.identity([*earlier, *ordinary["cases"].values()])
+            earlier = list(filtered["cases"].values())
+        for override in (dict(native=True), dict(matrix="all"), dict(page="files"),
+                         dict(scenario="handoff"), dict(settings_variant="different"), dict(style="enhanced")):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                matrix.get_plan(filters | override)
+
     def test_plan_tampering_or_invalid_path(self):
         for change in (dict(cases={}), dict(filters=dict(page="../../x")), dict(filters=dict(scale=True))):
             matrix.write(self.root / "plan.json", dict(self.plan, **change))
