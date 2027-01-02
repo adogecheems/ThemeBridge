@@ -29,6 +29,7 @@
 #include <QMenuBar>
 #include <QProgressBar>
 #include <QSlider>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
@@ -69,6 +70,74 @@ static void checkFormHeight()
     auto missing = base;
     missing.remove("buttonPaddingY");
     check(formLayout(missing, body) == missing, "未知内距时覆盖宿主尺寸");
+}
+
+static void checkFormControls(int width)
+{
+    // 直接验证接管后的控件，页面识别与布局由独立实窗回放核对。
+    for (const auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+        QSpinBox box;
+        box.setProperty("_themeBridgeSettingsControl", true);
+        box.setLayoutDirection(direction);
+        box.setRange(0, 100);
+        box.show();
+        const auto x = [direction](int logical) { return direction == Qt::RightToLeft ? 135 - logical : logical; };
+        const int step = width ? width : 34;
+        for (int height : {34, 44}) {
+            box.resize(136, height);
+            box.setValue(50);
+            const auto image = box.grab().toImage();
+            const int scale = qRound(image.devicePixelRatio());
+            for (int start : {136 - 2 * step, 136 - step}) {
+                for (int i = -1; i <= 2; ++i) {
+                    for (int j = 0; j < scale; ++j) {
+                        const auto pixel = image.pixelColor(x(start + i) * scale + j, height * scale / 4);
+                        check((pixel == QColor("#33ee55")) == (i == 0 || i == 1), "步进分隔线位置、宽度或颜色错误");
+                    }
+                }
+                for (int logical : {start - 1, start}) {
+                    box.setValue(50);
+                    QTest::mouseClick(&box, Qt::LeftButton, Qt::NoModifier, QPoint(x(logical), height / 2));
+                    const int delta = logical < 136 - 2 * step ? 0 : logical < 136 - step ? -1 : 1;
+                    check(box.value() == 50 + delta, "步进按钮与分隔线命中不一致");
+                }
+            }
+        }
+        box.setButtonSymbols(QAbstractSpinBox::NoButtons);
+        box.setValue(50);
+        QTest::mouseClick(&box, Qt::LeftButton, Qt::NoModifier, QPoint(x(120), 20));
+        check(box.value() == 50, "隐藏按钮仍然命中");
+    }
+
+    QSlider slider(Qt::Horizontal);
+    slider.setProperty("_themeBridgeSettingsControl", true);
+    slider.setRange(0, 100);
+    slider.setValue(50);
+    slider.resize(120, 34);
+    const auto image = slider.grab().toImage();
+    const int scale = qRound(image.devicePixelRatio());
+    const auto pixel = [&](int y) { return image.pixelColor(60 * scale, y * scale); };
+    check(pixel(17) == QColor("#831c43"), "高对比度手柄未使用表单强调色上的文字色");
+    check(pixel(6).green() > 200 && pixel(7).green() < 80 && pixel(5) == pixel(1)
+          && pixel(29) == pixel(1), "高对比度手柄外沿或阴影错误");
+    const auto originalKnob = [&] {
+        auto center = [&] {
+            return slider.grab().toImage().pixelColor(QPoint(slider.width() / 2, slider.height() / 2) * scale);
+        };
+        const auto managed = center();
+        slider.setProperty("_themeBridgeSettingsControl", false);
+        check(managed == center(), "特殊滑块手柄被普通表单样式接管");
+        slider.setProperty("_themeBridgeSettingsControl", true);
+    };
+    slider.setEnabled(false);
+    originalKnob();
+    slider.setEnabled(true);
+    slider.setTickPosition(QSlider::TicksAbove);
+    originalKnob();
+    slider.setTickPosition(QSlider::NoTicks);
+    slider.setOrientation(Qt::Vertical);
+    slider.resize(34, 120);
+    originalKnob();
 }
 
 static QIcon icon(const QString &name)
@@ -688,11 +757,27 @@ static void checkDetails(QApplication &app, bool dark)
 
 int main(int argc, char **argv)
 {
+    const bool form = argc == 3 && QByteArray(argv[1]) == "--form";
+    const int width = form ? QByteArray(argv[2]).toInt() : 0;
+    if (form) {
+        auto layout = QJsonDocument::fromJson(qgetenv("THEMEBRIDGE_SETTINGS_LAYOUT")).object();
+        auto paint = layout["paint"].toObject();
+        paint["border"] = "#33ee55";
+        paint["onAccent"] = "#831c43";
+        layout["paint"] = paint;
+        if (!width) layout.remove("spinStepWidth");
+        else if (width != 33) layout["spinStepWidth"] = width;
+        qputenv("THEMEBRIDGE_SETTINGS_LAYOUT", QJsonDocument(layout).toJson(QJsonDocument::Compact));
+    }
     QApplication app(argc, argv);
     check(argc == 3 && app.platformName() == "offscreen", "Use test-widgets.sh");
     checkFormHeight();
     check(!app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive),
           "Wrong style: " + app.style()->objectName());
+    if (form) {
+        checkFormControls(width);
+        return 0;
+    }
     const bool dark = QString(argv[1]) == "dark";
     check((app.palette().window().color().lightness() < 128) == dark, "Incorrect scheme");
 
