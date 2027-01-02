@@ -150,11 +150,11 @@ static void tb_apply_item(GtkWidget *button, const TbNav *nav, gboolean horizont
     gtk_label_set_wrap(GTK_LABEL(label), TRUE);
     gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
 #else
-    PangoContext *context = gtk_widget_get_pango_context(label);
-    const cairo_font_options_t *old = pango_cairo_context_get_font_options(context);
+    // 样式变更可能替换 Pango 上下文，只在标签本身指定度量取整方式。
+    const cairo_font_options_t *old = gtk_widget_get_font_options(label);
     cairo_font_options_t *options = old ? cairo_font_options_copy(old) : cairo_font_options_create();
     cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
-    pango_cairo_context_set_font_options(context, options);
+    gtk_widget_set_font_options(label, options);
     cairo_font_options_destroy(options);
     gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
     gtk_label_set_line_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
