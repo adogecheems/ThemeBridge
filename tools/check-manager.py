@@ -628,9 +628,22 @@ def run():
     check_width(win.restore_button)
     wait_for(lambda: not win._checking)
     win.takeover.set_expanded(True)
-    assert win.takeover.get_visible() and "尚未核实应用窗口" in win.takeover.get_subtitle()
-    assert "重新登录" in win.takeover_rows["qt6"].get_subtitle()
-    assert "已配置" in win.takeover_rows["gtk4"].get_subtitle()
+    assert win.takeover.get_visible() and "核实" not in win.takeover.get_subtitle()
+    assert "已配置" in win.config_count.get_label()
+    assert not win.config_checks["qt6"].get_visible()
+    assert "重新登录" in (win.takeover_rows["qt6"].get_subtitle() or win.takeover.get_subtitle())
+    good = {"config": {"status": "configured"}, "environment": {"status": "configured"}}
+    pending = dict(good, environment={"status": "pending"})
+    win._show_config(dict.fromkeys(win.takeover_rows, pending))
+    assert win.takeover.get_subtitle() == "请重新登录"
+    assert all(not row.get_subtitle() for row in win.takeover_rows.values())
+    win._show_config(dict.fromkeys(win.takeover_rows, good))
+    assert not win.takeover.get_subtitle()
+    assert all(not row.get_subtitle() for row in win.takeover_rows.values())
+    assert all(icon.get_visible() for icon in win.config_checks.values())
+    assert win.config_count.get_label() == "7/7 已配置"
+    win._show_config({})
+    assert not any(icon.get_visible() for icon in win.config_checks.values())
     win.recheck.emit("clicked")
     assert win._checking
     wait_for(lambda: not win._checking)
@@ -703,7 +716,7 @@ def run():
     assert record["qt_login"] == "zz-themebridge.conf" and record["gtk_clear_theme"]
     win.go_to(2)
     wait_for(lambda: not win._checking)
-    assert "已配置" in win.takeover_rows["qt6"].get_subtitle()
+    assert (win.takeover_rows["qt6"].get_subtitle() or win.takeover.get_subtitle()) in ("请重新登录", "设置冲突，请重新应用主题")
     win.restore_button.emit("clicked")
     dialog = win.get_visible_dialog()
     dialog.set_close_response("ok")
