@@ -225,6 +225,17 @@ def exercise(scenario):
             view.search.set_text("zzz")
             if len(view.filtered) or view.values()["selected"] != ["t01", "t03"]:
                 raise AssertionError("空结果丢失业务选区")
+            if view.pause.get_sensitive():
+                raise AssertionError("清空可见行后仍允许暂停隐藏项目")
+            view.search.set_text("旅行")
+            view.change_status("paused")
+            if [view.rows[k]["status"] for k in ("t01", "t03")] != ["paused", "running"]:
+                raise AssertionError("暂停改变了筛选后隐藏的项目")
+            view.move("work")
+            if [view.rows[k]["category"] for k in ("t01", "t03")] != ["work", "personal"]:
+                raise AssertionError("分类操作改变了隐藏项目")
+            view.restore()
+            view.search.set_text("zzz")
             view.sorted.set_sort_column_id(1, Gtk.SortType.DESCENDING)
             view.search.set_text("")
             model, paths = view.selection.get_selected_rows()
