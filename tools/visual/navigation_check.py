@@ -9,6 +9,8 @@ import sys
 
 import cairo
 
+from themebridge.navigation_runtime import settings_for_font
+
 from .navigation_profile import read_theme, runtime, runtime_layout, selection_color
 from .workspace.replay.audit import audit
 from .workspace.replay.display import FRAME_NS
@@ -231,6 +233,13 @@ def heading_ink(image, layout, scale):
     return result
 
 
+def form_heights(form):
+    """固定样例逐项核实实际控件框，避免行距相同却有控件高低不齐。"""
+    fields = ("protocol", "connections", "apply", "cancel", "auto", "manual", "volume", "path", "browse")
+    return dict(dict.fromkeys(fields, form["controlHeight"]), notify=form["actionHeight"],
+                footer=form["controlHeight"] + 2 * form["actionPadding"])
+
+
 def measure(folder, report):
     options = report["options"]
     scale = options["scale"]
@@ -301,22 +310,27 @@ def measure(folder, report):
     if options.get("navigationProbe") == "pixels":
         readings["hitDifferences"] = hit_differences(report["navigationHits"], compiled)
         errors.extend(readings["hitDifferences"])
-    form = runtime_layout(options)
+    # 预览输入保持原始主题下限。独立按约定的 96 dpi 复算，不能把预期高度传给被测后端。
+    points = 16 if options["large_text"] else 11
+    check(report["environment"].get("font") == f"Adwaita Sans {points}", "实窗字号与计划不符")
+    form = settings_for_font(runtime_layout(options), points * 96 / 72)
     fields = items["network"]["state"]["objects"]
     # 旧样例按分区换页，优先在已切入网络页的同一帧核对两行和按钮。
     boxes = {name: fields[name]["rect"] for name in ANCHORS}
     a, b = boxes["protocol"], boxes["connections"]
     pitch = b[1] + b[3] / 2 - a[1] - a[3] / 2
     check(pitch == form["actionHeight"], f"单行控件中心距 {pitch}，预期 {form['actionHeight']}")
-    for name in ("apply", "cancel"):
-        check(boxes[name][3] == form["controlHeight"], f"{name} 高度 {boxes[name][3]}，预期 {form['controlHeight']}")
     left, right = sorted((boxes["apply"], boxes["cancel"]))
     space = right[0] - left[0] - left[2]
     check(space == form["buttonSpacing"], f"底部按钮净距 {space}，预期 {form['buttonSpacing']}")
     # 宽度可随内容区自然伸缩，因此四个定位点用于单字段对照，全表用于同一变体的跨框架对照。
     all_boxes = {name: fields.get(name, {}).get("rect") for name in FORM}
+    expected_heights = form_heights(form)
     for name, box in all_boxes.items():
         check(box is not None, f"{name} 表单控件没有可见读数")
+        if box is not None and name in expected_heights:
+            expected = expected_heights[name]
+            check(box[3] == expected, f"{name} 高度 {box[3]}，预期 {expected}")
         if name in fields and fields[name].get("clip", box) != box:
             errors.append(f"{name} 表单控件被裁切")
     group = fields.get("group", {})

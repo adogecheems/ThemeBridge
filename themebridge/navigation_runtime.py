@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """为每一种外观编译一份供 GTK 和 Qt 后端共同读取的完整导航规则。"""
+from math import floor
+
 from .navigation import ORIENTATIONS, validate_snapshot
 from .navigation_states import STATES, evaluate
 from .visual import LAYOUT, NATIVE_METRICS, suggested_color
@@ -16,6 +18,17 @@ def layout_for(selected):
                 comboWidth=LAYOUT["iconSize"] * 9, spinWidth=LAYOUT["iconSize"] * 8 + LAYOUT["largeSpacing"],
                 buttonPadding=LAYOUT["buttonPadding"] + 1, buttonPaddingY=LAYOUT["smallSpacing"],
                 actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
+
+
+def settings_for_font(layout, logical_pixels):
+    """由正文逻辑字号求表单下限，输入始终是未经字号调整的布局。"""
+    if (logical_pixels is None or not 0 < logical_pixels < (2**31 - 1) // 2
+            or "buttonPaddingY" not in layout):
+        return dict(layout)
+    line = floor(1.5 * logical_pixels + 0.5)
+    height = max(layout["controlHeight"], line + 2 * layout["buttonPaddingY"])
+    return dict(layout, controlHeight=height,
+                actionHeight=layout["actionHeight"] + height - layout["controlHeight"])
 
 
 def compile_settings(selected, accent, mode, high_contrast):

@@ -7,10 +7,28 @@ import unittest
 
 import cairo
 
+from themebridge.navigation_runtime import settings_for_font
 from tools.visual import navigation_check as check
 
 
 class NavigationChecks(unittest.TestCase):
+    def test_form_minimum_uses_logical_font_and_preserves_row_padding(self):
+        base = dict(controlHeight=34, actionHeight=54, buttonPaddingY=4, actionPadding=14)
+        for pixels in (None, 0, -1, float("nan"), float("inf"), 1e300, 11 * 96 / 72):
+            self.assertEqual(settings_for_font(base, pixels), base)
+        large = settings_for_font(base, 16 * 96 / 72)
+        self.assertEqual((large["controlHeight"], large["actionHeight"]), (40, 60))
+        self.assertEqual(large, settings_for_font(large, 16 * 96 / 72))
+        self.assertEqual(base["controlHeight"], 34)
+        self.assertEqual(settings_for_font(dict(base, buttonPaddingY=6), 21)["controlHeight"], 44)
+        legacy = dict(controlHeight=32, actionHeight=48)
+        self.assertEqual(settings_for_font(legacy, 24), legacy)
+        heights = check.form_heights(large)
+        self.assertEqual(heights.pop("notify"), 60)
+        self.assertEqual(heights.pop("footer"), 68)
+        self.assertEqual(set(heights), set(check.FORM) - {"group", "notify", "footer"})
+        self.assertEqual(set(heights.values()), {40})
+
     def test_rounds_and_cases(self):
         cases = check.plan(1, False, False, False, False)
         self.assertEqual(len(cases), 28)

@@ -116,7 +116,7 @@
 
 | 分组 | 可用参数 | 取值 |
 | --- | --- | --- |
-| `metrics` | `radius` 控件圆角、`cardRadius` 卡片圆角、`controlHeight` 控件高度、`barHeight` 标题栏高度 | 逻辑像素，整数，最大 256 |
+| `metrics` | `radius` 控件圆角、`cardRadius` 卡片圆角、`controlHeight` 控件高度（[单行表单](settings-navigation.md#运行边界)按字号取下限）、`barHeight` 标题栏高度 | 逻辑像素，整数，最大 256 |
 | `mix` | `surface` 表面染色、`hover` 悬停、`selected` 选区、`selectedHover` 选区悬停、`selectedText` 选中文字 | 整数百分比，0 到 100 |
 
 控件圆角至少为 4，不超过卡片圆角及控件高度的一半。控件高度至少为 26，且不能超过标题栏高度。各框架会保留原生控件的最小尺寸和特殊绘制，个别控件的实际外观会有差异。
