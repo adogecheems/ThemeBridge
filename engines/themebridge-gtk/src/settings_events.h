@@ -139,6 +139,17 @@ static void tb_motion(GtkEventController *controller, double x, double y, TbInpu
 static void tb_pressed(GtkGesture *gesture, gint count G_GNUC_UNUSED, double x, double y, TbInput *input)
 {
     GtkWidget *window = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+    // GTK 4 会短时保留上一次按键的焦点线。仅在点击已接管的导航或表单时
+    // 结束键盘提示，避免关闭设置页后焦点线跟到主窗口的按钮上。
+    if (gtk_window_get_focus_visible(GTK_WINDOW(window))) {
+        for (GtkWidget *p = gtk_widget_pick(window, x, y, GTK_PICK_DEFAULT); p; p = gtk_widget_get_parent(p)) {
+            if (g_object_get_data(G_OBJECT(p), "themebridge-nav") ||
+                g_object_get_data(G_OBJECT(p), "themebridge-page")) {
+                gtk_window_set_focus_visible(GTK_WINDOW(window), FALSE);
+                break;
+            }
+        }
+    }
     input->x = x;
     input->y = y;
     input->has_pointer = TRUE;
