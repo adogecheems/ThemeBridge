@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Templates as T
 import ThemeBridgeQt.Theme
+import org.kde.kirigami as Kirigami
 import org.kde.kirigami.platform as K
 
 ApplicationWindow {
@@ -16,11 +17,11 @@ ApplicationWindow {
     property int step: 0
 
     Frame { id: frame }
-    K.AbstractCard {
+    Kirigami.AbstractCard {
         id: customCard
         background: Rectangle { color: "#684456"; radius: 7; border.width: 3; border.color: "#ccaacc" }
     }
-    K.AbstractCard {
+    Kirigami.AbstractCard {
         id: wideCard
         Component.onCompleted: background.borderWidth = 4
     }
