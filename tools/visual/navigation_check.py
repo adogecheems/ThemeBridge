@@ -9,7 +9,7 @@ import sys
 
 import cairo
 
-from .navigation_profile import read_theme, runtime, runtime_layout
+from .navigation_profile import read_theme, runtime, runtime_layout, selection_color
 from .workspace.replay.audit import audit
 from .workspace.replay.display import FRAME_NS
 from .workspace.replay.session import FRONTENDS, ROOT, run_case, write
@@ -179,6 +179,42 @@ def surface_probes(image, boxes, navigation, layout, scale, rtl):
     return result
 
 
+def selection_probes(image, boxes, layout, scale, rtl, fill):
+    """在勾号上侧、单选环和滑轨起始段取样，避开轮廓、文字和滑块。"""
+    probes = {}
+    side = layout["indicatorSize"]
+    for name in ("notify", "auto", "volume"):
+        x, y, w, h = boxes[name]
+        if name == "volume":
+            # 此页的初值为 60%，在轨道前四分之一内取两点。
+            offsets = ((w / 5, 0), (w / 4, 0))
+        else:
+            pad = layout["actionPadding"] if name == "notify" else 0
+            offsets = [(pad + side * u, -side * 0.325) for u in (0.45, 0.55)]
+        for index, (dx, dy) in enumerate(offsets):
+            px = math.ceil((x + w - dx) * scale) - 1 if rtl else math.floor((x + dx) * scale)
+            py = math.floor((y + h / 2 + dy) * scale)
+            probes[f"{name}.selected.{index}"] = dict(pointPx=[px, py], actual=point(image, px, py),
+                                                       expected=fill)
+    return probes
+
+
+def heading_ink(image, layout, scale):
+    """核对现代设置页中央的标题墨迹。两侧窗口按钮由整窗检查另验。"""
+    w = image.get_width() / scale
+    height = layout["barHeight"]
+    left = int(w / 4)
+    paint = layout["paint"]
+    box = [left, 0, w - 2 * left, height]
+    result = ink(image, box, scale, dict(text=paint["text"], fill=paint["window"]))
+    if result["boundsPx"] is not None:
+        x, y, width, h = result["boundsPx"]
+        x += left * scale
+        result["boundsPx"] = [x, y, width, h]
+        result["offset"] = (x + width / 2) / scale - w / 2
+    return result
+
+
 def measure(folder, report):
     options = report["options"]
     scale = options["scale"]
@@ -280,6 +316,18 @@ def measure(folder, report):
     if all(all_boxes.values()) and "paint" in form:
         readings["surfaces"] = surface_probes(image, all_boxes, fields["nav.general"]["rect"],
                                                form, scale, options["rtl"])
+        for name in ("notify", "auto"):
+            check("selected" in fields[name]["states"], f"{name} 未选中，不能核实选中颜色")
+        check(items["network"]["state"]["values"].get("draftVolume") == 60, "滑块初值错误")
+        readings["surfaces"].update(selection_probes(image, all_boxes, form, scale, options["rtl"],
+                                                       selection_color(options, form)))
+        if options["layout"] == "modern":
+            heading = readings["heading"] = heading_ink(image, form, scale)
+            check(heading["boundsPx"] is not None, "顶栏中央缺少标题")
+            if heading["boundsPx"] is not None:
+                check(abs(heading["offset"]) <= 1, f"标题墨迹中心偏移 {heading['offset']} 逻辑像素")
+                check(heading["boundsPx"][2] < image.get_width() // 2, "标题墨迹越出取样区")
+                check(heading["foregroundPixels"] > 0, "标题未检测到指定的前景色")
         for name, sample in readings["surfaces"].items():
             check(matches(sample["actual"], sample["expected"]),
                   f"{name} 实窗颜色 {sample['actual']}，预期 {sample['expected']}")
@@ -322,6 +370,8 @@ def compare(a, b):
             errors.append("纵排宽度受影响")
     if a["measurements"]["form"]["boxes"] != b["measurements"]["form"]["boxes"]:
         errors.append("仅改变横排间隔时表单控件的位置或尺寸改变")
+    if a["measurements"].get("heading") != b["measurements"].get("heading"):
+        errors.append("仅改变横排间隔时顶栏标题墨迹改变")
     for field in ("pitch", "buttonSpacing"):
         if a["measurements"]["form"][field] != b["measurements"]["form"][field]:
             errors.append("单独修改图文间隔影响表单 " + field)

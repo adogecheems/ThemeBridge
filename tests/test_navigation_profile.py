@@ -78,6 +78,20 @@ class ProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             nav.runtime_layout(dict(options, native=True))
 
+    def test_selection_color_follows_theme_or_system_before_contrast(self):
+        layout = nav.runtime_layout(self.options)
+        self.assertEqual(nav.selection_color(self.options, layout), "#3584e4")
+        self.assertNotEqual(layout["paint"]["accent"], "#3584e4")
+        palette = self.theme["defaults"]["palette"]
+        palette["light"].update(accent="#256388", ink="#175675")
+        palette["dark"].update(accent="#93cbee", ink="#99cfea")
+        for scheme, fill, contrast in (("default", "#256388", "#000000"),
+                                       ("prefer-dark", "#93cbee", "#ffffff")):
+            for high in (True, False):
+                options = dict(self.options, high_contrast=high, scheme=scheme)
+                self.assertEqual(nav.selection_color(options, nav.runtime_layout(options)),
+                                 contrast if high else fill)
+
     def test_one_field(self):
         standard = nav.profile(self.theme)
         wide = nav.profile(self.theme, "wide")

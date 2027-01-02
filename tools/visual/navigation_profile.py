@@ -58,6 +58,15 @@ def runtime_layout(options):
     return compile_settings(selected, tokens["accents"][options["accent"]], mode, options["high_contrast"])
 
 
+def selection_color(options, layout):
+    """普通选中填充使用原强调色。高对比度则以表单的前景与背景配对。"""
+    if options["high_contrast"]:
+        return layout["paint"]["accent"]
+    selected, tokens = resolve(**reference(options))
+    mode = "dark" if options["scheme"] == "prefer-dark" else "light"
+    return selected["palette"][mode].get("accent", tokens["accents"][options["accent"]]["fill"])
+
+
 def profile(theme, variant="standard", *, mode="light", accent="blue", high_contrast=False):
     selected, tokens = resolve(theme, variant)
     if "navigation" not in selected.get("controls", {}):
