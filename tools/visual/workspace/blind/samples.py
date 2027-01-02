@@ -162,6 +162,10 @@ def inspect(batch):
     base = samples[0]
     require(not base["options"].get("large_text"), "大字号标题可能超出固定遮罩，不能分发")
     runs, pairs, builds, sources = set(), set(), {}, {}
+    catalog = {}
+    if "catalogSource" in base["options"]:
+        from ..replay.catalog import manifest
+        catalog = manifest(base["options"])
     for sample in samples:
         opts, env = sample["options"], sample["environment"]
         layout, framework = opts["layout"], opts["framework"]
@@ -176,6 +180,8 @@ def inspect(batch):
         require(framework in FRONTENDS and layout in LAYOUTS, "未知框架或布局")
         folder = FRONTENDS[framework]
         build = sample["build"]
+        require({k: build[k] for k in ("catalogSource", "catalogSelection") if k in build} == catalog,
+                "个人主题定义或解析结果不一致")
         fields = ["bundle", "spec", "frontend"]
         if folder in ("widgets", "quick"):
             fields.append("executable")

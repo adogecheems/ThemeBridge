@@ -27,6 +27,8 @@ def parse():
     entry.add_argument("--scenario", choices=manifest["scenarios"] | matrix.JOURNEYS)
     filters.add_argument("--settings-variant", choices=("standard", "wide"),
                          help="仅用于设置页，固定导航定义和完整布局的构建摘要")
+    filters.add_argument("--import-theme", type=Path, help="在每次隔离启动中导入同一份个人主题")
+    filters.add_argument("--import-variant", help="个人主题变体，默认 standard")
     filters.add_argument("--matrix", nargs="?", const="all", choices=matrix.SCOPES,
                          help="全量矩阵或指定子集，筛选后只验收所选范围")
     for key in ("style", "scheme", "accent", "scale"):
@@ -42,7 +44,9 @@ def parse():
         parser.error("手动操作需指定一个框架和布局，可选初始页和主题环境")
     if args.matrix and args.page:
         parser.error("矩阵按场景执行，请用 --scenario 筛选")
-    if (args.audit or args.resume) and (selection or args.output):
+    if args.import_variant is not None and not args.import_theme:
+        parser.error("--import-variant 需要 --import-theme")
+    if (args.audit or args.resume) and (selection or args.output or args.import_theme):
         parser.error("离线复核和续跑使用原目录的计划，请勿另传筛选或输出参数")
     if not (args.plan or args.interactive or args.output or args.resume or args.audit):
         parser.error("回放需要新的 --output 目录")
@@ -64,6 +68,9 @@ def main(args, selection):
         if args.resume and matrix.identity(plan["cases"].values()) != stamp:
             raise ValueError("当前源码或构建已变化，请另开目录复测")
     else:
+        if args.import_theme:
+            from .replay.catalog import read_source
+            selection["catalogSource"] = read_source(args.import_theme, args.import_variant)
         plan = matrix.get_plan(selection)
         if args.plan:
             print(f'计划共 {len(plan["cases"])} 组')

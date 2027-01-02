@@ -113,6 +113,15 @@ def identity(cases):
         binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
         if folder in ("quick", "widgets"):
             builds[framework]["executable"] = sha256(binary.read_bytes()).hexdigest()
+    if any("catalogSource" in case for case in cases):
+        from .replay.catalog import manifest as catalog_manifest
+        first = cases[0]
+        if any("catalogSource" not in case or case["catalogSource"] != first.get("catalogSource")
+               or case["style"] != first["style"] or case["native"] or "navigation" in case for case in cases):
+            raise ValueError("同一矩阵不能混用不同的个人主题、变体或其他来源")
+        fields = catalog_manifest(first)
+        for build in builds.values():
+            build.update(fields)
     if any("navigation" in case for case in cases):
         from .replay.launch import navigation_manifest
         reference = None
@@ -151,6 +160,11 @@ def get_plan(filters):
             raise ValueError("独立设置定义只用于柔和变体的设置页回放")
     allowed.update({key: manifest["environment"][key + "s"] for key in ("style", "scheme", "accent", "scale")})
     for key, value in filters.items():
+        if key == "catalogSource":
+            if (filters.get("native") or "style" in filters or "settings_variant" in filters
+                    or filters.get("matrix") not in (None, "core", "journeys")):
+                raise ValueError("个人主题须独立回放，可指定单场景、core 或 journeys")
+            continue
         if (key in CONDITIONS and type(value) is bool or
                 key in allowed and type(value) is (int if key == "scale" else str) and value in allowed[key]):
             continue
@@ -158,6 +172,12 @@ def get_plan(filters):
     if filters.get("sizes") and (filters.get("matrix") == "journeys" or filters.get("scenario") in JOURNEYS):
         raise ValueError("连续操作场景在指定步骤调整窗口，不另加尺寸预演")
     cases = cases_for(manifest, filters)
+    if "catalogSource" in filters:
+        from .replay.catalog import imported_selection, style_key
+        source = filters["catalogSource"]
+        style = style_key(source)
+        cases = [dict(case, style=style, catalogSource=source) for case in cases]
+        imported_selection(cases[0])
     if "settings_variant" in filters:
         from ..navigation_check import THEME
         from ..navigation_profile import read_theme

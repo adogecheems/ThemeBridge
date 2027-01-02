@@ -81,6 +81,67 @@ class MatrixTests(unittest.TestCase):
             with self.subTest(override=override), self.assertRaises(ValueError):
                 matrix.get_plan(filters | override)
 
+    def test_import_plan_freezes_source_variant_and_resolved_style(self):
+        from tools.visual.workspace.replay.catalog import read_source, manifest
+        package = matrix.ROOT / "tools/takeover/harbor.tbtheme"
+        copy = self.root/"input.tbtheme"
+        copy.write_bytes(package.read_bytes())
+        source = read_source(copy, "dawn")
+        filters = dict(catalogSource=source, scenario="handoff", sizes=True)
+        plan = matrix.get_plan(filters)
+        matrix.write(self.root/"plan.json", plan)
+        copy.unlink()
+        self.assertEqual(matrix.read_plan(self.root), plan)
+        self.assertEqual(len(plan["cases"]), 14)
+        self.assertTrue(all(key.endswith("/handoff/user-harbor-dawn-blue-default-1x-sizes")
+                            for key in plan["cases"]))
+        cases = [c for c in plan["cases"].values() if c["framework"] == "gtk4"]
+        fields = manifest(cases[0])
+        stamp = matrix.identity(cases)["builds"]["gtk4"]
+        self.assertEqual({k: stamp[k] for k in fields}, fields)
+        for other in (dict(cases[1], style="user-harbor-other"), dict(self.case, framework="gtk4")):
+            with self.assertRaisesRegex(ValueError, "不能混用"):
+                matrix.identity([cases[0], other])
+        changed = dict(source, theme=dict(source["theme"], name="港口"))
+        alternate = dict(cases[1], catalogSource=changed)
+        with self.assertRaisesRegex(ValueError, "不能混用"):
+            matrix.identity([cases[0], alternate])
+        self.assertNotEqual(manifest(alternate)["catalogSource"], fields["catalogSource"])
+
+    def test_personal_metrics_and_sidebar_come_from_the_import(self):
+        from tools.visual.workspace.replay.catalog import read_source
+        source = read_source(matrix.ROOT/"tools/takeover/harbor.tbtheme", "dawn")
+        cases = matrix.get_plan(dict(catalogSource=source))["cases"]
+        case = next(iter(cases.values()))
+        self.assertEqual(review.sidebar_rgb(case), [230, 241, 249])
+        self.assertEqual(review.sidebar_rgb(dict(case, scheme="prefer-dark")), [27, 37, 49])
+        metrics = review.settings_profile(case)
+        self.assertEqual(review.navigation_metrics(metrics, "horizontal")["gap"], 12)
+        self.assertEqual(review.navigation_metrics(metrics, "vertical")["gap"], 8)
+        self.assertIsNone(review.navigation_metrics({"controls": {}}, "horizontal"))
+        state = dict(page="preferences", window=dict(width=200, height=120),
+                     objects={"nav.general": dict(rect=[0, 0, 160, 36], icon=[14, 10, 16, 16],
+                                                  text=[42, 10, 48, 16])})
+        record = dict(step="ready", state=state, page="preferences")
+        result = review.review(self.root, dict(options=case, steps=[record]))
+        self.assertEqual(result["nav.general"]["checks"]["gap"]["status"], "pass")
+        state["objects"]["nav.general"]["text"][0] = 38
+        result = review.review(self.root, dict(options=case, steps=[record]))
+        self.assertEqual(result["nav.general"]["checks"]["gap"]["delta"], -4)
+
+    def test_import_rejects_ambiguous_plans(self):
+        from tools.visual.workspace.replay.catalog import read_source
+        source = read_source(matrix.ROOT/"tools/takeover/harbor.tbtheme", "dawn")
+        for override in (dict(native=True), dict(style="standard"), dict(settings_variant="wide"),
+                         dict(matrix="all"), dict(matrix="accessibility"), dict(catalogSource=None),
+                         dict(catalogSource=dict(source, variant="absent"))):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                matrix.get_plan(dict(catalogSource=source) | override)
+        for scope, count in (("core", 392), ("journeys", 126)):
+            plan = matrix.get_plan(dict(catalogSource=source, matrix=scope))
+            self.assertEqual(len(plan["cases"]), count)
+            self.assertTrue(all(c["style"] == "user-harbor-dawn" for c in plan["cases"].values()))
+
     def test_plan_tampering_or_invalid_path(self):
         for change in (dict(cases={}), dict(filters=dict(page="../../x")), dict(filters=dict(scale=True))):
             matrix.write(self.root / "plan.json", dict(self.plan, **change))

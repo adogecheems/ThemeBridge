@@ -33,6 +33,21 @@ python3 -m tools.visual.workspace.blind verify "$output" --cases "$cases"
 
 设置页专项用 `settings`。完整工作区按所需场景和变体分别准备，悬停、按住与移出释放看 `button-states`。默认 handoff 共 63 张图，一轮不覆盖所有控件和状态。片段按操作顺序展示，每帧固定停留 900 毫秒，允许暂停与逐帧查看。实际采集时间、相对起点、响应和截取耗时沿用回放的 `timestamp`、`elapsedMs`、`responseMs` 和 `captureMs`，仅保存在私有表。离散步骤不足以判断帧间过渡、速度或性能，须另采相应证据。
 
+## 用个人主题复核七端
+
+采集前指定同一份个人定义和变体。每次回放独立导入，计划保留完整定义，构建记录分别固定源定义和解析结果的摘要。续跑和离线复核沿用原目录的计划。只分发最后生成的 `public/`，保留含主题信息的计划和原始记录供维护者复核。
+
+```sh
+python3 -m tools.visual.workspace --scenario handoff --sizes --jobs 1 \
+    --import-theme tools/takeover/harbor.tbtheme --import-variant dawn --output build/harbor-workspace
+python3 -m tools.visual.workspace --audit build/harbor-workspace
+python3 -m tools.visual.workspace.blind prepare build/harbor-workspace/cases build/harbor-blind \
+    --scenario handoff --condition user-harbor-dawn-blue-default-1x-sizes --latest
+python3 -m tools.visual.workspace.blind verify build/harbor-blind --cases build/harbor-workspace/cases
+```
+
+可用 `--matrix core` 和 `--matrix journeys` 分别复查主要场景与连续操作。个人定义不与内置变体、独立导航覆盖或原生参照混用。采集通过只说明完成了计划内操作，侧栏颜色、导航尺寸、焦点和盲测结果仍需分别核查。
+
 ## 分发与记录
 
 1. 组织者先逐张看图，检查标题、路径、标识和文件名。**只给评审者一份独立的 `public/` 副本**，外层目录用中性名称。网页直接离线打开 `index.html`，没有网络服务和外部资源。局部通过视口展示目标周围的 320 × 220 逻辑像素。现代布局每张公开 PNG 在标题侧上角固化 180 × 46 逻辑像素的遮罩，通常位于左上角，右向左布局位于右上角。核查遮罩内为固定色，外部像素逐一不变，传统布局逐字节保留原图。文件名随机，禁止多余的图片元数据。大字号标题可能超出遮罩，拒绝出包。共享内容含已知身份提示、路径或遮罩与取样控件相交也会中止。程序无法识别画面中的任意文字或图标，发现泄漏或遮住控件须停用该组并重新取样。

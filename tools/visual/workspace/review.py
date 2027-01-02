@@ -9,11 +9,45 @@ from .replay.journeys import PAGES
 from .spec import validate
 
 
+def settings_profile(case):
+    """只从本次请求恢复个人或独立设置定义，不读取被测窗口的计算结果。"""
+    if "catalogSource" in case:
+        from .replay.catalog import imported_selection
+        return imported_selection(case)["profile"]
+    if "navigation" in case:
+        from ..navigation_profile import resolve
+        return resolve(**case["navigation"])[0]
+    return None
+
+
+def navigation_metrics(profile, orientation):
+    if profile is None:
+        return dict(gap=8, minHeight=36, iconSize=16, paddingX=14, focusWidth=2)
+    if "navigation" not in profile.get("controls", {}):
+        return None
+    from themebridge.navigation_runtime import navigation_rows
+    return navigation_rows(profile)[orientation]["values"]
+
+
 def sidebar_rgb(case):
     # 与文件管理器实窗对照采用同一独立取样。每种变体只混色一次。
     token = validate.read_json(ROOT / "tokens.json")["accents"][case["accent"]]["fill"]
-    base = "2e2e32" if case["scheme"] == "prefer-dark" else "ebebed"
-    strength = {"standard": 0, "soft": 5, "enhanced": 18}[case["style"]]
+    dark = case["scheme"] == "prefer-dark"
+    base = "2e2e32" if dark else "ebebed"
+    if "catalogSource" in case:
+        from themebridge.capabilities import drawing_style, NATIVE_DRAWINGS
+        from themebridge.visual import NATIVE_PALETTE, surface_weight
+        profile = settings_profile(case)
+        colors = profile["palette"]["dark" if dark else "light"]
+        drawing = drawing_style(profile)
+        if drawing not in NATIVE_DRAWINGS or colors["window"].lower() != NATIVE_PALETTE[dark]["window"]:
+            base = colors["window"][1:]
+        token = colors.get("accent", token)
+        strength = profile["mix"]["surface"]
+        if drawing in ("relaxed", "tinted"):
+            strength = surface_weight(strength, "sidebar", dark)
+    else:
+        strength = {"standard": 0, "soft": 5, "enhanced": 18}[case["style"]]
     return [(int(base[i:i+2], 16) * (100 - strength) + int(token[i+1:i+3], 16) * strength + 50) // 100
             for i in (0, 2, 4)]
 
@@ -24,7 +58,8 @@ def sidebar_samples(rect, case):
         return {}
     # 取空白带三段，不根据颜色寻找与预期相符的点。
     column = x + w * (.82 if case["rtl"] else .18)
-    return {f"sidebar.{name}": dict(point=[column, y + h * fraction], rgb=sidebar_rgb(case))
+    rgb = sidebar_rgb(case)
+    return {f"sidebar.{name}": dict(point=[column, y + h * fraction], rgb=rgb)
             for name, fraction in (("middle", .6), ("lower", .78), ("bottom", .94))}
 
 
@@ -50,8 +85,11 @@ def focus_pair(path, before, after, key, case):
     canvas = [old["window"][k] for k in ("width", "height")]
     if (min(x, y) < 0 or x+w > canvas[0] or y+h > canvas[1] or a.get("clip", a["rect"]) != a["rect"]):
         return dict(status="missing", reason="导航项已裁剪，四边无法完整取样")
+    metrics = navigation_metrics(settings_profile(case), "vertical" if key.startswith("stacked.") else "horizontal")
+    if metrics is None:
+        return dict(status="missing", reason="主题未声明导航焦点规则")
     result = measure.check_focus(path / before["screenshot"], path / after["screenshot"],
-                                 canvas, case["scale"], a["rect"], 2)
+                                 canvas, case["scale"], a["rect"], metrics["focusWidth"])
     return dict(result, before=before["step"], after=after["step"], target=key)
 
 
@@ -73,17 +111,23 @@ def review(path, result):
     area = [0, 0, *canvas]
     direction = "rtl" if case["rtl"] else "ltr"
     if state["page"] == "preferences":
+        profile = settings_profile(case)
         for key in ("nav.general", "stacked.general", "apply", "cancel"):
             if key not in objects:
                 records[key] = dict(status="missing", reason="没有可见对象")
                 continue
-            if key == "nav.general":
-                expected = {"gap": 8, "rect.height": 36, "icon.width": 16,
-                            "padding.right" if case["rtl"] else "padding.left": 14}
-            elif key == "stacked.general":
-                expected = {"icon.width": 16}
+            if key in ("nav.general", "stacked.general"):
+                metrics = navigation_metrics(profile, "vertical" if key == "stacked.general" else "horizontal")
+                if metrics is None:
+                    records[key] = dict(status="missing", reason="主题未声明导航尺寸")
+                    continue
+                expected = {"icon.width": metrics["iconSize"]}
+                if key == "nav.general":
+                    expected.update({"gap": metrics["gap"], "rect.height": metrics["minHeight"],
+                                     "padding.right" if case["rtl"] else "padding.left": metrics["paddingX"]})
             else:
-                expected = {"rect.height": 40 if case["style"] == "soft" else 34}
+                height = profile["metrics"]["controlHeight"] if profile else (40 if case["style"] == "soft" else 34)
+                expected = {"rect.height": height}
             records[key] = geometry(objects[key], area, "vertical" if key == "stacked.general" else direction,
                                     expected)
     if "keyboard" in steps:

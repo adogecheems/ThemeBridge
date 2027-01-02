@@ -8,6 +8,21 @@ from themebridge.packages import LIMIT, register
 from .session import ROOT
 
 
+def read_source(path, variant):
+    """保存原定义供离线重算，不依赖导入时的文件或桌面目录。"""
+    from themebridge.packages import read_theme
+    if path.suffix.lower() != ".tbtheme":
+        raise ValueError("请选择个人 .tbtheme 文件")
+    return dict(theme=read_theme(path), variant=variant or "standard")
+
+
+def style_key(source):
+    if (not isinstance(source, dict) or not isinstance(source.get("theme"), dict)
+            or not isinstance(source["theme"].get("id"), str) or not isinstance(source.get("variant"), str)):
+        raise ValueError("个人主题或变体无效")
+    return f'user-{source["theme"]["id"]}-{source["variant"]}'
+
+
 def source_bytes(source):
     data = json.dumps(source, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     if len(data) > LIMIT:

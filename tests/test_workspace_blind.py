@@ -57,6 +57,23 @@ def record(batch, name):
 
 
 class Samples(unittest.TestCase):
+    def test_personal_theme_cannot_be_swapped_in_all_samples_and_stamp(self):
+        from tools.visual.workspace.replay.catalog import read_source, manifest
+        source = read_source(matrix.ROOT/"tools/takeover/harbor.tbtheme", "dawn")
+        options = dict(style="user-harbor-dawn", catalogSource=source, native=False)
+        fields = manifest(options)
+        batch = fixture()
+        for row in batch["samples"]:
+            row["options"].update(options)
+            row["build"].update(fields)
+            batch["matrix"]["stamp"]["builds"][row["options"]["framework"]].update(fields)
+        samples.inspect(batch)
+        for row in batch["samples"]:
+            row["build"]["catalogSelection"] = "0"*64
+            batch["matrix"]["stamp"]["builds"][row["options"]["framework"]].update(row["build"])
+        with self.assertRaisesRegex(ValueError, "个人主题"):
+            samples.inspect(batch)
+
     def test_profiles_reference_manifest_consecutive_steps(self):
         scenarios = load_manifest()["scenarios"]
         self.assertEqual(samples.PLANS.keys(), scenarios.keys())

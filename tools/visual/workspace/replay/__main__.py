@@ -44,11 +44,9 @@ def main():
         if personal:
             if existing or args["native"] or personal.suffix.lower() != ".tbtheme":
                 parser.error("仅实窗回放可以导入个人 .tbtheme 文件")
-            from themebridge.packages import read_theme
-            from .catalog import imported_selection
-            source = read_theme(personal)
-            args["catalogSource"] = dict(theme=source, variant=selected or "standard")
-            args["style"] = f'user-{source["id"]}-{args["catalogSource"]["variant"]}'
+            from .catalog import imported_selection, read_source, style_key
+            args["catalogSource"] = read_source(personal, selected)
+            args["style"] = style_key(args["catalogSource"])
             imported_selection(args)
         if not args["style"]:
             args["style"] = "soft"
