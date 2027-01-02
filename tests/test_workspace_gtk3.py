@@ -59,6 +59,9 @@ class WorkspaceGtk3Tests(unittest.TestCase):
     def test_resize_publishes_only_reallocated_rows(self):
         self.run_isolated("resize")
 
+    def test_resize_with_hidden_sidebar_publishes_both_sizes(self):
+        self.run_isolated("resize-preferences")
+
     def test_transfer_filter_restores_native_selection(self):
         self.run_isolated("selection")
 
@@ -201,7 +204,7 @@ def directory_refresh(home):
     return 0
 
 
-def resize_states(home):
+def resize_states(home, page):
     from types import SimpleNamespace
     from unittest.mock import patch
 
@@ -211,14 +214,14 @@ def resize_states(home):
     from workspace import Workspace
 
     data = validate.read_json(DATA)
-    options = SimpleNamespace(page="transfers", layout="modern", state=home / "resize.json")
+    options = SimpleNamespace(page=page, layout="modern", state=home / "resize.json")
     folder = home / "sample"
     folder.mkdir()
     app = Workspace(options, data, folder)
     snapshots = []
 
     def collect(path, state):
-        row = state["objects"].get("row.t01")
+        row = state["objects"].get("notify" if page == "preferences" else "row.t01")
         if row:
             snapshots.append((state["window"]["width"], row["rect"], row.get("hit")))
 
@@ -232,8 +235,10 @@ def resize_states(home):
             GLib.timeout_add(480, loop.quit)
             loop.run()
             rows = [item for item in snapshots if item[0] == width]
-            if not rows or rows[0] != rows[-1] or (rows[0][1][0] == 0) != (size == "small"):
-                raise AssertionError((size, rows))
+            if not rows or (page == "transfers" and
+                            (rows[0] != rows[-1] or (rows[0][1][0] == 0) != (size == "small"))):
+                raise AssertionError((page, size, rows, app.resize_frame,
+                                      app.window.get_frame_clock().get_frame_counter()))
         app.window.destroy()
     return 0
 
@@ -290,8 +295,8 @@ def exercise(scenario):
         return 0
     if scenario == "refresh":
         return directory_refresh(home)
-    if scenario == "resize":
-        return resize_states(home)
+    if scenario in ("resize", "resize-preferences"):
+        return resize_states(home, "preferences" if scenario == "resize-preferences" else "transfers")
     spec = validate.load_manifest()
     connection = x11.connect()
     for page, layout in (("transfers", "classic"), ("files", "modern")):
