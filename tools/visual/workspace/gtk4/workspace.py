@@ -18,6 +18,7 @@ class Workspace(Page):
         super().__init__(self)
         self.options, self.adw, self.files = options, adw, files
         self.seq, self.previous = 0, None
+        self.resize_frame = None
         self.loop = GLib.MainLoop()
         self.current = None
         self.modern = options.layout == "modern"
@@ -250,6 +251,7 @@ class Workspace(Page):
         narrow = self.window.get_surface().get_width() < self.data["window"]["breakpoint"]
         if narrow == self.narrow:
             return
+        self.resize_frame = self.window.get_frame_clock().get_frame_counter()
         self.narrow = narrow
         if self.modern:
             self.show_navigation()
