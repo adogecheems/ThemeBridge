@@ -16,6 +16,7 @@ Page {
     }
     footer: DialogButtonBox {
         id: buttons
+        alignment: Qt.AlignRight
         spacing: 23
         Button { id: reset; text: "重置" }
         Button { id: done; text: "完成"; DialogButtonBox.buttonRole: DialogButtonBox.ApplyRole }
@@ -85,6 +86,15 @@ Page {
             id: tallButton
             Button { text: "保存"; implicitHeight: 72 }
         }
+        // 用按钮在盒子中的实际坐标核对外距，覆盖内容列表自身的偏移。
+        function checkFooterPadding() {
+            for (const button of [reset, done]) {
+                verify(button.visible)
+                const top = button.mapToItem(buttons, 0, 0).y
+                compare(top, formSize.actionPadding)
+                compare(buttons.height - top - button.height, formSize.actionPadding)
+            }
+        }
         function test_footer_request() {
             const host = createTemporaryObject(tallButton, page)
             verify(host)
@@ -96,6 +106,14 @@ Page {
                 if (formSize.paint) tryCompare(host, "_formPaint", formSize.paint)
                 tryCompare(done, "height", 72)
                 compare(host.height, 72)
+                if (formSize.version === 2) {
+                    host.visible = false
+                    tryCompare(done, "height", formSize.controlHeight)
+                    checkFooterPadding()
+                    host.visible = true
+                    tryCompare(done, "height", 72)
+                    checkFooterPadding()
+                }
                 // 分配完成后，宿主还可以单独指定按钮高度。
                 host.height = 83
                 for (const pixels of [15, 21, 27, 15]) {
@@ -104,6 +122,7 @@ Page {
                     compare(host.implicitHeight, 72)
                     compare(host.height, 83)
                     compare(done.height, 72)
+                    if (formSize.version === 2) checkFooterPadding()
                 }
             } finally {
                 buttons.removeItem(host)
@@ -136,6 +155,7 @@ Page {
             compare(done.height, formSize.controlHeight)
             compare(reset.height, done.height)
             compare(buttons.height, done.height + 2 * formSize.actionPadding)
+            if (formSize.version === 2) checkFooterPadding()
         }
 
         function test_body_height() {
@@ -177,7 +197,9 @@ Page {
             compare(combo.width, formSize.comboWidth)
             compare(amount.width, formSize.spinWidth)
             compare(first.height, formSize.controlHeight)
-            compare(second.x - first.x - first.width, formSize.buttonSpacing)
+            const gap = first.mirrored ? first.x - second.x - second.width
+                                       : second.x - first.x - first.width
+            compare(gap, formSize.buttonSpacing)
             compare(done.implicitWidth, Math.ceil(done.implicitContentWidth) + 2 * formSize.buttonPadding)
             compare(done.topPadding, formSize.buttonPaddingY)
             combo.Layout.preferredWidth = formSize.comboWidth + 12
@@ -277,7 +299,7 @@ Page {
             compare(card.background.border.color, paint.border)
             compare(card.background.y, title.height)
             compare(card.background.height + title.height, card.height)
-            compare(title.mapToItem(card, 0, 0).x, 0)
+            compare(title.mapToItem(card, 0, 0).x, page.mirrored ? card.width - title.width : 0)
             tryCompare(done.background, "color", paint.accent)
             compare(done.palette.buttonText, paint.onAccent)
             reset.highlighted = true
@@ -289,8 +311,13 @@ Page {
             compare(combo.background.color, paint.button)
             compare(amount.background.color, paint.button)
             compare(field.background.color, paint.button)
-            compare(amount.up.indicator.x + amount.up.indicator.width, amount.width)
-            compare(amount.down.indicator.x + amount.down.indicator.width, amount.up.indicator.x)
+            if (amount.mirrored) {
+                compare(amount.up.indicator.x, 0)
+                compare(amount.down.indicator.x, amount.up.indicator.width)
+            } else {
+                compare(amount.up.indicator.x + amount.up.indicator.width, amount.width)
+                compare(amount.down.indicator.x + amount.down.indicator.width, amount.up.indicator.x)
+            }
             compare(amount.up.indicator.height, amount.height)
             amount.forceActiveFocus(Qt.TabFocusReason)
             tryVerify(() => amount.mapToItem(pane, 0, amount.height).y <= pane.height)
@@ -309,8 +336,29 @@ Page {
             compare(card.topInset, 0)
             compare(amount._formPaint, null)
             compare(field._formPaint, null)
+            // 配色与卡片几何分别恢复，确认宿主原间距已经归还后再重新接管。
+            tryCompare(body, "spacing", 21)
             other.icon.name = icon
             tryCompare(done.background, "color", paint.accent)
+            tryCompare(done, "topPadding", formSize.buttonPaddingY)
+            compare(body.spacing, formSize.columnSpacing)
+            checkFooterPadding()
+        }
+        function test_rebuild() {
+            if (!formSize.paint) skip("仅统一表单托管导航")
+            done.forceActiveFocus(Qt.TabFocusReason)
+            const icon = other.icon.name
+            // 连续变更不等一轮事件，避免旧绑定在新代理接管后才归还属性。
+            other.icon.name = ""
+            other.icon.name = icon
+            tryCompare(done, "_formPaint", formSize.paint)
+            waitForPolish(form)
+            compare(body.spacing, formSize.columnSpacing)
+            compare(card.verticalPadding, 0)
+            compare(done.topPadding, formSize.buttonPaddingY)
+            verify(heading.font.bold)
+            verify(done.activeFocus)
+            checkFooterPadding()
         }
         function test_value_text() {
             waitForPolish(form)
