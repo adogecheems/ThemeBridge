@@ -73,7 +73,11 @@
 
 [暂存工具](../tools/BUILD.md#分包与精简组合)将文件分成核心、管理器、GTK、Qt 和可选的 Kirigami 扩展。运行时按注册表中的提供者查找随包交付的适配器模块。`capabilities` 保留完整设计能力，`frameworks` 只为已安装且具备所需文件的框架列出可用操作。适配器已安装而必需插件或样式缺失时，应用前校验失败。核心单独安装可管理主题定义和恢复已有集成。
 
-集成记录中的 `providers` 保存上次实际部署的适配器，旧记录按 GTK 和 Qt 同时启用处理。文件计划从旧记录计算应核对的内容，再从本次安装计算目标。核心保留 [GTK 入口和导入检查](../themebridge/gtk_state.py)、[GTK 3 模块路径](../themebridge/gtk_login.py)及 [Qt 登录文件格式](../themebridge/qt_login.py)，卸下适配器后仍能核对归属。原有配置发生冲突时保留现场。
+集成记录中的 `providers` 保存上次实际部署的适配器，旧记录按 GTK 和 Qt 同时启用处理。文件计划从旧记录计算应核对的内容，再从本次安装计算目标。核心保留 [GTK 入口和导入检查](../themebridge/gtk_state.py)、[GTK 登录模块路径](../themebridge/gtk_login.py)及 [Qt 登录文件格式](../themebridge/qt_login.py)，卸下适配器后仍能核对归属。原有配置发生冲突时保留现场。
+
+GTK 3 和 GTK 4 的设置导航与表单读取同一份主题定义生成的版本化资源。GTK 3 复用事件模块。GTK 4 的 [GIO 引导模块](../engines/themebridge-gtk/src/gtk4_loader.c)只在进程已经链接 GTK 4 时加载[控件模块](../engines/themebridge-gtk/src/gtk4_runtime.c)。引导目录单独设置，避免纯 GIO 和 GTK 3 进程扫描控件模块。注册时机、主题标记、资源版本和控件结构都影响实际结果。应用在 GIO 完成扫描后才动态引入 GTK 时可能缺少模块，须用新实例检查。遇到不匹配的控件或资源时保留原有布局。
+
+`gtk4_module` 记录是否接管了 GIO 引导目录。它与 `gtk3_module` 共用一个登录文件。核对和恢复旧记录时按原来部署的内容识别该文件，不能把后来增加的第三方路径当成需要撤回的配置。
 
 GTK 3 的[事件模块](../engines/themebridge-gtk/src/pressed.c)为开关和标签页补充按住反馈。键盘导航后用鼠标点击按钮时，模块按最近一次按键计算约 3 秒的焦点提示时间。重复点击不会延长提示，继续键盘导航会取消隐藏操作。模块只调整加载了 ThemeBridge 样式的控件，不拦截点击、拖动或键盘事件。记录中的 `gtk3_module` 表示已接管相应登录文件。旧记录没有这一字段，恢复时会保留未接管的同名文件。
 

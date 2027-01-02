@@ -19,9 +19,31 @@ static void attach_existing(GtkWidget *node)
         attach_existing(child);
 }
 
+static gboolean install_hook(gpointer deferred);
+
+static gboolean on_display_opened(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
+                                  const GValue *args G_GNUC_UNUSED, gpointer data G_GNUC_UNUSED)
+{
+    // 等 GTK 完成显示初始化后再挂控件信号。本次监听只用一次。
+    g_idle_add_full(G_PRIORITY_HIGH, install_hook, GINT_TO_POINTER(1), NULL);
+    return FALSE;
+}
+
 static gboolean install_hook(gpointer deferred)
 {
+    if (!gtk_is_initialized()) {
+        // 文件管理器可能先处理异步 I/O，首轮主循环并不代表 GTK 已经就绪。
+        // 保留一次显示打开通知，避免轮询，也不主动打开或初始化显示。
+        gpointer manager = g_type_class_ref(GDK_TYPE_DISPLAY_MANAGER);
+        guint opened = g_signal_lookup("display-opened", GDK_TYPE_DISPLAY_MANAGER);
+        if (opened)
+            g_signal_add_emission_hook(opened, 0, on_display_opened, NULL, NULL);
+        g_type_class_unref(manager);
+        return G_SOURCE_REMOVE;
+    }
+    gpointer widget = g_type_class_ref(GTK_TYPE_WIDGET);
     guint signal = g_signal_lookup("realize", GTK_TYPE_WIDGET);
+    g_type_class_unref(widget);
     if (!signal) {
         g_warning("ThemeBridge GTK 4.%u 未注册控件信号，保留原生设置布局", gtk_get_minor_version());
         return G_SOURCE_REMOVE;
@@ -46,10 +68,11 @@ G_MODULE_EXPORT void themebridge_gtk4_init(void)
     if (gtk_get_major_version() != 4 || gtk_get_minor_version() < 12)
         g_warning("ThemeBridge 不支持 GTK %u.%u 的设置布局，保留原生控件",
                   gtk_get_major_version(), gtk_get_minor_version());
-    else if (g_signal_lookup("realize", GTK_TYPE_WIDGET))
+    else if (gtk_is_initialized() && g_type_from_name("GtkWidget") &&
+             g_signal_lookup("realize", GTK_TYPE_WIDGET))
         install_hook(NULL);
     else
-        // 在 GtkWidget 的类初始化期间，GIO 可能先于 realize 信号加载。
+        // 允许 GIO 早于 GTK 初始化，等主循环开始后再核对已显示的控件。
         g_idle_add_full(G_PRIORITY_HIGH, install_hook, GINT_TO_POINTER(1), NULL);
     g_once_init_leave(&installed, 1);
 }
