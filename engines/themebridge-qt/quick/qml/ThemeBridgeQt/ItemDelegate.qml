@@ -24,7 +24,7 @@ Basic.ItemDelegate {
     Binding on _selectedInk {
         when: ThemeBridge.highContrast && root.background instanceof OptionRow
         delayed: true
-        value: root.background?.navigation ? ThemeBridge.controlSelectedText : ThemeBridge.text
+        value: root.background?.navigation ? ThemeBridge.controlSelectedText : ThemeBridge.rowSelectedText
     }
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? _selectedInk : ThemeBridge.controlText
     palette.highlightedText: enabled ? _selectedInk : ThemeBridge.disabled
@@ -61,6 +61,37 @@ Basic.ItemDelegate {
         anchors.fill: parent
         active: root._navigationGroup.length > 0 && root._navigationGroup.every(item => item._navigationTemplate)
         sourceComponent: NavigationItem { control: root }
+    }
+
+    // 保留原内容项的尺寸、命中和无障碍名称。图标、富文本、裁切与自绘走原模板。
+    Binding {
+        when: cardLabel.item?.fits ?? false
+        target: root.contentItem
+        property: "opacity"
+        value: 0
+    }
+    Loader {
+        id: cardLabel
+        anchors.fill: parent
+        active: root._navigationTemplate && root.background.boxed && !root.hasGraphic
+                && root.parent?.parent instanceof T.Frame && root.enabled && !!root.text
+                && !root.text.includes("<") && !root.text.includes("&")
+        sourceComponent: Item {
+            id: cardText
+            readonly property bool fits: body.themeBridgePaintedText
+                                         && body.width <= root.availableWidth && body.height <= root.height
+            NavigationText {
+                id: body
+                cardLabel: true
+                visible: cardText.fits
+                Accessible.ignored: true
+                text: root.text
+                font: root.font
+                color: root.checked || root.highlighted ? root.palette.highlightedText : root.palette.text
+                x: root.mirrored ? root.width - root.rightPadding - width : root.leftPadding
+                y: Math.floor((root.height - height) / 2)
+            }
+        }
     }
 
     background: OptionRow {

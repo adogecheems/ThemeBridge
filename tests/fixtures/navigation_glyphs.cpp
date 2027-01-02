@@ -10,6 +10,22 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     using namespace ThemeBridgeGlyphs;
+    // 普通单行继承桌面字重。控件自设的字族、字号、字重和字距应交还原生委托。
+    const auto inherited = app.font();
+    const QString title = QStringLiteral("示例标题");
+    if (!inheritedRow(inherited, title) || inheritedRow(inherited, QStringLiteral("带\t制表"))) return 13;
+    QFont explicitFont = inherited;
+    explicitFont.setWeight(QFont::DemiBold);
+    if (inheritedRow(explicitFont, title)) return 14;
+    explicitFont = inherited;
+    explicitFont.setFamily(QStringLiteral("ApplicationBrand"));
+    if (inheritedRow(explicitFont, title)) return 15;
+    explicitFont = inherited;
+    explicitFont.setPointSizeF(inherited.pointSizeF() + 4);
+    if (inheritedRow(explicitFont, title)) return 16;
+    explicitFont = inherited;
+    explicitFont.setLetterSpacing(QFont::AbsoluteSpacing, 3);
+    if (inheritedRow(explicitFont, title)) return 17;
     QJsonArray result;
     for (int size : {11, 16}) {
         QFont font("Adwaita Sans", size, QFont::Bold);

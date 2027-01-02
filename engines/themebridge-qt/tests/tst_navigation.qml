@@ -45,9 +45,43 @@ Item {
         Entry { id: sibling }
     }
 
+    Component {
+        id: card
+        Frame {
+            width: 130
+            height: 46
+            padding: 1
+            ItemDelegate {
+                width: parent.width
+                height: parent.height
+                text: "笔记"
+                highlighted: true
+            }
+        }
+    }
+
     TestCase {
         name: "Navigation"
         when: windowShown
+        function test_cardLabelFallback() {
+            const frame = createTemporaryObject(card, scene)
+            verify(frame)
+            const row = frame.contentChildren[0]
+            tryCompare(row.contentItem, "opacity", 0)
+            row.font.pointSize = 16
+            row.font.bold = true
+            tryCompare(row.contentItem, "opacity", 1)
+            compare(row.font.pointSize, 16)
+            verify(row.font.bold)
+            row.font = frame.font
+            tryCompare(row.contentItem, "opacity", 0)
+            frame.width = row.leftPadding + row.rightPadding + 6
+            tryCompare(row.contentItem, "opacity", 1)
+            frame.width = 130
+            tryCompare(row.contentItem, "opacity", 0)
+            row.text = "<b>笔记</b>"
+            tryCompare(row.contentItem, "opacity", 1)
+        }
         readonly property bool managed: (NavigationInput.profile.version === 1 || NavigationInput.profile.version === 2)
         function surface(button) {
             const loader = button.children.find(child => child instanceof Loader)
