@@ -69,6 +69,9 @@ class NativeSettingsTest(unittest.TestCase):
                                 ROOT / "tests/fixtures/gtk_settings_native.c", *shlex.split(flags)],
                                check=True, timeout=60)
                 self.run_host(host, "ThemeBridge-soft-blue", True)
+                self.run_host(host, "ThemeBridge-soft-blue", True, TB_TEST_EARLY_GIO="1")
+                self.run_host(host, "ThemeBridge-soft-blue", True, TB_TEST_EARLY_GIO="dispatch")
+                self.run_host(host, "Adwaita", False, TB_TEST_EARLY_GIO="1")
                 self.run_host(host, "Adwaita", False)
                 self.run_host(host, "ThemeBridge-soft-blue", False, GTK3_MODULES="", GIO_EXTRA_MODULES="")
                 name = "ThemeBridge-user-broken-blue"
@@ -81,6 +84,19 @@ class NativeSettingsTest(unittest.TestCase):
                 for content in ("[layout]\nversion=999\n", "[layout]\nversion=1\nhorizontal-gap=-1\n"):
                     (folder / "navigation.ini").write_text(content)
                     self.assertIn("未找到有效的设置资源", self.run_host(host, name, False))
+
+    def test_existing_local_gtk_symbols(self):
+        code = """import ctypes, os, sys
+from pathlib import Path
+lib = ctypes.CDLL("libgtk-4.so.1", mode=os.RTLD_LOCAL | os.RTLD_LAZY)
+assert lib.gtk_get_major_version() == 4
+assert not hasattr(ctypes.CDLL(None), "gtk_get_major_version")
+from gi.repository import Gio
+Gio.Vfs.get_default()
+assert sys.argv[1] in Path("/proc/self/maps").read_text()
+"""
+        subprocess.run([sys.executable, "-I", "-c", code, BUNDLE / GTK4_MODULE],
+                       env=self.env, check=True, timeout=15)
 
     def test_gio_alone_does_not_load_gtk(self):
         code = """from gi.repository import Gio

@@ -72,6 +72,13 @@ static void activate(GtkApplication *app, gpointer unused G_GNUC_UNUSED)
 int main(int argc, char **argv)
 {
     want_managed = argc == 2 && g_str_equal(argv[1], "managed");
+    if (g_getenv("TB_TEST_EARLY_GIO")) {
+        g_vfs_get_default();
+        if (g_str_equal(g_getenv("TB_TEST_EARLY_GIO"), "dispatch"))
+            g_main_context_iteration(NULL, FALSE);
+        if (g_type_from_name("GtkWidget") || gtk_get_major_version() != GTK_MAJOR_VERSION)
+            return 3;
+    }
     GtkApplication *app = gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);
     int code = g_application_run(G_APPLICATION(app), 1, argv);
