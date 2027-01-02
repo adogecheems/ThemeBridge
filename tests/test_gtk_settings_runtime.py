@@ -145,9 +145,15 @@ class SettingsResourceTest(unittest.TestCase):
                 self.assertIn("radio:indeterminate", resource)
                 with self.assertRaises(ValueError):
                     settings_sheet(options, gtk4, selection_color="url(bad)")
-                for state in ("tick", "dash"):
-                    for x, y in FORM_MARK[state]:
-                        self.assertIn(f'radial-gradient(circle at {x:g}px {y:g}px', sheet)
+                for size in (options["indicatorSize"], options["indicatorSize"] + 1):
+                    factor = size / FORM_MARK["size"]
+                    radius = FORM_MARK["stroke"] * factor / 2
+                    css = settings_sheet(dict(options, indicatorSize=size), gtk4)
+                    for state in ("tick", "dash"):
+                        for x, y in FORM_MARK[state]:
+                            disk = f"radial-gradient(circle {radius:g}px at {x * factor:g}px {y * factor:g}px"
+                            self.assertIn(disk, css)
+                    self.assertNotIn("radial-gradient(circle at", css)
                 self.assertIn("background-repeat: no-repeat", sheet)
 
     def test_resource_follows_resolved_theme_and_version(self):
