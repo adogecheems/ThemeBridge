@@ -148,13 +148,24 @@ ColumnLayout {
                 Component.onCompleted: root.vertical.objectName = Qt.binding(
                     () => root.vertical.size < 1 ? "tb:scrollbar" : "")
                 GridLayout {
+                    id: fileLayout
                     width: scroll.availableWidth
                     columns: grid.checked ? (width < workspaceData.window.breakpoint ? 2 : 3) : 1
                     Repeater {
+                        id: entries
                         model: root.rows
                         RowLayout {
                             id: tile
+                            required property int index
                             required property var modelData
+                            function selectFile(reason) {
+                                root.selected = modelData.id
+                                item.forceActiveFocus(reason)
+                            }
+                            function moveTo(destination) {
+                                const next = entries.itemAt(destination)
+                                if (next) next.selectFile(Qt.TabFocusReason)
+                            }
                             Layout.fillWidth: true
                             Layout.preferredWidth: scroll.availableWidth / parent.columns
                             Layout.minimumWidth: check.implicitWidth
@@ -163,6 +174,11 @@ ColumnLayout {
                                 visible: !["folder", "locked"].includes(tile.modelData.kind)
                                 objectName: "tb:fileCheck." + tile.modelData.id
                                 checkState: root.checks[tile.modelData.id]
+                                Keys.onPressed: event => {
+                                    if (event.key !== (item.mirrored ? Qt.Key_Left : Qt.Key_Right)) return
+                                    tile.selectFile(Qt.TabFocusReason)
+                                    event.accepted = true
+                                }
                                 onClicked: root.toggle(tile.modelData.id)
                             }
                             ItemDelegate {
@@ -178,17 +194,26 @@ ColumnLayout {
                                 display: grid.checked ? AbstractButton.TextUnderIcon : AbstractButton.TextBesideIcon
                                 highlighted: root.selected === tile.modelData.id
                                 readonly property bool rowSelected: highlighted
-                                onClicked: {
-                                    root.selected = tile.modelData.id
-                                    forceActiveFocus(Qt.MouseFocusReason)
-                                }
+                                onClicked: tile.selectFile(Qt.MouseFocusReason)
                                 onDoubleClicked: root.open(tile.modelData)
                                 Keys.onReturnPressed: root.open(tile.modelData)
                                 Keys.onPressed: event => {
-                                    if (event.key === Qt.Key_F2) {
+                                    const columns = fileLayout.columns
+                                    const previous = mirrored ? Qt.Key_Right : Qt.Key_Left
+                                    const next = mirrored ? Qt.Key_Left : Qt.Key_Right
+                                    if (event.key === Qt.Key_Up)
+                                        tile.moveTo(tile.index - columns)
+                                    else if (event.key === Qt.Key_Down)
+                                        tile.moveTo(tile.index + columns)
+                                    else if (event.key === previous && tile.index % columns > 0)
+                                        tile.moveTo(tile.index - 1)
+                                    else if (event.key === next && tile.index % columns < columns - 1)
+                                        tile.moveTo(tile.index + 1)
+                                    else if (event.key === Qt.Key_F2)
                                         root.editing = tile.modelData.id
-                                        event.accepted = true
-                                    }
+                                    else
+                                        return
+                                    event.accepted = true
                                 }
                                 TapHandler {
                                     acceptedButtons: Qt.RightButton

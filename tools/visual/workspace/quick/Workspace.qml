@@ -172,9 +172,11 @@ Page {
             font.bold: true
         }
         Repeater {
+            id: choices
             model: root.page === "devices" ? workspaceData.devices
                  : root.page === "transfers" && !workspaceClassic ? workspaceData.categories : []
             ItemDelegate {
+                required property int index
                 required property var modelData
                 Layout.fillWidth: true
                 objectName: "tb:" + (root.page === "devices" ? "device." : "category.") + modelData.id
@@ -182,8 +184,19 @@ Page {
                 text: modelData.name
                 highlighted: modelData.id === (root.page === "devices" ? devices.selected : transfer.category)
                 readonly property bool rowSelected: highlighted
+                function chooseDevice(reason) {
+                    forceActiveFocus(reason)
+                    devices.choose(modelData.id)
+                }
+                Keys.onPressed: event => {
+                    if (root.page !== "devices" || ![Qt.Key_Up, Qt.Key_Down].includes(event.key))
+                        return
+                    const next = choices.itemAt(index + (event.key === Qt.Key_Up ? -1 : 1))
+                    if (next) next.chooseDevice(Qt.TabFocusReason)
+                    event.accepted = true
+                }
                 onClicked: {
-                    if (root.page === "devices") devices.choose(modelData.id)
+                    if (root.page === "devices") chooseDevice(Qt.MouseFocusReason)
                     else transfer.category = modelData.id
                     drawer.close()
                 }
