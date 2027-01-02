@@ -323,6 +323,26 @@ static void tb_dialog(GtkWidget *page)
 }
 #endif
 
+static void tb_form_height(GtkWidget *page, TbLayout *layout)
+{
+    if (layout->button_padding_y < 0)
+        return;
+    PangoContext *context = gtk_widget_get_pango_context(page);
+    const PangoFontDescription *font = pango_context_get_font_description(context);
+    if (!font || !(pango_font_description_get_set_fields(font) & PANGO_FONT_MASK_SIZE))
+        return;
+    // GTK 可返回点数或已换算的逻辑像素。窗口缓冲倍率不参与字号计算。
+    double pixels = pango_font_description_get_size(font) / (double)PANGO_SCALE;
+    if (!pango_font_description_get_size_is_absolute(font))
+        pixels *= pango_cairo_context_get_resolution(context) / 72.0;
+    if (!(pixels > 0 && pixels < G_MAXINT / 2))
+        return;
+    gint line = (gint)(pixels * 1.5 + 0.5) + 2 * layout->button_padding_y;
+    gint extra = MAX(0, line - layout->control_height);
+    layout->control_height += extra;
+    layout->action_height += extra;
+}
+
 static void tb_form(GtkWidget *group, const TbLayout *layout)
 {
     for (GtkWidget *page = gtk_widget_get_parent(group); page && !GTK_IS_WINDOW(page);
@@ -342,11 +362,14 @@ static void tb_form(GtkWidget *group, const TbLayout *layout)
 #if GTK_MAJOR_VERSION < 4
         tb_dialog(page);
 #endif
-        tb_groups(page, layout);
+        // 主题布局按窗口共用。只缩放当前页面的副本，避免重入时重复增加。
+        TbLayout form = *layout;
+        tb_form_height(page, &form);
+        tb_groups(page, &form);
         for (GList *p = children; p; p = p->next) {
             if (GTK_IS_ACTION_BAR(p->data)) {
                 tb_class(p->data, "tb-settings-footer", TRUE);
-                tb_footer(p->data, layout);
+                tb_footer(p->data, &form);
             } else if (tb_box(p->data, GTK_ORIENTATION_HORIZONTAL) && tb_groups(p->data, NULL)) {
                 gtk_box_set_spacing(GTK_BOX(p->data), layout->column_spacing);
             }

@@ -126,6 +126,19 @@ class NativeSettingsTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("CRITICAL", result.stderr)
 
+    def test_large_form_uses_logical_font_size_once(self):
+        script = ROOT / "tests/fixtures/gtk_settings_height.py"
+        for version in ("3", "4"):
+            for entrypoint in ("native", "preview"):
+                with self.subTest(version=version, entrypoint=entrypoint):
+                    env = self.env | dict(GTK_THEME="ThemeBridge-blue", GDK_SCALE="2")
+                    if entrypoint == "preview":
+                        env.update(GTK3_MODULES="", GIO_EXTRA_MODULES="")
+                    process = subprocess.run(["xvfb-run", "-a", sys.executable, "-I", script, version, entrypoint],
+                                             env=env, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+                    self.assertNotIn("CRITICAL", process.stderr)
+
     def test_form_rows_preserve_clicks_and_late_list_activation(self):
         command = ["xvfb-run", "-a", sys.executable, "-I", ROOT / "tests/fixtures/gtk_settings_rows.py"]
         for name in ("native", "preview"):

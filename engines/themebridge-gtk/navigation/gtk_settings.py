@@ -2,7 +2,9 @@
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
 import warnings
 
-from gtk_navigation import GTK4, GObject, Gtk, H, V, _children, _class, _css, _round_text
+from gi.repository import GLib
+
+from gtk_navigation import GTK4, GObject, Gtk, H, Pango, PangoCairo, V, _children, _class, _css, _round_text
 
 
 def sheet(layout):
@@ -240,6 +242,24 @@ def _group_title(container, layout):
         _minimum(title, height=layout["groupTitleHeight"])
 
 
+def _form_layout(page, layout):
+    if "buttonPaddingY" not in layout:
+        return layout
+    context = page.get_pango_context()
+    font = context.get_font_description()
+    if not font or not font.get_set_fields() & Pango.FontMask.SIZE:
+        return layout
+    pixels = font.get_size() / Pango.SCALE
+    if not font.get_size_is_absolute():
+        pixels *= PangoCairo.context_get_resolution(context) / 72
+    if not 0 < pixels < GLib.MAXINT / 2:
+        return layout
+    line = int(pixels * 1.5 + 0.5) + 2 * layout["buttonPaddingY"]
+    extra = max(0, line - layout["controlHeight"])
+    return dict(layout, controlHeight=layout["controlHeight"] + extra,
+                actionHeight=layout["actionHeight"] + extra)
+
+
 def apply(group, layout):
     parent = group.get_parent()
     while parent and not isinstance(parent, Gtk.Window):
@@ -256,6 +276,7 @@ def apply(group, layout):
     if not groups:
         return
     parent._tb_settings = True
+    layout = _form_layout(parent, layout)
     if layout["version"] == 2:
         _page(parent, layout)
     for container, rows in groups:
