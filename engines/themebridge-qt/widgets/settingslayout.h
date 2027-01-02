@@ -396,7 +396,7 @@ class SettingsLayout final : public QObject
                 // 只覆盖继承的字重。离开设置页时保留应用随后指定的字体。
                 if (active && !title->testAttribute(Qt::WA_SetFont)) {
                     QFont font;
-                    font.setBold(true);
+                    font.setWeight(formWeight());
                     title->setFont(font);
                     managedTitle = title->font();
                     managedWeight = true;

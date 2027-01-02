@@ -616,7 +616,7 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
         }
         if (show(SC_GroupBoxLabel) && !group->text.isEmpty()) {
             QFont font = p->font();
-            font.setWeight(QFont::DemiBold);
+            font.setWeight(paint ? WidgetNavigation::formWeight() : QFont::DemiBold);
             p->setFont(font);
             const QRect rect = part(SC_GroupBoxLabel);
             int flags = Qt::AlignVCenter | Qt::AlignLeading | Qt::TextShowMnemonic;

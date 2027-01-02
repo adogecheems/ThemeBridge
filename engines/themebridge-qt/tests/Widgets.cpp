@@ -10,6 +10,7 @@
 #include <QDebug>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QStackedWidget>
 #include <QHeaderView>
 #include <QLabel>
@@ -21,6 +22,7 @@
 #include <QMdiSubWindow>
 #include <QPointer>
 #include <QPainter>
+#include <QPaintEngine>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -70,6 +72,60 @@ static void checkFormHeight()
     auto missing = base;
     missing.remove("buttonPaddingY");
     check(formLayout(missing, body) == missing, "未知内距时覆盖宿主尺寸");
+}
+
+// 从样式实际提交给画笔的文字读取字重，控件本身仍须保留应用的字体。
+static void checkFormText()
+{
+    struct Ink : QPaintEngine {
+        Ink() : QPaintEngine(AllFeatures) {}
+        int weight = -1;
+        bool begin(QPaintDevice *) override { return true; }
+        bool end() override { return true; }
+        Type type() const override { return User; }
+        void updateState(const QPaintEngineState &) override {}
+        void drawPath(const QPainterPath &) override {}
+        void drawPixmap(const QRectF &, const QPixmap &, const QRectF &) override {}
+        void drawTextItem(const QPointF &, const QTextItem &item) override { weight = item.font().weight(); }
+    };
+    struct Probe : QImage {
+        Probe() : QImage(200, 60, QImage::Format_ARGB32_Premultiplied) {}
+        mutable Ink ink;
+        QPaintEngine *paintEngine() const override { return &ink; }
+    } target;
+    QPainter painter(&target);
+    QPushButton action;
+    QGroupBox group;
+    QComboBox combo;
+    const auto caption = QStringLiteral("Settings");
+    for (bool managed : {false, true}) {
+        auto prepare = [&](QWidget &widget, QStyleOption &option) {
+            widget.setProperty("_themeBridgeSettingsControl", managed);
+            option.initFrom(&widget);
+            option.rect = target.rect();
+            painter.setFont(widget.font());
+            target.ink.weight = -1;
+        };
+        QStyleOptionButton button;
+        prepare(action, button);
+        button.text = caption;
+        action.style()->drawControl(QStyle::CE_PushButton, &button, &painter, &action);
+        check(target.ink.weight == (managed ? QFont::Bold : QFont::DemiBold), "动作按钮实际字重错误");
+        QStyleOptionGroupBox title;
+        prepare(group, title);
+        title.text = caption;
+        title.subControls = QStyle::SC_GroupBoxLabel;
+        group.style()->drawComplexControl(QStyle::CC_GroupBox, &title, &painter, &group);
+        check(target.ink.weight == (managed ? QFont::Bold : QFont::DemiBold), "分组标题实际字重错误");
+        QStyleOptionComboBox label;
+        prepare(combo, label);
+        label.currentText = caption;
+        combo.style()->drawControl(QStyle::CE_ComboBoxLabel, &label, &painter, &combo);
+        check(target.ink.weight == (managed ? QFont::Bold : combo.font().weight()), "非编辑下拉文字实际字重错误");
+        combo.setEditable(true);
+        check(combo.lineEdit()->font().weight() == QFont::Normal, "改变了下拉编辑框的字重");
+        combo.setEditable(false);
+    }
 }
 
 static void checkFormControls(int width)
@@ -775,6 +831,7 @@ int main(int argc, char **argv)
     check(!app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive),
           "Wrong style: " + app.style()->objectName());
     if (form) {
+        if (width == 33) checkFormText();
         checkFormControls(width);
         return 0;
     }
