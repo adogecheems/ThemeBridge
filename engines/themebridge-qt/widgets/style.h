@@ -342,7 +342,7 @@ class ThemeBridgeStyle final : public ComplexStyle
     bool cardFocus(const QAbstractItemView *view) const
     {
         return colors().nativeControls && colors().highContrast && externalFocus(view)
-            && flushList(view) && view->currentIndex().isValid()
+            && ThemeBridgeExtension::singleCardRow(view) && view->currentIndex().isValid()
             && view->visualRect(view->currentIndex()) == view->viewport()->rect();
     }
 
@@ -363,6 +363,8 @@ class ThemeBridgeStyle final : public ComplexStyle
         // outline for content cards, editors and high contrast navigation.
         const bool navigation = ThemeBridgeExtension::navigation(w);
         const auto bounds = flushList(w) ? o->rect : o->rect.adjusted(1, 1, -1, -1);
+        if (c.nativeControls && c.highContrast && ThemeBridgeExtension::singleCardRow(w))
+            return surface(p, bounds.adjusted(0, 1, 0, -1), c.cardRadius - 1, fill);
         const bool borderless = navigation || (flushList(w) && c.nativeControls);
         surface(p, bounds, c.cardRadius, fill, c.border, borderless && !c.highContrast ? 0 : 1);
     }
@@ -800,6 +802,9 @@ public:
     QRect subElementRect(SubElement element, const QStyleOption *o,
                          const QWidget *w = nullptr) const override
     {
+        if (element == SE_ShapedFrameContents && o && colors().nativeControls && colors().highContrast
+            && ThemeBridgeExtension::singleCardRow(w))
+            return o->rect.adjusted(0, 1, 0, -1);
         if (element == SE_ItemViewItemText || element == SE_ItemViewItemDecoration
             || element == SE_ItemViewItemFocusRect) {
             if (auto nav = WidgetNavigation::lookup(w)) {
@@ -1141,7 +1146,9 @@ public:
                         // 高对比度卡片在行上下各留一像素，左右焦点跨过卡片边线。
                         const int frame = Visual::focusWidth + 1;
                         const auto bounds = r.adjusted(frame - 1, frame, 1 - frame, -frame);
-                        surface(p, bounds, c.cardRadius, Qt::transparent, c.ink, Visual::focusWidth);
+                        auto ring = c.ink;
+                        ring.setAlphaF(.8);
+                        surface(p, bounds, c.cardRadius, Qt::transparent, ring, Visual::focusWidth);
                     }
                     return;
                 }

@@ -337,6 +337,14 @@ bool cardList(const QWidget *w)
     return listMode(qobject_cast<const QListView *>(w)) && w->property("themeBridgeCard").toBool() && card(w);
 }
 
+bool singleCardRow(const QWidget *w)
+{
+    if (!cardList(w)) return false;
+    const auto list = static_cast<const QListView *>(w);
+    return !list->viewport()->autoFillBackground() && list->model()
+        && list->model()->rowCount(list->rootIndex()) == 1;
+}
+
 bool fieldButton(const QWidget *w)
 {
     return qobject_cast<const QToolButton *>(w) && qobject_cast<QLineEdit *>(w->parentWidget())

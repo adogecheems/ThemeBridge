@@ -25,22 +25,39 @@ Rectangle {
     color: (navigation ? ThemeBridge.navigation : ThemeBridge.rows)
            .fill(selected, control.enabled && control.hovered, control.enabled && control.down)
     // 卡片焦点覆盖静态边线。行上下各保留一像素，左右外扩到卡片之外。
-    readonly property bool cardFocus: boxed && ThemeBridge.highContrast && control.visualFocus
+    readonly property bool fullCard: boxed && ThemeBridge.highContrast
                                       && control.parent?.parent instanceof T.Frame
                                       && control.x === 0 && control.width === control.parent?.width
                                       && control.y === 0 && control.height === control.parent?.height
                                       && !control.clip && !control.parent?.clip
-    border.width: control.visualFocus && !cardFocus ? ThemeBridge.focusWidth : 0
+    border.width: control.visualFocus && !fullCard ? ThemeBridge.focusWidth : 0
     border.color: navigation && selected && ThemeBridge.highContrast ? ThemeBridge.selectedText : Qt.tint(color, ThemeBridge.focus)
-    Rectangle {
-        visible: parent.cardFocus
+    Loader {
+        active: parent.fullCard
         anchors.fill: parent
         anchors.margins: -2
         anchors.topMargin: -1
         anchors.bottomMargin: -1
-        radius: ThemeBridge.cardRadius
-        color: "transparent"
-        border.width: ThemeBridge.focusWidth
-        border.color: ThemeBridge.ink
+        readonly property color rowFill: Qt.tint(ThemeBridge.card, parent.color)
+        sourceComponent: Rectangle {
+            color: "transparent"
+            radius: ThemeBridge.cardRadius
+            border.width: control.visualFocus ? ThemeBridge.focusWidth : 0
+            border.color: Qt.alpha(ThemeBridge.ink, 0.8)
+            CardShadowItem {
+                z: -2
+                anchors.fill: parent
+                anchors.margins: -7
+                radius: ThemeBridge.cardRadius
+                contrastWindow: ThemeBridge.window
+            }
+            Rectangle {
+                z: -1
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: ThemeBridge.cardRadius - 1
+                color: parent.parent.rowFill
+            }
+        }
     }
 }

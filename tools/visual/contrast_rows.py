@@ -41,6 +41,17 @@ def inspect(folder, scale, dark):
                                     for x in range(24 * scale, 84 * scale))
         fill = pixels[36 * scale * width + 191 * scale] & 0xffffff
         values = dict(fill=fill, ink=ink, textContrast=round(contrast(ink, fill), 3))
+        # 保留静态细边及其内外合成色，逐个物理像素核对。双倍图同一逻辑边
+        # 的两个采样点可有不同的投影强度，不能只读取其中一个或取平均。
+        mid = image.get_height() // 2 * width
+        axes = ((mid, 1, 15), (mid + width - 1, -1, 15),
+                (width // 2, width, 22), (len(pixels) - width // 2, -width, 22))
+        if state in ("normal", "focus"):
+            values["cardSlices"] = [
+                [pixels[start + step * pos] & 0xffffff
+                 for pos in range((edge - 1) * scale, (edge + 3) * scale)]
+                for start, step, edge in axes
+            ]
         if state == "normal":
             normal = image
             values["edge"] = [pixels[36 * scale * width + x] & 0xffffff
@@ -68,9 +79,7 @@ def inspect(folder, scale, dark):
                             and delta(pixels[inside], pixels[inside + step]) > 12)
                 return hits[0] / scale, len(hits) / scale, continuous, distinct, round(min(strength), 3)
 
-            mid = image.get_height() // 2 * width
-            lines = (side(mid, 1), side(mid + width - 1, -1),
-                     side(width // 2, width), side(len(pixels) - width // 2, -width))
+            lines = [side(start, step) for start, step, _ in axes]
             keys = ("focusEdges", "focusWidth", "focusContinuous", "focusDistinct", "focusContrast")
             for key, result in zip(keys, zip(*lines)):
                 values[key] = list(result)
@@ -106,6 +115,12 @@ def review(readings):
         if min(outline["focusWidth"]) < 1:
             errors.append(f"{key} 选中行焦点缺边")
         if high:
+            for state in ("normal", "focus"):
+                for side, line, reference_line in zip("左右上下", actual[state]["cardSlices"],
+                                                      native[state]["cardSlices"]):
+                    difference = max(delta(a, b) for a, b in zip(line, reference_line, strict=True))
+                    if difference > 1:
+                        errors.append(f"{key} {state} {side}边原图单通道最大偏差 {difference}")
             for source, ring in ((key, outline), (f"{scheme}/{scale}/contrast/adw", native["focus"])):
                 if ring["focusEdges"] != [15, 15, 22, 22]:
                     errors.append(f"{source} 焦点外沿位置错误 {ring['focusEdges']}")
