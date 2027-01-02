@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic as Basic
 
 Basic.Slider {
     id: root
+    property var _formPaint: null
     horizontalPadding: horizontal ? 2 : 7
     verticalPadding: horizontal ? 7 : 2
 
@@ -16,6 +17,7 @@ Basic.Slider {
     }
 
     background: ScaleTrack {
+        form: root._formPaint
         pressed: root.pressed
         control: root
         horizontal: root.horizontal

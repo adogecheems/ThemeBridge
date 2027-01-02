@@ -64,7 +64,7 @@ Page {
                         }
                         RowLayout {
                             Label { text: "大小" }
-                            Slider { Layout.fillWidth: true }
+                            Slider { id: progress; Layout.fillWidth: true }
                             Label { id: valueText; text: "65%" }
                         }
                         RowLayout {
@@ -155,6 +155,23 @@ Page {
             tryVerify(centered)
         }
         Component { id: secondTitle; Label { text: "其他" } }
+        function test_form_selection() {
+            waitForPolish(form)
+            const paint = formSize.paint ?? null
+            for (const control of [choice, first, progress])
+                compare(control._formPaint, paint)
+            if (paint?.stroke !== 2) return
+            compare(choice.indicator.border.color, paint.border)
+            compare(first.indicator.border.color, paint.border)
+            choice.checked = first.checked = true
+            for (const control of [choice, first]) {
+                compare(control.indicator.color, paint.accent)
+                compare(control.indicator.symbol, paint.onAccent)
+            }
+            compare(progress.background.children[0].color, paint.accent)
+            choice.checked = first.checked = false
+        }
+
         function test_surfaces() {
             waitForPolish(form)
             const paint = formSize.paint

@@ -217,6 +217,41 @@ QJsonObject interact(QScrollArea *area, QComboBox *combo, QLineEdit *field, QPus
             {"hints", view->sizeHintForRow(2) < row && view->sizeHintForRow(3) == 18}};
 }
 
+// 由样式提供实际命中区，分别检查行程两端、反向和普通进度。
+static QJsonObject formControls(QCheckBox *check, QSlider *slider)
+{
+    QStyleOptionButton mark;
+    mark.initFrom(check);
+    mark.state = QStyle::State_Enabled | QStyle::State_On;
+    mark.rect = QRect(0, 0, 20, 20);
+    QImage image(220, 40, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&image);
+    QJsonArray fills, centers;
+    for (auto type : {QStyle::PE_IndicatorCheckBox, QStyle::PE_IndicatorRadioButton}) {
+        check->style()->drawPrimitive(type, &mark, &painter, check);
+        fills.append(image.pixelColor(10, 4).name());
+    }
+    QStyleOptionSlider scale;
+    scale.initFrom(slider);
+    scale.state = QStyle::State_Enabled | QStyle::State_Horizontal;
+    scale.orientation = Qt::Horizontal;
+    scale.rect = image.rect();
+    scale.maximum = 100;
+    for (bool reverse : {false, true}) {
+        scale.upsideDown = reverse;
+        for (int value : {0, 25, 100}) {
+            scale.sliderPosition = scale.sliderValue = value;
+            const auto handle = slider->style()->subControlRect(
+                QStyle::CC_Slider, &scale, QStyle::SC_SliderHandle, slider);
+            centers.append(handle.x() + handle.width() / 2);
+        }
+    }
+    slider->style()->drawComplexControl(QStyle::CC_Slider, &scale, &painter, slider);
+    fills.append(image.pixelColor(image.rect().center()).name());
+    return {{"fills", fills}, {"centers", centers}, {"width", image.width()},
+            {"accent", QApplication::palette().color(QPalette::Highlight).name()}};
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -304,6 +339,7 @@ int main(int argc, char **argv)
     QJsonObject output{{"qt", qVersion()}, {"horizontal", measure(side)}, {"vertical", measure(top)}};
     output["edge"] = edges(side);
     if (qEnvironmentVariableIsSet("SAMPLE_PAINT")) {
+        output["controls"] = formControls(check, slider);
         auto sample = [](QWidget *widget, int x, int y) {
             const auto image = widget->grab().toImage();
             return image.pixelColor(QPoint(x, y) * image.devicePixelRatio()).name();

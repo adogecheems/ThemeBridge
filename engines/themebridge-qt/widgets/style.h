@@ -306,7 +306,7 @@ class ThemeBridgeStyle final : public ComplexStyle
         const bool down = enabled && (o->state & State_Sunken);
         const auto paint = WidgetNavigation::controlPaint(w);
         const auto mark = paint ? paint->onAccent : c.accentText;
-        const auto bg = filled ? (paint ? paint->accent : c.highContrast ? c.primary : c.accent)
+        const auto bg = filled ? (c.highContrast ? (paint ? paint->accent : c.primary) : c.accent)
                               : down ? c.choicePressed : QColor(Qt::transparent);
         surface(p, r, radio ? size / 2.0 : size * 0.30, bg,
                 hover ? c.choiceHover : paint ? paint->border : c.choiceBorder,

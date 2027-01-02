@@ -54,6 +54,13 @@ class SettingsListTests(unittest.TestCase):
                             self.check_list(data, run)
                             if not host:
                                 colors = layout["paint"]
+                                controls = run["controls"]
+                                inset, width = layout["actionSpacing"], controls["width"]
+                                quarter = inset + (width - 2 * inset) // 4
+                                self.assertEqual(controls["centers"], [
+                                    inset, quarter, width - inset, width - inset, width - quarter, inset])
+                                if variant == "standard":
+                                    self.assertEqual(controls["fills"], [controls["accent"]] * 3)
                                 keys = ("window", "window", "card", "border", "border", "card",
                                         "accent", "button", "button", "button")
                                 self.assertEqual(run["surfaces"], [colors[k] for k in keys])

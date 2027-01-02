@@ -6,6 +6,7 @@ import ThemeBridgeQt.Theme
 Rectangle {
     id: groove
     required property T.Control control
+    property var form: null
     required property bool horizontal
     required property bool pressed
     readonly property bool active: control.enabled && (control.hovered || pressed)
@@ -35,7 +36,9 @@ Rectangle {
         radius: 2
         color: {
             let accent = groove.control.palette.accent
-            if (Qt.colorEqual(accent, ThemeBridge.accent))
+            if (groove.form?.stroke === 2)
+                accent = groove.form.accent
+            else if (Qt.colorEqual(accent, ThemeBridge.accent))
                 accent = ThemeBridge.highContrast ? ThemeBridge.primary : groove.active ? ThemeBridge.accentHover : ThemeBridge.accent
             return groove.control.enabled ? accent : Qt.tint(groove.control.palette.window, accent.alpha(accent.a * groove.strength))
         }
