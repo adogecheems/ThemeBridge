@@ -205,7 +205,8 @@ def _surfaces(paint, gtk4):
         border-radius: {paint["cardRadius"]}px;
         box-shadow: inset 0 0 0 {stroke}px {border};
     }}
-    .tb-settings-list > .tb-settings-row:not(:hover):not(:active) {{
+    .tb-settings-list > .tb-settings-row:not(:hover):not(:active),
+    .tb-settings-list > .tb-settings-row.tb-settings-passive {{
         background-color: transparent;
     }}
     .tb-settings-footer, .tb-settings-footer > revealer > box {{

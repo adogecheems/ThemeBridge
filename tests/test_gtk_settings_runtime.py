@@ -126,6 +126,17 @@ class NativeSettingsTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("CRITICAL", result.stderr)
 
+    def test_form_rows_preserve_clicks_and_late_list_activation(self):
+        command = ["xvfb-run", "-a", sys.executable, "-I", ROOT / "tests/fixtures/gtk_settings_rows.py"]
+        for name in ("native", "preview"):
+            with self.subTest(runtime=name):
+                env = self.env | dict(GTK_THEME="ThemeBridge-soft-blue")
+                if name == "preview":
+                    env["GIO_EXTRA_MODULES"] = ""
+                result = subprocess.run([*command, name], env=env, capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("CRITICAL", result.stderr)
+
     def test_existing_local_gtk_symbols(self):
         code = """import ctypes, os, sys
 from pathlib import Path

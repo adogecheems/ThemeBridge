@@ -2,7 +2,7 @@
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
 import warnings
 
-from gtk_navigation import GTK4, Gtk, H, V, _children, _class, _css, _round_text
+from gtk_navigation import GTK4, GObject, Gtk, H, V, _children, _class, _css, _round_text
 
 
 def sheet(layout):
@@ -25,6 +25,25 @@ def _contents(row):
             return child, suffix[0]
         warnings.warn(f"GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()} 设置行结构不符，跳过分组")
     return None
+
+
+def _passive_row(container, row):
+    # GtkListBox 自动包装子控件时会默认标注 activatable，即便没有整行操作。
+    if not container or container.__gtype__ != Gtk.ListBox.__gtype__ or row.__gtype__ != Gtk.ListBoxRow.__gtype__:
+        return False
+    if container.get_selection_mode() != Gtk.SelectionMode.NONE and row.get_selectable():
+        return False
+    if not row.get_activatable():
+        return True
+    if not isinstance(row, Gtk.Actionable) or row.get_action_name():
+        return False
+    return not any(GObject.signal_has_handler_pending(obj, GObject.signal_lookup(signal, obj.__gtype__), 0, True)
+                   for obj, signal in ((row, "activate"), (container, "row-activated")))
+
+
+def _row_feedback(row, *_):
+    # 应用可在构建表单后再接入激活信号。每次进入悬停或按下时重新判断。
+    _class(row, "tb-settings-passive", _passive_row(row.get_parent(), row))
 
 
 def _rows(container):
@@ -246,6 +265,10 @@ def apply(group, layout):
             container.get_child().set_spacing(0)
         for row, content, tail in rows:
             _class(row, "tb-settings-row")
+            if row.__gtype__ == Gtk.ListBoxRow.__gtype__:
+                row.connect("state-flags-changed", _row_feedback)
+                row.connect("notify::action-name", _row_feedback)
+                _row_feedback(row)
             _minimum(row, height=layout["actionHeight"])
             if layout["version"] == 2 and isinstance(content, Gtk.CheckButton):
                 _indicator(content, layout)

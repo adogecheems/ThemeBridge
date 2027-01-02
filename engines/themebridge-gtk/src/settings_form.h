@@ -170,6 +170,33 @@ static void tb_labels(GtkWidget *box, GtkWidget *tail, guint depth)
 }
 #endif
 
+// 只接管普通包装行。GtkListBox 自动生成的行即使没有整行操作也会带 activatable。
+static gboolean tb_passive_row(GtkWidget *container, GtkWidget *row)
+{
+    if (!container || G_OBJECT_TYPE(container) != GTK_TYPE_LIST_BOX || G_OBJECT_TYPE(row) != GTK_TYPE_LIST_BOX_ROW)
+        return FALSE;
+    GtkListBoxRow *item = GTK_LIST_BOX_ROW(row);
+    if (gtk_list_box_get_selection_mode(GTK_LIST_BOX(container)) != GTK_SELECTION_NONE
+        && gtk_list_box_row_get_selectable(item))
+        return FALSE;
+    if (!gtk_list_box_row_get_activatable(item))
+        return TRUE;
+    return GTK_IS_ACTIONABLE(row) && !gtk_actionable_get_action_name(GTK_ACTIONABLE(row))
+        && !g_signal_has_handler_pending(row, g_signal_lookup("activate", GTK_TYPE_LIST_BOX_ROW), 0, TRUE)
+        && !g_signal_has_handler_pending(container, g_signal_lookup("row-activated", GTK_TYPE_LIST_BOX), 0, TRUE);
+}
+
+static void tb_row_feedback(GtkWidget *row, GtkStateFlags previous G_GNUC_UNUSED, gpointer data G_GNUC_UNUSED)
+{
+    // 在新的悬停或按下状态复查延迟连接的激活处理器。
+    tb_class(row, "tb-settings-passive", tb_passive_row(gtk_widget_get_parent(row), row));
+}
+
+static void tb_row_action(GtkWidget *row, GParamSpec *spec G_GNUC_UNUSED, gpointer data)
+{
+    tb_row_feedback(row, 0, data);
+}
+
 static void tb_group(GtkWidget *container, GList *rows, const TbLayout *layout)
 {
     GtkWidget *title = NULL;
@@ -195,6 +222,12 @@ static void tb_group(GtkWidget *container, GList *rows, const TbLayout *layout)
         if (!tb_row(row, &content, &tail))
             return;
         tb_class(row, "tb-settings-row", TRUE);
+        if (G_OBJECT_TYPE(row) == GTK_TYPE_LIST_BOX_ROW && !g_signal_handler_find(
+                row, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, G_CALLBACK(tb_row_feedback), NULL)) {
+            g_signal_connect(row, "state-flags-changed", G_CALLBACK(tb_row_feedback), NULL);
+            g_signal_connect(row, "notify::action-name", G_CALLBACK(tb_row_action), NULL);
+            tb_row_feedback(row, 0, NULL);
+        }
         tb_minimum(row, -1, layout->action_height);
         if (GTK_IS_CHECK_BUTTON(content)) {
             tb_indicator(content, layout);
