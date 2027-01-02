@@ -46,6 +46,7 @@ high-contrast={str(contrast).lower()}
         if framework != "libadwaita":
             env.update(gtk_adapter.preview_environment(core.BUNDLE, target, name, dark, contrast))
         elif not (native or contrast):
+            env.update(gtk_adapter.gtk4_environment(core.BUNDLE, env))
             sheet = core.prepare_theme(core.BUNDLE, home, accent, dark, style) / "gtk-4.0/accent-widgets.css"
             css = home / "config/gtk-4.0/gtk.css"
             css.parent.mkdir(parents=True)
@@ -70,9 +71,9 @@ high-contrast={str(contrast).lower()}
         if not (native or contrast):
             env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=version, THEMEBRIDGE_GTK_COLUMNS="1")
     if "navigation" in options:
-        from ...navigation_profile import VARIABLE, runtime, settings_layout, encode
+        from ...navigation_profile import VARIABLE, runtime, runtime_layout, encode
         env[VARIABLE], manifest["navigation"] = runtime(options)
-        form = encode(settings_layout(**options["navigation"]))
+        form = encode(runtime_layout(options))
         env["THEMEBRIDGE_SETTINGS_LAYOUT"] = form
         manifest["settingsLayout"] = sha256(form.encode()).hexdigest()
         if folder in ("gtk3", "gtk4"):
@@ -93,7 +94,7 @@ def mapped_files(pid):
 
 
 def verify_load(options, theme, state, mapped):
-    from themebridge.engines import QT_STYLE, REGISTRY
+    from themebridge.engines import GTK4_LOADER, GTK4_MODULE, QT_STYLE, REGISTRY
 
     key = options["framework"]
     load = state.get("load")
@@ -103,8 +104,13 @@ def verify_load(options, theme, state, mapped):
         raise ValueError("窗口未按从右向左排列")
     gtk = key in ("gtk3", "gtk4", "libadwaita")
     managed = not (options["native"] or gtk and options["high_contrast"])
-    required = [p.resolve() for p in REGISTRY[key].paths(ROOT / "build/bundle", theme)
-                if p.suffix == ".so" and managed]
+    bundle = ROOT / "build/bundle"
+    # 引导库注册后会卸载。仅旧版回放另行使用隔离的 Python 导航接入。
+    excluded = {bundle / GTK4_LOADER}
+    if "navigation" in options:
+        excluded.add(bundle / GTK4_MODULE)
+    required = [p.resolve() for p in REGISTRY[key].paths(bundle, theme)
+                if p.suffix == ".so" and managed and p not in excluded]
     for path in required:
         if path not in mapped:
             raise ValueError(f"本次构建的插件没有加载 {path}")

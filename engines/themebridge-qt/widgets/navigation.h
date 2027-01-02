@@ -6,9 +6,23 @@
 #include <QPersistentModelIndex>
 #include <QStyleOptionViewItem>
 #include <QJsonObject>
+#include <QColor>
+
+struct ThemeBridgeColors;
 
 namespace WidgetNavigation {
+void publish(const ThemeBridgeColors &colors, bool refresh);
+const QJsonObject &currentLayout();
 class SettingsLayout;
+struct Surface {
+    QColor window, card, text, button, border, accent, onAccent;
+    int radius, cardRadius, stroke;
+    QColor background(bool primary, bool hover, bool pressed) const;
+};
+
+// 只对启用表单绘制的页面返回已求值的颜色与描边，普通应用沿用原生入口。
+const Surface *settingsPaint();
+const Surface *controlPaint(const QWidget *widget);
 struct Boxes {
     QRect row, icon, label, focus;
     QSize request;
@@ -26,6 +40,7 @@ class Settings final : public QObject
     };
     mutable QHash<int, PaintRecord> painted;
     bool horizontal;
+    QPalette originalPalette;
     QPointer<SettingsLayout> form;
     QJsonObject values, states;
     int originalSpacing;

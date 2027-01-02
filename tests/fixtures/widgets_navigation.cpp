@@ -221,6 +221,7 @@ int main(int argc, char **argv)
     auto buttons = new QDialogButtonBox;
     auto apply = buttons->addButton("Apply", QDialogButtonBox::AcceptRole);
     auto cancel = buttons->addButton("Cancel", QDialogButtonBox::RejectRole);
+    apply->setDefault(true);
     outer->addWidget(buttons);
     if (host) trailing->setMinimumHeight(41);
     outer->setContentsMargins(host, host, host, host);
@@ -244,6 +245,20 @@ int main(int argc, char **argv)
     QTest::qWait(50);
     QJsonObject output{{"qt", qVersion()}, {"horizontal", measure(side)}, {"vertical", measure(top)}};
     output["edge"] = edges(side);
+    if (qEnvironmentVariableIsSet("SAMPLE_PAINT")) {
+        auto sample = [](QWidget *widget, int x, int y) {
+            const auto image = widget->grab().toImage();
+            return image.pixelColor(QPoint(x, y) * image.devicePixelRatio()).name();
+        };
+        output["surfaces"] = QJsonArray{
+            sample(side, 0, 0), sample(top->viewport(), top->viewport()->width() - 3, 3),
+            sample(group, group->width() - 28, check->geometry().center().y()),
+            sample(group, group->width() / 2, 0), sample(buttons, 2, 0), sample(buttons, 2, 8),
+            sample(apply, 8, apply->height() / 2), sample(cancel, 8, cancel->height() / 2),
+            sample(field, field->width() / 2, field->height() / 2),
+            sample(combo, combo->width() / 2, combo->height() / 2)
+        };
+    }
     output["layout"] = QJsonArray{side->x(), side->y(), layout->spacing(), group->x(),
                                    area->frameWidth(), top->height(), apply->sizeHint().width(),
                                    apply->fontMetrics().horizontalAdvance(apply->text())};

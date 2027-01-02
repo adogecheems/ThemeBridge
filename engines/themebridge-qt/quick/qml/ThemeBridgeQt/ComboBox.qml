@@ -6,11 +6,18 @@ import ThemeBridgeQt.Theme
 
 Basic.ComboBox {
     id: combo
+    property var _formPaint: null
 
+    Binding {
+        target: combo
+        when: !!combo._formPaint && !combo.editable
+        property: "font.weight"
+        value: Font.DemiBold
+    }
     padding: 3
     spacing: 4
-    palette.dark: !enabled ? ThemeBridge.disabled : !ThemeBridge.nativeControls && (hovered || activeFocus) ? ThemeBridge.ink : ThemeBridge.controlText
-    palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
+    palette.dark: !enabled ? ThemeBridge.disabled : _formPaint ? _formPaint.text : !ThemeBridge.nativeControls && (hovered || activeFocus) ? ThemeBridge.ink : ThemeBridge.controlText
+    palette.text: enabled ? _formPaint?.text ?? ThemeBridge.controlText : ThemeBridge.disabled
     palette.highlight: ThemeBridge.selected
     palette.highlightedText: ThemeBridge.controlSelectedText
 
@@ -60,9 +67,13 @@ Basic.ComboBox {
     }
 
     background: FieldSurface {
+        form: combo._formPaint
         implicitWidth: 140
         focused: combo.visualFocus || (combo.editable && combo.activeFocus)
-        color: combo.down ? (combo.flat ? ThemeBridge.pressed : ThemeBridge.buttonPressed)
+        color: combo._formPaint ? combo.down || combo.hovered
+                  ? Qt.tint(combo._formPaint.button, Qt.alpha(combo._formPaint.text, combo.down ? 0.16 : 0.08))
+                  : combo._formPaint.button
+             : combo.down ? (combo.flat ? ThemeBridge.pressed : ThemeBridge.buttonPressed)
              : combo.hovered ? (combo.flat ? ThemeBridge.hover : ThemeBridge.buttonHover)
              : combo.flat ? "transparent" : combo.editable ? ThemeBridge.field : ThemeBridge.button
     }

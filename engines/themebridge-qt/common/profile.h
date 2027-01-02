@@ -4,5 +4,5 @@
 
 namespace ThemeBridgeProfile {
 QString path();
-QString load(ThemeBridgeTokens::Style &style, ThemeBridgeColors &colors);
+QString load(ThemeBridgeTokens::Style &style, ThemeBridgeColors &colors, QJsonObject &page);
 }

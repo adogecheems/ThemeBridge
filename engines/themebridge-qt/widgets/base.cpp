@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "base.h"
 #include "../common/cardshadow.h"
+#include "../common/lighting.h"
 #include <QGraphicsEffect>
 #include <QBoxLayout>
 #include <QFormLayout>
@@ -69,6 +70,7 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
         }
         if (active != this)
             return;
+        WidgetNavigation::publish(colors(), true);
         QApplication::setPalette(standardPalette());
         if (previous != colors().styleId || contrast != colors().highContrast) {
             contrast = colors().highContrast;
@@ -85,6 +87,7 @@ ThemeBridgeBase::ThemeBridgeBase() : QProxyStyle(QStyleFactory::create(QStringLi
 
 void ThemeBridgeBase::polish(QApplication *app)
 {
+    WidgetNavigation::publish(colors(), false);
     QProxyStyle::polish(app);
     syncPlatformPalette = app->startingUp();
     if (!appliedFont && (appliedFont = desktop.desktopFont())) {
@@ -140,8 +143,32 @@ void fade(QWidget *w, bool to, int duration)
 
 using ThemeBridgeExtension::Surface;
 
-// 样式本身的绘制边界止于控件边缘。仅对显式请求的卡片列表向外扩展投影，
-// 不接管程序自己的图形效果，也不改变视口的输入范围。
+// 样式绘制止于控件边缘。用图形效果扩展投影，不改命中范围，应用已有的图形效果优先。
+class ButtonShadow final : public QGraphicsEffect
+{
+    const QPushButton *button;
+    const ThemeBridgeTheme *theme;
+public:
+    ButtonShadow(const QPushButton *widget, const ThemeBridgeTheme *desktop)
+        : button(widget), theme(desktop) {}
+    QRectF boundingRectFor(const QRectF &rect) const override
+    {
+        const int m = ControlLighting::margin(theme->colors().lighting.value("outerShadow").toMap());
+        return rect.adjusted(-m, -m, m, m);
+    }
+    void draw(QPainter *p) override
+    {
+        const auto &c = theme->colors();
+        if (button->isEnabled() && !button->isDown() && !button->isDefault() && !button->isFlat()
+            && !button->isCheckable() && !button->menu() && !button->text().isEmpty()
+            && button->palette().button().color() == c.button && !ThemeBridgeExtension::pageStack(button)) {
+            ControlLighting::shadow(p, sourceBoundingRect(), c.radius, c.lighting.value("outerShadow").toMap(), false);
+        }
+        drawSource(p);
+    }
+    void refresh() { updateBoundingRect(); update(); }
+};
+
 class ListShadow final : public QGraphicsEffect
 {
     int radius;
@@ -282,6 +309,8 @@ void updateFieldIcon(QToolButton *button, const ThemeBridgeColors &c)
 void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
 {
     if (w->property("_themeBridgePalette").isValid()) return;
+    // 设置导航的视口与外框共用页面底色，滚动时也要避免宿主卡片透出。
+    if (WidgetNavigation::settingsPaint() && WidgetNavigation::lookup(w)) return;
     const auto role = ThemeBridgeExtension::surfaceFor(w);
     // 列表在构造时可能还未放进侧栏，显示时再为普通浏览区指定底色。
     if (role == Surface::Browse && !showing) return;
@@ -379,6 +408,20 @@ void ThemeBridgeBase::polish(QWidget *w)
     }
     if (qobject_cast<QPushButton *>(w) || qobject_cast<QToolButton *>(w))
         w->installEventFilter(this);
+    if (auto button = qobject_cast<QPushButton *>(w)) {
+        const auto sync = [this, button] {
+            auto current = dynamic_cast<ButtonShadow *>(button->graphicsEffect());
+            const bool cast = colors().lighting.contains("outerShadow") && !compactControl(button);
+            if (!cast && current)
+                button->setGraphicsEffect(nullptr);
+            else if (current)
+                current->refresh();
+            else if (cast && !button->graphicsEffect())
+                button->setGraphicsEffect(new ButtonShadow(button, &desktop));
+        };
+        sync();
+        connect(&desktop, &ThemeBridgeTheme::changed, button, sync);
+    }
     if (auto box = qobject_cast<QCheckBox *>(w); box && box->property("themeBridgeSwitch").toBool()) {
         box->installEventFilter(this);
         connect(box, &QCheckBox::toggled, this, [this, box](bool on) { fade(box, on, colors().duration); });
@@ -437,6 +480,8 @@ void ThemeBridgeBase::unpolish(QWidget *w)
     }
     if (auto connection = pageUpdates.take(w)) disconnect(connection);
     disconnect(&desktop, nullptr, w, nullptr);
+    if (dynamic_cast<ButtonShadow *>(w->graphicsEffect()))
+        w->setGraphicsEffect(nullptr);
     w->removeEventFilter(this);
     if (ThemeBridgeExtension::fieldButton(w) && ThemeBridgeExtension::symbols(w->parentWidget())) {
         auto button = static_cast<QToolButton *>(w);

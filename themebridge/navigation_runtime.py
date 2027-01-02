@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """为每一种外观编译一份供 GTK 和 Qt 后端共同读取的完整导航规则。"""
-from .navigation import ORIENTATIONS
+from .navigation import ORIENTATIONS, validate_snapshot
 from .navigation_states import STATES, evaluate
-from .visual import LAYOUT, NATIVE_METRICS
+from .visual import LAYOUT, NATIVE_METRICS, suggested_color
 
 
 def layout_for(selected):
@@ -18,8 +18,40 @@ def layout_for(selected):
                 actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
 
 
-def compile_navigation(selected, accent, mode, high_contrast):
+def compile_settings(selected, accent, mode, high_contrast):
+    """整页采用同一套已解析颜色和尺寸，布局单独查询保留旧字段。"""
+    sizes = layout_for(selected)
+    colors = selected["palette"][mode]
+    metrics = selected["metrics"]
+    if high_contrast:
+        window, text = ("#ffffff", "#000000") if mode == "light" else ("#000000", "#ffffff")
+        paint = dict(window=window, card=window, button=window, text=text, border=text,
+                     accent=text, onAccent=window, stroke=2)
+    else:
+        primary = suggested_color(colors.get("accent", accent["fill"]))
+        background = selected.get("controls", {}).get("button", {}).get("background", {})
+        paint = dict(window=colors["window"], card=colors["base"], text=colors["text"],
+                     button=background.get(mode, colors["button"]), border=colors["border"],
+                     accent=primary, onAccent="#ffffff", stroke=1)
+    paint.update(radius=metrics["radius"], cardRadius=metrics["cardRadius"])
+    return dict(sizes, paint=paint)
+
+
+def navigation_rows(selected):
     navigation = selected["controls"]["navigation"]
+    # 源码解析带有逐字段出处，部署快照只含最终值。两种输入共用一个颜色求值器。
+    if "states" in navigation:
+        validate_snapshot(navigation)
+        states = {}
+        for name in STATES:
+            patch = navigation["states"].get(name, {})
+            states[name] = {"values": patch, "sources": {key: [] for key in patch}}
+        navigation = {key: {"values": navigation[key], "states": states} for key in ORIENTATIONS}
+    return navigation
+
+
+def compile_navigation(selected, accent, mode, high_contrast):
+    navigation = navigation_rows(selected)
     result = {"version": 2}
     colors = []
     for orientation in ORIENTATIONS:

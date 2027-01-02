@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from themebridge.engines import GTK3_MODULE, KIRIGAMI_PLUGIN, REGISTRY, SAMPLES
+from themebridge.engines import GTK3_MODULE, GTK4_LOADER, GTK4_MODULE, KIRIGAMI_PLUGIN, REGISTRY, SAMPLES
 
 
 class PreviewTests(unittest.TestCase):
@@ -23,8 +23,9 @@ class PreviewTests(unittest.TestCase):
         }))
         self.enterContext(patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]))
         from themebridge import preview
-        (self.tmp / GTK3_MODULE).parent.mkdir()
-        (self.tmp / GTK3_MODULE).write_bytes(b"fixture")
+        for name in (GTK3_MODULE, GTK4_LOADER, GTK4_MODULE):
+            (self.tmp / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.tmp / name).write_bytes(b"fixture")
         self.preview = preview
 
     def test_cli_preview_respects_existing_choice_and_explicit_override(self):
@@ -67,7 +68,7 @@ config = pathlib.Path(os.environ["XDG_CONFIG_HOME"])
 data = pathlib.Path(os.environ["XDG_DATA_HOME"])
 state = data / "themebridge/.themebridge-integration.json"
 keys = ["GSETTINGS_BACKEND", "GTK_THEME", "QT_STYLE_OVERRIDE", "QT_QUICK_CONTROLS_STYLE",
-        "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT", "GTK3_MODULES"]
+        "QML_IMPORT_PATH", "THEMEBRIDGE_PREVIEW_FONT", "GTK3_MODULES", "GIO_EXTRA_MODULES"]
 pathlib.Path(sys.argv[1]).write_text(json.dumps([
     str(config), (config / "glib-2.0/settings/keyfile").read_text(),
     {key: os.environ.get(key) for key in keys},
@@ -94,6 +95,10 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
                     self.assertEqual(env["GSETTINGS_BACKEND"], "keyfile")
                     module = str(self.tmp / GTK3_MODULE) if framework == "gtk3" else None
                     self.assertEqual(env["GTK3_MODULES"], module)
+                    if framework == "gtk4":
+                        self.assertEqual(env["GIO_EXTRA_MODULES"].split(":")[0], str((self.tmp / GTK4_LOADER).parent))
+                    else:
+                        self.assertEqual(env["GIO_EXTRA_MODULES"], os.getenv("GIO_EXTRA_MODULES"))
                     if framework.startswith("gtk"):
                         self.assertIn(f"gtk-theme='{name}'", keyfile)
                         self.assertEqual(env["GTK_THEME"], name)

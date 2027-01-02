@@ -126,7 +126,7 @@ class GtkProfileTests(unittest.TestCase):
         for style in ("standard", "soft", "enhanced", register(catalog, read_theme(ROOT / "examples/paper.tbtheme"))):
             with self.subTest(style=style):
                 original = catalog.profiles[style]
-                profile = original | {"controls": {"button": {"background": {"dark": "#ab12cd"}}}}
+                profile = original | {"controls": original["controls"] | {"button": {"background": {"dark": "#ab12cd"}}}}
                 self.assertEqual(gtk3_overrides(profile, False), gtk3_overrides(original, False))
                 css3 = gtk3_overrides(profile, True)
                 prefix = gtk3_overrides(original, True)
@@ -141,6 +141,31 @@ class GtkProfileTests(unittest.TestCase):
                     self.assertIn(":not(.toggle)", css)
                     self.assertIn(":not(:disabled)", css)
                     self.assertNotIn("entry", css)
+
+    def test_lighting_layers_stay_scoped_and_keep_focus_and_press_feedback(self):
+        original = load_catalog(ROOT).profiles["standard"]
+        shadow = dict(color="#554433", x=1, y=3, blur=5, opacity=50)
+        gradient = {"from": "#112233", "to": "#334455", "direction": "left", "opacity": 80}
+        profile = original | {"controls": original["controls"] | {
+            "entry": {"innerShadow": {"light": dict(shadow, x=-2)}},
+            "button": {"gradient": {"light": gradient}, "outerShadow": {"light": shadow}},
+        }}
+        self.assertEqual(gtk3_overrides(profile, True), gtk3_overrides(original, True))
+        for css, blur in ((gtk3_overrides(profile, False), "2.5"), (render_tokens(profile), "5")):
+            self.assertIn(f"inset -2px 3px {blur}px alpha(#554433, 0.5)", css)
+            self.assertEqual("padding: 1px 9px; box-shadow: inset" in css, blur == "2.5")
+            self.assertIn(f"box-shadow: 1px 3px {blur}px alpha(#554433, 0.5)", css)
+            self.assertIn("linear-gradient(to left, alpha(#112233, 0.8), alpha(#334455, 0.8))", css)
+            self.assertRegex(css, r":active \{ [^}]*linear-gradient\(to left, [^;]*#334455[^;]*#112233")
+            self.assertIn(":not(.search)", css)
+            self.assertIn(":not(.toggle)", css)
+            self.assertIn("box-shadow: none;", css)
+        self.assertIn("background-origin: border-box;", gtk3_overrides(profile, False))
+        self.assertIn("inset 0 0 0 2px alpha(@accent_color, 0.5)", gtk3_overrides(profile, False))
+        self.assertIn("prefers-contrast: no-preference", render_tokens(profile))
+        gradient["opacity"] = shadow["opacity"] = 0
+        del profile["controls"]["entry"]
+        self.assertEqual(render_tokens(profile), render_tokens(original))
 
     def test_system_accent_replaces_fixed_profile_without_changing_template(self):
         catalog = load_catalog(ROOT)

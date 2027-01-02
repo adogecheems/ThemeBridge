@@ -2,130 +2,11 @@
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
 import warnings
 
-from gtk_navigation import GTK4, Gtk, H, V, _children, _class, _round_text
+from gtk_navigation import GTK4, Gtk, H, V, _children, _class, _css, _round_text
 
 
 def sheet(layout):
-    if type(layout["version"]) is not int or layout["version"] not in (1, 2):
-        raise ValueError("设置布局版本不匹配")
-    fields = ("actionHeight", "actionPadding", "actionSpacing", "controlHeight", "buttonSpacing")
-    if layout["version"] == 2:
-        fields += ("barHeight", "columnSpacing", "groupTitleHeight", "comboWidth", "spinWidth",
-                   "buttonPadding", "buttonPaddingY")
-        if "indicatorSize" in layout:
-            fields += ("indicatorSize",)
-    for key in fields:
-        value = layout.get(key)
-        if type(value) is not int or not int(key.endswith("Height")) <= value <= 4096:
-            raise ValueError(f"设置布局 {key} 的尺寸无效")
-    if (len(layout) != len(fields) + 1 or layout["actionHeight"] < layout["controlHeight"]
-            or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))):
-        raise ValueError("设置布局字段或尺寸不符")
-    spacing = "border-spacing: 0;" if GTK4 else ""
-    # 整行最小请求包含分隔线，保留应用指定的较大请求和字体自然高度。
-    css = f"""
-    .tb-settings-row {{
-        min-height: 0;
-        padding: 0 {layout['actionPadding']}px;
-        margin: 0;
-    }}
-    .tb-settings-content, .tb-settings-spacing {{
-        {spacing}
-        margin: 0;
-        padding: 0;
-        min-height: 0;
-    }}
-    .tb-settings-button {{
-        min-height: 0;
-        padding-top: 0;
-        padding-bottom: 0;
-        margin: 0;
-    }}
-    """
-    if layout["version"] == 1:
-        return css
-    # 沿用旧契约时保留宿主指示器。新契约用统一外框，保留主题的颜色及符号。
-    indicator = ""
-    if "indicatorSize" in layout:
-        inner = layout["indicatorSize"] - 6
-        if inner < 1:
-            raise ValueError("指示器尺寸不足以容纳描边及图形")
-        if not GTK4:
-            indicator = f"min-height: {inner}px; min-width: {inner}px; padding: 1px; border-width: 2px;"
-    # 盒装列表的原生下边框会让相邻行的内容高度相差一个像素。
-    return css + f"""
-    .tb-settings-row, .tb-settings-frame > border, .tb-settings-list {{
-        border-width: 0;
-    }}
-    .tb-settings-check-row {{
-        padding: 0;
-    }}
-    .tb-settings-choice {{
-        {spacing}
-        padding: 0;
-        margin: 0;
-    }}
-    checkbutton.tb-settings-row {{
-        {spacing}
-    }}
-    .tb-settings-choice > radio, .tb-settings-choice > check,
-    .tb-settings-row > check {{
-        margin: 0;
-        {indicator}
-    }}
-    .tb-settings-choice > label, .tb-settings-row > check + label {{
-        margin: 0;
-    }}
-    .tb-settings-choice > label:dir(ltr), .tb-settings-row > check + label:dir(ltr) {{
-        margin-left: {layout['buttonSpacing']}px;
-    }}
-    .tb-settings-choice > label:dir(rtl), .tb-settings-row > check + label:dir(rtl) {{
-        margin-right: {layout['buttonSpacing']}px;
-    }}
-    .tb-settings-frame > border {{
-        padding: 0;
-        margin: 0;
-    }}
-    headerbar.tb-settings-bar, .tb-settings-bar.top-bar headerbar {{
-        padding-top: 0;
-        padding-bottom: 0;
-        margin: 0;
-        border-width: 0;
-        min-height: {layout['barHeight']}px;
-    }}
-    .tb-settings-bar > windowhandle > box {{
-        padding-top: 0;
-        padding-bottom: 0;
-    }}
-    .tb-settings-footer > revealer > box {{
-        border-width: 0;
-        margin: 0;
-        padding: {layout['actionPadding']}px;
-    }}
-    button.tb-settings-button {{
-        min-width: 0;
-        border-width: 0;
-        padding: {layout['buttonPaddingY']}px {layout['buttonPadding']}px;
-    }}
-    dropdown.tb-settings-button > button,
-    spinbutton.tb-settings-button > text {{
-        padding-top: {layout['buttonPaddingY']}px;
-        padding-bottom: {layout['buttonPaddingY']}px;
-        min-height: 0;
-    }}
-    combobox.tb-settings-button button.combo {{
-        padding-top: 0;
-        padding-bottom: 0;
-        min-height: 0;
-    }}
-    .tb-settings-content > .title {{
-        margin-top: 0;
-        margin-bottom: 0;
-    }}
-    window.tb-settings-window.solid-csd {{
-        padding: 0;
-    }}
-    """
+    return _css.settings_sheet(layout, GTK4)
 
 
 def _contents(row):
@@ -259,6 +140,8 @@ def _footer(bar, layout):
 def _page(page, layout):
     # 只处理设置分栏及紧邻页面栈的页头。共享的页头在切出该页时恢复。
     parent = page.get_parent()
+    if "paint" in layout:
+        _class(page, "tb-settings-page")
     for column in _children(page):
         if (isinstance(column, Gtk.Box) and column.get_orientation() == H
                 and any(_form_groups(column))):
@@ -328,6 +211,9 @@ def _group_title(container, layout):
         if not isinstance(title, Gtk.Label) or not title.has_css_class("heading"):
             return
     if isinstance(title, Gtk.Label):
+        if "paint" in layout:
+            _class(title, "tb-settings-title")
+            _class(container.get_child() if isinstance(container, Gtk.Frame) else container, "tb-settings-card")
         _minimum(title, height=layout["groupTitleHeight"])
 
 

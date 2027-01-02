@@ -6,6 +6,8 @@ from pathlib import Path
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 GTK3_MODULE = "gtk3/libthemebridge-gtk3.so"
+GTK4_MODULE = "gtk4/libthemebridge-gtk4.so"
+GTK4_LOADER = "gtk4/modules/libthemebridge-loader.so"
 QT_STYLE = "ThemeBridgeQt"
 QT_QML = f"qt/qml/{QT_STYLE}"
 # Kirigami 复用 Qt 6 插件路径，缺少它不影响常规 Quick 控件。
@@ -14,7 +16,8 @@ OVERLAY_TEMPLATES = ("profile.css", "surfaces.css", "relaxed.css", "tinted.css")
 ACTIONS = {"generate": "生成", "preview": "预览", "deploy": "应用", "refresh": "同步",
            "diagnose": "诊断", "export": "导出"}
 STATUS = {"ready": "文件就绪", "missing": "缺少文件", "absent": "未安装"}
-_COMMON = ("button.background", "button.radius", "button.hover", "button.pressed", "entry.focus",
+_COMMON = ("button.background", "button.gradient", "button.outerShadow", "entry.innerShadow",
+           "button.radius", "button.hover", "button.pressed", "entry.focus",
            "row.selected", "slider.accent", "switch.accent", "search.translucent")
 _QUICK_FILES = tuple(f"{QT_QML}/{file}" for file in
                      ("Theme/libthemebridgeqttheme.so", "qmldir", "Theme/qmldir", "Button.qml",
@@ -113,12 +116,14 @@ def _widgets(key, name):
 
 
 REGISTRY = registry(
-    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css"), "保留 GTK 3 模板的默认效果", "gtk3",
+    _gtk("gtk3", "GTK 3", "gtk-3.0", ("gtk.css", "gtk-dark.css", "navigation.ini"), "保留 GTK 3 模板的默认效果", "gtk3",
          extras=(GTK3_MODULE,)),
-    _gtk("gtk4", "GTK 4", "gtk-4.0", ("gtk.css", "gtk-dark.css", "accent-widgets.css",
-         "libadwaita-tweaks.css", "tokens.css", *OVERLAY_TEMPLATES), "保留 GTK 4 模板的默认效果", "gtk4"),
+    _gtk("gtk4", "GTK 4", "gtk-4.0", ("gtk.css", "gtk-dark.css", "navigation.ini", "accent-widgets.css",
+         "libadwaita-tweaks.css", "tokens.css", *OVERLAY_TEMPLATES), "保留 GTK 4 模板的默认效果", "gtk4",
+         extras=(GTK4_MODULE, GTK4_LOADER)),
     _gtk("libadwaita", "libadwaita", "gtk-4.0", ("libadwaita.css", "libadwaita-tweaks.css",
-         "tokens.css", *OVERLAY_TEMPLATES), "保留 libadwaita 原生效果"),
+         "tokens.css", "navigation.ini", *OVERLAY_TEMPLATES), "保留 libadwaita 原生效果",
+         extras=(GTK4_MODULE, GTK4_LOADER)),
     _widgets("qt5", "Qt 5 Widgets"),
     _widgets("qt6", "Qt 6 Widgets"),
     Framework("quick", "Qt Quick 6", "ThemeBridge Qt", "qt", (*_QT, "preview"),

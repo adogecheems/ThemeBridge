@@ -127,11 +127,11 @@ def prepare_drawings(root):
     core.import_theme(path)
     forecasts = {}
     for scene in scenarios(["drawings"]):
-        report = query(core.CATALOG.profiles[scene.style], effects=("search.inset", "button.gradient"))
+        report = query(core.CATALOG.profiles[scene.style], effects=("search.inset", "button.gradient", "button.innerShadow"))
         if not scene.drawing_info().items() <= report.items():
             raise ValueError(f"{scene.name} 应用前查询与预期不符，{report}")
         for key in REGISTRY:
-            missing = {"button.gradient": "unsupported-effect"}
+            missing = {"button.innerShadow": "unsupported-effect"}
             if key in QT_FRAMEWORKS:
                 missing["search.inset"] = "unsupported-effect"
             if report["frameworks"][key]["unsupportedEffects"] != missing:

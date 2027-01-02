@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """解析版本 2 主题定义，按变体返回独立的参数字典。"""
-from .navigation import resolve_navigation
-from .rules import (MODES, NUMBERS, field_path, identifier, keys, label, validate_colors,
+from copy import deepcopy
+
+from .navigation import resolve_navigation, snapshot
+from .rules import (CONTROL_EFFECTS, MODES, NUMBERS, field_path, identifier, keys, label, validate_controls,
                     validate_palette, validate_parameters, validate_tokens, validate_version)
 
 
@@ -19,14 +21,33 @@ def _palette(base, overrides, path):
     return palette
 
 
-def _button_background(data, path):
+def _controls(data, path):
     controls = data.get("controls", {})
-    keys(controls, (), path + ".controls", ("button", "navigation"))
-    button = controls.get("button", {})
-    keys(button, (), path + ".controls.button", ("background",))
-    background = button.get("background", {})
-    validate_colors(background, path + ".controls.button.background", (), MODES)
-    return background
+    validate_controls(controls, path + ".controls", source=True)
+    return controls
+
+
+def _resolve_controls(defaults, overrides, palette, explicit):
+    result = {}
+    for control, effects in CONTROL_EFFECTS.items():
+        base = defaults.get(control, {})
+        delta = overrides.get(control, {})
+        fields = {}
+        if control == "button":
+            background = {} if explicit else {mode: palette[mode]["button"] for mode in MODES}
+            background.update(base.get("background", {}))
+            background.update(delta.get("background", {}))
+            if background:
+                fields["background"] = background
+        if "transition" in delta or "transition" in base:
+            fields["transition"] = delta.get("transition", base.get("transition"))
+        for effect in effects:
+            modes = base.get(effect, {}) | delta.get(effect, {})
+            if modes:
+                fields[effect] = deepcopy(modes)
+        if fields:
+            result[control] = fields
+    return result
 
 
 def _settings(base, data, path):
@@ -59,7 +80,7 @@ def resolve_theme(data, tokens, *, explicit_controls=False):
     defaults = data["defaults"]
     keys(defaults, ("palette",), "defaults", optional)
     base = _settings(tokens, defaults, "defaults")
-    default_background = _button_background(defaults, "defaults")
+    default_controls = _controls(defaults, "defaults")
 
     variants = data["variants"]
     if not isinstance(variants, dict) or not 1 <= len(variants) <= 12:
@@ -79,16 +100,11 @@ def resolve_theme(data, tokens, *, explicit_controls=False):
         if "description" in item:
             variant["description"] = label(item["description"], path + ".description", 240)
 
-        background = default_background | _button_background(item, path)
-        if not explicit_controls:
-            background = {mode: variant["palette"][mode]["button"] for mode in MODES} | background
-        if background:
-            variant["controls"] = {"button": {"background": background}}
+        controls = _resolve_controls(default_controls, _controls(item, path), variant["palette"], explicit_controls)
+        if controls:
+            variant["controls"] = controls
         if any("navigation" in layer.get("controls", {}) for layer in (defaults, item)):
             navigation = resolve_navigation(defaults, item, path)
-            if explicit_controls:
-                raise ValueError("controls.navigation 目前仅供离线检查，尚无引擎接入。"
-                                 "请保留原件，使用检查工具查看布局")
-            variant.setdefault("controls", {})["navigation"] = navigation
+            variant.setdefault("controls", {})["navigation"] = snapshot(navigation) if explicit_controls else navigation
         result[key] = variant
     return result

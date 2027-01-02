@@ -23,6 +23,16 @@ tools/check-visual.sh --apps --high-contrast --audit build/apps-hc --output buil
 
 已构建 Kirigami 插件时，另需 KF6 Kirigami QML 模块。控件、阅读清单、焦点和改色检查默认覆盖可用的 Kirigami。未安装插件时默认检查原六个框架，控件与阅读清单报告会在 `uninstalledFrameworks` 中记录缺项。显式选择 `--framework kirigami` 时必须安装。空文件、损坏的链接、意外回退到 Kirigami 默认平台都会报错。
 
+### 按钮和输入框光影
+
+```sh
+tools/check-visual.sh --lighting --output build/TB-45/lighting
+```
+
+[光影专项](lighting.py)从湖畔主题生成五份输入，分别缺省光影、只加渐变、只加外阴影、只加内阴影、组合全部效果，另在高对比度下对照首尾两份。默认遍历浅色、深色与 1×、2×，可用 `--scheme light --scale 2 --framework gtk3` 选一个框架的一组。隔离预览沿用同一组实际控件和输入脚本。
+
+浅色用从上向下的绿蓝渐变，深色从右向左。沿渐变轴避开文字采两点，检查悬停、焦点和按下反向。红色外阴影在按钮下沿外侧取样，红色内阴影在输入框上沿内侧取样。禁用、主按钮、切换按钮、其他控件和高对比度对照要求同一框架同一状态逐像素相同。各组目录保留源文件、原图和探针日志，`lighting.json` 按框架记录加载结果与变化帧。阴影边缘、圆角抗锯齿和焦点描边需另核原图。
+
 ## 传输与设备管理中心
 
 [综合样例协议](workspace/spec/README.md)统一七个框架、现代和传统两种布局、六个页面及七条操作链。根目录下运行以下命令。完整矩阵需要带 Kirigami 的构建，另需 xrandr 和 dbus-run-session。入口核实既有引擎，并按需构建所选样例。实际桌面入口由[真实应用专项](../../AGENTS.md#主题接管可靠性验收)单独验证。
@@ -178,7 +188,7 @@ tools/check-visual.sh --output build/visual-drawings --case drawings --require-f
 
 - 标准增强须与标准有差异。GTK 及 libadwaita 的搜索框固定宽 224，实测图标距左侧从标准增强的 9 逻辑像素增至柔和的 13 逻辑像素。Qt 不支持 `search.inset`，柔和应与标准增强相同。“应有差异”对照在容差内没有差异时判为失败。
 - `future` 须与标准增强同图。Qt 5/6 Widgets、Quick 与 Kirigami 还需报告 `unknown-drawing-style`，保留变体标识，整份主题无回退。
-- `results.json` 的 `drawings` 保存应用前的效果查询，包含各框架不支持的 `button.gradient` 和 Qt 不支持的 `search.inset`。实测诊断在 `probes` 中。
+- `results.json` 的 `drawings` 保存应用前的效果查询，包含各框架支持的 `button.gradient`、不支持的 `button.innerShadow` 和 Qt 不支持的 `search.inset`。实测诊断在 `probes` 中。
 
 ### 控件与隔离
 

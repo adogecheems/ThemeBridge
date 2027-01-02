@@ -242,7 +242,7 @@ def clicks(window, button):
         display.close()
 
 
-def probes(api, payload):
+def probes(api, payload, settings=None):
     """让失配候选与普通控件在同一窗口中保留原有属性。"""
     import gi
     import warnings
@@ -298,6 +298,13 @@ def probes(api, payload):
         verify(attach(window, invalid), False, "缺少状态字段")
         verify(expected.get_spacing(), 17, "缺字段时未局部接管")
         verify(attach(window, json.loads(payload), {"version": 1}), False, "缺少设置尺寸")
+        if settings and "paint" in json.loads(settings):
+            for key, invalid in (("stroke", 0), ("radius", True), ("window", "#fff; color: red"),
+                                 ("cardRadius", 257), ("text", None), ("unrecognized", 0)):
+                data = json.loads(settings)
+                data["paint"][key] = invalid
+                verify(attach(window, json.loads(payload), data), False, f"无效绘制字段 {key}")
+                verify(expected.get_spacing(), 17, "绘制规则不完整时未局部接管")
         verify(attach(window, json.loads(payload)), True, "公开接入")
     diagnostics = [str(entry.message) for entry in messages]
     for text in ("fill", "actionHeight", "保留原生分组"):
@@ -318,7 +325,9 @@ def live(options):
     config.mkdir(exist_ok=True)
     (config / "settings.ini").write_text("[Settings]\ngtk-font-name=Adwaita Sans 11\ngtk-enable-animations=false\n")
     (options.output / "fallback.json").write_text(
-        json.dumps(probes(api, options.standard.read_text()), ensure_ascii=False, indent=2))
+        json.dumps(probes(api, options.standard.read_text(),
+                          options.settings.read_text() if options.settings else None),
+                   ensure_ascii=False, indent=2))
     workspace = options.workspace
     command = [workspace / f"gtk{api}/run", "--framework", options.framework, "--layout", "modern",
                "--page", "preferences", "--data", workspace / "spec/data.json"]

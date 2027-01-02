@@ -18,7 +18,7 @@ Page {
         id: buttons
         spacing: 23
         Button { id: reset; text: "重置" }
-        Button { id: done; text: "完成" }
+        Button { id: done; text: "完成"; DialogButtonBox.buttonRole: DialogButtonBox.ApplyRole }
     }
     RowLayout {
         id: split
@@ -128,6 +128,58 @@ Page {
             tryCompare(combo, "width", combo.Layout.preferredWidth)
             combo.Layout.preferredWidth = -1
             tryCompare(combo, "width", formSize.comboWidth)
+        }
+        function test_surfaces() {
+            waitForPolish(form)
+            const paint = formSize.paint
+            if (!paint) {
+                compare(done._formPaint, null)
+                compare(combo._formPaint, null)
+                compare(field._formPaint, null)
+                compare(amount._formPaint, null)
+                return
+            }
+            compare(page.background.color, paint.window)
+            compare(bar.background.color, paint.window)
+            compare(buttons.background.color, paint.card)
+            compare(card.background.color, paint.card)
+            compare(card.background.radius, paint.cardRadius)
+            compare(card.background.border.width, paint.stroke)
+            compare(card.background.border.color, paint.border)
+            compare(card.background.y, title.height)
+            compare(card.background.height + title.height, card.height)
+            compare(title.mapToItem(card, 0, 0).x, 0)
+            tryCompare(done.background, "color", paint.accent)
+            compare(done.palette.buttonText, paint.onAccent)
+            reset.highlighted = true
+            tryCompare(reset.background, "color", paint.accent)
+            compare(reset.palette.brightText, paint.onAccent)
+            reset.highlighted = false
+            tryCompare(reset.background, "color", paint.button)
+            compare(reset.palette.buttonText, paint.text)
+            compare(combo.background.color, paint.button)
+            compare(amount.background.color, paint.button)
+            compare(field.background.color, paint.button)
+            compare(amount.up.indicator.x + amount.up.indicator.width, amount.width)
+            compare(amount.down.indicator.x + amount.down.indicator.width, amount.up.indicator.x)
+            compare(amount.up.indicator.height, amount.height)
+            amount.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => amount.mapToItem(pane, 0, amount.height).y <= pane.height)
+            mouseMove(amount.up.indicator, amount.up.indicator.width / 2, amount.height / 2)
+            tryCompare(amount.up, "hovered", true)
+            verify(amount.up.indicator.color.a > 0)
+            mouseClick(amount.up.indicator, amount.up.indicator.width / 2, amount.height / 2)
+            compare(amount.value, 1)
+            mouseClick(amount.down.indicator, amount.down.indicator.width / 2, amount.height / 2)
+            compare(amount.value, 0)
+            const icon = other.icon.name
+            other.icon.name = ""
+            tryCompare(done, "_formPaint", null)
+            compare(card.topInset, 0)
+            compare(amount._formPaint, null)
+            compare(field._formPaint, null)
+            other.icon.name = icon
+            tryCompare(done.background, "color", paint.accent)
         }
         function test_value_text() {
             waitForPolish(form)

@@ -108,6 +108,38 @@ class ThemeValidationTests(unittest.TestCase):
         yield STYLE, changed(profile, "version", DELETE), "unsupported-version", "version"
         for override in ({"light": "#aBBcCe"}, {"dark": "#123456"}, {"light": "#000000", "dark": "#ffffff"}):
             yield STYLE, dict(profile, controls={"button": {"background": override}}), "", ""
+        for field, value in (("horizontal.minHeight", 0), ("horizontal.gap", "@margin"),
+                             ("vertical.margin", False), ("vertical.iconSize", DELETE),
+                             ("horizontal.priv", 4), ("vertical.focusWidth", 1.0),
+                             ("states.focus", {}), ("states.hover+selected", {"fill": "#ffffff"}),
+                             ("states.hover", {"icon": "@unknown"}), ("states.selected", {"fill": 5}),
+                             ("base", "adwaita-1"), ("states", DELETE)):
+            path = "controls.navigation." + field
+            expected = path + {"states.hover": ".icon", "states.selected": ".fill"}.get(field, "")
+            yield STYLE, changed(profile, path, value), "invalid", expected
+        transitions = dict(profile, controls={"button": {"transition": 0}, "switch": {"transition": 2000}})
+        yield STYLE, transitions, "", ""
+        yield STYLE, dict(profile, controls={"switch": {"transition": 100}}), "", ""
+        for field, value in (("button.transition", -1), ("button.transition", 1.0),
+                             ("switch.transition", False), ("switch.transition", 2001),
+                             ("switch.transition", None), ("switch.timing", 1)):
+            path = "controls." + field
+            yield STYLE, changed(transitions, path, value), "invalid", path
+        gradient = {"direction": "up", "from": "#abcdef", "to": "#123456", "opacity": 100}
+        shadow = {"x": -8, "y": 8, "blur": 12, "color": "#012345", "opacity": 0}
+        effects = dict(profile, controls={"button": {"gradient": {"light": gradient}, "outerShadow": {"dark": shadow}},
+                                         "entry": {"innerShadow": {"light": shadow.copy()}}})
+        yield STYLE, effects, "", ""
+        yield STYLE, dict(profile, controls={"entry": effects["controls"]["entry"]}), "", ""
+        for field, value in (("button.gradient.light.from", "#bad"), ("button.gradient.light.to", DELETE),
+                             ("button.gradient.light.direction", "north"), ("button.gradient.light.opacity", False),
+                             ("button.outerShadow.dark.blur", 13), ("button.outerShadow.dark.x", -9),
+                             ("entry.innerShadow.light.opacity", 95.0), ("entry.innerShadow.light.color", 0),
+                             ("entry.innerShadow.light.y", 9), ("entry.innerShadow.dark", {}),
+                             ("entry.innerShadow.dim", shadow), ("entry.innerShadow", {})):
+            path = "controls." + field
+            expected = path + ".color" if field == "entry.innerShadow.dark" else path
+            yield STYLE, changed(effects, path, value), "invalid", expected
         controls = dict(profile, controls={"button": {"background": {"light": "#abcdef"}}})
         for field, value in (("controls", []), ("controls.button", DELETE), ("controls.button", None),
                              ("controls.button.background", DELETE), ("controls.button.background", []),

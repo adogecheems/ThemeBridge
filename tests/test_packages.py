@@ -96,7 +96,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(water["palette"]["dark"]["button"], "#112233")
         self.assertEqual(water["controls"]["button"]["background"], {"dark": "#314b60", "light": "#b9def5"})
         self.assertEqual(catalog.profiles[mist]["controls"]["button"]["background"], {"dark": "#314b60"})
-        self.assertNotIn("controls", catalog.profiles["standard"])
+        self.assertEqual(set(catalog.profiles["standard"]["controls"]), {"navigation"})
 
     def test_conflicts_are_not_overwritten(self):
         self.save(self.data)

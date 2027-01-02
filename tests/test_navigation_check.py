@@ -18,6 +18,55 @@ class NavigationChecks(unittest.TestCase):
         self.assertEqual(len(folders), 28)
         self.assertIn(Path("wide/cases/gtk4/classic/settings/soft-blue-default-1x/run-1"), folders)
 
+    def test_heading_and_list_are_two_observed_widgets(self):
+        body = dict(type="GtkListBox", rect=[94, 200, 1026, 360])
+        title = [94, 164, 1026, 36]
+        frame = dict(type="GtkFrame", rect=[94, 164, 1026, 396])
+        self.assertEqual(check.group_bounds(dict(body, headingRect=title), 36),
+                         check.group_bounds(frame, 36))
+        self.assertEqual(body["rect"], [94, 200, 1026, 360])
+        with self.assertRaises(ValueError):
+            check.group_bounds(frame, 36, separate=True)
+        for fields in ({}, dict(headingRect=title, headingClip=[94, 165, 1026, 35]),
+                       dict(headingRect=[94, 163, 1026, 36]), dict(headingRect=[94, 165, 1026, 36]),
+                       dict(headingRect=[94, 165, 1026, 35]), dict(headingRect=[94, 164, 1025, 36])):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                check.group_bounds(dict(body, **fields), 36)
+
+    def test_form_edges_and_primary_button_are_real_pixels(self):
+        layout = dict(groupTitleHeight=10, paint=dict(window="#ffffff", card="#ffffff",
+                                                      border="#000000", button="#ffffff",
+                                                      accent="#0000ff", stroke=1))
+        boxes = dict(group=[20, 10, 60, 50], footer=[0, 70, 90, 30], apply=[66, 75, 20, 20])
+        boxes.update({name: [30, 32, 18, 14] for name in ("cancel", "browse", "path", "connections", "protocol")})
+        for scale in (1, 2):
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 90 * scale, 100 * scale)
+            ctx = cairo.Context(image)
+            ctx.scale(scale, scale)
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.paint()
+            ctx.set_source_rgb(0, 0, 0)
+            ctx.rectangle(20, 20, 60, 40)
+            ctx.rectangle(0, 70, 90, 1)
+            ctx.fill()
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.rectangle(21, 21, 58, 38)
+            ctx.fill()
+            ctx.set_source_rgb(0, 0, 1)
+            ctx.rectangle(*boxes["apply"])
+            ctx.fill()
+
+            def mismatches():
+                readings = check.surface_probes(image, boxes, [0, 0, 18, 6], layout, scale, False)
+                return {k for k, v in readings.items() if not check.matches(v["actual"], v["expected"])}
+
+            self.assertFalse(mismatches())
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.rectangle(*boxes["apply"])
+            ctx.rectangle(20, 20, 60, 1 / scale)
+            ctx.fill()
+            self.assertEqual(mismatches(), {"apply", "card.top.0"})
+
     def test_horizontal_and_vertical(self):
         first = dict(rect=[6, 6, 82, 36], icon=[20, 16, 16, 16], text=[44, 13, 30, 22], baseline=30)
         other = dict(rect=[6, 44, 82, 36])

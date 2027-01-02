@@ -3,7 +3,11 @@ from copy import deepcopy
 from pathlib import Path
 import unittest
 
+from themebridge.catalog import Catalog
 from themebridge.definition import resolve_theme
+from themebridge.navigation_runtime import compile_navigation, compile_settings
+from themebridge.packages import register
+from themebridge.rules import validate_profile
 from themebridge.rules import parse_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +64,51 @@ class NavigationDefinitionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "循环引用.*gap.*inset.*整数"):
             self.resolve()
 
-    def test_engine_cannot_silently_drop_author_values(self):
-        with self.assertRaisesRegex(ValueError, "controls.navigation.*离线"):
-            resolve_theme(self.data, self.tokens, explicit_controls=True)
+    def test_import_preserves_resolved_overrides_and_dynamic_colors(self):
+        self.defaults.update(inset=4, rowGap="@inset", states={
+            "selected": {"text": "@ink", "icon": "#adeefe"}, "hover": {"fill": "#58abcd"}})
+        self.wide.update(states={"focus+selected": {"icon": "@window"}})
+        catalog = Catalog(self.tokens)
+        register(catalog, self.data)
+        for key, resolved in resolve_theme(self.data, self.tokens).items():
+            profile = catalog.selection("user-navigation-" + key)["profile"]
+            validate_profile(profile)
+            nav = profile["controls"]["navigation"]
+            self.assertEqual(nav["vertical"]["rowGap"], 4)
+            self.assertEqual(nav["horizontal"]["gap"], 12 if key == "wide" else 8)
+            self.assertEqual(nav["states"]["selected+hover"]["fill"], "#58abcd")
+            self.assertNotIn("sources", str(profile))
+            for accent in self.tokens["accents"].values():
+                for mode in ("light", "dark"):
+                    for contrast in (True, False):
+                        for compile_rule in (compile_navigation, compile_settings):
+                            args = accent, mode, contrast
+                            self.assertEqual(compile_rule(profile, *args), compile_rule(resolved, *args))
+
+    def test_invalid_deployment_never_reuses_author_syntax(self):
+        catalog = Catalog(self.tokens)
+        name = register(catalog, self.data)
+        for key, value in (("horizontal", {"gap": "@inset"}), ("vertical", {"gap": False}),
+                           ("states", {"selected": {"text": "@missing"}}),
+                           ("states", {"hover+selected": {"icon": "#ffffff"}}),
+                           ("states", {"focus": {}}), ("states", []), ("base", "adwaita-1")):
+            profile = catalog.selection(name)["profile"]
+            navigation = profile["controls"]["navigation"]
+            if key in ("horizontal", "vertical"):
+                navigation[key].update(value)
+            else:
+                navigation[key] = value
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "controls.navigation"):
+                validate_profile(profile)
+
+    def test_copy_and_explicit_dimensions_match_and_deleting_restores_inheritance(self):
+        original = resolve_theme(self.data, self.tokens, explicit_controls=True)
+        self.data.update(id="copied", name="副本")
+        self.defaults.clear()
+        for orientation in ("horizontal", "vertical"):
+            self.defaults[orientation] = original["standard"]["controls"]["navigation"][orientation]
+        self.assertEqual(resolve_theme(self.data, self.tokens, explicit_controls=True), original)
+        del self.wide["horizontal"]
+        reset = resolve_theme(self.data, self.tokens, explicit_controls=True)
+        self.assertEqual(reset["wide"]["controls"], reset["standard"]["controls"])
+        self.assertNotEqual(original["wide"]["controls"], reset["wide"]["controls"])
