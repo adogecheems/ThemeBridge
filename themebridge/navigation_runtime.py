@@ -16,6 +16,8 @@ def layout_for(selected):
                 barHeight=selected["metrics"]["barHeight"], columnSpacing=0,
                 groupTitleHeight=LAYOUT["layoutSpacing"] * 3,
                 comboWidth=LAYOUT["iconSize"] * 9, spinWidth=LAYOUT["iconSize"] * 8 + LAYOUT["largeSpacing"],
+                # 步进区按图标和两侧留白分配，含内侧分隔线。增大行高时不挤压数字。
+                spinStepWidth=LAYOUT["iconSize"] + 2 * LAYOUT["largeSpacing"] + 1,
                 buttonPadding=LAYOUT["buttonPadding"] + 1, buttonPaddingY=LAYOUT["smallSpacing"],
                 actionHeight=LAYOUT["actionHeight"] + height - NATIVE_METRICS["controlHeight"])
 

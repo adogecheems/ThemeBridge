@@ -17,7 +17,7 @@ inline constexpr const char *navigationLengths[] = {"inset", "gap", "iconSize", 
 inline constexpr const char *navigationStates[] = {"normal", "hover", "pressed", "focus", "hover+focus", "pressed+focus", "disabled", "inactive", "disabled+inactive", "selected", "selected+hover", "selected+pressed", "selected+focus", "selected+hover+focus", "selected+pressed+focus", "selected+disabled", "selected+inactive", "selected+disabled+inactive"};
 inline constexpr const char *navigationInks[] = {"fill", "text", "icon", "border", "focus"};
 inline constexpr const char *orientations[] = {"horizontal", "vertical"};
-inline constexpr auto settingsLayout = R"({"actionPadding":14,"actionSpacing":12,"buttonSpacing":6,"indicatorSize":20,"version":2,"controlHeight":34,"barHeight":46,"columnSpacing":0,"groupTitleHeight":36,"comboWidth":144,"spinWidth":136,"buttonPadding":17,"buttonPaddingY":4,"actionHeight":54})";
+inline constexpr auto settingsLayout = R"({"actionPadding":14,"actionSpacing":12,"buttonSpacing":6,"indicatorSize":20,"version":2,"controlHeight":34,"barHeight":46,"columnSpacing":0,"groupTitleHeight":36,"comboWidth":144,"spinWidth":136,"spinStepWidth":33,"buttonPadding":17,"buttonPaddingY":4,"actionHeight":54})";
 
 struct Number { const char *group, *key; int lower, upper; int Style::*member; };
 inline constexpr Number numbers[] = {

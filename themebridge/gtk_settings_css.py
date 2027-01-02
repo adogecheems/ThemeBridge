@@ -261,6 +261,8 @@ def settings_sheet(layout, gtk4):
                    "buttonPadding", "buttonPaddingY")
         if "indicatorSize" in layout:
             fields += ("indicatorSize",)
+        if "spinStepWidth" in layout:
+            fields += ("spinStepWidth",)
     for key in fields:
         value = layout.get(key)
         if type(value) is not int or not int(key.endswith("Height")) <= value <= 4096:
@@ -269,7 +271,8 @@ def settings_sheet(layout, gtk4):
     if painted:
         _validate_paint(layout["paint"])
     if (len(layout) != len(fields) + 1 + int(painted) or layout["actionHeight"] < layout["controlHeight"]
-            or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))):
+            or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))
+            or ("spinStepWidth" in fields and not 0 < 2 * layout["spinStepWidth"] < layout["spinWidth"])):
         raise ValueError("设置布局字段或尺寸不符")
     spacing = "border-spacing: 0;" if gtk4 else ""
     # 整行最小请求包含分隔线，保留应用指定的较大请求和字体自然高度。

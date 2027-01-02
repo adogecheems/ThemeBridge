@@ -20,6 +20,16 @@ MODULES = (GTK3_MODULE, GTK4_MODULE, GTK4_LOADER)
 
 
 class SettingsResourceTest(unittest.TestCase):
+    def test_spin_buttons_leave_room_for_the_value(self):
+        catalog = load_catalog(ROOT)
+        layout = compile_settings(catalog.profiles["soft"], catalog.tokens["accents"]["blue"], "light", False)
+        self.assertEqual(layout["spinStepWidth"], 33)
+        for gtk4 in (False, True):
+            self.assertTrue(settings_sheet({k: v for k, v in layout.items() if k != "spinStepWidth"}, gtk4))
+            for invalid in (False, 0, -1, 68, 10000, "33"):
+                with self.subTest(gtk4=gtk4, width=invalid), self.assertRaises(ValueError):
+                    settings_sheet(dict(layout, spinStepWidth=invalid), gtk4)
+
     def test_high_contrast_controls_use_resolved_form_colors(self):
         catalog = load_catalog(ROOT)
         profile = catalog.profiles["soft"]

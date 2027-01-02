@@ -109,9 +109,10 @@ inline const QJsonObject &replayLayout()
         const auto obj = raw.size() <= 1024 ? QJsonDocument::fromJson(raw).object() : QJsonObject();
         const int version = obj.value("version").toInt();
         const bool indicator = obj.contains("indicatorSize");
+        const bool stepper = obj.contains("spinStepWidth");
         const bool painted = obj.contains("paint");
         bool valid = (obj.size() == 6 && version == 1)
-            || (version == 2 && obj.size() == 13 + int(indicator) + int(painted)
+            || (version == 2 && obj.size() == 13 + int(indicator) + int(painted) + int(stepper)
                 && (!painted || validSurface(obj.value("paint").toObject()))
                 && (!indicator || obj.value("indicatorSize").toInt() == ThemeBridgeVisual::indicatorSize));
         if (version == 2) {
@@ -122,6 +123,10 @@ inline const QJsonObject &replayLayout()
             }
             valid = valid && obj.value("barHeight").toInt() > 0
                           && obj.value("comboWidth").toInt() > 0 && obj.value("spinWidth").toInt() > 0;
+            if (stepper) {
+                const int width = obj.value("spinStepWidth").toInt(-1);
+                valid = valid && width > 0 && width <= (obj.value("spinWidth").toInt() - 1) / 2;
+            }
         }
         for (const char *field : {"actionHeight", "actionPadding", "actionSpacing",
                                   "controlHeight", "buttonSpacing"}) {
