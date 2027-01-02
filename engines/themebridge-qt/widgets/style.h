@@ -171,7 +171,8 @@ class ThemeBridgeStyle final : public ComplexStyle
                 copy.rect = visualRect(b.direction, b.rect, b.rect.adjusted(0, 0, -16, 0));
             }
             auto font = p->font();
-            if (paint && !flat && !toggle)
+            const bool formAction = paint && !flat && !toggle;
+            if (formAction)
                 font.setWeight(WidgetNavigation::formWeight());
             else if (!flat && font.weight() < QFont::DemiBold && b.rect.height() >= c.compactHeight)
                 font.setWeight(QFont::DemiBold);
@@ -188,7 +189,10 @@ class ThemeBridgeStyle final : public ComplexStyle
                 const auto caption = visualRect(copy.direction, row, row.adjusted(icon.width() + gap, 0, 0, 0));
                 p->setPen(fg);
                 p->drawText(caption, flags | Qt::AlignCenter, copy.text);
-            } else {
+            } else if (!formAction || !copy.icon.isNull() || b.features.testFlag(QStyleOptionButton::HasMenu)
+                       || (button && button->isCheckable())
+                       || !WidgetNavigation::drawFormLabel(p, w, copy.text, subElementRect(SE_PushButtonContents, &copy, w),
+                                                           copy.direction, Qt::AlignCenter, fg)) {
                 ComplexStyle::drawControl(CE_PushButtonLabel, &copy, p, w);
             }
         }
@@ -713,11 +717,14 @@ public:
                 if (auto layout = WidgetNavigation::controlLayout(w);
                     layout && !b->text.isEmpty() && b->icon.isNull() && !extra) {
                     auto font = w->font();
-                    if (WidgetNavigation::controlPaint(w) && !(b->features & QStyleOptionButton::Flat))
+                    const auto *button = qobject_cast<const QAbstractButton *>(w);
+                    const bool strong = WidgetNavigation::controlPaint(w) && !(b->features & QStyleOptionButton::Flat);
+                    if (strong)
                         font.setWeight(WidgetNavigation::formWeight());
+                    const bool plain = strong && !(button && button->isCheckable());
                     const auto text = b->text.contains('&')
                         ? QFontMetrics(font, w).size(Qt::TextShowMnemonic, b->text)
-                        : WidgetNavigation::textRequest(font, b->fontMetrics.fontDpi(), b->text);
+                        : WidgetNavigation::textRequest(font, b->fontMetrics.fontDpi(), b->text, plain ? w : nullptr);
                     const int minimum = layout->value("controlHeight").toInt();
                     s.setWidth(qMax(minimum, text.width() + 2 * layout->value("buttonPadding").toInt()));
                     s.setHeight(qMax(minimum, text.height() + 2 * layout->value("buttonPaddingY").toInt()));
@@ -1241,7 +1248,11 @@ public:
                     font.setWeight(WidgetNavigation::formWeight());
                     p->setFont(font);
                     label.fontMetrics = p->fontMetrics();
-                    ComplexStyle::drawControl(ce, &label, p, w);
+                    if (!label.currentIcon.isNull() || !(o->state & State_Enabled)
+                        || !WidgetNavigation::drawFormLabel(p, w, label.currentText,
+                            subControlRect(CC_ComboBox, combo, SC_ComboBoxEditField, w),
+                            label.direction, Qt::AlignLeading | Qt::AlignVCenter, paint->text))
+                        ComplexStyle::drawControl(ce, &label, p, w);
                     p->restore();
                     return;
                 }
