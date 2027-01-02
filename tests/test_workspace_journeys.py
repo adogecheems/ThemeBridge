@@ -251,8 +251,24 @@ class JourneyTests(TestCase):
             step = steps[names.index("dismiss")]
             self.assertEqual(step["key"], "Escape")
             self.assertCountEqual(step["expect"]["absent"], ["menuPopup", "submenu"])
-            if framework == "gtk3":
-                self.assertEqual(step["expect"]["focus"], "menuButton")
+            self.assertEqual(step["expect"]["focus"], "menuButton")
+
+    def test_closing_a_popup_requires_focus_on_its_visible_owner(self):
+        for framework in matrix.FRONTENDS:
+            info = "infoTrigger" if framework in ("gtk4", "libadwaita") else "menuButton"
+            for case, label, owner in (("menus", "close", info), ("dialogs", "close", "menuButton"),
+                                       ("dialogs", "cancel-color", "colorButton"),
+                                       ("dialogs", "cancel-font", "fontButton")):
+                with self.subTest(framework=framework, case=case, step=label):
+                    steps = journeys.scenario(case, "modern", framework)["steps"]
+                    step = next(entry for entry in steps if entry["id"] == label)
+                    self.assertIn(owner, step["sample"])
+                    state = dict(status="ready", active=True, page="controls", values=dict(activations=0),
+                                 focus=owner, objects={owner: {}, "action": {}})
+                    self.assertTrue(validate.matches(state, step["expect"], sample=step["sample"]))
+                    for wrong in (None, "action"):
+                        self.assertFalse(validate.matches(dict(state, focus=wrong), step["expect"],
+                                                          sample=step["sample"]))
 
     def test_column_does_not_accept_incomplete_motion_or_auto_expand(self):
         def table(width):

@@ -80,10 +80,12 @@ def scenario(name, layout, framework):
         add("linked", "linkedRight", states={"linkedRight": ["selected"]}, values=dict(activations=0))
         for prefix in ("color", "font"):
             dialog = prefix + "Dialog"
-            add(prefix, prefix + "Button", sample=[dialog])
-            key("cancel-" + prefix, "Escape", absent=[dialog], sample=[prefix + "Button"], observe="unchanged")
+            button = prefix + "Button"
+            add(prefix, button, sample=[dialog])
+            key("cancel-" + prefix, "Escape", absent=[dialog], sample=[button], focus=button, observe="unchanged")
         add("menu", "menuButton", sample=["menuPopup"])
-        key("close", "Escape", absent=["menuPopup"], sample=["menuButton"], values=dict(activations=0))
+        key("close", "Escape", absent=["menuPopup"], sample=["menuButton"], focus="menuButton",
+            values=dict(activations=0))
     elif name == "calendar":
         add("text", "readonly", focus="readonly", states={"readonly": ["readonly"]})
         add("select", "readonly", "select-all", states={"readonly": ["readonly", "selection"]})
@@ -93,15 +95,15 @@ def scenario(name, layout, framework):
         add("menu", "menuButton", sample=["menuPopup", "submenuTrigger"])
         add("child", "submenuTrigger", sample=["submenu"])
         # GTK 3 的原生菜单收到 Escape 时会关闭整条菜单链。
-        if framework == "gtk3":
-            key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"], focus="menuButton")
-        else:
+        if framework != "gtk3":
             key("parent", "Escape", sample=["menuPopup"], absent=["submenu"])
-            key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"])
-        if framework not in ("gtk4", "libadwaita"):
-            add("reopen", "menuButton", sample=["menuPopup", "infoTrigger"])
+        key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"], focus="menuButton")
+        # GTK 4 两端的信息按钮独立放在工具栏中。其他端的菜单项随弹层关闭而消失。
+        owner = "infoTrigger" if framework in ("gtk4", "libadwaita") else "menuButton"
+        if owner == "menuButton":
+            add("reopen", owner, sample=["menuPopup", "infoTrigger"])
         add("info", "infoTrigger", sample=["popover"])
-        key("close", "Escape", absent=["popover", "menuPopup"], sample=["menuButton"])
+        key("close", "Escape", absent=["popover", "menuPopup"], sample=[owner], focus=owner)
         tip = {"gtk3": "menuButton", "gtk4": "infoTrigger", "libadwaita": "infoTrigger"}.get(framework, "action")
         add("tooltip", tip, "hover", sample=["tooltip"])
         add("leave", "readonly", "leave-tooltip", absent=["tooltip"], sample=["readonly"], values=dict(activations=0))
