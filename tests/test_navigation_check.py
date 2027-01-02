@@ -289,6 +289,44 @@ class NavigationChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             check.ink(image, [1, 2, 12, 12], 2, paint)
 
+    def test_form_ink_excludes_arrow_and_tracks_same_bounds_with_heavier_strokes(self):
+        paint = dict(text="#000000", window="#ffffff", button="#ffffff", stroke=2,
+                     accent="#000000", onAccent="#ffffff")
+        layout = dict(paint=paint, groupTitleHeight=24, comboWidth=100,
+                      buttonPadding=15, buttonSpacing=6)
+        boxes = dict(group=[0, 0, 200, 120], protocol=[50, 24, 100, 40],
+                     apply=[0, 70, 60, 40], cancel=[70, 70, 60, 40], browse=[140, 70, 60, 40])
+        for scale in (1, 2):
+            for rtl in (False, True):
+                with self.subTest(scale=scale, rtl=rtl):
+                    image = cairo.ImageSurface(cairo.FORMAT_RGB24, 200 * scale, 120 * scale)
+                    ctx = cairo.Context(image)
+                    ctx.scale(scale, scale)
+                    ctx.set_source_rgb(1, 1, 1)
+                    ctx.paint()
+                    ctx.set_source_rgb(0, 0, 0)
+                    ctx.rectangle(0, 70, 60, 40)
+                    ctx.rectangle(60 if rtl else 130, 42, 8, 4)
+                    ctx.rectangle(24, 6, 16, 8)
+                    ctx.fill()
+                    ctx.set_source_rgb(1, 1, 1)
+                    ctx.rectangle(24, 82, 12, 8)
+                    ctx.fill()
+                    before = check.form_text_ink(image, boxes, layout, scale, rtl)
+                    self.assertEqual(before["apply"]["coverage"], 96)
+                    self.assertIsNone(before["protocol"]["boundsPx"])
+                    self.assertIsNone(before["browse"]["boundsPx"])
+                    ctx.set_source_rgb(0, 0, 0)
+                    ctx.rectangle(94, 38, 12, 12)
+                    ctx.set_line_width(2)
+                    ctx.stroke()
+                    thin = check.form_text_ink(image, boxes, layout, scale, rtl)["protocol"]
+                    ctx.rectangle(94, 38, 12, 12)
+                    ctx.fill()
+                    thick = check.form_text_ink(image, boxes, layout, scale, rtl)["protocol"]
+                    self.assertEqual(thin["boundsPx"], thick["boundsPx"])
+                    self.assertLess(thin["coverage"], thick["coverage"])
+
     def test_channel_tolerance(self):
         self.assertTrue(check.matches("#fe0200", "#ff0100"))
         self.assertFalse(check.matches("#fd0200", "#ff0100"))

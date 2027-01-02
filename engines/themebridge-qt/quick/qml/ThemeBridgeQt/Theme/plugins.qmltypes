@@ -120,6 +120,14 @@ Module {
         Property { name: "controlHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "barHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "indicatorSize"; type: "int"; isReadonly: true; isConstant: true }
+        Property { name: "formStrongWeight"; type: "int"; isReadonly: true; isConstant: true }
+        Property { name: "formCheckRadius"; type: "int"; isReadonly: true; isConstant: true }
+        Property { name: "formRadioDot"; type: "int"; isReadonly: true; isConstant: true }
+        Property { name: "formChoiceStroke"; type: "int"; isReadonly: true; isConstant: true }
+        Property { name: "formMarkSize"; type: "int"; isReadonly: true; isConstant: true }
+        Property { name: "formMarkStroke"; type: "double"; isReadonly: true; isConstant: true }
+        Property { name: "formTick"; type: "QVariantList"; isReadonly: true; isConstant: true }
+        Property { name: "formDash"; type: "QVariantList"; isReadonly: true; isConstant: true }
         Property { name: "switchWidth"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "switchHeight"; type: "int"; isReadonly: true; notify: "changed" }
         Property { name: "window"; type: "QColor"; isReadonly: true; notify: "changed" }

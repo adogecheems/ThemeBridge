@@ -81,7 +81,7 @@ def matches(actual, expected):
     return all(abs(int(actual[i:i+2], 16) - int(expected[i:i+2], 16)) <= 1 for i in (1, 3, 5))
 
 
-def ink(image, rect, scale, paint, part="text"):
+def ink(image, rect, scale, paint, part="text", *, coverage=False):
     """仅测本样例的纯色文字和符号图标。墨迹边界独立于行框，不能据此推算基线。"""
     x, y, w, h = [round(value * scale) for value in rect]
     if x < 0 or y < 0 or x + w > image.get_width() or y + h > image.get_height():
@@ -96,20 +96,27 @@ def ink(image, rect, scale, paint, part="text"):
     if not threshold:
         raise ValueError("选中项图文与填充色相同")
     data, stride = image.get_data(), image.get_stride()
-    left, top, right, bottom, solid = w, h, -1, -1, 0
+    left, top, right, bottom, solid, total = w, h, -1, -1, 0, 0
     for j in range(h):
         start = (y + j) * stride + x * 4
         for i in range(w):
             offset = start + i * 4
             pixel = int.from_bytes(data[offset:offset+4], sys.byteorder)
             rgb = (pixel >> 16 & 255, pixel >> 8 & 255, pixel & 255)
-            if 2 * max(abs(a-b) for a, b in zip(rgb, bg)) < threshold:
+            distance = max(abs(a-b) for a, b in zip(rgb, bg))
+            if coverage:
+                total += min(threshold, distance)
+            if 2 * distance < threshold:
                 continue
             left, top, right, bottom = min(i, left), min(j, top), max(i, right), max(j, bottom)
             if all(abs(a-b) <= 1 for a, b in zip(rgb, fg)):
                 solid += 1
     bounds = [left, top, right-left+1, bottom-top+1] if right >= 0 else None
-    return dict(boundsPx=bounds, foregroundPixels=solid)
+    result = dict(boundsPx=bounds, foregroundPixels=solid)
+    if coverage:
+        # 计入抗锯齿边缘，换算为逻辑像素面积。供同字形复核，不能反推字体字重。
+        result["coverage"] = round(total / (threshold * scale * scale), 2)
+    return result
 
 
 def geometry(row, other, stacked, rtl):
@@ -282,6 +289,29 @@ def heading_ink(image, layout, scale):
     return result
 
 
+def form_text_ink(image, boxes, form, scale, rtl):
+    """从实测表单框读取标题、操作与选中值，排除描边和下拉箭头。"""
+    paint = form["paint"]
+    results = {}
+    for key in ("group", "protocol", "browse", "cancel", "apply"):
+        x, y, width, height = boxes[key]
+        if key == "group":
+            # 加宽导航可能移动整组。始终从文字起始侧量相同跨度。
+            span = min(width, 2 * form["comboWidth"])
+            rect = [x + width - span if rtl else x, y, span, form["groupTitleHeight"]]
+            fill = "window"
+        else:
+            inset = max(paint["stroke"] + 1, form["buttonSpacing"])
+            tail = 2 * form["buttonPadding"] if key == "protocol" else inset
+            rect = [x + (tail if rtl else inset), y + inset, width - inset - tail, height - 2 * inset]
+            fill = "accent" if key == "apply" else "button"
+        if min(rect[2:]) <= 0:
+            raise ValueError(f"{key} 缺少可见文字区域 {rect}")
+        colors = dict(text=paint["onAccent" if key == "apply" else "text"], fill=paint[fill])
+        results[key] = ink(image, rect, scale, colors, coverage=True)
+    return results
+
+
 def form_heights(form):
     """固定样例逐项核实实际控件框，避免行距相同却有控件高低不齐。"""
     fields = ("protocol", "connections", "apply", "cancel", "auto", "manual", "volume", "path", "browse")
@@ -398,6 +428,9 @@ def measure(folder, report):
             check(value == [form["actionPadding"]] * 2,
                   f"{key} 上下外距 {value}，预期各 {form['actionPadding']}")
     if all(all_boxes.values()) and "paint" in form:
+        captions = readings["formText"] = form_text_ink(image, all_boxes, form, scale, options["rtl"])
+        for name, caption in captions.items():
+            check(caption["boundsPx"] is not None, f"{name} 文字区域无可见墨迹")
         readings["surfaces"] = surface_probes(image, all_boxes, fields["nav.general"]["rect"],
                                                form, scale, options["rtl"])
         for name in ("notify", "auto"):
@@ -462,6 +495,8 @@ def compare(a, b):
         errors.append("仅改变横排间隔时表单控件的位置或尺寸改变")
     if a["measurements"].get("heading") != b["measurements"].get("heading"):
         errors.append("仅改变横排间隔时顶栏标题墨迹改变")
+    if a["measurements"].get("formText") != b["measurements"].get("formText"):
+        errors.append("仅改变横排间隔时表单文字墨迹改变")
     for field in ("pitch", "buttonSpacing"):
         if a["measurements"]["form"][field] != b["measurements"]["form"][field]:
             errors.append("单独修改图文间隔影响表单 " + field)
