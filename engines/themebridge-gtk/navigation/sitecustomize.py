@@ -18,7 +18,7 @@ def start():
         install(json.loads(payload), json.loads(layout) if layout else None)
     except (ImportError, ValueError) as error:
         import warnings
-        warnings.warn(f"GTK {version} 导航入口不可用，沿用原生布局，原因 {error}")
+        warnings.warn(f"GTK {version} 适配入口不可用，沿用原生布局，原因 {error}")
 
 
 start()

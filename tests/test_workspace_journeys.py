@@ -3,6 +3,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
+from tools.visual.transfer_layout import column_order, geometry
 from tools.visual.workspace import matrix, review
 from tools.visual.workspace.replay import journeys
 from tools.visual.workspace.replay.audit import verify_input
@@ -42,6 +43,38 @@ class JourneyTests(TestCase):
         self.assertIn("splitter", [step.get("target") for step in classic])
         self.assertIn("overflow", [step.get("target") for step in classic])
 
+    def test_transfer_columns_verify_visible_order_and_reset(self):
+        for layout, names in (("modern", ["名称", "进度", "状态"]),
+                              ("classic", ["名称", "大小", "进度", "状态"])):
+            steps = [dict(state=dict(values={"transferColumns": names.copy()})) for _ in range(2)]
+            self.assertTrue(column_order(steps, layout)["columnsAligned"])
+            steps[-1]["state"]["values"]["transferColumns"].reverse()
+            self.assertFalse(column_order(steps, layout)["columnsAligned"])
+            steps[-1]["state"]["values"].clear()
+            self.assertFalse(column_order(steps, layout)["columnsAligned"])
+
+    def test_table_pitch_is_distinct_from_hit_height(self):
+        steps = []
+        for index, name in enumerate(("ready", "select", "drag", "sort", "reverse", "clear")):
+            objects = {"sortName": dict(rect=[0, 0, 300 if index < 2 else 248, 34]),
+                       "row.t01": dict(rect=[0, 34, 300, 34]),
+                       "row.t02": dict(rect=[0, 69, 300, 34])}
+            steps.append(dict(step=name, state=dict(objects=objects)))
+        report = geometry(steps)
+        self.assertTrue(report["headerAligned"] and report["rowAligned"] and report["resized"])
+        self.assertFalse(report["pitchAligned"])
+        self.assertEqual(report["pitchOutsideCell"], [1, 1, 1])
+        for step in steps:
+            step["state"]["objects"]["row.t02"]["rect"][1] -= 1
+        self.assertTrue(geometry(steps)["pitchAligned"])
+        steps[-1]["state"]["objects"]["sortName"]["rect"] = [0, 0, 300, 33]
+        report = geometry(steps)
+        self.assertFalse(report["headerAligned"])
+        self.assertFalse(report["resized"])
+        del steps[2]["state"]["objects"]["row.t02"]
+        with self.assertRaises(KeyError):
+            geometry(steps)
+
     def test_detail_return_preserves_both_scroll_axes(self):
         steps = journeys.scenario("panels", "modern", "qt5")["steps"]
         back = next(s for s in steps if s["id"] == "return")
@@ -60,7 +93,8 @@ class JourneyTests(TestCase):
     def test_drag_requires_full_on_target_path(self):
         step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
         before = dict(seq=10, window=dict(scale=2, width=600, height=400),
-                      objects={"columnGrip": dict(rect=[100, 0, 240, 30], hit=[339.5, 15])})
+                      objects={"sortName": dict(rect=[100, 0, 240, 30]),
+                               "columnGrip": dict(rect=[100, 0, 240, 30], hit=[339.5, 15])})
         event = dict(action="drag", target="columnGrip", beforeSeq=10, dispatched=True,
                      originPx=[7, 19], pathPx=[[686-13*i, 49] for i in range(9)])
         item = dict(input=event, state=dict(seq=12))
@@ -74,6 +108,31 @@ class JourneyTests(TestCase):
         event["pathPx"] = []
         with self.assertRaises(ValueError):
             verify_input(step, item, before, True)
+
+    def test_drag_uses_measured_edge_not_language_or_backend(self):
+        step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
+        header = dict(rect=[100, 0, 240, 30])
+        state = dict(seq=10, window=dict(scale=2, width=600, height=400), load=dict(direction="rtl"),
+                     objects={"sortName": header, "columnGrip": dict(header, hit=[100.5, 15])})
+        event = dict(action="drag", target="columnGrip", beforeSeq=10, dispatched=True,
+                     originPx=[7, 19], pathPx=[[208 + 13*i, 49] for i in range(9)])
+        item = dict(input=event, state=dict(seq=12))
+        verify_input(step, item, state, True)
+        self.assertEqual(journeys.physical_drag(state, "columnGrip", step["vector"]), [52, 0])
+        event["pathPx"] = [[208 - 13*i, 49] for i in range(9)]
+        with self.assertRaises(ValueError):
+            verify_input(step, item, state, True)
+        state["objects"]["columnGrip"]["hit"] = [339.5, 15]
+        event["pathPx"] = [[686 - 13*i, 49] for i in range(9)]
+        verify_input(step, item, state, True)
+        self.assertEqual(journeys.physical_drag(state, "columnGrip", step["vector"]), [-52, 0])
+        self.assertEqual(journeys.physical_drag(state, "splitter", [0, -48]), [0, -48])
+        state["objects"]["columnGrip"]["hit"] = [220, 15]
+        with self.assertRaises(ValueError):
+            journeys.physical_drag(state, "columnGrip", step["vector"])
+        del state["objects"]["sortName"]
+        with self.assertRaises(ValueError):
+            journeys.physical_drag(state, "columnGrip", step["vector"])
 
     def test_splitter_requires_real_panel_resize(self):
         before = dict(objects=dict(splitter=dict(rect=[0, 200, 600, 4]), details=dict(rect=[0, 204, 600, 96])),

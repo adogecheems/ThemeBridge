@@ -34,6 +34,30 @@
   iconview:not(.osd), treeview.view {
     --view-bg-color: var(--tb-browse);
   }
+  /* 标题上下各留 3 像素。单元格随内容增高，多行文字和行内编辑器可撑开整行。 */
+  columnview:not(.data-table) > header > button,
+  treeview.view > header > button {
+    min-height: calc(var(--tb-compact-height, var(--themebridge-gtk-token-control-height)) - 6px);
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  columnview:not(.data-table) > listview > row:not(.separator) {
+    min-height: var(--tb-compact-height, var(--themebridge-gtk-token-control-height));
+  }
+  /* GtkColumnView 的横线是下一行的顶边，计入整行最小高度。 */
+  columnview:not(.data-table) > listview.separators > row:not(.separator) {
+    min-height: calc(var(--tb-compact-height, var(--themebridge-gtk-token-control-height)) - 1px);
+  }
+  columnview:not(.data-table) > listview > row > cell {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  /* 文件选择器在 filelistcell 上自行安排留白。 */
+  filechooser columnview:not(.data-table) > listview > row > cell {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
   /* 把视图底色的作用域限制在容器上，行内编辑区沿用文档底色。 */
   list > row, listview > row, gridview > child {
     --view-bg-color: @view_bg_color;

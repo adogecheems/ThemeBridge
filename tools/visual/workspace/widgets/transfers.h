@@ -18,7 +18,17 @@ void Workspace::setupTransfers()
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     list->setColumnCount(4);
-    list->setHorizontalHeaderLabels({"名称", "大小 (MiB)", "进度", "状态"});
+    list->setHorizontalHeaderLabels({"名称", "大小", "进度", "状态"});
+    list->setColumnHidden(1, !classic);
+    // 单位只属于显示文本，排序仍按 MiB 数值。
+    struct TransferSize : QStyledItemDelegate {
+        using QStyledItemDelegate::QStyledItemDelegate;
+        QString displayText(const QVariant &value, const QLocale &) const override
+        {
+            return value.toString() + " MiB";
+        }
+    };
+    list->setItemDelegateForColumn(1, new TransferSize(list));
     list->verticalHeader()->hide();
     list->setShowGrid(classic);
     auto header = list->horizontalHeader();
@@ -71,6 +81,7 @@ void Workspace::setupTransfers()
         list->item(i, 1)->setData(Qt::DisplayRole, row["sizeMiB"].toInt());
         list->item(i, 2)->setData(Qt::DisplayRole, row["progress"].toInt());
         auto bar = record.watch("progress." + row["id"].toString(), new QProgressBar);
+        bar->setFormat("%v%");
         bar->setValue(row["progress"].toInt());
         bar->setAttribute(Qt::WA_TransparentForMouseEvents);
         list->setCellWidget(i, 2, bar);
@@ -183,6 +194,12 @@ void Workspace::setupTransfers()
         frame.values["selected"] = selected;
         frame.values["scroll"] = list->verticalScrollBar()->value();
         frame.values["detail"] = details->currentIndex() ? "history" : "summary";
+        Array columns;
+        for (int i = 0; i < header->count(); ++i) {
+            int col = header->logicalIndex(i);
+            if (!header->isSectionHidden(col)) columns.append(list->horizontalHeaderItem(col)->text());
+        }
+        frame.values["transferColumns"] = columns;
         frame.values["nameWidth"] = header->sectionSize(0);
         frame.values["sortColumn"] = header->sortIndicatorSection();
         const int x = header->sectionViewportPosition(0), width = header->sectionSize(0);

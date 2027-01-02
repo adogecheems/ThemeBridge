@@ -8,7 +8,7 @@ import ThemeBridgeQt.Theme
 Basic.TreeViewDelegate {
     id: root
     required property int column
-    implicitHeight: Math.max(ThemeBridge.compactHeight - 6, implicitContentHeight + 6)
+    implicitHeight: Math.max(ThemeBridge.compactHeight, implicitContentHeight + ThemeBridge.mediumSpacing)
     indicator.height: root.height
     spacing: ThemeBridge.smallSpacing
     indentation: ThemeBridge.indicatorSize

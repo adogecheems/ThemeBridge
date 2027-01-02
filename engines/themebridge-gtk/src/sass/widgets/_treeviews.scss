@@ -149,7 +149,8 @@ treeview.view {
   }
 
   header button {
-    min-height: $control_height - 10px;
+    // 表头最小高度包括上下各 4 像素内距和下边线。
+    min-height: $control_height - 9px;
     padding: 4px 6px;
     color: gtkmix($view_fg_color, $view_bg_color, 90%);
     background-image: none;

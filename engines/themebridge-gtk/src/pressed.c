@@ -205,11 +205,35 @@ static void file_unmap(GtkWidget *chooser)
     g_signal_chain_from_overridden_handler(chooser);
 }
 
+// GTK 3 把水平网格线额外计入行高。把行分隔状态暴露给主题，保留应用的网格线属性。
+static void tree_grid(GtkTreeView *tree, GParamSpec *property G_GNUC_UNUSED, gpointer data G_GNUC_UNUSED)
+{
+    GtkStyleContext *context = gtk_widget_get_style_context(GTK_WIDGET(tree));
+    GtkTreeViewGridLines lines = gtk_tree_view_get_grid_lines(tree);
+    gboolean horizontal = lines == GTK_TREE_VIEW_GRID_LINES_HORIZONTAL || lines == GTK_TREE_VIEW_GRID_LINES_BOTH;
+    if (horizontal == gtk_style_context_has_class(context, "themebridge-row-lines"))
+        return;
+    if (horizontal)
+        gtk_style_context_add_class(context, "themebridge-row-lines");
+    else
+        gtk_style_context_remove_class(context, "themebridge-row-lines");
+    // 窗口实现之前列可能已经缓存过行的尺寸请求。
+    g_autoptr(GList) columns = gtk_tree_view_get_columns(tree);
+    for (GList *it = columns; it; it = it->next)
+        gtk_tree_view_column_queue_resize(GTK_TREE_VIEW_COLUMN(it->data));
+}
+
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
     tb_settings_realize(widget);
+    if (GTK_IS_TREE_VIEW(widget)) {
+        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, tree_grid, NULL))
+            g_signal_connect(widget, "notify::enable-grid-lines", G_CALLBACK(tree_grid), NULL);
+        tree_grid(GTK_TREE_VIEW(widget), NULL, NULL);
+        return TRUE;
+    }
     if (GTK_IS_FILE_CHOOSER_WIDGET(widget)) {
         if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, file_padding, NULL)) {
             g_signal_connect(widget, "style-updated", G_CALLBACK(file_padding), NULL);

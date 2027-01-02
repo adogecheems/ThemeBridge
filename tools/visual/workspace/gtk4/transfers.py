@@ -36,12 +36,15 @@ class Transfers(Page):
         self.table.set_show_row_separators(not app.modern)
         self.table.connect("activate", self.activate)
         self.cells = {}
-        for name, title in (("name", "名称"), ("progress", "进度"), ("sizeMiB", "大小")):
+        fields = [("name", "名称"), ("progress", "进度"), ("status", "状态")]
+        if not app.modern:
+            fields.insert(1, ("sizeMiB", "大小"))
+        for name, title in fields:
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", self.make_cell, name)
             factory.connect("bind", self.bind, name)
             factory.connect("unbind", self.unbind, name)
-            field = Gtk.ColumnViewColumn(title=title, factory=factory, expand=name != "sizeMiB", resizable=True)
+            field = Gtk.ColumnViewColumn(title=title, factory=factory, expand=name in ("name", "progress"), resizable=True)
             # 手动拖过的列沿用用户指定的宽度，余下空间交给其他可伸展列。
             if field.get_expand():
                 field.connect("notify::fixed-width", self.adjust_expand)
@@ -91,8 +94,7 @@ class Transfers(Page):
         if name == "progress":
             child = Gtk.ProgressBar(show_text=True, valign=Gtk.Align.CENTER)
         elif name == "name":
-            child = column(label(), label())
-            child.get_last_child().add_css_class("dim-label")
+            child = label()
         else:
             child = Gtk.Label()
         item.set_child(child)
@@ -117,9 +119,10 @@ class Transfers(Page):
         child = item.get_child()
         self.cells[(record["id"], name)] = child
         if name == "name":
-            child.get_first_child().set_label(record["name"])
-            child.get_last_child().set_label(STATUS[record["status"]])
+            child.set_label(record["name"])
             child.set_tooltip_text(record["name"])
+        elif name == "status":
+            child.set_label(STATUS[record["status"]])
         elif name == "sizeMiB":
             child.set_label(f'{record["sizeMiB"]} MiB')
         else:
@@ -210,16 +213,17 @@ class Transfers(Page):
         for row in self.selected():
             if row["status"] != "done":
                 row["status"] = status
-                widget = self.cells.get((row["id"], "name"))
+                widget = self.cells.get((row["id"], "status"))
                 if widget:
-                    widget.get_last_child().set_label(STATUS[status])
+                    widget.set_label(STATUS[status])
         self.changed()
 
     def values(self):
         rows = self.selected()
         # ColumnView 重排时按逻辑像素定位行。原始调整值同时保存，以便复核小数差异。
         offset = max(0, self.viewport.get_vadjustment().get_value())
-        values = dict(filter=self.search.get_text(), selected=[row["id"] for row in rows],
+        headers = [field.get_title() for field in self.table.get_columns() if field.get_visible()]
+        values = dict(transferColumns=headers, filter=self.search.get_text(), selected=[row["id"] for row in rows],
                       scroll=round(offset), scrollRaw=offset,
                       detail=self.tabs.get_visible_child_name())
         if rows:
