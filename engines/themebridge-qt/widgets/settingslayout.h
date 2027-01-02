@@ -33,7 +33,7 @@ namespace WidgetNavigation {
 class SettingsLayout final : public QObject
 {
     QVector<std::function<void()>> changes;
-    const QJsonObject layout = currentLayout();
+    const QJsonObject layout;
 
     int metric(const char *field) const { return layout.value(field).toInt(); }
 
@@ -60,7 +60,13 @@ class SettingsLayout final : public QObject
         minimum = qMin(control->maximumHeight(), minimum);
         if (control->minimumHeight() >= minimum) return;
         changes.append([guard = QPointer<QWidget>(control), old = control->minimumHeight(), minimum] {
-            if (guard && guard->minimumHeight() == minimum) guard->setMinimumHeight(old);
+            if (!guard || guard->minimumHeight() != minimum) return;
+            guard->setMinimumHeight(old);
+            // QLabel 会在字体传播时把当时的最小高度缓存为自然请求。
+            if (qobject_cast<QLabel *>(guard.data())) {
+                QEvent reset(QEvent::StyleChange);
+                QApplication::sendEvent(guard, &reset);
+            }
         });
         control->setMinimumHeight(minimum);
     }
@@ -417,7 +423,8 @@ class SettingsLayout final : public QObject
     }
 
 public:
-    SettingsLayout(QWidget *page, QWidget *content, QLayout *split) : QObject(page)
+    SettingsLayout(QWidget *page, QWidget *content, QLayout *split)
+        : QObject(page), layout(ThemeBridgeNavigation::formLayout(currentLayout(), page->font()))
     {
         // 保留原有控件树、Tab 顺序与滚动视口。应用的上限和长文字请求优先。
         int pad = metric("actionPadding");

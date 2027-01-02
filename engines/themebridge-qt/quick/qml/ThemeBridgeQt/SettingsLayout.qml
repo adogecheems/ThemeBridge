@@ -8,7 +8,7 @@ import ThemeBridgeQt.Theme
 Item {
     id: layout
     required property T.Page page
-    readonly property var sizes: NavigationInput.layout
+    readonly property var sizes: NavigationInput.formLayout(NavigationInput.layout, page.font)
     readonly property bool unified: sizes.version === 2
     readonly property var paint: unified && managed ? sizes.paint ?? null : null
     readonly property T.DialogButtonBox footer: page.footer
@@ -374,7 +374,17 @@ Item {
     Binding { target: layout.footer; property: "padding"; when: layout.managed; value: layout.sizes.actionPadding }
     Instantiator {
         model: layout.managed ? layout.footer.contentChildren.filter(item => item instanceof T.Button) : []
-        delegate: ControlSize {}
+        delegate: ControlSize {
+            id: footerSize
+            // DialogButtonBox 会保留上一次排版的实际高度。跟随含自然请求的隐式高度。
+            Binding {
+                target: footerSize.control
+                when: layout.unified
+                delayed: true
+                property: "height"
+                value: footerSize.control.implicitHeight
+            }
+        }
     }
 
     // 新增行高后，焦点移动与窗口缩窄均需使正在编辑的整行滚到可见区域。

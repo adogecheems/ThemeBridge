@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A stock Widgets UI. All content lives in memory and all styling comes from the plugin.
 #include "../common/tokens.h"
+#include "../common/navigation.h"
 #include <QAction>
 #include <QApplication>
 #include <QButtonGroup>
@@ -45,6 +46,28 @@ static void check(bool ok, const QString &message)
         qCritical().noquote() << message;
         std::exit(1);
     }
+}
+
+static void checkFormHeight()
+{
+    const QJsonObject base{{"version", 2}, {"buttonPaddingY", 4},
+                           {"controlHeight", 34}, {"actionHeight", 54}};
+    QFont body("Adwaita Sans", 11);
+    using ThemeBridgeNavigation::formLayout;
+    check(formLayout(base, body) == base, "常规字号改变了表单高度");
+    body.setPointSize(16);
+    const auto large = formLayout(base, body);
+    check(large.value("controlHeight").toInt() == 40 && large.value("actionHeight").toInt() == 60,
+          "96 DPI 下 16 磅正文的控件和行高不一致");
+    check(formLayout(large, body) == large, "宽松表单重复增加高度");
+    body.setPixelSize(27);
+    check(formLayout(base, body).value("controlHeight").toInt() == 49, "像素字号取整错误");
+    auto legacy = base;
+    legacy.insert("version", 1);
+    check(formLayout(legacy, body) == legacy, "旧版表单尺寸改变");
+    auto missing = base;
+    missing.remove("buttonPaddingY");
+    check(formLayout(missing, body) == missing, "未知内距时覆盖宿主尺寸");
 }
 
 static QIcon icon(const QString &name)
@@ -567,6 +590,7 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     check(argc == 3 && app.platformName() == "offscreen", "Use test-widgets.sh");
+    checkFormHeight();
     check(!app.style()->objectName().compare("ThemeBridgeQt", Qt::CaseInsensitive),
           "Wrong style: " + app.style()->objectName());
     const bool dark = QString(argv[1]) == "dark";
