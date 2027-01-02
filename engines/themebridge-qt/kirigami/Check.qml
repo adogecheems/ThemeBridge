@@ -97,6 +97,10 @@ ApplicationWindow {
         const actionHeight = expected === "soft" ? 60 : 54
         check(navigation.height === 38 && navigation.background.height === 36
               && navigation.leftPadding === 20 && navigation.spacing === 8, "导航项")
+        if (contrast) {
+            check(navigation.palette.highlightedText === ThemeBridge.controlSelectedText, "导航选中文字")
+            check(action.palette.highlightedText === ThemeBridge.text, "卡片行选中文字")
+        }
         check(drawerList.background.color.a === 0, "抽屉列表延续侧栏底色")
         check(action.height === actionHeight && choice.height === actionHeight
               && action.leftPadding === 14 && action.spacing === 12, "图文行")

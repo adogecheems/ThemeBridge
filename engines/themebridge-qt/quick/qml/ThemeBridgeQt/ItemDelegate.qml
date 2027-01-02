@@ -19,8 +19,13 @@ Basic.ItemDelegate {
     spacing: surface?.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
     icon.width: ThemeBridge.iconSize
     icon.height: ThemeBridge.iconSize
-    readonly property color _selectedInk: ThemeBridge.highContrast && background instanceof OptionRow
-                                          && !background.navigation ? ThemeBridge.text : ThemeBridge.controlSelectedText
+    // 导航判断读取 palette.window，待调色板初始化后再按选中行用途更新文字角色。
+    property color _selectedInk: ThemeBridge.controlSelectedText
+    Binding on _selectedInk {
+        when: ThemeBridge.highContrast && root.background instanceof OptionRow
+        delayed: true
+        value: root.background?.navigation ? ThemeBridge.controlSelectedText : ThemeBridge.text
+    }
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? _selectedInk : ThemeBridge.controlText
     palette.highlightedText: enabled ? _selectedInk : ThemeBridge.disabled
     // 只识别成组的图文导航。单个展开按钮、混合表单和视图单元沿用原有委托。
