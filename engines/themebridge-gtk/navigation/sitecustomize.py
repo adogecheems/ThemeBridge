@@ -6,19 +6,13 @@ import os
 def start():
     version = os.environ.get("THEMEBRIDGE_GTK_API")
     payload = os.environ.get("THEMEBRIDGE_NAVIGATION")
-    columns = version == "4" and os.environ.get("THEMEBRIDGE_GTK_COLUMNS") == "1"
-    if version not in ("3", "4") or not (payload or columns):
+    if version not in ("3", "4") or not payload:
         return
     import json
     try:
         import gi
         gi.require_version("Gtk", version + ".0")
         gi.require_version("Gdk", version + ".0")
-        if columns:
-            from gtk_columns import install as install_columns
-            install_columns()
-        if not payload:
-            return
         from gtk_navigation import install
         layout = os.environ.get("THEMEBRIDGE_SETTINGS_LAYOUT")
         install(json.loads(payload), json.loads(layout) if layout else None)

@@ -66,10 +66,6 @@ high-contrast={str(contrast).lower()}
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
     loader = ROOT / "engines/themebridge-gtk/navigation"
-    if folder == "gtk4":
-        manifest["columnEngine"] = fingerprint(loader)
-        if not (native or contrast):
-            env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=version, THEMEBRIDGE_GTK_COLUMNS="1")
     if "navigation" in options:
         from ...navigation_profile import VARIABLE, runtime, runtime_layout, encode
         env[VARIABLE], manifest["navigation"] = runtime(options)

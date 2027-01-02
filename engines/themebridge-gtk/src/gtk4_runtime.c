@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include <gtk/gtk.h>
 #include "settings_runtime.h"
+#include "gtk4_columns.h"
 
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
@@ -26,6 +27,7 @@ static gboolean install_hook(gpointer deferred)
         g_warning("ThemeBridge GTK 4.%u 未注册控件信号，保留原生设置布局", gtk_get_minor_version());
         return G_SOURCE_REMOVE;
     }
+    tb_columns_install();
     g_signal_add_emission_hook(signal, 0, on_realize, NULL, NULL);
     if (deferred) {
         GListModel *windows = gtk_window_get_toplevels();
