@@ -12,7 +12,7 @@ from . import __version__, capabilities, qt_login
 from .core import (ACCENTS, BUNDLE, FRAMEWORKS, ROOT, SCHEMES, Desktop, validate, CATALOG,
                    STYLES, applied_theme, framework_report, import_theme)
 from .diagnostics import diagnose
-from .engines import ACTIONS, ENGINES, INSTALLED, STATUS
+from .engines import ACTIONS, ENGINES, INSTALLED, QT_STYLE, STATUS
 from .feedback import configured_scope, entry_text, inspect_frameworks, plan_text, summary
 from .integration import ConfirmationRequired, DesktopIntegration, deployed
 from .rules import identifier
@@ -182,8 +182,9 @@ def main():
             print("主题诊断（独立进程，不能证明日常入口生效）")
             print(probe)
             print("GTK", current["gtk-theme"])
-            print("Qt Widgets", os.environ.get("QT_STYLE_OVERRIDE", "系统默认"))
-            print("Qt Quick", os.environ.get("QT_QUICK_CONTROLS_STYLE", "系统默认"))
+            for label, key in (("Qt Widgets", "QT_STYLE_OVERRIDE"), ("Qt Quick", "QT_QUICK_CONTROLS_STYLE")):
+                value = os.environ.get(key)
+                print(label, "系统默认" if not value else QT_STYLE if value == QT_STYLE else "其他样式")
             if app.legacy:
                 print("桌面集成 待迁移，请使用新版运行 themebridge migrate")
             elif applied.multiple_entries:

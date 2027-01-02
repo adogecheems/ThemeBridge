@@ -201,12 +201,25 @@ Gio.Settings.sync()
             self.assertTrue(all(entry["status"] == "unknown" for entry in initial[name]["entries"].values()))
         self.assertEqual(initial["qt6"]["environment"]["status"], "pending")
         self.assertEqual(inspect("--terminal")["gtk3"]["entries"]["terminal"]["status"], "pending")
-        self.env["QT_STYLE_OVERRIDE"] = "Fusion"
+        self.env["QT_STYLE_OVERRIDE"] = "PrivateStyleForTest"
+        self.env["QT_QUICK_CONTROLS_STYLE"] = "PrivateQuickForTest"
+        before = inspect("--terminal")
+        self.assertNotIn("重新登录后", before["qt6"]["entries"]["terminal"]["reason"])
         override = inspect("--terminal", "--after-login")
         self.assertEqual(override["qt6"]["entries"]["terminal"]["status"], "conflict")
         self.assertEqual(override["qt6"]["entries"]["menu"]["status"], "unknown")
         self.assertEqual(override["qt6"]["config"]["status"], "configured")
         self.assertEqual(override["gtk3"]["entries"]["terminal"]["status"], "conflict")
+        for key in ("qt6", "quick", "gtk3"):
+            entry = override[key]["entries"]["terminal"]
+            self.assertIn("重新登录后", entry["reason"])
+            self.assertIn("新终端", entry["next_step"])
+        text = self.command(CLI, "status", "--terminal", "--after-login")
+        self.assertIn("恢复并移除桌面集成", text)
+        self.assertIn("QT_QUICK_CONTROLS_STYLE", text)
+        for private in ("PrivateStyleForTest", "PrivateQuickForTest"):
+            self.assertNotIn(private, text)
+            self.assertNotIn(private, json.dumps(override))
         # 终端继承的设置符合部署，也没有目标应用窗口证据。
         from themebridge.qt_login import application_environment
         self.env = application_environment(BUNDLE, self.env)

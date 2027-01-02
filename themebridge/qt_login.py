@@ -116,7 +116,8 @@ def entry_evidence(target, env, *, after_login=False):
         return target.evidence("entry", "match", "此入口的 Qt 样式和搜索路径符合部署设置")
     if not after_login and not any(env.get(key) for key in wrong):
         return target.evidence("entry", "relogin", "此入口暂未继承新的 Qt 设置")
-    return target.evidence("entry", "conflict", "此入口的 " + "、".join(wrong) + " 与部署不符")
+    scope = "重新登录后，普通终端的 " if after_login and target.entry == "terminal" else "此入口的 "
+    return target.evidence("entry", "conflict", scope + "、".join(wrong) + " 与部署不符")
 
 
 # 用户管理器可读写自身环境。仅规划后续服务激活的变化，不代替普通入口复查。

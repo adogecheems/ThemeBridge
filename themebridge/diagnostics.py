@@ -338,14 +338,21 @@ def assess_takeover(target, evidence):
         return report("unknown", "专用启动结果不能证明日常入口生效", "请从日常入口打开应用后重新检查。")
     if not checks:
         return report("unknown", "缺少本次检查的日常入口证据")
-    for item in checks:
-        if item.stage in ("config", "entry") and item.outcome == "conflict":
-            return report("conflict", item.detail, "请在应用主题时处理冲突，再从原入口复查。")
+    results = {(item.stage, item.outcome) for item in checks}
+    configured = ("config", "match") in results and ("config", "unknown") not in results
+    # 配置损坏时先处理配置。入口证据可能先于文件检查到达。
+    for stage in ("config", "entry"):
+        conflict = next((item for item in checks if item.stage == stage and item.outcome == "conflict"), None)
+        if conflict is None:
+            continue
+        if stage == "entry" and configured and target.entry == "terminal":
+            return report("conflict", conflict.detail,
+                          "受管配置已核对。请保存工作，完全退出应用后从新终端复查。"
+                          "若重新登录后仍被覆盖，ThemeBridge 无法接管该终端，可在管理器中选择“恢复并移除桌面集成”。")
+        return report("conflict", conflict.detail, "请在应用主题时处理冲突，再从原入口复查。")
     for item in checks:
         if item.stage == "limit":
             return report("unknown", item.detail, _LIMIT_STEPS[item.outcome])
-    results = {(item.stage, item.outcome) for item in checks}
-    configured = ("config", "match") in results and ("config", "unknown") not in results
     relogin = configured and ("entry", "relogin") in results
     restart = configured and ("instance", "restart") in results
     runtime = [item for item in checks if item.stage not in ("config", "entry")]

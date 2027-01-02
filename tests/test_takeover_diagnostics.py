@@ -76,6 +76,31 @@ class TakeoverTests(unittest.TestCase):
         self.assertEqual(result.evidence, tuple(checks))
         self.assertEqual(assess_takeover(terminal, mixed).status, "effective")
 
+    def test_terminal_after_verified_deployment_differs_from_config_conflict(self):
+        target = replace(self.target, entry="terminal")
+        config = target.evidence("config", "match", "已核实")
+        conflict = target.evidence("entry", "conflict", "终端启动时样式被覆盖")
+        for checks in ([config, conflict], [conflict, config], [conflict, *complete(target)]):
+            result = assess_takeover(target, checks)
+            self.assertEqual((result.status, result.reason), ("conflict", conflict.detail))
+            self.assertIn("受管配置已核对", result.next_step)
+            self.assertIn("新终端", result.next_step)
+            self.assertIn("恢复并移除桌面集成", result.next_step)
+            self.assertNotIn("应用主题时", result.next_step)
+        broken = target.evidence("config", "conflict", "登录文件已改动")
+        for checks in ([broken, conflict], [conflict, config, broken]):
+            result = assess_takeover(target, checks)
+            self.assertEqual(result.reason, broken.detail)
+            self.assertNotIn("新终端", result.next_step)
+        unknown = target.evidence("config", "unknown", "未读取")
+        other = self.target.evidence("config", "match", "其他入口已核实")
+        for checks in ([conflict], [config, unknown, conflict], [other, conflict]):
+            self.assertNotIn("受管配置已核对", assess_takeover(target, checks).next_step)
+        for entry in ("menu", "file", "dbus"):
+            other = replace(target, entry=entry)
+            checks = [other.evidence("config", "match", "已核实"), other.evidence("entry", "conflict", "冲突")]
+            self.assertNotIn("新终端", assess_takeover(other, checks).next_step)
+
     def test_special_launch_never_promotes_normal_entry(self):
         for source in ("probe", "preview", "run"):
             with self.subTest(source=source):

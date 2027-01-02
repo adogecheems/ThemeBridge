@@ -82,4 +82,5 @@ def entry_evidence(target, env, *, after_login=False):
         return target.evidence("entry", "relogin", "此入口尚未继承 GTK 4 设置模块")
     if not after_login and wrong == ("GTK3_MODULES",) and not _modules(env.get("GTK3_MODULES", "")):
         return target.evidence("entry", "relogin", "此入口尚未继承 GTK 3 事件模块设置")
-    return target.evidence("entry", "conflict", "此入口的 " + "、".join(wrong) + " 与部署不符")
+    scope = "重新登录后，普通终端的 " if after_login and target.entry == "terminal" else "此入口的 "
+    return target.evidence("entry", "conflict", scope + "、".join(wrong) + " 与部署不符")
