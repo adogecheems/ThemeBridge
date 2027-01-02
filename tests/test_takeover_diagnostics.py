@@ -11,8 +11,8 @@ from themebridge.engines import REGISTRY
 
 RESOURCES = {
     "gtk3": ("gtk3-css", "gtk3-module"),
-    "gtk4": ("gtk4-css",),
-    "libadwaita": ("libadwaita-profile",),
+    "gtk4": ("gtk4-css", "gtk4-module"),
+    "libadwaita": ("libadwaita-profile", "gtk4-module"),
     "qt5": ("qt5",),
     "qt6": ("qt6",),
     "quick": ("quick",),

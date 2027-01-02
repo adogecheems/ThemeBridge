@@ -252,15 +252,16 @@ class EvidenceAudit(unittest.TestCase):
             folder = self.base / "-".join(row)
             folder.mkdir()
             record = dict(phase=phase, app=app, entry=entry, mode=mode, instance=identity, busInstance=identity,
-                          xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None, environment={},
+                          xid=n+7, startedAfter=10*n + 1, desktop=APPS[app].desktop, mime=None,
+                          environment={"GIO_EXTRA_MODULES": "/test/build/bundle/gtk4/modules"} if style else {},
                           command=command(app, entry, "clean"), build=request["build"], main=main, active=active,
                           requested=style, observed=loaded or "standard", probe=style, configured=bool(style),
                           status="pending" if mode == "resident" else "effective" if style else "baseline",
-                          feedback=True, plugins=dict(managed=[], old=[]), exited=True,
+                          feedback=True, plugins=dict(managed=["gtk4-module"] if style else [], old=[]), exited=True,
                           css=expected_css(style) if style and mode != "resident" else [], hashes={})
             checks = [("entry", "match"), ("config", "match"), ("control", "match"), ("window", "observed")]
             checks += ([("instance", "resident"), ("instance", "restart")] if mode == "resident" else
-                       [("instance", "new"), ("libadwaita-profile", "match")])
+                       [("instance", "new"), ("libadwaita-profile", "match"), ("gtk4-module", "match")])
             record["evidence"] = [[name, outcome, "实窗"] for name, outcome in checks]
             for name in ("main", "active"):
                 path = folder / (name + ".png")
@@ -285,6 +286,7 @@ class EvidenceAudit(unittest.TestCase):
         for index, changes in [(2, dict(xid=8)), (2, dict(instance=[77, 12], busInstance=[77, 12])),
                                (2, dict(status="effective")), (3, dict(busInstance=None)),
                                (3, dict(instance=[11, 12], busInstance=[11, 12])), (3, dict(exited=False)),
+                               (3, dict(plugins=dict(managed=[], old=[]))), (3, dict(environment={})),
                                (3, dict(css=[])), (3, dict(command=["themebridge", "run", "nautilus"])),
                                (3, dict(status="unknown")), (3, dict(observed="soft")),
                                (3, dict(evidence=[["instance", "unknown", "权限不足"]])),

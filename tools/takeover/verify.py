@@ -79,7 +79,12 @@ def _runtime(request, record, previous, root):
     else:
         if record["css"] != expected_css(style) or env.get("GTK_THEME"):
             raise ValueError("缺少受管样式读取或存在强制 GTK 主题")
-        checks.add(("libadwaita-profile", "match"))
+        folders = env.get("GIO_EXTRA_MODULES", "").split(":")
+        modules = str(root / "build/bundle/gtk4/modules")
+        if (folders[0] != modules or folders.count(modules) != 1
+                or loaded != {"gtk4-module"} or record["plugins"]["old"]):
+            raise ValueError("GTK 4 引导目录或控件模块与本次部署不符")
+        checks.update({("libadwaita-profile", "match"), ("gtk4-module", "match")})
     if not checks <= results or any(value in ("conflict", "unknown", "restart") for _, value in results):
         raise ValueError("目标进程、资源或交互证据未通过")
 
