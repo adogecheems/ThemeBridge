@@ -125,7 +125,7 @@ class ThemeLibrary(Gtk.Box):
                 if "gtk" not in INSTALLED:
                     hint += " 安装 GTK 适配器可预览控件。"
                 elif not shots and not pending:
-                    hint = "无法预览，请检查 GTK 4、libadwaita 和主题文件"
+                    hint = "无法加载预览，请检查主题文件"
                 button.set_tooltip_text(hint)
 
         for name, (button, example) in self.families.items():

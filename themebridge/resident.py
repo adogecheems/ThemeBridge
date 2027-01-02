@@ -75,14 +75,14 @@ class RunningApps(Adw.AlertDialog):
     """按桌面入口和会话名称匹配。连接状态无法证明窗口已加载某个主题。"""
 
     def __init__(self, bus):
-        super().__init__(heading="检查常驻应用", body="关窗后，应用仍可能在后台运行。")
+        super().__init__(heading="后台应用")
         self.add_response("close", "关闭")
         self._watches = []
         self._closed = False
         self._owners = {}
         self._instances = {}
         self.connect("closed", self._cleanup)
-        unavailable = "无法连接桌面会话。请用 themebridge processes 检查进程。"
+        unavailable = "无法连接桌面会话，请稍后重试。"
         if bus is None or bus.is_closed():
             self._message(unavailable)
             return
@@ -95,7 +95,7 @@ class RunningApps(Adw.AlertDialog):
             else:
                 GLib.idle_add(self._show_apps, bus, apps)
 
-        self._message("正在检查桌面会话…")
+        self._message("正在查找应用…")
         Thread(target=load, daemon=True).start()
 
     def _message(self, text):
@@ -107,9 +107,9 @@ class RunningApps(Adw.AlertDialog):
         if self._closed:
             return
         if not apps:
-            self._message("未找到已注册的桌面应用。")
+            self._message("未找到后台应用。")
             return
-        self.set_body("点击应用检查进程。若外观未更新，请保存工作，完全退出应用后重开。")
+        self.set_body("外观未更新时，请保存工作并重启应用。")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         for name, entry in apps:
@@ -134,8 +134,6 @@ class RunningApps(Adw.AlertDialog):
                 bus, name, Gio.BusNameWatcherFlags.NONE, changed, changed))
         box.append(Gtk.ScrolledWindow(child=rows, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                       propagate_natural_height=True, max_content_height=220))
-        box.append(Gtk.Label(label="仅列出打开此窗口时已注册的应用。断开连接不代表进程已退出。",
-                             wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"]))
         self.set_extra_child(box)
 
     def _inspect(self, item, bus, name):
@@ -153,7 +151,7 @@ class RunningApps(Adw.AlertDialog):
                 item.set_subtitle("进程已变更或无法读取")
                 return
             previous = self._instances.get(name)
-            status = "当前进程" if not previous else "仍为原实例" if identity == previous else "进程已更换"
+            status = "当前进程" if not previous else "仍为原实例" if identity == previous else "已换为另一实例"
             self._instances[name] = identity
             item.set_subtitle(f"{status}，PID {identity[0]}")
 
