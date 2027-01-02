@@ -90,6 +90,37 @@ class JourneyTests(TestCase):
             state["objects"]["list"]["rect"][axis] -= 1
             self.assertTrue(journeys.observed(back["observe"], state, history))
 
+    def test_grid_requires_independent_allocation_content_and_edge_hits(self):
+        def cell(index):
+            y = 34 + index * 34
+            return dict(rect=[0, y, 299, 33], gridRow=dict(
+                index=index, top=y, height=34, first=index, last=index, next=index + 1))
+
+        steps = [dict(step=name, state=dict(objects={
+            "sortName": dict(rect=[0, 0, 300, 34]), "row.t01": cell(0), "row.t02": cell(1)}))
+            for name in ("ready", "select", "drag", "sort", "reverse", "clear")]
+        report = geometry(steps, grid=True)
+        self.assertTrue(report["rowAligned"] and report["pitchAligned"] and report["rowHitsAligned"])
+        self.assertEqual(report["cellHeights"], [33] * 3)
+        self.assertEqual(report["rowHeights"], [34] * 3)
+        self.assertEqual(report["pitchOutsideCell"], [1] * 3)
+        self.assertFalse(geometry(steps)["rowAligned"])
+        for key, value, check in (("top", 35, "rowAligned"), ("height", 33, "rowAligned"),
+                                  ("height", 35, "rowAligned"), ("first", -1, "rowHitsAligned"),
+                                  ("last", 1, "rowHitsAligned"), ("next", 0, "rowHitsAligned")):
+            with self.subTest(key=key, value=value):
+                changed = deepcopy(steps)
+                changed[1]["state"]["objects"]["row.t01"]["gridRow"][key] = value
+                self.assertFalse(geometry(changed, grid=True)[check])
+        second = steps[2]["state"]["objects"]["row.t02"]
+        second["rect"][3] = 32
+        self.assertFalse(geometry(steps, grid=True)["rowAligned"])
+        second["rect"][3] = 33
+        del second["gridRow"]
+        report = geometry(steps, grid=True)
+        self.assertFalse(report["rowAligned"])
+        self.assertFalse(report["rowHitsAligned"])
+
     def test_drag_requires_full_on_target_path(self):
         step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
         before = dict(seq=10, window=dict(scale=2, width=600, height=400),
