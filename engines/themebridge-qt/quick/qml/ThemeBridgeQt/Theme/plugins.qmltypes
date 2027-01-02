@@ -110,6 +110,7 @@ Module {
         Property { name: "text"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "controlText"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "controlSelectedText"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "rowSelectedText"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "muted"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "disabled"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "button"; type: "QColor"; isReadonly: true; notify: "changed" }

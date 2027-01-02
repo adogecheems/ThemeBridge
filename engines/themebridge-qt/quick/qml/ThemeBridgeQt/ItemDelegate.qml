@@ -24,7 +24,7 @@ Basic.ItemDelegate {
     Binding on _selectedInk {
         when: ThemeBridge.highContrast && root.background instanceof OptionRow
         delayed: true
-        value: root.background?.navigation ? ThemeBridge.controlSelectedText : ThemeBridge.text
+        value: root.background?.navigation ? ThemeBridge.controlSelectedText : ThemeBridge.rowSelectedText
     }
     palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? _selectedInk : ThemeBridge.controlText
     palette.highlightedText: enabled ? _selectedInk : ThemeBridge.disabled

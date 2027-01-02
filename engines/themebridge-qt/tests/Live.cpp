@@ -541,7 +541,9 @@ int main(int argc, char **argv)
                   selectedOn(browse, source.selected)), true);
             check("Quick card selection", closeColor(quick->property("cardSelection").value<QColor>(),
                   tint(cardColor, accent, source.selected)), true);
-            if (contrast) check("Quick 高对比度选中行文字", quick->property("rowText").value<QColor>(), text);
+            if (contrast)
+                check("Quick 高对比度选中行文字", quick->property("rowText").value<QColor>(),
+                      dark ? QColor(Qt::white) : QColor(0, 0, 5, 204));
             check("Quick sidebar selection", closeColor(quick->property("sidebarSelection").value<QColor>(),
                   contrast || layered ? selectedOn(sidebar, source.selected) : tint(sidebar, feedback, 10)), true);
             check("Quick tab selection", closeColor(quick->property("tabFill").value<QColor>(),

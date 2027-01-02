@@ -37,15 +37,22 @@ QColor windowFill(const QColor &base, const QColor &accent, int percent)
 
 // Cairo 先把前景的预乘通道和透明度截到 8 位，再叠到窗口上。
 // 三种状态分别从窗底取色，避免先绘制常态、再叠悬停色造成连续舍入。
-QColor nativeSurface(const QColor &window, const QColor &ink, int percent)
+QRgb nativeOverlay(const QColor &ink, int percent)
 {
     const auto premultiplied = [percent](int value) { return ((value * 257 * percent + 50) / 100) >> 8; };
-    const int remaining = 255 - premultiplied(255);
+    return qRgba(premultiplied(ink.red()), premultiplied(ink.green()),
+                 premultiplied(ink.blue()), premultiplied(255));
+}
+
+QColor nativeSurface(const QColor &window, const QColor &ink, int percent)
+{
+    const auto source = nativeOverlay(ink, percent);
+    const int remaining = 255 - qAlpha(source);
     const auto over = [&](int background, int foreground) {
-        return premultiplied(foreground) + (background * remaining + 127) / 255;
+        return foreground + (background * remaining + 127) / 255;
     };
-    return QColor(over(window.red(), ink.red()), over(window.green(), ink.green()),
-                  over(window.blue(), ink.blue()));
+    return QColor(over(window.red(), qRed(source)), over(window.green(), qGreen(source)),
+                  over(window.blue(), qBlue(source)));
 }
 
 QColor overlay(QColor color, int percent)
@@ -227,7 +234,7 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     const auto down = overlay(c.accent, 2 * style.selectedHover - style.selected);
     if (highContrast) {
         c.navigation = c.toggles = c.tabs = {c.hover, c.pressed, c.primary, c.primary, c.primary};
-        // 原生高对比度列表仍按状态在卡片上叠色，使用系统黑白文字和焦点。
+        // 原生高对比度列表按状态在卡片上叠色，保留选中行的文字角色。
         // 主操作、编辑区和表格选区仍使用与白色文字成对的不透明色。
         c.rows = {c.hover, c.pressed, overlay(c.accent, style.selected), active, down};
     } else if (c.layered) {
@@ -279,6 +286,11 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.choiceHover = nativeChoice ? mark(20) : c.focus;
     c.choicePressed = nativeChoice ? mark(25) : c.pressed;
     c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
+    // 浅色列表的八成近黑前景直接叠在当前行上。悬停和按下时，字色随底色变化。
+    // 深色行保留白色，导航、编辑器和不透明选区使用各自的角色。
+    c.rowSelectedText = highContrast ? c.text : c.controlSelectedText;
+    if (highContrast && c.nativeControls && !dark)
+        c.rowSelectedText = QColor::fromRgba(qUnpremultiply(nativeOverlay(shade, 80)));
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;
     const int hoverPercent = Visual::buttonHover;
