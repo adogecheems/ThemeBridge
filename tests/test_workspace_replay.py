@@ -213,6 +213,7 @@ class ReplayTests(unittest.TestCase):
             report = dict(options=options(), environment={"theme": "Example"}, run="r", build="b", steps=[])
             driver = Driver(Mock(), Mock(), Path(directory), report, validate.load_manifest(), {})
             driver.next_click = "preferences"
+            driver.display.capture_frame.return_value = cairo.ImageSurface(cairo.FORMAT_RGB24, 1120, 760)
             state = sample()
             shifted = copy.deepcopy(state)
             shifted["objects"]["preferences"]["rect"][0] -= 40
@@ -222,6 +223,34 @@ class ReplayTests(unittest.TestCase):
             driver.display.capture_frame.assert_called_once()
             self.assertFalse(driver.history)
             self.assertFalse(driver.pending_frames)
+
+    def test_relayout_during_encoding_discards_image_and_snapshot(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            report = dict(options=options(), environment={"theme": "Example"}, run="r", build="b", steps=[])
+            display = Mock(origin=[0, 0], size=[1120, 760], xid=17)
+            driver = Driver(Mock(), display, output, report, validate.load_manifest(), {})
+            driver.next_click = "preferences"
+            state = sample()
+            shifted = copy.deepcopy(state)
+            shifted["objects"]["preferences"]["rect"][0] -= 40
+            driver.read = Mock(return_value=state)
+
+            def write_frame(path):
+                Path(path).write_bytes(b"old")
+                driver.read.return_value = shifted
+
+            driver.display.capture_frame.return_value.write_to_png.side_effect = write_frame
+            step = dict(id="ready")
+            with patch("tools.visual.workspace.replay.worker.mapped_files", return_value=libraries("qt6")):
+                self.assertFalse(driver.record(step, {}, state, driver.start, None))
+                self.assertFalse(list(output.iterdir()))
+                self.assertFalse(driver.history)
+                self.assertFalse(driver.pending_frames)
+                driver.display.capture_frame.return_value = cairo.ImageSurface(cairo.FORMAT_RGB24, 1120, 760)
+                self.assertTrue(driver.record(step, {}, shifted, driver.start, None))
+            self.assertEqual(driver.display.capture_frame.call_count, 2)
+            self.assertEqual(report["steps"][0]["state"], shifted)
 
     def test_changed_snapshot_requires_fresh_checks_before_capture(self):
         with TemporaryDirectory() as directory:
