@@ -35,21 +35,38 @@ QtObject {
     }
 
     function sidebar(item) {
-        while (item instanceof T.SplitView && item.count)
-            item = item.itemAt(item.count - 1)
+        while (item instanceof T.SplitView) {
+            let last = null
+            for (let i = item.count - 1; i >= 0; --i) {
+                const pane = item.itemAt(i)
+                if (pane?.visible) {
+                    last = pane
+                    break
+                }
+            }
+            item = last
+        }
         return item && "themeBridgeSecondary" in item ? item : null
     }
 
     function secondary(item: Item): bool {
-        // 兼容同级分栏及左右两种嵌套顺序。SplitView 会在子项与自身之间插入 contentItem。
-        for (let child = item; child; child = child.parent) {
-            const split = child.parent?.parent
-            if (split instanceof T.SplitView && split.orientation === Qt.Horizontal) {
-                for (let i = 1; i < split.count; ++i) {
-                    if (split.itemAt(i) === child && sidebar(split.itemAt(i - 1)))
-                        return true
+        // 用公开成员顺序匹配可视父链，允许 SplitView 在内容和分栏之间增加容器。
+        const chain = []
+        for (let node = item; node; node = node.parent) {
+            if (node instanceof T.SplitView && node.orientation === Qt.Horizontal) {
+                let previous = null
+                for (let i = 0; i < node.count; ++i) {
+                    const pane = node.itemAt(i)
+                    if (chain.includes(pane)) {
+                        if (sidebar(previous))
+                            return true
+                        break
+                    }
+                    if (pane?.visible)
+                        previous = pane
                 }
             }
+            chain.push(node)
         }
         return false
     }
