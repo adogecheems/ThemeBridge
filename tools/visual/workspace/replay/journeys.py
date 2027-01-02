@@ -80,10 +80,12 @@ def scenario(name, layout, framework):
         add("linked", "linkedRight", states={"linkedRight": ["selected"]}, values=dict(activations=0))
         for prefix in ("color", "font"):
             dialog = prefix + "Dialog"
-            add(prefix, prefix + "Button", sample=[dialog])
-            key("cancel-" + prefix, "Escape", absent=[dialog], sample=[prefix + "Button"], observe="unchanged")
+            button = prefix + "Button"
+            add(prefix, button, sample=[dialog])
+            key("cancel-" + prefix, "Escape", absent=[dialog], sample=[button], focus=button, observe="unchanged")
         add("menu", "menuButton", sample=["menuPopup"])
-        key("close", "Escape", absent=["menuPopup"], sample=["menuButton"], values=dict(activations=0))
+        key("close", "Escape", absent=["menuPopup"], sample=["menuButton"], focus="menuButton",
+            values=dict(activations=0))
     elif name == "calendar":
         add("text", "readonly", focus="readonly", states={"readonly": ["readonly"]})
         add("select", "readonly", "select-all", states={"readonly": ["readonly", "selection"]})
@@ -93,15 +95,15 @@ def scenario(name, layout, framework):
         add("menu", "menuButton", sample=["menuPopup", "submenuTrigger"])
         add("child", "submenuTrigger", sample=["submenu"])
         # GTK 3 的原生菜单收到 Escape 时会关闭整条菜单链。
-        if framework == "gtk3":
-            key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"], focus="menuButton")
-        else:
+        if framework != "gtk3":
             key("parent", "Escape", sample=["menuPopup"], absent=["submenu"])
-            key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"])
-        if framework not in ("gtk4", "libadwaita"):
-            add("reopen", "menuButton", sample=["menuPopup", "infoTrigger"])
+        key("dismiss", "Escape", absent=["menuPopup", "submenu"], sample=["menuButton"], focus="menuButton")
+        # GTK 4 两端的信息按钮独立放在工具栏中。其他端的菜单项随弹层关闭而消失。
+        owner = "infoTrigger" if framework in ("gtk4", "libadwaita") else "menuButton"
+        if owner == "menuButton":
+            add("reopen", owner, sample=["menuPopup", "infoTrigger"])
         add("info", "infoTrigger", sample=["popover"])
-        key("close", "Escape", absent=["popover", "menuPopup"], sample=["menuButton"])
+        key("close", "Escape", absent=["popover", "menuPopup"], sample=[owner], focus=owner)
         tip = {"gtk3": "menuButton", "gtk4": "infoTrigger", "libadwaita": "infoTrigger"}.get(framework, "action")
         add("tooltip", tip, "hover", sample=["tooltip"])
         add("leave", "readonly", "leave-tooltip", absent=["tooltip"], sample=["readonly"], values=dict(activations=0))
@@ -223,10 +225,26 @@ def observed(condition, state, history, vector=None):
     raise ValueError(f"未知业务断言 {condition}")
 
 
+def physical_drag(state, target, vector):
+    """缩列向量描述宽度增减。用按下前表头边缘的实际抓手方向还原物理轨迹。"""
+    if target != "columnGrip":
+        return vector
+    objects = state["objects"]
+    if "sortName" not in objects:
+        raise ValueError("缺少名称表头，无法核验列宽方向")
+    left, top, width, height = objects["sortName"]["rect"]
+    x, y = hit_point(objects[target], state["window"])
+    if width <= 0 or not top <= y < top + height or x == left + width / 2:
+        raise ValueError("抓手未落在名称表头的可辨识列边缘")
+    # 部分视图在从右向左窗口中仍从左侧排列表头，因此按实测边缘转换。
+    return [-vector[0], vector[1]] if x < left + width / 2 else vector
+
+
 def drag(display, state, target, vector):
     window = state["window"]
     item = state["objects"][target]
     point = hit_point(item, window)
+    vector = physical_drag(state, target, vector)
     path = [display.move_to(item, window)]
     origin = list(display.origin)
     time.sleep(.08)
@@ -247,8 +265,9 @@ def check_drag(step, event, previous):
     point = hit_point(target, window)
     scale = window["scale"]
     start = event["originPx"]
+    vector = physical_drag(previous, step["target"], step["vector"])
     expected = [[offset + math.floor((v + d*i/8) * scale) for v, d, offset in
-                 zip(point, step["vector"], start)] for i in range(9)]
+                 zip(point, vector, start)] for i in range(9)]
     if event["pathPx"] != expected or len(start) != 2:
         raise ValueError("列宽或分隔条拖动没有经过预期命中点")
 

@@ -25,6 +25,7 @@ Item {
     }
     readonly property var list: workspaceClassic ? table : modern
     readonly property var values: ({
+        transferColumns: columns.children.filter(c => c.visible && c.text).map(c => c.text),
         filter: search.text, selected: records.filter(r => selection.includes(r.id)).map(r => r.id),
         scroll: Math.max(0, list.contentY - list.originY), detail: tabs.currentIndex ? "history" : "summary",
         category: record?.category ?? "", transferStatus: record?.status ?? "", filterCategory: category
@@ -178,8 +179,8 @@ Item {
                         }
                     }
                 }
-                Label { text: "进度"; Layout.fillWidth: true }
                 Label { text: "大小"; visible: workspaceClassic; Layout.preferredWidth: columns.parent.width / 6 }
+                Label { text: "进度"; Layout.fillWidth: true }
                 Label { text: "状态"; Layout.preferredWidth: columns.parent.width / 6 }
                 onFirstChanged: if (table) table.forceLayout()
             }
@@ -248,12 +249,12 @@ Item {
                     onHeightChanged: root.releaseClipped(table)
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
-                    columnWidthProvider: column => [columns.first, width - columns.first - width / 3,
-                                                    width / 6, width / 6][column]
+                    columnWidthProvider: column => [columns.first, width / 6,
+                                                    width - columns.first - width / 3, width / 6][column]
                     model: TableModel {
                         TableModelColumn { display: "name" }
-                        TableModelColumn { display: "progress" }
                         TableModelColumn { display: "sizeMiB" }
+                        TableModelColumn { display: "progress" }
                         TableModelColumn { display: "status" }
                         rows: workspaceClassic ? root.rows.map(r => ({name: r.name, progress: r.progress + "%", sizeMiB: r.sizeMiB + " MiB", status: root.statusLabel(r.status)})) : []
                     }
@@ -263,8 +264,7 @@ Item {
                         readonly property bool rowSelected: !!record && root.selection.includes(record.id)
                         objectName: column === 0 && record ? "tb:row." + record.id : ""
                         highlighted: rowSelected
-                        text: !record ? "" : column === 0 ? record.name : column === 1 ?
-                            record.progress + "%" : column === 2 ? record.sizeMiB + " MiB" : root.statusLabel(record.status)
+                        text: model.display ?? ""
                         onClicked: root.activateRow(row, cellPoint.keys, false)
                         TableView.onPooled: focus = false
                         PointHandler {
@@ -277,7 +277,7 @@ Item {
                             onTapped: root.contextFor(cell.record.id)
                         }
                         ProgressBar {
-                            visible: cell.column === 1
+                            visible: cell.column === 2
                             objectName: visible && cell.record ? "tb:progress." + cell.record.id : ""
                             value: cell.record?.progress ?? 0
                             to: 100

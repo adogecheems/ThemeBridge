@@ -27,6 +27,23 @@ def navigation_manifest(options, env=None):
     return fields
 
 
+def gtk4_delivery():
+    """按受测版本的引擎声明区分旧版纯样式与原生模块。文件缺失不能改变声明。"""
+    from themebridge import engines, gtk_adapter
+
+    names = ("gtk4", "libadwaita")
+    declared = [{p for p in engines.REGISTRY[key].files if p.endswith(".so")} for key in names]
+    module = getattr(engines, "GTK4_MODULE", None)
+    loader = getattr(engines, "GTK4_LOADER", None)
+    adapter = getattr(gtk_adapter, "gtk4_environment", None)
+    if (not any(declared) and all(value is None for value in (module, loader, adapter))
+            and not any(p.endswith("/navigation.ini") for key in names for p in engines.REGISTRY[key].files)):
+        return "css"
+    if module and loader and module != loader and callable(adapter) and all(d == {module, loader} for d in declared):
+        return "module"
+    raise ValueError("GTK 4 模块和适配器声明不完整")
+
+
 def configure(options):
     from themebridge import core, gtk_adapter, gtk_state, preview, qt_adapter
     from themebridge.engines import REGISTRY
@@ -72,7 +89,8 @@ high-contrast={str(contrast).lower()}
         if framework != "libadwaita":
             env.update(gtk_adapter.preview_environment(core.BUNDLE, target, name, dark, contrast))
         elif not (native or contrast):
-            env.update(gtk_adapter.gtk4_environment(core.BUNDLE, env))
+            if gtk4_delivery() == "module":
+                env.update(gtk_adapter.gtk4_environment(core.BUNDLE, env))
             sheet = core.prepare_theme(core.BUNDLE, home / "data", accent, dark, style) / "gtk-4.0/accent-widgets.css"
             css = home / "config/gtk-4.0/gtk.css"
             css.parent.mkdir(parents=True)
@@ -109,8 +127,9 @@ def mapped_files(pid):
     return {Path(s[5]) for line in entries if len(s := line.split(None, 5)) == 6 and s[5].startswith("/")}
 
 
-def verify_load(options, theme, state, mapped):
-    from themebridge.engines import GTK4_LOADER, GTK4_MODULE, QT_STYLE, REGISTRY
+def verify_load(options, theme, state, mapped, *, recorded_gtk4=None):
+    from themebridge import engines
+    from themebridge.engines import QT_STYLE, REGISTRY
 
     key = options["framework"]
     load = state.get("load")
@@ -121,12 +140,20 @@ def verify_load(options, theme, state, mapped):
     gtk = key in ("gtk3", "gtk4", "libadwaita")
     managed = not (options["native"] or gtk and options["high_contrast"])
     bundle = ROOT / "build/bundle"
-    # 引导库注册后会卸载。仅旧版回放另行使用隔离的 Python 导航接入。
-    excluded = {bundle / GTK4_LOADER}
-    if "navigation" in options:
-        excluded.add(bundle / GTK4_MODULE)
-    required = [p.resolve() for p in REGISTRY[key].paths(bundle, theme)
-                if p.suffix == ".so" and managed and p not in excluded]
+    required = [p.resolve() for p in REGISTRY[key].paths(bundle, theme) if p.suffix == ".so" and managed]
+    if key in ("gtk4", "libadwaita"):
+        # 实窗按本地引擎声明核验。交替计时离线复核时，两版分别使用采集前冻结的声明。
+        local = gtk4_delivery()
+        delivery = local if recorded_gtk4 is None else recorded_gtk4
+        if delivery == "css":
+            if any(p.name == "libthemebridge-gtk4.so" for p in mapped):
+                raise ValueError("旧版纯样式记录中出现 GTK 4 原生模块")
+            required = []
+        elif delivery == "module" and local == "module":
+            # 引导库注册后会卸载。独立导航诊断另用隔离的 Python 入口。
+            required = [] if not managed or "navigation" in options else [(bundle / engines.GTK4_MODULE).resolve()]
+        else:
+            raise ValueError("无法核对 GTK 4 引擎声明")
     for path in required:
         if path not in mapped:
             raise ValueError(f"本次构建的插件没有加载 {path}")

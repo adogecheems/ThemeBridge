@@ -36,19 +36,23 @@ class Transfers(Page):
         self.table.set_show_row_separators(not app.modern)
         self.table.connect("activate", self.activate)
         self.cells = {}
-        for name, title in (("name", "名称"), ("progress", "进度"), ("sizeMiB", "大小")):
+        fields = [("name", "名称"), ("progress", "进度"), ("status", "状态")]
+        if not app.modern:
+            fields.insert(1, ("sizeMiB", "大小"))
+        for name, title in fields:
             factory = Gtk.SignalListItemFactory()
             factory.connect("setup", self.make_cell, name)
             factory.connect("bind", self.bind, name)
             factory.connect("unbind", self.unbind, name)
-            field = Gtk.ColumnViewColumn(title=title, factory=factory, expand=name != "sizeMiB", resizable=True)
+            field = Gtk.ColumnViewColumn(title=title, factory=factory, expand=name in ("name", "progress"), resizable=True)
             # 手动拖过的列沿用用户指定的宽度，余下空间交给其他可伸展列。
             if field.get_expand():
                 field.connect("notify::fixed-width", self.adjust_expand)
             field.set_sorter(Gtk.CustomSorter.new(self.compare, name))
             self.table.append_column(field)
         self.sorted.set_sorter(self.table.get_sorter())
-        self.selection.connect("selection-changed", lambda *_: self.changed())
+        self.hidden_selection = set()
+        self.selection_signal = self.selection.connect("selection-changed", self.selection_changed)
         self.viewport = scroll(self.table)
         self.tools = box(self.search, self.pause, self.resume, self.undo, style="toolbar")
         self.content = column(self.tools, self.empty, self.viewport, hexpand=True)
@@ -91,8 +95,7 @@ class Transfers(Page):
         if name == "progress":
             child = Gtk.ProgressBar(show_text=True, valign=Gtk.Align.CENTER)
         elif name == "name":
-            child = column(label(), label())
-            child.get_last_child().add_css_class("dim-label")
+            child = label()
         else:
             child = Gtk.Label()
         item.set_child(child)
@@ -117,9 +120,10 @@ class Transfers(Page):
         child = item.get_child()
         self.cells[(record["id"], name)] = child
         if name == "name":
-            child.get_first_child().set_label(record["name"])
-            child.get_last_child().set_label(STATUS[record["status"]])
+            child.set_label(record["name"])
             child.set_tooltip_text(record["name"])
+        elif name == "status":
+            child.set_label(STATUS[record["status"]])
         elif name == "sizeMiB":
             child.set_label(f'{record["sizeMiB"]} MiB')
         else:
@@ -160,13 +164,30 @@ class Transfers(Page):
         return ((self.category == "all" or self.category == row["category"])
                 and self.search.get_text().casefold() in row["name"].casefold())
 
+    def selection_changed(self, *_):
+        # 用户重新选择时，以原生选区为准，避免把筛选前的隐藏项目并入新操作。
+        self.hidden_selection.clear()
+        self.changed()
+
     def refresh(self):
-        self.filter.changed(Gtk.FilterChange.DIFFERENT)
+        # 筛选会移除原生模型中的行。按稳定标识恢复重现的项目，行号可能已随排序改变。
+        selected = {row["id"] for row in self.selected(include_hidden=True)}
+        with self.selection.handler_block(self.selection_signal):
+            self.filter.changed(Gtk.FilterChange.DIFFERENT)
+            for pos, item in enumerate(self.sorted):
+                key = item.data["id"]
+                if key in selected:
+                    self.selection.select_item(pos, False)
+                    selected.remove(key)
+        self.hidden_selection = selected
         self.empty.set_visible(not self.filtered.get_n_items())
         self.changed()
 
-    def selected(self):
+    def selected(self, *, include_hidden=False):
+        """默认只操作原生可见选区。筛选前的标识仅供恢复选区和读取完整选区时使用。"""
         selected = {item.data["id"] for pos, item in enumerate(self.sorted) if self.selection.is_selected(pos)}
+        if include_hidden:
+            selected.update(self.hidden_selection)
         return [row for row in self.data["transfers"] if row["id"] in selected]
 
     def changed(self):
@@ -192,8 +213,9 @@ class Transfers(Page):
 
     def move(self):
         self.context.popdown()
-        self.last_move = {row["id"]: row["category"] for row in self.selected()}
-        for row in self.selected():
+        rows = self.selected()
+        self.last_move = {row["id"]: row["category"] for row in rows}
+        for row in rows:
             row["category"] = "work"
         self.undo.set_sensitive(bool(self.last_move))
         self.refresh()
@@ -210,18 +232,21 @@ class Transfers(Page):
         for row in self.selected():
             if row["status"] != "done":
                 row["status"] = status
-                widget = self.cells.get((row["id"], "name"))
+                widget = self.cells.get((row["id"], "status"))
                 if widget:
-                    widget.get_last_child().set_label(STATUS[status])
+                    widget.set_label(STATUS[status])
         self.changed()
 
     def values(self):
-        rows = self.selected()
+        rows = self.selected(include_hidden=True)
+        active = next((row for row in rows if row["id"] not in self.hidden_selection), None)
         # ColumnView 重排时按逻辑像素定位行。原始调整值同时保存，以便复核小数差异。
         offset = max(0, self.viewport.get_vadjustment().get_value())
-        values = dict(filter=self.search.get_text(), selected=[row["id"] for row in rows],
+        headers = [field.get_title() for field in self.table.get_columns() if field.get_visible()]
+        values = dict(transferColumns=headers, filter=self.search.get_text(),
+                      selected=[row["id"] for row in rows],
                       scroll=round(offset), scrollRaw=offset,
                       detail=self.tabs.get_visible_child_name())
-        if rows:
-            values.update(category=rows[0]["category"], transferStatus=rows[0]["status"])
+        if active:
+            values.update(category=active["category"], transferStatus=active["status"])
         return values

@@ -26,6 +26,10 @@ def validate(old, new, smoke):
     for key in ("benchmark", "measure", "replay", "x11"):
         if old["protocol"][key] != new["protocol"][key]:
             raise ValueError(f"两版采集方法不同 {key}")
+    if {"gtk4", "libadwaita"}.intersection(config["frameworks"]):
+        for version in (old, new):
+            if version["protocol"].get("gtk4Delivery") not in ("css", "module"):
+                raise ValueError("计时计划缺少可核实的 GTK 4 入口声明")
     for key in config["frameworks"]:
         a, b = old["builds"][key], new["builds"][key]
         if any(a.get(k) != b.get(k) for k in ("spec", "frontend", "executable")):

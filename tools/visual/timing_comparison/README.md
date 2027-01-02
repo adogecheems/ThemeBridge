@@ -2,6 +2,12 @@
 
 先读[采集规程](../workspace/benchmark/README.md)和[性能预算](../../../docs/visual-roadmap.md#性能预算)。准备两个可信、预先构建好的本地项目目录。旧版可用独立源码副本，不依赖 Git 元数据。两个目录都要有 `build/bundle`，Qt 宿主须有与当前源码、编译器和可执行文件匹配的矩阵构建记录。停止并行构建、截图和其他采集。
 
+### 跨版本对照
+
+样例、回放或采集程序发生变化时，在两个独立的测试副本中使用同一份 `tools/visual/` 和同一批已核实的样例可执行文件及其构建记录。分别保留受测版本自己的 `themebridge/`、`engines/`、`builtins/`、`tokens.json` 和 `build/bundle/`。在旧版副本重新采两批基线，原有整轮验收资料单独保留。记录两个引擎提交和共用样例的提交。
+
+含普通 GTK 4 或 libadwaita 时，采集计划根据该版引擎与适配器的声明记录 `protocol.gtk4Delivery`。原生模块版必须核实应用实际加载了本次构建的实现库。只有旧版本明确只提供样式表时才采用纯样式校验。模块损坏、适配器声明不全或计划没有记录入口均不能改按旧版处理。
+
 ## 用法
 
 先在旧项目中用 `python3 -m tools.visual.workspace.benchmark --output build/old-time` 完成两批基线。另用 `--paint --output build/old-paint` 单独采应用帧，两种量法分别对照。从包含本命令的项目根目录运行，按实际位置修改路径。

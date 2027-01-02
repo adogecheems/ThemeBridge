@@ -135,9 +135,11 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
             save(i, "normal");
         return;
     }
+    const bool rowOnly = qEnvironmentVariableIsSet("TB_VISUAL_ROWS");
     // 先取三种扩展控件，点击开关后再按原顺序检查四个控件的键盘焦点。
     for (int n = 0; n < controls.size(); ++n) {
         const int i = (n + focusCount) % controls.size();
+        if (rowOnly && names[i] != "selected") continue;
         auto *control = controls[i];
         auto *widget = qobject_cast<QWidget *>(control);
         const QPoint center(width / 2, i * height + height / 2);
@@ -159,6 +161,20 @@ static void capture(QWindow *window, const QList<QObject *> &controls,
             save(i, "off");
             control->setProperty("checked", true);
         }
+    }
+    if (rowOnly) {
+        const int i = names.indexOf("selected");
+        auto widget = qobject_cast<QWidget *>(controls[i]);
+        QTest::mouseMove(window, {1, 1});
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            QTest::keyClick(window, Qt::Key_Tab);
+            QCoreApplication::processEvents();
+            if (widget ? widget->hasFocus() : controls[i]->property("visualFocus").toBool()) {
+                save(i, "focus");
+                return;
+            }
+        }
+        require(false, "Tab 未使选中行获得键盘焦点");
     }
     // 开关之后有多个扩展控件，先用 Tab 回到普通按钮，再逐个核对原有焦点顺序。
     for (int i = 0; i < focusCount; ++i) {
@@ -230,6 +246,7 @@ int main(int argc, char **argv) try
                     ItemDelegate {
                         objectName: "selected"; width: card.availableWidth
                         text: "收藏"; highlighted: true
+                        focusPolicy: Qt.StrongFocus
                         verticalPadding: 2; horizontalPadding: 15
                         leftInset: 0; rightInset: 0; topInset: 0; bottomInset: 0
                     }

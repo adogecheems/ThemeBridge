@@ -8,6 +8,7 @@
 #include <QStackedWidget>
 #include <QButtonGroup>
 #include <QHeaderView>
+#include <QCalendarWidget>
 #include <QTreeView>
 #include <QTableView>
 #include <QStatusBar>
@@ -39,6 +40,14 @@ namespace Visual = ThemeBridgeVisual;
 
 class ThemeBridgeStyle final : public ComplexStyle
 {
+    static bool dataRows(const QWidget *w)
+    {
+        // 保留整格编辑器和日历的网格尺寸。按行选取的表格允许应用自行开关网格线。
+        if (!ThemeBridgeExtension::table(w)) return false;
+        auto grid = qobject_cast<const QTableView *>(w);
+        return !grid || !grid->showGrid() || grid->selectionBehavior() == QAbstractItemView::SelectRows;
+    }
+
     static bool keyboardFocus(const QStyleOption *o)
     {
         return (o->state & State_HasFocus) && (o->state & State_KeyboardFocusChange);
@@ -329,6 +338,14 @@ class ThemeBridgeStyle final : public ComplexStyle
             && !static_cast<const QListView *>(w)->viewport()->autoFillBackground();
     }
 
+    // 只有整行占满卡片时才可借用外框。滚动、分行及自绘视口仍在项目内绘制。
+    bool cardFocus(const QAbstractItemView *view) const
+    {
+        return colors().nativeControls && colors().highContrast && externalFocus(view)
+            && ThemeBridgeExtension::singleCardRow(view) && view->currentIndex().isValid()
+            && view->visualRect(view->currentIndex()) == view->viewport()->rect();
+    }
+
     void paintCard(const QStyleOption *o, QPainter *p, const QWidget *w) const
     {
         const auto &c = colors();
@@ -346,6 +363,8 @@ class ThemeBridgeStyle final : public ComplexStyle
         // outline for content cards, editors and high contrast navigation.
         const bool navigation = ThemeBridgeExtension::navigation(w);
         const auto bounds = flushList(w) ? o->rect : o->rect.adjusted(1, 1, -1, -1);
+        if (c.nativeControls && c.highContrast && ThemeBridgeExtension::singleCardRow(w))
+            return surface(p, bounds.adjusted(0, 1, 0, -1), c.cardRadius - 1, fill);
         const bool borderless = navigation || (flushList(w) && c.nativeControls);
         surface(p, bounds, c.cardRadius, fill, c.border, borderless && !c.highContrast ? 0 : 1);
     }
@@ -456,11 +475,13 @@ class ThemeBridgeStyle final : public ComplexStyle
         const auto &c = colors();
         if (!c.nativeControls || c.layered || c.highContrast)
             return (table ? c.cells : c.rows).fill(selected, hover, down);
+        if (!selected && hover && !down) {
+            if (table) return c.cells.hover;
+            if (!ThemeBridgeExtension::cardList(w)) return c.listHover;
+        }
         auto tint = c.rows.fill(selected, hover, down);
         if (selected && fileColors(w)) {
             tint.setRgb(149, 149, 149, tint.alpha());
-        } else if (!selected && hover && !down && qRound(tint.alphaF() * 100) == 3) {
-            tint.setAlphaF(.04);
         }
         if (!table) return tint;
         const auto mix = [&](int base, int ink) {
@@ -561,7 +582,16 @@ public:
         case PM_MessageBoxIconSize: return 3 * Visual::iconSize;
         case PM_ButtonMargin: return Visual::buttonPadding;
         case PM_ButtonDefaultIndicator: return 0;
-        case PM_HeaderMargin: return Visual::mediumSpacing;
+        case PM_HeaderDefaultSectionSizeVertical:
+            // QTableView 构造纵表头时就读取默认行高，此时还没有应用设置的
+            // 选取方式和网格线。仅提供缺省值，保留指定节高和按内容扩展的委托。
+            if (auto header = qobject_cast<const QHeaderView *>(w);
+                header && ThemeBridgeExtension::table(header->parentWidget())
+                && !qobject_cast<const QCalendarWidget *>(header->parentWidget()->parentWidget()))
+                return qMax(colors().compactHeight, ComplexStyle::pixelMetric(metric, o, w));
+            break;
+        case PM_HeaderMargin:
+            return ThemeBridgeExtension::heading(w) ? Visual::smallSpacing : Visual::mediumSpacing;
         case PM_HeaderMarkSize: return Visual::iconSize;
         case PM_HeaderGripMargin: return Visual::smallSpacing;
         case PM_TreeViewIndentation: return Visual::iconSize + Visual::smallSpacing;
@@ -731,7 +761,7 @@ public:
         }
         case CT_HeaderSection:
             if (ThemeBridgeExtension::heading(w))
-                s.setHeight(qMax(c.compactHeight - 2, s.height()));
+                s.setHeight(qMax(c.compactHeight, s.height()));
             break;
         case CT_ItemViewItem:
             if (ThemeBridgeExtension::navigation(w)) {
@@ -752,9 +782,9 @@ public:
                 }
                 s.setHeight(qMax(c.compactHeight + (grouped ? -5 : 4), s.height() + 8));
                 s.rwidth() += 18;
-            } else if (ThemeBridgeExtension::table(w) && ThemeBridgeExtension::card(w)) {
-                s.setHeight(qMax(c.compactHeight - 6, s.height()));
-                s.rwidth() += 8;
+            } else if (dataRows(w)) {
+                s.setHeight(qMax(c.compactHeight, s.height()));
+                if (ThemeBridgeExtension::card(w)) s.rwidth() += 8;
             } else if (ThemeBridgeExtension::cardList(w)) {
                 s.setHeight(qMax(s.height(), c.controlHeight + (c.nativeControls ? -8 : 10)));
                 s.rwidth() += 24;
@@ -772,6 +802,9 @@ public:
     QRect subElementRect(SubElement element, const QStyleOption *o,
                          const QWidget *w = nullptr) const override
     {
+        if (element == SE_ShapedFrameContents && o && colors().nativeControls && colors().highContrast
+            && ThemeBridgeExtension::singleCardRow(w))
+            return o->rect.adjusted(0, 1, 0, -1);
         if (element == SE_ItemViewItemText || element == SE_ItemViewItemDecoration
             || element == SE_ItemViewItemFocusRect) {
             if (auto nav = WidgetNavigation::lookup(w)) {
@@ -965,7 +998,8 @@ public:
                     const bool selected = (o->state & State_Selected)
                         || (view->selectionModel() && view->selectionModel()->isSelected(view->currentIndex()));
                     const auto outline = fileColors(view) ? (c.dark ? QColor(206, 206, 206, 128) : QColor(99, 99, 99, 128))
-                        : c.highContrast && selected ? c.accentText : c.focus;
+                        : c.highContrast && selected && !qobject_cast<const QListView *>(view) ? c.accentText : c.focus;
+                    if (cardFocus(view)) return;
                     return surface(p, rect, table ? c.compactRadius : c.radius,
                                    Qt::transparent, outline, Visual::focusWidth);
                 }
@@ -1107,6 +1141,17 @@ public:
         case CE_FocusFrame:
             if (focusFrame && focusFrame == w && focusFrame->widget()) {
                 auto *button = focusFrame->widget();
+                if (auto view = qobject_cast<const QListView *>(button)) {
+                    if (cardFocus(view) && itemFocusVisible(view)) {
+                        // 高对比度卡片在行上下各留一像素，左右焦点跨过卡片边线。
+                        const int frame = Visual::focusWidth + 1;
+                        const auto bounds = r.adjusted(frame - 1, frame, 1 - frame, -frame);
+                        auto ring = c.ink;
+                        ring.setAlphaF(.8);
+                        surface(p, bounds, c.cardRadius, Qt::transparent, ring, Visual::focusWidth);
+                    }
+                    return;
+                }
                 auto rect = r;
                 int radius = c.radius + 2;
                 if (isSwitch(button)) {
@@ -1304,9 +1349,15 @@ public:
                 // 委托可能将按下时的鼠标焦点也标记为键盘焦点。
                 if (c.nativeControls && !c.highContrast && pressed(item, w))
                     copy.state &= ~State_HasFocus;
-                if (!copy.icon.isNull() && ThemeBridgeExtension::symbols(w)) ThemeBridgeSymbols::adapt(copy, p, c);
-                copy.palette.setColor(QPalette::Highlight, c.selected);
-                copy.palette.setColor(QPalette::HighlightedText, c.controlSelectedText);
+                const bool contrastRow = c.highContrast && qobject_cast<const QListView *>(w);
+                if (!copy.icon.isNull() && ThemeBridgeExtension::symbols(w)) {
+                    const auto state = copy.state;
+                    if (contrastRow) copy.state &= ~(State_Selected | State_On);
+                    ThemeBridgeSymbols::adapt(copy, p, c);
+                    copy.state = state;
+                }
+                copy.palette.setColor(QPalette::Highlight, contrastRow ? c.rows.selected : c.selected);
+                copy.palette.setColor(QPalette::HighlightedText, contrastRow ? c.text : c.controlSelectedText);
                 if (copy.palette.text().color() == c.text)
                     copy.palette.setColor(QPalette::Text, c.controlText);
                 return ComplexStyle::drawControl(ce, &copy, p, w);

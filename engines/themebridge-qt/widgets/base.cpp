@@ -172,8 +172,9 @@ public:
 class ListShadow final : public QGraphicsEffect
 {
     int radius;
+    QColor windowFill;
 public:
-    explicit ListShadow(int r) : radius(r) {}
+    explicit ListShadow(int r, QColor window) : radius(r), windowFill(window) {}
     QRectF boundingRectFor(const QRectF &rect) const override
     {
         constexpr int m = CardShadow::margin;
@@ -181,28 +182,32 @@ public:
     }
     void draw(QPainter *p) override
     {
-        CardShadow::paint(p, sourceBoundingRect(), radius);
+        auto bounds = sourceBoundingRect();
+        if (windowFill.isValid())
+            bounds.adjust(0, 1, 0, -1);
+        CardShadow::paint(p, bounds, radius, windowFill);
         drawSource(p);
     }
-    void setRadius(int r)
+    void setAppearance(int r, QColor window)
     {
-        if (radius != r) {
+        if (radius != r || windowFill != window) {
             radius = r;
+            windowFill = window;
             update();
         }
     }
 };
 
-void listShadow(QWidget *w, bool enabled, int radius)
+void listShadow(QWidget *w, bool enabled, int radius, QColor window = {})
 {
     auto effect = w->graphicsEffect();
     auto shadow = dynamic_cast<ListShadow *>(effect);
     if (enabled && !effect)
-        w->setGraphicsEffect(new ListShadow(radius));
+        w->setGraphicsEffect(new ListShadow(radius, window));
     else if (shadow && !enabled)
         w->setGraphicsEffect(nullptr);
     else if (shadow)
-        shadow->setRadius(radius);
+        shadow->setAppearance(radius, window);
 }
 
 // Set only the roles the control needs. The application retains ownership
@@ -218,7 +223,9 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
                 palette.setColor(group, color, source.color(group, color));
     } else if (role == Surface::Card) {
         const auto view = static_cast<QListView *>(w);
-        listShadow(w, c.nativeControls && !c.highContrast && !view->viewport()->autoFillBackground(), c.cardRadius);
+        const bool single = c.highContrast && ThemeBridgeExtension::singleCardRow(w);
+        listShadow(w, c.nativeControls && (!c.highContrast || single) && !view->viewport()->autoFillBackground(),
+                   c.cardRadius, single ? c.window : QColor());
         palette.setColor(QPalette::Base, c.card);
     } else if (role == Surface::Browse) {
         palette.setColor(QPalette::Base, c.browse);
@@ -226,8 +233,11 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
         palette.setColor(QPalette::Highlight, c.cells.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
     } else if (role == Surface::Selection) {
-        palette.setColor(QPalette::Highlight, c.selected);
-        palette.setColor(QPalette::HighlightedText, c.selectedText);
+        palette.setColor(QPalette::Highlight, c.textSelection);
+        palette.setColor(QPalette::Inactive, QPalette::Highlight, c.retainedSelection);
+        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+            palette.setBrush(group, QPalette::HighlightedText,
+                             c.highContrast ? QBrush(c.accentText) : palette.brush(group, QPalette::Text));
     } else if (role == Surface::Track) {
         palette.setColor(QPalette::Base, c.track);
         palette.setColor(QPalette::Dark, c.highContrast ? c.text : c.track);
@@ -341,6 +351,10 @@ void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
         }
         w->setProperty("_themeBridgePalette", w->testAttribute(Qt::WA_SetPalette) ? w->palette() : QPalette());
         adaptSurfaces(w, colors(), role);
+        if (role == Surface::Selection) {
+            w->setProperty("_themeBridgeSelection", true);
+            w->installEventFilter(this);
+        }
         connect(&desktop, &ThemeBridgeTheme::changed, w, [this, w, role] { adaptSurfaces(w, colors(), role); });
         if ((role == Surface::Panel || role == Surface::Track)
             && !w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly))
@@ -451,7 +465,7 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
             w->setAutoFillBackground(fill.toBool());
             w->setProperty("_themeBridgeSidebarPane", {});
         }
-        for (auto key : {"_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette"})
+        for (auto key : {"_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette", "_themeBridgeSelection"})
             w->setProperty(key, {});
         w->setPalette(saved.value<QPalette>());
     }
@@ -496,6 +510,11 @@ void ThemeBridgeBase::unpolish(QWidget *w)
 int ThemeBridgeBase::styleHint(StyleHint hint, const QStyleOption *o, const QWidget *w, QStyleHintReturn *data) const
 {
     switch (hint) {
+    case SH_ComboBox_Popup:
+        // 原生列表弹层在字段下方展开，底部空间不足时由 Qt 改向上方。
+        // 保留选择器自己的模型、委托、键盘输入和屏幕边界处理。
+        if (WidgetNavigation::controlPaint(w)) return false;
+        break;
     case SH_FormLayoutWrapPolicy: return QFormLayout::WrapLongRows;
     case SH_FormLayoutFieldGrowthPolicy: return QFormLayout::AllNonFixedFieldsGrow;
     case SH_FormLayoutFormAlignment: return Qt::AlignLeading | Qt::AlignTop;
@@ -559,6 +578,16 @@ bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidg
 
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
+    // Qt 6 混合应用可能在样式初始化后才把父级色板传给编辑区。
+    if (event->type() == QEvent::PaletteChange && obj->property("_themeBridgeSelection").toBool()
+        && !colors().highContrast) {
+        auto w = static_cast<QWidget *>(obj);
+        auto palette = w->palette();
+        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+            palette.setBrush(group, QPalette::HighlightedText, palette.brush(group, QPalette::Text));
+        if (palette != w->palette())
+            w->setPalette(palette);
+    }
     if (event->type() == QEvent::Paint && colors().layered && obj->property("_themeBridgePageBar").toBool()) {
         auto host = static_cast<QWidget *>(obj);
         if (auto strip = ThemeBridgeExtension::pageBar(host)) {
@@ -589,6 +618,18 @@ bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
                 keyboardView = view;
                 buttonFocus.navigate(view->window()->windowHandle());
                 view->viewport()->update();
+            }
+            // 视口会裁剪卡片边线。让焦点框覆盖边线，避免两条黑白线叠成粗边。
+            if (colors().nativeControls && colors().highContrast && ThemeBridgeExtension::cardList(view)
+                && !view->viewport()->autoFillBackground() && !view->isWindow()) {
+                if (itemFocusVisible(view)) {
+                    if (!focusFrame)
+                        focusFrame = new QFocusFrame(view->parentWidget());
+                    focusFrame->setWidget(view);
+                    focusFrame->raise();
+                } else if (externalFocus(view)) {
+                    focusFrame->setWidget(nullptr);
+                }
             }
         }
     }

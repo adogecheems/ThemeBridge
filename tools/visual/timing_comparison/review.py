@@ -21,7 +21,7 @@ def paint_metric(key):
     return key in SWITCH or key.partition(".")[0] in ACTIONS
 
 
-def check_environment(run, config, build):
+def check_environment(run, config, build, *, gtk4_delivery=None):
     env, raw = run["environment"], run["raw"]
     if env["data"] != build["spec"] or run["load"] != raw["loadStart"][0]:
         raise ValueError("数据或起始负载与原始记录不符")
@@ -35,7 +35,7 @@ def check_environment(run, config, build):
     for phase in raw["phases"].values():
         load = phase["load"]
         mapped = {ROOT / path for path in load["mapped"]}
-        if load != verify_load(options, env["theme"], phase["state"], mapped):
+        if load != verify_load(options, env["theme"], phase["state"], mapped, recorded_gtk4=gtk4_delivery):
             raise ValueError("记录的插件映射与窗口样式不一致")
         versions = {k: load[k] for k in ("gtkVersion", "qtVersion", "adwVersion") if k in load}
         if not versions or versions != env["toolkit"]:
@@ -69,7 +69,8 @@ class Evidence:
             raise ValueError(f"采集重叠或乱序 {path}")
         self.latest = max(self.latest, end)
         self.order.append(dict(group=group, batch=batch, side=side, index=index, id=run["id"], **marker))
-        check_environment(run, manifest["config"], manifest["builds"][key])
+        check_environment(run, manifest["config"], manifest["builds"][key],
+                          gtk4_delivery=manifest["protocol"].get("gtk4Delivery"))
         series = self.series[group]
         if series and series["A"][0]["environment"] != run["environment"]:
             raise ValueError(f"{group} 的环境或采集方式发生变化")

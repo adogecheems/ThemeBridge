@@ -2,5 +2,6 @@
   <qresource prefix="/themebridge/kirigami">
     <file>FormRow.qml</file>
     <file>FormSurface.qml</file>
+    <file>CardSurface.qml</file>
   </qresource>
 </RCC>

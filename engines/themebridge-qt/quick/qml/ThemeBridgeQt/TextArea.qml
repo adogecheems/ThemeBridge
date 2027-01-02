@@ -9,8 +9,8 @@ Basic.TextArea {
     padding: 10
     palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     palette.placeholderText: ThemeBridge.muted
-    palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.controlSelectedText
+    palette.highlight: area.activeFocus ? ThemeBridge.textSelection : ThemeBridge.retainedSelection
+    selectedTextColor: ThemeBridge.highContrast ? ThemeBridge.accentText : area.color
 
     background: FieldSurface {
         focused: area.activeFocus

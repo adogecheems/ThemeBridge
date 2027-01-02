@@ -78,8 +78,7 @@ private:
     bool formPage = false;
     QPointer<QObject> drawer;
 
-    // Addons 表单直接继承 Templates.ItemDelegate，不经过 Quick 的 ItemDelegate 样式。
-    // 只接管模块提供的默认背景，应用自己构造的背景保留原样。
+    // 只接管 Kirigami 和 Addons 提供的默认背景，应用自绘背景沿用原布局。
     void attach()
     {
         auto *background = qobject_cast<QQuickItem *>(parent());
@@ -87,11 +86,15 @@ private:
         if (!context || !context->engine() || QCoreApplication::closingDown())
             return;
         const auto path = context->baseUrl().path();
-        if (!path.contains("/org/kde/kirigamiaddons/formcard/"))
+        const bool form = path.contains("/org/kde/kirigamiaddons/formcard/");
+        const bool card = path.endsWith("/org/kde/kirigami/controls/AbstractCard.qml");
+        if (!form && !card)
             return;
         const auto *type = background->metaObject();
         QString component;
-        if (path.endsWith("Delegate.qml") && type->indexOfProperty("_colorOpacity") >= 0
+        if (card && type->indexOfProperty("borderWidth") >= 0 && type->indexOfProperty("clickFeedback") >= 0)
+            component = "CardSurface";
+        else if (path.endsWith("Delegate.qml") && type->indexOfProperty("_colorOpacity") >= 0
             && type->indexOfProperty("_topRadius") >= 0 && type->indexOfProperty("_bottomRadius") >= 0)
             component = "FormRow";
         else if (path.endsWith("/FormCard.qml") && type->indexOfProperty("_shadowSize") >= 0

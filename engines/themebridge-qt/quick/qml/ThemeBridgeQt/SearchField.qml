@@ -13,8 +13,9 @@ Basic.SearchField {
     palette.dark: enabled ? (activeFocus ? ThemeBridge.ink : ThemeBridge.muted) : ThemeBridge.disabled
     palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     palette.placeholderText: ThemeBridge.muted
-    palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.controlSelectedText
+    palette.highlight: search.activeFocus ? ThemeBridge.textSelection : ThemeBridge.retainedSelection
+    palette.highlightedText: ThemeBridge.highContrast ? ThemeBridge.accentText
+                                                     : enabled ? ThemeBridge.controlText : ThemeBridge.disabled
 
     // 部分平台松开鼠标后才转移焦点。按下时先显示焦点线，输入事件仍由编辑框处理。
     PointHandler {

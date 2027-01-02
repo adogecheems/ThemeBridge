@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""从真实整窗图中复核内容区。没有用文字或图像轮廓推算未曝光的选区。"""
+"""从真实整窗图复核文档、媒体，以及控件已报告的选区是否真正绘制。"""
+from collections import Counter
 import math
 import sys
 
@@ -21,6 +22,36 @@ def lines(surface, region, scale):
 
 def pixel(rgb):
     return (0xff000000 | int(rgb.removeprefix("#"), 16)).to_bytes(4, sys.byteorder)
+
+
+def selection(before, after, region, scale):
+    """同一正文和视口下，对照标记前后的连续底色。选区范围由原生控件报告。"""
+    require(before.get_width() == after.get_width() and before.get_height() == after.get_height(),
+            "选区前后窗口大小改变")
+    # 用正文区域的主色识别纸面。焦点边线、插入点和文字都可能是其他颜色。
+    colors = Counter()
+    for _, _, row in lines(before, region, scale):
+        colors.update(memoryview(row).cast("I"))
+    base = colors.most_common(1)[0][0]
+    counts, spans = Counter(), Counter()
+    for (_, _, old), (_, _, new) in zip(lines(before, region, scale), lines(after, region, scale)):
+        if old == new:
+            continue
+        last, length = None, 0
+        for previous, current in zip(memoryview(old).cast("I"), memoryview(new).cast("I")):
+            if previous == base and current != base:
+                counts[current] += 1
+                length = length + 1 if current == last else 1
+                spans[current] = max(spans[current], length)
+                last = current
+            else:
+                last, length = None, 0
+    # 不能把一条光标或零星的文字抗锯齿当作选区。
+    visible = [rgb for rgb in counts if spans[rgb] >= 4 * scale and counts[rgb] >= 16 * scale ** 2]
+    require(visible, "正文选区没有可核对的连续底色")
+    fill = max(visible, key=counts.get)
+    return dict(base=f"#{base & 0xffffff:06x}", fill=f"#{fill & 0xffffff:06x}",
+                pixels=counts[fill], longestRunPx=spans[fill])
 
 
 def blocks(surface, obj, scale, palette):

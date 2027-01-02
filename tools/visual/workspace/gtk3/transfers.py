@@ -37,18 +37,22 @@ class Transfers(Page):
         self.table.connect("motion-notify-event", self.hover)
         self.table.connect("leave-notify-event", self.clear_hover)
         self.table.connect("button-release-event", self.release)
-        for index, title in enumerate(("名称", "进度", "大小 (MiB)", "状态"), 1):
+        # 列顺序与模型字段独立，大小和进度仍按数值排序。
+        for index, title in ((1, "名称"), (3, "大小"), (2, "进度"), (4, "状态")):
             if app.modern and index == 3:
                 continue
             if index == 2:
                 cell = Gtk.CellRendererProgress()
                 col = Gtk.TreeViewColumn(title, cell, value=index)
+                col.set_cell_data_func(cell, self.format_number, (index, "%"))
                 self.progress = col
             else:
                 cell = Gtk.CellRendererText()
                 if index == 1:
                     cell.set_property("ellipsize", Pango.EllipsizeMode.END)
                 col = Gtk.TreeViewColumn(title, cell, text=index)
+                if index == 3:
+                    col.set_cell_data_func(cell, self.format_number, (index, " MiB"))
             col.set_sort_column_id(index)
             col.set_resizable(True)
             col.set_expand(index in (1, 2))
@@ -75,21 +79,38 @@ class Transfers(Page):
         self.context.add(column(work, personal))
         self.context.get_child().show_all()
         self.context.connect("closed", lambda *_: self.table.grab_focus())
-        self.selection.connect("changed", lambda *_: self.changed())
+        self.hidden_selection = set()
+        self.selection_signal = self.selection.connect("changed", self.selection_changed)
 
     def accept(self, model, it, _):
         row = self.rows[model[it][0]]
         return ((self.category == "all" or self.category == row["category"])
                 and self.search.get_text().casefold() in row["name"].casefold())
 
+    def selection_changed(self, *_):
+        # 用户重新选择时，以原生选区为准，避免把筛选前的隐藏项目并入新操作。
+        self.hidden_selection.clear()
+        self.changed()
+
     def refresh(self):
-        self.filtered.refilter()
+        # 筛选会移除原生模型中的行。按稳定标识恢复重现的项目，行号可能已随排序改变。
+        selected = {row["id"] for row in self.selected(include_hidden=True)}
+        with self.selection.handler_block(self.selection_signal):
+            self.filtered.refilter()
+            for row in self.sorted:
+                if row[0] in selected:
+                    self.selection.select_path(row.path)
+                    selected.remove(row[0])
+        self.hidden_selection = selected
         self.empty.set_visible(not len(self.filtered))
         self.changed()
 
-    def selected(self):
+    def selected(self, *, include_hidden=False):
+        """默认只操作原生可见选区。筛选前的标识仅供恢复选区和读取完整选区时使用。"""
         model, paths = self.selection.get_selected_rows()
         keys = {model[path][0] for path in paths}
+        if include_hidden:
+            keys.update(self.hidden_selection)
         return [row for key, row in self.rows.items() if key in keys]
 
     def changed(self):
@@ -239,12 +260,20 @@ class Transfers(Page):
                 if grip:
                     records["splitter"] = grip
 
+    @staticmethod
+    def format_number(column, cell, model, iterator, field):
+        index, suffix = field
+        cell.set_property("text", f"{model[iterator][index]}{suffix}")
+
     def values(self):
-        rows = self.selected()
-        values = dict(filter=self.search.get_text(), selected=[row["id"] for row in rows],
+        rows = self.selected(include_hidden=True)
+        active = next((row for row in rows if row["id"] not in self.hidden_selection), None)
+        headers = [col.get_title() for col in self.table.get_columns() if col.get_visible()]
+        values = dict(transferColumns=headers, filter=self.search.get_text(),
+                      selected=[row["id"] for row in rows],
                       scroll=self.table.get_visible_rect().y, scrollRaw=self.viewport.get_vadjustment().get_value(),
                       filterCategory=self.category,
                       detail="history" if self.tabs.get_current_page() == 1 else "summary")
-        if rows:
-            values.update(category=rows[0]["category"], transferStatus=rows[0]["status"])
+        if active:
+            values.update(category=active["category"], transferStatus=active["status"])
         return values

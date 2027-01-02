@@ -61,6 +61,8 @@ Module {
         exports: ["ThemeBridgeQt.Theme/CardShadowItem 1.0"]
         exportMetaObjectRevisions: [256]
         Property { name: "radius"; type: "double"; notify: "radiusChanged" }
+        Property { name: "contrastWindow"; type: "QColor"; notify: "contrastWindowChanged" }
+        Signal { name: "contrastWindowChanged" }
         Signal { name: "radiusChanged" }
     }
     Component {
@@ -146,6 +148,8 @@ Module {
         Property { name: "selected"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectedHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "selectedText"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "textSelection"; type: "QColor"; isReadonly: true; notify: "changed" }
+        Property { name: "retainedSelection"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accent"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accentHover"; type: "QColor"; isReadonly: true; notify: "changed" }
         Property { name: "accentPressed"; type: "QColor"; isReadonly: true; notify: "changed" }

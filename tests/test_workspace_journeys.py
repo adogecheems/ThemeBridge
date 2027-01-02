@@ -3,6 +3,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
+from tools.visual.transfer_layout import column_check, column_order, geometry, handoff_check, panel_check, scan_grid
 from tools.visual.workspace import matrix, review
 from tools.visual.workspace.replay import journeys
 from tools.visual.workspace.replay.audit import verify_input
@@ -42,6 +43,38 @@ class JourneyTests(TestCase):
         self.assertIn("splitter", [step.get("target") for step in classic])
         self.assertIn("overflow", [step.get("target") for step in classic])
 
+    def test_transfer_columns_verify_visible_order_and_reset(self):
+        for layout, names in (("modern", ["名称", "进度", "状态"]),
+                              ("classic", ["名称", "大小", "进度", "状态"])):
+            steps = [dict(state=dict(values={"transferColumns": names.copy()})) for _ in range(2)]
+            self.assertTrue(column_order(steps, layout)["columnsAligned"])
+            steps[-1]["state"]["values"]["transferColumns"].reverse()
+            self.assertFalse(column_order(steps, layout)["columnsAligned"])
+            steps[-1]["state"]["values"].clear()
+            self.assertFalse(column_order(steps, layout)["columnsAligned"])
+
+    def test_table_pitch_is_distinct_from_hit_height(self):
+        steps = []
+        for index, name in enumerate(("ready", "select", "drag", "sort", "reverse", "clear")):
+            objects = {"sortName": dict(rect=[0, 0, 300 if index < 2 else 248, 34]),
+                       "row.t01": dict(rect=[0, 34, 300, 34]),
+                       "row.t02": dict(rect=[0, 69, 300, 34])}
+            steps.append(dict(step=name, state=dict(objects=objects)))
+        report = geometry(steps)
+        self.assertTrue(report["headerAligned"] and report["rowAligned"] and report["resized"])
+        self.assertFalse(report["pitchAligned"])
+        self.assertEqual(report["pitchOutsideCell"], [1, 1, 1])
+        for step in steps:
+            step["state"]["objects"]["row.t02"]["rect"][1] -= 1
+        self.assertTrue(geometry(steps)["pitchAligned"])
+        steps[-1]["state"]["objects"]["sortName"]["rect"] = [0, 0, 300, 33]
+        report = geometry(steps)
+        self.assertFalse(report["headerAligned"])
+        self.assertFalse(report["resized"])
+        del steps[2]["state"]["objects"]["row.t02"]
+        with self.assertRaises(KeyError):
+            geometry(steps)
+
     def test_detail_return_preserves_both_scroll_axes(self):
         steps = journeys.scenario("panels", "modern", "qt5")["steps"]
         back = next(s for s in steps if s["id"] == "return")
@@ -60,7 +93,8 @@ class JourneyTests(TestCase):
     def test_drag_requires_full_on_target_path(self):
         step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
         before = dict(seq=10, window=dict(scale=2, width=600, height=400),
-                      objects={"columnGrip": dict(rect=[100, 0, 240, 30], hit=[339.5, 15])})
+                      objects={"sortName": dict(rect=[100, 0, 240, 30]),
+                               "columnGrip": dict(rect=[100, 0, 240, 30], hit=[339.5, 15])})
         event = dict(action="drag", target="columnGrip", beforeSeq=10, dispatched=True,
                      originPx=[7, 19], pathPx=[[686-13*i, 49] for i in range(9)])
         item = dict(input=event, state=dict(seq=12))
@@ -74,6 +108,105 @@ class JourneyTests(TestCase):
         event["pathPx"] = []
         with self.assertRaises(ValueError):
             verify_input(step, item, before, True)
+
+    def test_drag_uses_measured_edge_not_language_or_backend(self):
+        step = dict(id="drag", action="drag", target="columnGrip", vector=[-52, 0])
+        header = dict(rect=[100, 0, 240, 30])
+        state = dict(seq=10, window=dict(scale=2, width=600, height=400), load=dict(direction="rtl"),
+                     objects={"sortName": header, "columnGrip": dict(header, hit=[100.5, 15])})
+        event = dict(action="drag", target="columnGrip", beforeSeq=10, dispatched=True,
+                     originPx=[7, 19], pathPx=[[208 + 13*i, 49] for i in range(9)])
+        item = dict(input=event, state=dict(seq=12))
+        verify_input(step, item, state, True)
+        self.assertEqual(journeys.physical_drag(state, "columnGrip", step["vector"]), [52, 0])
+        event["pathPx"] = [[208 - 13*i, 49] for i in range(9)]
+        with self.assertRaises(ValueError):
+            verify_input(step, item, state, True)
+        state["objects"]["columnGrip"]["hit"] = [339.5, 15]
+        event["pathPx"] = [[686 - 13*i, 49] for i in range(9)]
+        verify_input(step, item, state, True)
+        self.assertEqual(journeys.physical_drag(state, "columnGrip", step["vector"]), [-52, 0])
+        self.assertEqual(journeys.physical_drag(state, "splitter", [0, -48]), [0, -48])
+        state["objects"]["columnGrip"]["hit"] = [220, 15]
+        with self.assertRaises(ValueError):
+            journeys.physical_drag(state, "columnGrip", step["vector"])
+        del state["objects"]["sortName"]
+        with self.assertRaises(ValueError):
+            journeys.physical_drag(state, "columnGrip", step["vector"])
+
+    def test_splitter_tracks_actual_motion_and_restores_both_panes(self):
+        def frame(key, offset, narrow=False):
+            objects = {name: dict(rect=rect) for name, rect in {
+                "toolbar": [0, 30, 480, 46], "menubar": [0, 0, 480, 30],
+                "preferences": [350, 36, 104, 34], "overflow": [48, 36, 70, 34],
+                "splitter": [0, 400 + offset, 480, 1], "list": [0, 120, 480, 280 + offset],
+                "details": [0, 401 + offset, 480, 200 - offset]}.items()}
+            if key not in ("collapse", "small"):
+                objects["sidebar"] = dict(rect=[0, 76, 128, 480])
+            if key == "menu":
+                objects["menu"] = dict(rect=[0, 72, 110, 160])
+            return dict(step=key, state=dict(window=dict(width=480 if narrow else 960, height=700, scale=2),
+                                             objects=objects, values=dict(detail="history", selected=["t01"])),
+                        input=dict(pathPx=[[200, 800], [200, 704]]))
+
+        steps = [frame(k, 0 if i < 2 else -48, k == "small") for i, k in enumerate(
+            ("ready", "history", "drag", "collapse", "expand", "small", "menu", "close", "wide"))]
+        self.assertTrue(all(v is not False for v in panel_check(steps, "classic").values()))
+        steps[2] = frame("drag", -36)
+        result = panel_check(steps, "classic")
+        self.assertFalse(result["followsPointer"])
+        self.assertTrue(result["restoredSize"])
+        self.assertFalse(result["splitRestored"])
+        steps[2] = frame("drag", -48)
+        steps[-1]["state"]["objects"]["list"]["rect"][3] -= 1
+        self.assertFalse(panel_check(steps, "classic")["splitRestored"])
+        steps[-1]["state"]["objects"]["toolbar"]["rect"][3] -= 2
+        self.assertFalse(panel_check(steps, "classic")["barAligned"])
+
+    def test_filter_clear_distinguishes_hidden_selection_and_missing_rows(self):
+        steps = [dict(step=name, state=dict(objects={"row.t01": {}}, values=dict(selected=["t01"], filter="")))
+                 for name in ("select", "drag", "sort", "reverse", "none", "clear")]
+        empty, restored = steps[-2]["state"], steps[-1]["state"]
+        empty["objects"] = {}
+        empty["values"]["filter"] = "zzz"
+        self.assertTrue(column_check(steps)["filterCleared"])
+        self.assertTrue(column_check(steps)["selectionRestored"])
+        restored["objects"].clear()
+        self.assertFalse(column_check(steps)["filterCleared"])
+        restored["values"]["selected"] = []
+        self.assertFalse(column_check(steps)["selectionRestored"])
+
+    def test_restore_requires_real_common_row_and_selected_items(self):
+        steps = [dict(step=label, state=dict(
+            values=dict(selected=["t01", "t03"], narrow=label == "narrow", filter="sync", scroll=50),
+            objects={"row.t11": dict(rect=[5, 91, 120, 34]), "list": dict(rect=[5, 80, 360, 240])}))
+                 for label in ("scroll", "cancel", "narrow", "restore")]
+        self.assertTrue(handoff_check(steps)["contentRestored"])
+        restored = steps[-1]["state"]
+        restored["objects"]["row.t11"]["rect"][1] += 1
+        self.assertFalse(handoff_check(steps)["contentRestored"])
+        del restored["objects"]["row.t11"]
+        self.assertFalse(handoff_check(steps)["contentRestored"])
+        restored["values"]["selected"] = ["t01"]
+        self.assertFalse(handoff_check(steps)["multiselectKept"])
+
+    def test_grid_gap_without_contrast_is_not_a_measured_line(self):
+        import cairo
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        steps = [dict(screenshot="sample.png", state=dict(window=dict(scale=1),
+                 objects={"row.t01": dict(rect=[0, 0, 60, 33]), "row.t02": dict(rect=[0, 34, 60, 33])}))] * 3
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 60, 68)
+            image.write_to_png(str(path / "sample.png"))
+            self.assertFalse(scan_grid(path, steps)["lineConfirmed"])
+            brush = cairo.Context(image)
+            brush.set_source_rgb(.7, .7, .7)
+            brush.rectangle(0, 33, 60, 1)
+            brush.fill()
+            image.write_to_png(str(path / "sample.png"))
+            self.assertTrue(scan_grid(path, steps)["lineConfirmed"])
 
     def test_splitter_requires_real_panel_resize(self):
         before = dict(objects=dict(splitter=dict(rect=[0, 200, 600, 4]), details=dict(rect=[0, 204, 600, 96])),
@@ -192,8 +325,24 @@ class JourneyTests(TestCase):
             step = steps[names.index("dismiss")]
             self.assertEqual(step["key"], "Escape")
             self.assertCountEqual(step["expect"]["absent"], ["menuPopup", "submenu"])
-            if framework == "gtk3":
-                self.assertEqual(step["expect"]["focus"], "menuButton")
+            self.assertEqual(step["expect"]["focus"], "menuButton")
+
+    def test_closing_a_popup_requires_focus_on_its_visible_owner(self):
+        for framework in matrix.FRONTENDS:
+            info = "infoTrigger" if framework in ("gtk4", "libadwaita") else "menuButton"
+            for case, label, owner in (("menus", "close", info), ("dialogs", "close", "menuButton"),
+                                       ("dialogs", "cancel-color", "colorButton"),
+                                       ("dialogs", "cancel-font", "fontButton")):
+                with self.subTest(framework=framework, case=case, step=label):
+                    steps = journeys.scenario(case, "modern", framework)["steps"]
+                    step = next(entry for entry in steps if entry["id"] == label)
+                    self.assertIn(owner, step["sample"])
+                    state = dict(status="ready", active=True, page="controls", values=dict(activations=0),
+                                 focus=owner, objects={owner: {}, "action": {}})
+                    self.assertTrue(validate.matches(state, step["expect"], sample=step["sample"]))
+                    for wrong in (None, "action"):
+                        self.assertFalse(validate.matches(dict(state, focus=wrong), step["expect"],
+                                                          sample=step["sample"]))
 
     def test_column_does_not_accept_incomplete_motion_or_auto_expand(self):
         def table(width):

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A stock Widgets UI. All content lives in memory and all styling comes from the plugin.
+#include "../common/tokens.h"
 #include <QAction>
 #include <QApplication>
 #include <QButtonGroup>
@@ -735,8 +736,34 @@ int main(int argc, char **argv)
     check(records->viewport()->palette().base() == app.palette().base(),
           "A multi-select list looks like navigation");
     check(grid->showGrid() && grid->frameWidth() <= 1, "Grid editor acquired card margins");
-    if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS"))
+    if (qEnvironmentVariableIntValue("CHECK_EXTENSIONS")) {
         checkDetails(app, dark);
+        QTableWidget tableRows(2, 2);
+        tableRows.setHorizontalHeaderLabels({"名称", "状态"});
+        tableRows.setSelectionBehavior(QAbstractItemView::SelectRows);
+        tableRows.verticalHeader()->hide();
+        tableRows.setShowGrid(false);
+        tableRows.show();
+        app.processEvents();
+        const int span = ThemeBridgeVisual::controlHeight;
+        check(tableRows.horizontalHeader()->height() >= span, "表头小于紧凑控件");
+        check(tableRows.rowHeight(0) == span, "隐藏纵表头后默认行高错误");
+        check(tableRows.indexAt(QPoint(2, span - 1)).row() == 0
+              && tableRows.indexAt(QPoint(2, span)).row() == 1, "相邻行命中边界有误");
+        tableRows.setShowGrid(true);
+        app.processEvents();
+        // 可视框扣去网格线，最后一像素仍属于当前行。用实际鼠标事件核对。
+        const auto firstCell = tableRows.visualRect(tableRows.model()->index(0, 0));
+        check(firstCell.height() + 1 == span && tableRows.rowHeight(0) == span, "网格线改变了行步距");
+        for (int y : {span - 1, span}) {
+            QTest::mouseClick(tableRows.viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(2, y));
+            check(tableRows.currentRow() == y / span, "网格线附近的选中行错位");
+        }
+        tableRows.setRowHeight(0, span + 11);
+        tableRows.setShowGrid(false);
+        app.processEvents();
+        check(tableRows.rowHeight(0) == span + 11, "关闭网格后丢失应用指定的行高");
+    }
     qInfo().nospace() << "PASS Qt " << qVersion() << " " << argv[1] << " " << shot.size()
                       << " icons, mnemonic, Ctrl+F, sort, selection, tab, grid";
 }

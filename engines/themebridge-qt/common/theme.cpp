@@ -317,8 +317,10 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     const auto active = overlay(c.accent, style.selectedHover);
     const auto down = overlay(c.accent, 2 * style.selectedHover - style.selected);
     if (highContrast) {
-        c.rows = {c.hover, c.pressed, c.primary, c.primary, c.primary};
-        c.navigation = c.toggles = c.tabs = c.rows;
+        c.navigation = c.toggles = c.tabs = {c.hover, c.pressed, c.primary, c.primary, c.primary};
+        // 原生高对比度列表仍按状态在卡片上叠色，使用系统黑白文字和焦点。
+        // 主操作、编辑区和表格选区仍使用与白色文字成对的不透明色。
+        c.rows = {c.hover, c.pressed, overlay(c.accent, style.selected), active, down};
     } else if (c.layered) {
         const auto over = c.tinted ? hover : overlay(foreground, style.hover);
         const auto press = overlay(c.accent, Visual::pressWeight(style.hover, style.selected));
@@ -349,6 +351,16 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.cells = {cell(c.rows.hover), cell(c.rows.pressed), cell(c.rows.selected),
                    cell(c.rows.selectedHover), cell(c.rows.selectedPressed)};
     }
+    // 原生普通列表悬停为 4%，分组卡片保留 3%。表格的普通行和隔行共用悬停底色。
+    c.listHover = c.rows.hover;
+    if (c.nativeControls && !c.layered && !highContrast) {
+        if (style.hover == Visual::hover)
+            c.listHover = overlay(foreground, 4);
+        c.cells.hover = mix(c.browse, c.listHover, qRound(100 * c.listHover.alphaF()));
+        // 仅减淡与反馈同色的派生条纹，保留应用指定的隔行配色。
+        if (c.browseAlternate == c.cells.hover)
+            c.browseAlternate = mix(c.browse, c.browseAlternate, 50);
+    }
     c.sidebarSelected = mix(c.sidebar, c.navigation.selected, qRound(100 * c.navigation.selected.alphaF()));
     // 原生浅色文字在控件的实际底色上叠加近黑，深色为白色。
     // 调色板保留不透明的文字角色，个人主题显式修改的前景色优先。
@@ -368,6 +380,10 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
     c.choiceHover = nativeChoice ? mark(20) : c.focus;
     c.choicePressed = nativeChoice ? mark(25) : c.pressed;
     c.controlSelectedText = !highContrast && !style.selectedText ? c.controlText : c.selectedText;
+    // 正文从原始文档底色合成，避免侧栏染色和列表选中态改变查找命中。
+    c.textSelection = highContrast ? c.primary : nativeSurface(c.view, c.accent, Visual::textSelection);
+    c.retainedSelection = highContrast ? c.primary
+        : nativeSurface(c.view, c.controlText, qRound(Visual::retainedSelection * c.controlText.alphaF()));
     c.knob = highContrast ? QColor(Qt::white) : mix(c.view, Qt::white, 80);
     const auto &tint = c.nativeControls && !highContrast ? foreground : c.text;
     const int hoverPercent = Visual::buttonHover;

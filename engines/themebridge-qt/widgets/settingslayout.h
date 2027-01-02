@@ -23,6 +23,8 @@
 #include <QToolBar>
 #include <QScrollArea>
 #include <QComboBox>
+#include <QAbstractItemView>
+#include <QStyledItemDelegate>
 #include <QAbstractSpinBox>
 #include <functional>
 
@@ -63,6 +65,49 @@ class SettingsLayout final : public QObject
         control->setMinimumHeight(minimum);
     }
 
+    // Qt 5 的下拉委托不经过 CT_ItemViewItem。保留两版原生委托的
+    // 分隔线、禁用状态和图标绘制，仅给普通选项补足主题的最小行高。
+    class ComboRows final : public QStyledItemDelegate
+    {
+        QPointer<QAbstractItemDelegate> original;
+        int minimum;
+    public:
+        ComboRows(QAbstractItemView *view, int height)
+            : QStyledItemDelegate(view), original(view->itemDelegate()), minimum(height) {}
+
+        QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+        {
+            if (!original) return QStyledItemDelegate::sizeHint(option, index);
+            auto size = original->sizeHint(option, index);
+            if (!index.data(Qt::SizeHintRole).isValid()
+                && index.data(Qt::AccessibleDescriptionRole).toString() != QLatin1String("separator"))
+                size.setHeight(qMax(minimum, size.height()));
+            return size;
+        }
+
+        void paint(QPainter *painter, const QStyleOptionViewItem &option,
+                   const QModelIndex &index) const override
+        {
+            if (original) original->paint(painter, option, index);
+            else QStyledItemDelegate::paint(painter, option, index);
+        }
+    };
+
+    void popup(QComboBox *combo)
+    {
+        auto view = combo->view();
+        auto original = view->itemDelegate();
+        if (!original || original->parent() != view || !original->inherits("QComboBoxDelegate")) return;
+        auto rows = new ComboRows(view, metric("controlHeight"));
+        changes.append([guard = QPointer<QAbstractItemView>(view), saved = QPointer<QAbstractItemDelegate>(original),
+                        managed = QPointer<ComboRows>(rows)] {
+            if (guard && managed && guard->itemDelegate() == managed && saved)
+                guard->setItemDelegate(saved);
+            delete managed.data();
+        });
+        view->setItemDelegate(rows);
+    }
+
     void manage(QWidget *widget)
     {
         const char *key = "_themeBridgeSettingsControl";
@@ -78,6 +123,7 @@ class SettingsLayout final : public QObject
         // 清理控件构造阶段缓存的宿主尺寸和分组标题占位。
         QEvent change(QEvent::StyleChange);
         QApplication::sendEvent(widget, &change);
+        if (auto combo = qobject_cast<QComboBox *>(widget); combo && controlPaint(combo)) popup(combo);
     }
 
     void background(QWidget *widget, const QColor &fill)

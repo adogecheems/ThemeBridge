@@ -56,6 +56,9 @@ class WorkspaceGtk3Tests(unittest.TestCase):
     def test_directory_refresh(self):
         self.run_isolated("refresh")
 
+    def test_transfer_filter_restores_native_selection(self):
+        self.run_isolated("selection")
+
     def test_tree_renderer_backdrop(self):
         self.run_isolated("renderers")
 
@@ -208,6 +211,43 @@ def exercise(scenario):
         return 77
     if scenario == "renderers":
         return renderer_states()
+    if scenario == "selection":
+        from types import SimpleNamespace
+        sys.path.insert(0, str(FRONTEND.parent))
+        from transfers import Transfers
+        from ui import Gtk
+
+        for modern in (True, False):
+            app = SimpleNamespace(data=validate.read_json(DATA), modern=modern, update_status=lambda *_: None)
+            view = Transfers(app)
+            view.selection.select_path(0)
+            view.selection.select_path(2)
+            view.search.set_text("zzz")
+            if len(view.filtered) or view.values()["selected"] != ["t01", "t03"]:
+                raise AssertionError("空结果丢失业务选区")
+            if view.pause.get_sensitive():
+                raise AssertionError("清空可见行后仍允许暂停隐藏项目")
+            view.search.set_text("旅行")
+            view.change_status("paused")
+            if [view.rows[k]["status"] for k in ("t01", "t03")] != ["paused", "running"]:
+                raise AssertionError("暂停改变了筛选后隐藏的项目")
+            view.move("work")
+            if [view.rows[k]["category"] for k in ("t01", "t03")] != ["work", "personal"]:
+                raise AssertionError("分类操作改变了隐藏项目")
+            view.restore()
+            view.search.set_text("zzz")
+            view.sorted.set_sort_column_id(1, Gtk.SortType.DESCENDING)
+            view.search.set_text("")
+            model, paths = view.selection.get_selected_rows()
+            if {model[path][0] for path in paths} != {"t01", "t03"}:
+                raise AssertionError("清空筛选后没有恢复实际选区")
+            view.search.set_text("旅行")
+            view.selection.unselect_all()
+            view.search.set_text("")
+            if view.selected():
+                raise AssertionError("新输入未替换隐藏选区")
+            view.root.destroy()
+        return 0
     if scenario == "refresh":
         return directory_refresh(home)
     spec = validate.load_manifest()

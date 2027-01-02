@@ -162,6 +162,25 @@ class ApplicationTests(unittest.TestCase):
             self.assertNotIn("nautilus", result)
             self.assertTrue(result["errors"])
 
+    def test_transfer_tabs_follow_label_groups_and_require_all_five(self):
+        for offset in (0, 65):
+            spans = [range(x + offset, x + offset + 50) for x in (146, 225, 328, 410, 516)]
+
+            def at(x, y):
+                return y == 789 and any(x in span for span in spans)
+
+            self.assertEqual(app_windows.transfer_targets(at), (170 + offset, 540 + offset))
+            spans.pop()
+            with self.assertRaisesRegex(ValueError, "页签边界"):
+                app_windows.transfer_targets(at)
+
+    def test_transfer_sidebar_must_have_matching_selections(self):
+        for edge in (15, 28):
+            self.assertEqual(app_windows.transfer_side(lambda x, y: x in range(edge, edge + 14)
+                                                       and y in (140, 730)), edge + 9)
+        with self.assertRaisesRegex(ValueError, "共同选区"):
+            app_windows.transfer_side(lambda x, y: y == 140)
+
     def test_transfer_actions_require_both_changes(self):
         class Frame:
             def __init__(self, tab, row):
@@ -169,28 +188,35 @@ class ApplicationTests(unittest.TestCase):
                 self.row = row
 
             def at(self, x, y):
-                return int((y == 789 and x == self.tab) or (x == 138 and y in (140, self.row)))
+                return int((y == 800 and x == self.tab) or (x == 25 and y in (140, self.row))
+                           or (x == 400 and y == 315))
 
-        content, details, category = Frame(619, 730), Frame(212, 730), Frame(212, 800)
-        self.assertEqual(transfer_actions(content, details, category), {"details": True, "category": True})
-        self.assertFalse(transfer_actions(details, details, category)["details"])
-        hovering = Frame(212, 730)
-        hovering.at = lambda x, y: int(y == 789 and x in (212, 619))
-        self.assertFalse(transfer_actions(content, hovering, category)["details"])
-        self.assertFalse(transfer_actions(content, details, details)["category"])
-        self.assertFalse(transfer_actions(content, details, Frame(212, 760))["category"])
+        content, details, category = Frame(540, 730), Frame(170, 730), Frame(170, 800)
+
+        def actions(first, second, third):
+            return transfer_actions(first, second, third, (170, 540), 25)
+
+        self.assertEqual(actions(content, details, category), {"details": True, "category": True})
+        self.assertFalse(actions(details, details, category)["details"])
+        hovering = Frame(170, 730)
+        hovering.at = lambda x, y: int((y == 800 and x in (170, 540)) or (x == 400 and y == 315))
+        self.assertFalse(actions(content, hovering, category)["details"])
+        self.assertFalse(actions(content, details, details)["category"])
+        self.assertFalse(actions(content, details, Frame(170, 760))["category"])
 
 
 class TransferHoverTests(unittest.TestCase):
-    def collect_rows(self, scale, fourth, rows, *, displaced=False, diagnostic_error=False):
+    def collect_rows(self, scale, fourth, rows, *, displaced=False, diagnostic_error=False,
+                     ink=(), scrolled=False, initial=(8, 1, 8, 1)):
         with tempfile.TemporaryDirectory() as folder:
             win = Mock(scale=scale, xid=71, dest=Path(folder))
             image = Mock()
             image.get_stride.return_value = 1240 * scale * 4
             data = bytearray(260 * scale * image.get_stride())
             ys = (170, 199, 225, 251)
-            for y, color in zip(ys, (8, 1, 8, 1)):
-                data[(y * image.get_stride() + 623 * 4) * scale] = color
+            for y, color in zip(ys, initial):
+                for x in range(500, 800):
+                    data[(y * image.get_stride() + x * 4) * scale] = 99 if x in ink else color
             image.get_data.return_value = data
             self.events = []
 
@@ -206,7 +232,8 @@ class TransferHoverTests(unittest.TestCase):
                     return
                 for colors in fourth if name == "fourth" else rows:
                     def at(x, y):
-                        self.assertEqual(x, 623)
+                        if x in ink or (scrolled and name == "rows" and x == 180):
+                            return bytes([100, 0, 0])
                         return bytes([colors[ys.index(y)], 0, 0])
                     if ready(at):
                         return
@@ -220,7 +247,7 @@ class TransferHoverTests(unittest.TestCase):
                     self.trace = json.loads((win.dest / "hover.json").read_text())
 
     def test_wait_for_actual_fourth_and_third_hover_without_theme_color(self):
-        for scale, hover in ((1, 8), (2, 173)):
+        for scale, hover in ((1, 5), (2, 173)):
             with self.subTest(scale=scale, hover=hover):
                 self.collect_rows(scale, [(8, 1, 8, 1), (14, 14, 8, 1), (14, 14, 8, hover)],
                                   [(14, 14, 8, hover), (14, 14, hover, 1)])
@@ -229,6 +256,40 @@ class TransferHoverTests(unittest.TestCase):
                 self.assertEqual(self.trace["rows"]["frames"], 2)
                 self.assertEqual(self.trace["rows"]["actual"], [71, 470 * scale, 216 * scale])
                 self.assertTrue(self.trace["rows"]["complete"])
+
+    def test_transfer_row_text_changes_and_ambiguous_background(self):
+        for scale in (1, 2):
+            self.collect_rows(scale, [(14, 14, 8, 5)], [(14, 14, 5, 1)], ink=range(551, 700))
+            self.assertEqual(self.trace["xs"], [500, 800])
+            self.assertEqual(self.trace["initialCounts"], [151] * 4)
+            self.assertEqual(self.trace["rows"]["counts"], [151] * 4)
+            self.assertEqual(self.trace["rows"]["colors"], ["00000e", "00000e", "000005", "000001"])
+        with self.assertRaisesRegex(RuntimeError, "初始任务行"):
+            self.collect_rows(1, [], [], ink=range(550, 700))
+        with self.assertRaisesRegex(RuntimeError, "初始任务行"):
+            self.collect_rows(1, [], [], initial=(8, 1, 8, 2))
+
+    def test_scroll_between_hovers_loses_selection(self):
+        with self.assertRaisesRegex(RuntimeError, "rows 超时"):
+            self.collect_rows(1, [(14, 14, 8, 5)], [(14, 14, 5, 1)], scrolled=True)
+        self.assertFalse(self.trace["rows"]["sameSelection"])
+
+    def test_transfer_waits_for_all_stopped_tasks_before_selecting(self):
+        def frame(total=9, updating=None):
+            def at(x, y):
+                row = (y - 144) // 28
+                return int(row < total and (x in (173, 461) or (row == updating and x == 505)))
+            return at
+
+        self.assertFalse(app_windows.transfer_loaded(frame(total=8)))
+        self.assertFalse(app_windows.transfer_loaded(frame(updating=1)))
+        self.assertTrue(app_windows.transfer_loaded(frame()))
+
+    def test_hover_must_differ_from_both_row_backgrounds(self):
+        with self.assertRaisesRegex(RuntimeError, "fourth 超时"):
+            self.collect_rows(1, [(14, 14, 8, 8)], [(14, 14, 8, 1)])
+        self.assertFalse(self.trace["fourth"]["complete"])
+        self.assertNotIn("rows", self.trace)
 
     def test_missing_hover_wrong_row_or_lost_selection_is_not_ready(self):
         for colors in [(14, 14, 8, 1), (14, 14, 5, 5), (14, 1, 5, 1), (14, 14, 14, 1)]:

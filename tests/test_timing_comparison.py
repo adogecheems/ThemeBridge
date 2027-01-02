@@ -5,12 +5,15 @@ from hashlib import sha256
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from tests.test_workspace_benchmark import sample_plan, sample_run
 from tools.visual.timing_comparison import __main__ as cli
 from tools.visual.timing_comparison.project import invoke
+from tools.visual.timing_comparison.review import check_environment
+from tools.visual.workspace.replay.launch import gtk4_delivery
 from tools.visual.workspace.benchmark.plan import request, slots
 from tools.visual.workspace.benchmark.report import slot_path
 from tools.visual.workspace.benchmark.stats import ACTIONS, derive
@@ -440,6 +443,60 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "完整退出"):
             self.execute()
         self.assertFalse(self.jobs)
+
+
+class Gtk4ComparisonTests(unittest.TestCase):
+    def test_legacy_delivery_requires_both_legacy_registrations_and_adapter(self):
+        legacy = SimpleNamespace(files=("themes/{theme}/gtk-4.0/gtk.css",))
+        engines = SimpleNamespace(REGISTRY={"gtk4": legacy, "libadwaita": legacy})
+        self.assertEqual(gtk4_delivery(), "module")
+        with patch("themebridge.engines", engines):
+            with self.assertRaisesRegex(ValueError, "声明不完整"):
+                gtk4_delivery()
+            with patch("themebridge.gtk_adapter", SimpleNamespace()):
+                self.assertEqual(gtk4_delivery(), "css")
+                engines.REGISTRY["gtk4"] = SimpleNamespace(files=("gtk4/other.so",))
+                with self.assertRaisesRegex(ValueError, "声明不完整"):
+                    gtk4_delivery()
+
+    def test_each_version_requires_its_own_actual_gtk4_load(self):
+        from themebridge.engines import GTK4_MODULE
+        plan = sample_plan()
+        build = plan["builds"]["gtk3"]
+        for key in ("gtk4", "libadwaita"):
+            run = sample(request(plan, ("gtk3", "modern", "A", 1), "entry"))
+            env = run["environment"]
+            toolkit = dict(gtkVersion="4.22")
+            if key == "libadwaita":
+                toolkit["adwVersion"] = "1.9"
+            env.update(framework=key, toolkit=toolkit)
+            for phase in run["raw"]["phases"].values():
+                load = dict(toolkit, marker=True, theme=env["theme"])
+                phase["state"]["load"] = load
+                mapped = ["/usr/lib/libadwaita-1.so.0"] if key == "libadwaita" else []
+                phase["load"] = dict(load, managed=True, mapped=mapped)
+            check_environment(run, plan["config"], build, gtk4_delivery="css")
+            for mode in ("module", None, "other"):
+                with self.assertRaises(ValueError):
+                    check_environment(run, plan["config"], build, gtk4_delivery=mode)
+            for phase in run["raw"]["phases"].values():
+                phase["load"]["mapped"].insert(0, "build/bundle/" + GTK4_MODULE)
+            check_environment(run, plan["config"], build, gtk4_delivery="module")
+            with self.assertRaises(ValueError):
+                check_environment(run, plan["config"], build, gtk4_delivery="css")
+
+    def test_comparison_cannot_guess_gtk4_delivery_from_missing_files(self):
+        plan = sample_plan()
+        plan.update(schema=1, protocol=dict(benchmark="v1", measure="v1", replay="v1", x11="v1"))
+        plan["config"]["frameworks"] = ["gtk4"]
+        plan["builds"]["gtk4"] = plan["builds"].pop("gtk3")
+        new = deepcopy(plan)
+        new["builds"]["gtk4"]["bundle"] = "new"
+        new["protocol"]["gtk4Delivery"] = "module"
+        with self.assertRaisesRegex(ValueError, "入口声明"):
+            cli.validate(plan, new, True)
+        plan["protocol"]["gtk4Delivery"] = "css"
+        cli.validate(plan, new, True)
 
 
 class ProjectTests(unittest.TestCase):

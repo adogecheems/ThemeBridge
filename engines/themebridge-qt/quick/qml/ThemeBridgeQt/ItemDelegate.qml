@@ -19,8 +19,15 @@ Basic.ItemDelegate {
     spacing: surface?.navigation ? ThemeBridge.navigationSpacing : ThemeBridge.actionSpacing
     icon.width: ThemeBridge.iconSize
     icon.height: ThemeBridge.iconSize
-    palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? ThemeBridge.controlSelectedText : ThemeBridge.controlText
-    palette.highlightedText: enabled ? ThemeBridge.controlSelectedText : ThemeBridge.disabled
+    // 导航判断读取 palette.window，待调色板初始化后再按选中行用途更新文字角色。
+    property color _selectedInk: ThemeBridge.controlSelectedText
+    Binding on _selectedInk {
+        when: ThemeBridge.highContrast && root.background instanceof OptionRow
+        delayed: true
+        value: root.background?.navigation ? ThemeBridge.controlSelectedText : ThemeBridge.text
+    }
+    palette.text: !enabled ? ThemeBridge.disabled : highlighted || checked ? _selectedInk : ThemeBridge.controlText
+    palette.highlightedText: enabled ? _selectedInk : ThemeBridge.disabled
     // 只识别成组的图文导航。单个展开按钮、混合表单和视图单元沿用原有委托。
     readonly property bool _navigationCandidate: (NavigationInput.profile.version === 1 || NavigationInput.profile.version === 2)
         && hasGraphic && !!text && (display === T.AbstractButton.TextBesideIcon
@@ -61,6 +68,7 @@ Basic.ItemDelegate {
         control: root
         selected: root.checked || root.highlighted
         implicitHeight: navigation ? ThemeBridge.navigationHeight
+                        : root.ListView.view ? ThemeBridge.compactHeight
                         : ThemeBridge.nativeControls && root.hasGraphic ? actionHeight
                         : ThemeBridge.controlHeight + (ThemeBridge.nativeControls ? -8 : 2)
     }

@@ -12,8 +12,8 @@ Basic.TextField {
     rightPadding: 10
     palette.text: enabled ? _formPaint?.text ?? ThemeBridge.controlText : ThemeBridge.disabled
     palette.placeholderText: ThemeBridge.muted
-    palette.highlight: ThemeBridge.selected
-    palette.highlightedText: ThemeBridge.controlSelectedText
+    palette.highlight: field.activeFocus ? ThemeBridge.textSelection : ThemeBridge.retainedSelection
+    selectedTextColor: ThemeBridge.highContrast ? ThemeBridge.accentText : field.color
 
     // 部分平台松开鼠标后才转移焦点。按下时先显示焦点线，输入事件仍由编辑框处理。
     PointHandler {
