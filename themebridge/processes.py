@@ -328,12 +328,12 @@ def _results(frameworks, loaded, uncertain):
         if key in uncertain:
             results.append(f"{label}　未知（无法核实模块文件身份）")
         elif key in loaded:
-            results.append(f"{label}　已加载（仅确认可执行映射，控件效果待核实）")
+            results.append(f"{label}　已加载")
     for key in QT_PLUGINS:
         if key in uncertain:
             status = "未知（无法核实插件文件身份）"
         elif key in loaded:
-            status = "已加载（匹配插件的可执行映射）"
+            status = "已加载"
         elif key not in frameworks:
             continue
         elif ((key == "qt6" and frameworks.intersection({"quick", "quick6"}))
@@ -341,7 +341,7 @@ def _results(frameworks, loaded, uncertain):
             # qml6 本身也会链接 Widgets，不能据此认定应用用了 Widgets。
             status = "未知（可能是 Quick 的间接依赖）"
         else:
-            status = "未加载（未见对应插件的可执行映射）"
+            status = "未加载"
         results.append(f"{FRAMEWORKS[key]}　{status}")
     return results
 
@@ -429,7 +429,7 @@ def wait_for_exit(pid, ready, *, timeout=30):
 
 def report(app, current, pid=None, *, proc=Path("/proc")):
     lines, plugins = _local(app, current)
-    lines.append("进程快照（只确认插件映射，无法判断实际控件外观）")
+    lines.append("进程快照（仅检查插件映射，未检查控件外观）")
     lines.extend(_scan(plugins, pid, proc))
     lines.append("用 themebridge status 在独立进程中检查主题和回退原因。")
     target = pid if pid is not None else "PID"

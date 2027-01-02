@@ -164,7 +164,7 @@ def check_theme(current, high_contrast):
         lines.append(line)
         if session.has_problem and not high_contrast:
             problems.append(line)
-        lines.append("以下 Qt 探针单独指定插件，不代表应用实际加载结果。")
+        lines.append("Qt 插件单独测试，未检查应用窗口。")
     for engine, report in reports.items():
         line = f"{engine}　{report.details}"
         lines.append(line)
@@ -347,8 +347,8 @@ def assess_takeover(target, evidence):
             continue
         if stage == "entry" and configured and target.entry == "terminal":
             return report("conflict", conflict.detail,
-                          "受管配置已核对。请保存工作，完全退出应用后从新终端复查。"
-                          "若重新登录后仍被覆盖，ThemeBridge 无法接管该终端，可在管理器中选择“恢复并移除桌面集成”。")
+                          "受管配置已核对。请保存工作，完全退出应用后从新终端重开。"
+                          "若重新登录后终端仍覆盖主题，可选择“恢复并移除桌面集成”。")
         return report("conflict", conflict.detail, "请在应用主题时处理冲突，再从原入口复查。")
     for item in checks:
         if item.stage == "limit":
@@ -369,9 +369,9 @@ def assess_takeover(target, evidence):
     if new and restart:
         return report("unknown", "新启动与旧实例需重启的证据互相矛盾")
     if relogin:
-        return report("pending", "当前入口尚未继承新的登录设置", "请保存工作，重新登录后从原入口复查。")
+        return report("pending", "此入口仍使用旧登录设置", "请保存工作，重新登录后从原入口复查。")
     if restart:
-        return report("pending", "应用仍在使用旧实例", "请保存工作，完全退出应用后从原入口重开并复查。")
+        return report("pending", "应用仍在后台运行", "请保存工作，完全退出应用后从原入口重开。")
     for item in checks:
         if item.component is not None:
             name, effect = item.component

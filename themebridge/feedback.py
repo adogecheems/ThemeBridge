@@ -11,18 +11,18 @@ from .integration import deployed, read
 _SOURCES = {"session": "当前环境", "existing": "已有登录设置", "login": "后加载的配置",
             "desktop": "当前桌面", "component": "本地组件", "manager": "用户服务管理器"}
 _ACTIONS = {
-    "confirm": "新登录时优先采用所选样式",
+    "confirm": "下次登录优先使用所选样式",
     "prepend": "保留已有路径和模块，优先加载主题桥",
     "late": "调整受管设置的加载顺序",
-    "verify": "重新登录后复查，其他程序仍可能覆盖此项",
-    "absent": "未安装可选扩展，此框架暂不可用。如需使用，请安装对应组件后重新应用主题",
+    "verify": "其他程序可能覆盖此项，请重新登录后检查",
+    "absent": "缺少扩展。请安装对应组件后重新应用主题",
 }
 
 
 def next_step(login_changed):
     if login_changed:
-        return "请保存工作并重新登录，再从原入口打开应用复查。"
-    return "若仍显示旧外观，请保存工作，完全退出相关应用后从原入口重开。"
+        return "请保存工作，重新登录后从原入口打开应用。"
+    return "若外观未更新，请保存工作，完全退出相关应用后重开。"
 
 
 def _provider_scope():
@@ -57,9 +57,9 @@ def plan_text(plan):
         name += "，" + scope
     lines = [name]
     if plan.operation == "migrate":
-        lines.append("迁移将保留原恢复记录。若旧版曾自动安装程序副本和菜单入口，将移除它们。")
+        lines.append("将移除旧版自动安装的程序副本和菜单入口，保留恢复记录。")
     if plan.needs_confirmation:
-        lines.append("保留原配置和登录脚本，恢复时撤下受管设置。")
+        lines.append("保留原配置和登录脚本。恢复时移除主题桥的设置。")
     groups = {}
     for issue in plan.issues:
         names, sources, actions = groups.setdefault(issue.keys, ([], [], []))
@@ -123,12 +123,12 @@ def _assess(target, *evidence):
 
 
 def _framework(store, state, selection, current, contrast, engine, terminal, after_login):
-    unknown = _result("unknown", "尚未核实此入口的环境和应用窗口", "请从原入口复查。")
+    unknown = _result("unknown", "未检查此启动方式", "请从原入口打开应用检查外观。")
     entries = dict.fromkeys(ENTRIES, unknown)
     if not state:
-        config = _result("unknown", "尚未配置桌面集成", "请先选择变体并应用。")
+        config = _result("unknown", "未配置桌面集成", "请先选择变体并应用。")
     elif not selection:
-        config = _result("unknown", "无法核对上次部署的完整变体", "请重新应用主题。")
+        config = _result("unknown", "无法识别上次应用的变体", "请重新应用主题。")
     else:
         target = TakeoverTarget(engine.key, "terminal" if terminal else "unknown",
                                 selection["theme"], selection["variant"], state["bundle"], None)
@@ -144,12 +144,12 @@ def _framework(store, state, selection, current, contrast, engine, terminal, aft
                 # 管理器自身的环境只用于说明潜在影响，不能推测菜单或其他入口的实际继承。
                 keys = login.entry_mismatch(BUNDLE, engine.key, os.environ)
                 if not keys:
-                    environment = _result("configured", "当前环境与部署相符", "仍需核实应用窗口。")
+                    environment = _result("configured", "当前环境与配置一致", "仍需核实应用窗口。")
                 elif any(os.environ.get(key) for key in keys):
-                    environment = _result("conflict", "当前环境与部署不符（" + "、".join(keys) + "）",
-                                          "请重新登录复查。若仍有覆盖，请在应用时检查冲突。")
+                    environment = _result("conflict", "当前环境与配置不符（" + "、".join(keys) + "）",
+                                          "请重新登录。若仍有冲突，请重新应用主题。")
                 else:
-                    environment = _result("pending", "当前环境尚未继承登录设置", next_step(True))
+                    environment = _result("pending", "登录设置尚未生效", next_step(True))
             return dict(name=engine.name, config=config, environment=environment, entries=entries)
     return dict(name=engine.name, config=config, environment=None, entries=entries)
 
@@ -164,7 +164,7 @@ def inspect_frameworks(store, state, current, contrast, *, terminal=False, after
             for key, engine in REGISTRY.items()}
     if (store.state() != state or store.desktop.current() != current
             or store.desktop.high_contrast != contrast):
-        raise RuntimeError("检查期间桌面配置已变化，请重新检查。")
+        raise RuntimeError("桌面设置已变更，请重试。")
     return rows
 
 
@@ -174,28 +174,38 @@ def summary(rows):
                  for row in rows.values())
     text = f"{configured}/{len(rows)} 项已配置"
     if issues:
-        text += f"，当前环境有 {issues} 项待处理"
+        text += f"，{issues} 项待处理"
     return text + "。尚未核实应用窗口。"
 
 
 def describe(row):
     config, env = row["config"], row["environment"]
     if env is None:
-        return f"{config['label']}，{config['reason']}。{config['next_step']}"
+        return f"{config['reason']}。{config['next_step']}"
     if env["status"] == "configured":
-        return "已配置，当前环境相符。仍需核实应用窗口。"
-    return f"{config['label']}，{env['label']}。{env['reason']}。{env['next_step']}"
+        return "已配置，环境一致"
+    if env["status"] == "pending":
+        return "已配置，请重新登录"
+    return f"已配置，{env['reason']}。{env['next_step']}"
 
 
 def entry_text(rows, *, terminal=False):
     names = "、".join(name for key, name in ENTRIES.items() if not terminal or key != "terminal")
-    lines = [summary(rows), f"{names}　本次未取得入口证据，无法确认。"]
+    lines = [summary(rows), f"未检查的启动方式　{names}"]
+    # 仅合并结论和处理办法完全相同的框架。JSON 仍按框架和入口分别提供结果。
+    groups = {}
     for row in rows.values():
-        if terminal and row["environment"] is not None:
-            lines.append(f"{row['name']}　{row['config']['label']}")
-        else:
-            lines.append(f"{row['name']}　{describe(row)}")
-        if terminal:
+        text = describe(row)
+        if terminal and row["environment"] is None:
+            text += "普通终端未检查。"
+        elif terminal:
             result = row["entries"]["terminal"]
-            lines.append(f"  普通终端　{result['label']}，{result['reason']}。{result['next_step']}")
+            text = f"{row['config']['label']}，普通终端"
+            if result["status"] == "configured":
+                text += "环境一致"
+            else:
+                text += f"{result['label']}。{result['reason']}。{result['next_step']}"
+        groups.setdefault(text, []).append(row["name"])
+    for text, frameworks in groups.items():
+        lines.append("、".join(frameworks) + "　" + text)
     return "\n".join(lines)

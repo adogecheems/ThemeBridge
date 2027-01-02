@@ -46,11 +46,11 @@ def parser():
     add = commands.add_parser("import", help="导入主题，不更改桌面外观")
     add.add_argument("file", metavar="FILE.tbtheme", help="版本 2 主题文件")
     status = commands.add_parser("status", help="重新检查各框架和日常入口，单列探针结果")
-    status.add_argument("--terminal", action="store_true", help="确认本命令从普通终端运行，核对此终端继承的设置")
+    status.add_argument("--terminal", action="store_true", help="从普通终端运行时，检查该终端的设置")
     status.add_argument("--after-login", action="store_true", help="与 --terminal 合用，确认已重新登录")
     status.add_argument("--json", action="store_true", help="输出 JSON")
     run = commands.add_parser("run", help="用已应用的主题启动 Qt 应用",
-                              description="仅为本次启动设置 Qt 样式和插件路径，保留登录设置。请先退出原应用。")
+                              description="请先退出应用。Qt 样式和插件路径仅本次启动有效。")
     run.add_argument("program", metavar="程序", help="例如 kdeconnect-app")
     run.add_argument("arguments", nargs=argparse.REMAINDER, metavar="参数")
     preview = commands.add_parser("preview", help="在独立窗口预览控件",
@@ -71,7 +71,7 @@ def parser():
                                              "如有旧版自动安装的程序副本，将移除该副本和菜单入口。")
     for command in (apply, migrate):
         mode = command.add_mutually_exclusive_group()
-        mode.add_argument("--preflight", action="store_true", help="只看计划，不提交。取消时无需其他操作")
+        mode.add_argument("--preflight", action="store_true", help="预览更改，不修改设置")
         mode.add_argument("--confirm", metavar="TOKEN", help="确认已查看的计划，配置变化时停止")
         command.add_argument("--json", action="store_true", help="输出 JSON，不进行交互确认")
     commands.add_parser("sync", help="按系统配色更新一次 GTK 主题",
@@ -104,10 +104,10 @@ def main():
             from .processes import wait_for_exit
 
             def ready():
-                print(f"正在等待 PID {args.pid} 退出。请先保存工作，再自行退出应用。", flush=True)
+                print(f"等待 PID {args.pid} 退出。请保存工作并退出应用。", flush=True)
 
             wait_for_exit(args.pid, ready)
-            print(f"PID {args.pid} 对应的原进程已退出，可以重新打开应用。")
+            print(f"PID {args.pid} 的原进程已退出，可以重开应用。")
             return 0
         if args.command in (None, "gui"):
             if not (ROOT / "themebridge/gui.py").is_file():
@@ -179,7 +179,7 @@ def main():
                 print(follow)
             if rows:
                 print(entry_text(rows, terminal=args.terminal))
-            print("主题诊断（独立进程，不能证明日常入口生效）")
+            print("主题诊断（独立测试）")
             print(probe)
             print("GTK", current["gtk-theme"])
             for label, key in (("Qt Widgets", "QT_STYLE_OVERRIDE"), ("Qt Quick", "QT_QUICK_CONTROLS_STYLE")):
@@ -256,7 +256,7 @@ def _configure(app, args):
             _json(asdict(plan))
         else:
             print(plan_text(plan))
-            print("仅预检，未更改设置。确认后运行以下命令，取消无需操作。")
+            print("未更改设置。确认请运行以下命令，取消请跳过。")
             print(_review_command(args, plan))
         return 0
 
@@ -268,7 +268,7 @@ def _configure(app, args):
                 raise ConfirmationRequired(plan, changed=False)
             print(plan_text(plan))
             try:
-                answer = input("确认接管以上设置？输入 y 继续，回车取消　")
+                answer = input("应用以上设置？输入 y 确认，回车取消　")
             except EOFError:
                 answer = ""
             if answer.strip().lower() != "y":
@@ -284,7 +284,7 @@ def _configure(app, args):
         if args.json:
             _json(dict(status="confirmation_required", changed=error.changed, plan=asdict(error.plan)))
         else:
-            print(str(error), plan_text(error.plan), "确认以上计划后运行以下命令，取消无需操作。",
+            print(str(error), plan_text(error.plan), "确认后运行以下命令。",
                   _review_command(args, error.plan), sep="\n", file=sys.stderr)
         return 1
     frameworks, hint = configured_scope(plan)
@@ -304,6 +304,6 @@ def _configure(app, args):
             session = qt_login.session_check(BUNDLE, os.environ)
             if session.has_problem:
                 print("Qt 当前环境　" + session.details)
-        print("用 themebridge status 复查配置，用 themebridge processes 检查常驻应用。")
+        print("检查配置　themebridge status\n查看后台应用　themebridge processes")
     _start_sync(app)
     return 0

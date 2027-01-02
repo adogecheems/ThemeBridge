@@ -486,7 +486,7 @@ def run():
     win.apply_button.emit("clicked")
     wait_for(lambda: not win.busy)
     dialog = win.get_visible_dialog()
-    assert dialog.get_default_response() == "cancel" and dialog.get_response_label("ok") == "确认接管"
+    assert dialog.get_default_response() == "cancel" and dialog.get_response_label("ok") == "优先使用"
     assert "清空强制主题" in dialog.get_body() and "QT_STYLE_OVERRIDE" in dialog.get_body()
     flush("takeover-review")
     updated = original_settings + "QT_QUICK_CONTROLS_STYLE=Basic\n"
@@ -684,7 +684,7 @@ def run():
     win.apply_button.emit("clicked")
     wait_for(lambda: not win.busy)
     dialog = win.get_visible_dialog()
-    assert dialog.get_response_label("ok") == "确认接管"
+    assert dialog.get_response_label("ok") == "优先使用"
     assert dialog.get_body().count("清空强制主题") == 1
     dialog.set_close_response("ok")
     dialog.close()

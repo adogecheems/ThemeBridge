@@ -20,15 +20,14 @@ _SYSTEMD = "org.freedesktop.systemd1"
 _INTERFACE = _SYSTEMD + ".Manager"
 _GENERATOR = "/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator"
 _KEYS = frozenset((*qt_login.ACTIVATION_KEYS, "GTK3_MODULES", "GIO_EXTRA_MODULES", "GTK_THEME"))
-_UNAVAILABLE = "无法核实用户服务管理器，快速重新登录可能仍沿用旧设置。请保存工作，完整注销并重新登录，再从原入口复查。"
+_UNAVAILABLE = "无法确认用户服务是否已更新。请保存工作，完整注销后重新登录。"
 
 
 def notice(status):
     if status == "unavailable":
         return _UNAVAILABLE
     if status == "refresh":
-        return ("用户服务管理器将重读用户单元和登录设置。已运行的桌面和终端可能仍沿用旧设置。"
-                "其他总线激活入口需单独复查。")
+        return "用户服务管理器将重载登录设置。当前桌面和终端可能仍用旧设置。"
     return ""
 
 

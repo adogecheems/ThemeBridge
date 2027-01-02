@@ -196,6 +196,10 @@ Gio.Settings.sync()
             return report["frameworks"]
 
         initial = inspect()
+        text = self.command(CLI, "status")
+        self.assertEqual(text.count("尚未核实应用窗口"), 1)
+        self.assertIn("未检查的启动方式　应用菜单、普通终端、文件关联、总线激活", text)
+        self.assertEqual(text.count("已配置，请重新登录"), 1)
         for name in ("gtk3", "gtk4", "libadwaita", "qt5", "qt6", "quick"):
             self.assertEqual(initial[name]["config"]["status"], "configured", initial[name])
             self.assertTrue(all(entry["status"] == "unknown" for entry in initial[name]["entries"].values()))
