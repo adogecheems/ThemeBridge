@@ -6,6 +6,7 @@ import unittest
 import cairo
 
 from tools.visual import navigation_host as host
+from tools.visual.workspace.replay.catalog import imported_selection
 from tools.visual.workspace.replay.session import WORKSPACE
 
 
@@ -27,10 +28,18 @@ class HostSpacingTests(unittest.TestCase):
         self.assertEqual(len(plan), 28)
         for name, options in plan.items():
             self.assertNotIn("navigationProbe", options)
+            self.assertNotIn("navigation", options)
             if name.startswith("managed/"):
                 original = plan[name.replace("managed/", "original/")]
-                self.assertEqual({k: v for k, v in options.items() if k != "navigation"}, original)
-                self.assertEqual(options["navigation"]["variant"], "standard")
+                self.assertEqual(options["catalogSource"]["variant"], "standard")
+                self.assertEqual(options["style"], original["style"])
+                expected = imported_selection(options)
+                controls = expected["profile"]["controls"]
+                self.assertTrue(controls.pop("navigation"))
+                if not controls:
+                    del expected["profile"]["controls"]
+                self.assertEqual(expected, imported_selection(original))
+                self.assertNotIn("navigation", original["catalogSource"]["theme"]["defaults"].get("controls", {}))
 
     def test_inert_spacing_and_changed_focus_cannot_pass(self):
         rows = {name: dict(gap=0, ink="0000") for name in ("horizontal", "vertical")}
