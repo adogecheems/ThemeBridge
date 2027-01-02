@@ -102,6 +102,7 @@ def revision():
 
 
 def identity(cases):
+    cases = tuple(cases)
     folders = {f for f in FRONTENDS.values()}
     fingerprints = {key: fingerprint(WORKSPACE / key) for key in folders}
     common = dict(bundle=fingerprint(ROOT / "build/bundle"), spec=fingerprint(WORKSPACE / "spec"))
@@ -112,6 +113,20 @@ def identity(cases):
         binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
         if folder in ("quick", "widgets"):
             builds[framework]["executable"] = sha256(binary.read_bytes()).hexdigest()
+    if any("navigation" in case for case in cases):
+        from .replay.launch import navigation_manifest
+        reference = None
+        for case in cases:
+            if "navigation" not in case:
+                raise ValueError("独立设置页和普通场景不能合用构建记录")
+            key = case["framework"]
+            fields = navigation_manifest(case)
+            contract = (fields["navigation"], fields["settingsLayout"])
+            if reference is None:
+                reference = contract
+            elif contract != reference:
+                raise ValueError("同一矩阵使用了不同的设置定义")
+            builds[key].update(fields)
     return dict(commit=revision(), workspace=fingerprint(WORKSPACE),
                 core=fingerprint(ROOT / "themebridge"), builds=builds)
 
@@ -128,6 +143,12 @@ def get_plan(filters):
     manifest = validate.load_manifest()
     allowed = dict(matrix=SCOPES, layout=manifest["layouts"], framework=FRONTENDS, page=manifest["pages"],
                    scenario=manifest["scenarios"] | JOURNEYS)
+    if "settings_variant" in filters:
+        from ..navigation_check import VARIANTS
+        allowed["settings_variant"] = VARIANTS
+        if (filters.get("scenario") != "settings" or filters.get("native") or filters.get("matrix")
+                or filters.get("page") or filters.get("style", "soft") != "soft"):
+            raise ValueError("独立设置定义只用于柔和变体的设置页回放")
     allowed.update({key: manifest["environment"][key + "s"] for key in ("style", "scheme", "accent", "scale")})
     for key, value in filters.items():
         if (key in CONDITIONS and type(value) is bool or
@@ -137,6 +158,11 @@ def get_plan(filters):
     if filters.get("sizes") and (filters.get("matrix") == "journeys" or filters.get("scenario") in JOURNEYS):
         raise ValueError("连续操作场景在指定步骤调整窗口，不另加尺寸预演")
     cases = cases_for(manifest, filters)
+    if "settings_variant" in filters:
+        from ..navigation_check import THEME
+        from ..navigation_profile import read_theme
+        definition = dict(theme=read_theme(THEME), variant=filters["settings_variant"])
+        cases = [dict(case, navigation=definition) for case in cases]
     keys = [case_key(case) for case in cases]
     if len(keys) != len(set(keys)):
         raise ValueError("计划中存在重复场景")

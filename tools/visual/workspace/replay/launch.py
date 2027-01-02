@@ -7,6 +7,26 @@ from pathlib import Path
 from .session import FRONTENDS, ROOT, WORKSPACE, fingerprint
 
 
+def navigation_manifest(options, env=None):
+    """固定设置页的定义摘要。启动时把同一份数据传给宿主。"""
+    from ...navigation_profile import VARIABLE, encode, runtime, runtime_layout
+
+    payload, digest = runtime(options)
+    form = encode(runtime_layout(options))
+    fields = dict(navigation=digest, settingsLayout=sha256(form.encode()).hexdigest())
+    if env is not None:
+        env.update({VARIABLE: payload, "THEMEBRIDGE_SETTINGS_LAYOUT": form})
+    folder = FRONTENDS[options["framework"]]
+    if folder in ("gtk3", "gtk4"):
+        loader = ROOT / "engines/themebridge-gtk/navigation"
+        if not (loader / "sitecustomize.py").is_file():
+            raise ValueError("此构建缺少 GTK 导航加载器")
+        fields["navigationLoader"] = fingerprint(loader)
+        if env is not None:
+            env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=folder[-1])
+    return fields
+
+
 def configure(options):
     from themebridge import core, gtk_adapter, gtk_state, preview, qt_adapter
     from themebridge.engines import REGISTRY
@@ -66,17 +86,7 @@ high-contrast={str(contrast).lower()}
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
     if "navigation" in options:
-        from ...navigation_profile import VARIABLE, runtime, runtime_layout, encode
-        env[VARIABLE], manifest["navigation"] = runtime(options)
-        form = encode(runtime_layout(options))
-        env["THEMEBRIDGE_SETTINGS_LAYOUT"] = form
-        manifest["settingsLayout"] = sha256(form.encode()).hexdigest()
-        if folder in ("gtk3", "gtk4"):
-            loader = ROOT / "engines/themebridge-gtk/navigation"
-            if not (loader / "sitecustomize.py").is_file():
-                raise ValueError("此构建缺少 GTK 导航加载器")
-            env.update(PYTHONPATH=str(loader), THEMEBRIDGE_GTK_API=version)
-            manifest["navigationLoader"] = fingerprint(loader)
+        manifest.update(navigation_manifest(options, env))
     binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)
     if binary.is_file():
         manifest["executable"] = sha256(binary.read_bytes()).hexdigest()
