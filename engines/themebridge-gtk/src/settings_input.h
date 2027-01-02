@@ -19,7 +19,7 @@ typedef struct {
 typedef struct {
     TbNav horizontal, vertical;
     gint action_spacing, button_spacing, indicator_size, control_height, column_spacing;
-    gint title_height, combo_width, spin_width, action_height;
+    gint title_height, combo_width, spin_width, action_height, button_padding_y;
 } TbLayout;
 
 typedef struct {
@@ -122,6 +122,10 @@ static gboolean tb_load(TbTheme *theme)
             return FALSE;
         *fields[i].slot = value;
     }
+    // 旧版资源没有纵向按钮内距，继续采用原来的固定下限。
+    g_autoptr(GError) padding_error = NULL;
+    gint padding = g_key_file_get_integer(ini, "layout", "buttonPaddingY", &padding_error);
+    v->button_padding_y = !padding_error && padding >= 0 && padding <= 4096 ? padding : -1;
     g_autofree gchar *css = g_key_file_get_string(ini, "layout", theme->dark ? "dark" : "light", NULL);
     if (!css || !g_str_has_prefix(css, ".tb-navigation-horizontal") ||
         !strstr(css, ".tb-navigation-vertical") || !strstr(css, ".tb-settings-row") ||

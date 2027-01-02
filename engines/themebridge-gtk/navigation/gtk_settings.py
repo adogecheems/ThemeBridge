@@ -2,7 +2,9 @@
 """按设置分组、标题和后缀控件识别单行表单及关联操作栏。"""
 import warnings
 
-from gtk_navigation import GTK4, GObject, Gtk, H, V, _children, _class, _css, _round_text
+from gi.repository import GLib
+
+from gtk_navigation import GTK4, GObject, Gtk, H, Pango, PangoCairo, V, _children, _class, _css, _round_text
 
 
 def sheet(layout):
@@ -96,6 +98,12 @@ def _minimum(widget, width=-1, height=-1):
     widget.set_size_request(max(width, old_width), max(height, old_height))
 
 
+def _field_minimum(widget, layout, key="controlHeight", width=-1):
+    original = widget.get_size_request()[1]
+    _minimum(widget, width, layout[key])
+    widget._tb_field = (key, original, widget.get_size_request()[1])
+
+
 def _indicator(button, layout):
     # GTK 4 的样式可以用边框或阴影显示轮廓。对整个原生节点请求最小尺寸，
     # 不改描边和选中图标。结构变化时保留原生指示器。
@@ -111,12 +119,12 @@ def _indicator(button, layout):
 
 def _control(control, layout):
     if isinstance(control, Gtk.Scale):
-        _minimum(control, height=layout["controlHeight"])
+        _field_minimum(control, layout)
         return
     if isinstance(control, Gtk.CheckButton):
         _class(control, "tb-settings-choice")
         _indicator(control, layout)
-        _minimum(control, height=layout["controlHeight"])
+        _field_minimum(control, layout)
         if GTK4:
             for child in _children(control):
                 if isinstance(child, Gtk.Label):
@@ -132,7 +140,7 @@ def _control(control, layout):
         label = control.get_child()
         if isinstance(label, Gtk.Label):
             _round_text(label)
-    _minimum(control, width, layout["controlHeight"])
+    _field_minimum(control, layout, width=width)
     control.set_valign(Gtk.Align.CENTER)
 
 
@@ -240,6 +248,74 @@ def _group_title(container, layout):
         _minimum(title, height=layout["groupTitleHeight"])
 
 
+def _form_layout(page, layout):
+    if "buttonPaddingY" not in layout:
+        return layout
+    context = page.get_pango_context()
+    font = context.get_font_description()
+    if not font or not font.get_set_fields() & Pango.FontMask.SIZE:
+        return layout
+    pixels = font.get_size() / Pango.SCALE
+    if not font.get_size_is_absolute():
+        pixels *= PangoCairo.context_get_resolution(context) / 72
+    if not 0 < pixels < GLib.MAXINT / 2:
+        return layout
+    line = int(pixels * 1.5 + 0.5) + 2 * layout["buttonPaddingY"]
+    extra = max(0, line - layout["controlHeight"])
+    return dict(layout, controlHeight=layout["controlHeight"] + extra,
+                actionHeight=layout["actionHeight"] + extra)
+
+
+def _refresh_form(page, clock):
+    page._tb_form_tick = None
+    layout = _form_layout(page, page._tb_settings)
+    pending = [page]
+    while pending:
+        item = pending.pop()
+        if item != page and hasattr(item, "_tb_settings"):
+            continue
+        pending.extend(_children(item))
+        if not hasattr(item, "_tb_field"):
+            continue
+        key, host, previous = item._tb_field
+        width, current = item.get_size_request()
+        if current != previous:
+            host = current
+        height = max(host, layout[key])
+        item._tb_field = (key, host, height)
+        if current != height:
+            item.set_size_request(width, height)
+    return False
+
+
+def _queue_form(page):
+    if not getattr(page, "_tb_form_tick", None):
+        page._tb_form_tick = page.add_tick_callback(_refresh_form)
+
+
+def _watch_font(page):
+    # GTK 3 的字号样式在首帧更新之后才生效。GTK 4 已移除此信号。
+    if not GTK4:
+        page.connect_after("style-updated", _queue_form)
+        return
+    settings = page.get_settings()
+
+    def changed(settings, prop, reference):
+        owner = reference()
+        if owner:
+            _queue_form(owner)
+
+    handlers = []
+
+    def disconnect():
+        for handler in handlers:
+            settings.disconnect(handler)
+
+    reference = page.weak_ref(disconnect)
+    for name in ("gtk-font-name", "gtk-xft-dpi"):
+        handlers.append(settings.connect("notify::" + name, changed, reference))
+
+
 def apply(group, layout):
     parent = group.get_parent()
     while parent and not isinstance(parent, Gtk.Window):
@@ -255,7 +331,10 @@ def apply(group, layout):
     groups = [(node, rows) for node in _form_groups(parent) if (rows := _rows(node))]
     if not groups:
         return
-    parent._tb_settings = True
+    parent._tb_settings = layout
+    if "buttonPaddingY" in layout:
+        _watch_font(parent)
+    layout = _form_layout(parent, layout)
     if layout["version"] == 2:
         _page(parent, layout)
     for container, rows in groups:
@@ -269,7 +348,7 @@ def apply(group, layout):
                 row.connect("state-flags-changed", _row_feedback)
                 row.connect("notify::action-name", _row_feedback)
                 _row_feedback(row)
-            _minimum(row, height=layout["actionHeight"])
+            _field_minimum(row, layout, "actionHeight")
             if layout["version"] == 2 and isinstance(content, Gtk.CheckButton):
                 _indicator(content, layout)
             if layout["version"] == 2 and isinstance(content, Gtk.CheckButton) and row != content:

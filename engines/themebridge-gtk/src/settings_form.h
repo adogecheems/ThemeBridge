@@ -9,6 +9,20 @@ static void tb_minimum(GtkWidget *widget, gint width, gint height)
     gtk_widget_set_size_request(widget, MAX(old_w, width), MAX(old_h, height));
 }
 
+typedef struct {
+    gint base, host, applied;
+} TbFieldHeight;
+
+static void tb_field_minimum(GtkWidget *widget, gint width, gint height)
+{
+    TbFieldHeight *size = g_new0(TbFieldHeight, 1);
+    gtk_widget_get_size_request(widget, NULL, &size->host);
+    size->base = height;
+    size->applied = MAX(height, size->host);
+    g_object_set_data_full(G_OBJECT(widget), "themebridge-field", size, g_free);
+    tb_minimum(widget, width, height);
+}
+
 static gboolean tb_row(GtkWidget *row, GtkWidget **content, GtkWidget **tail)
 {
     *content = GTK_IS_LIST_BOX_ROW(row) ? tb_child(row) : row;
@@ -132,7 +146,7 @@ static void tb_control(GtkWidget *widget, GtkWidget *content, const TbLayout *la
 #endif
         gtk_widget_set_valign(widget, GTK_ALIGN_CENTER);
     }
-    tb_minimum(widget, width, layout->control_height);
+    tb_field_minimum(widget, width, layout->control_height);
 }
 
 static void tb_footer(GtkWidget *widget, const TbLayout *layout)
@@ -228,7 +242,7 @@ static void tb_group(GtkWidget *container, GList *rows, const TbLayout *layout)
             g_signal_connect(row, "notify::action-name", G_CALLBACK(tb_row_action), NULL);
             tb_row_feedback(row, 0, NULL);
         }
-        tb_minimum(row, -1, layout->action_height);
+        tb_field_minimum(row, -1, layout->action_height);
         if (GTK_IS_CHECK_BUTTON(content)) {
             tb_indicator(content, layout);
             if (row != content) {
@@ -323,6 +337,59 @@ static void tb_dialog(GtkWidget *page)
 }
 #endif
 
+static gint tb_form_extra(GtkWidget *page, const TbLayout *layout)
+{
+    if (layout->button_padding_y < 0)
+        return 0;
+    PangoContext *context = gtk_widget_get_pango_context(page);
+    const PangoFontDescription *font = pango_context_get_font_description(context);
+    if (!font || !(pango_font_description_get_set_fields(font) & PANGO_FONT_MASK_SIZE))
+        return 0;
+    // GTK 可返回点数或已换算的逻辑像素。窗口缓冲倍率不参与字号计算。
+    double pixels = pango_font_description_get_size(font) / (double)PANGO_SCALE;
+    if (!pango_font_description_get_size_is_absolute(font))
+        pixels *= pango_cairo_context_get_resolution(context) / 72.0;
+    if (!(pixels > 0 && pixels < G_MAXINT / 2))
+        return 0;
+    gint line = (gint)(pixels * 1.5 + 0.5) + 2 * layout->button_padding_y;
+    return MAX(0, line - layout->control_height);
+}
+
+static void tb_resize_fields(GtkWidget *node, gint extra)
+{
+    TbFieldHeight *size = g_object_get_data(G_OBJECT(node), "themebridge-field");
+    if (size) {
+        gint width, height;
+        gtk_widget_get_size_request(node, &width, &height);
+        if (height != size->applied)
+            size->host = height;
+        size->applied = MAX(size->host, size->base + extra);
+        if (height != size->applied)
+            gtk_widget_set_size_request(node, width, size->applied);
+    }
+    g_autoptr(GList) children = tb_children(node);
+    for (GList *p = children; p; p = p->next)
+        if (!g_object_get_data(G_OBJECT(p->data), "themebridge-page"))
+            tb_resize_fields(p->data, extra);
+}
+
+static gboolean tb_update_height(GtkWidget *page, GdkFrameClock *clock G_GNUC_UNUSED,
+                                 gpointer user_data G_GNUC_UNUSED)
+{
+    g_object_set_data(G_OBJECT(page), "themebridge-font-pending", NULL);
+    const TbLayout *layout = g_object_get_data(G_OBJECT(page), "themebridge-page");
+    tb_resize_fields(page, tb_form_extra(page, layout));
+    return G_SOURCE_REMOVE;
+}
+
+static void tb_queue_form(GtkWidget *page)
+{
+    if (!g_object_get_data(G_OBJECT(page), "themebridge-font-pending")) {
+        g_object_set_data(G_OBJECT(page), "themebridge-font-pending", GINT_TO_POINTER(1));
+        gtk_widget_add_tick_callback(page, tb_update_height, NULL, NULL);
+    }
+}
+
 static void tb_form(GtkWidget *group, const TbLayout *layout)
 {
     for (GtkWidget *page = gtk_widget_get_parent(group); page && !GTK_IS_WINDOW(page);
@@ -337,7 +404,7 @@ static void tb_form(GtkWidget *group, const TbLayout *layout)
             bar |= GTK_IS_ACTION_BAR(p->data);
         if (!bar || !tb_groups(page, NULL))
             continue;
-        g_object_set_data(G_OBJECT(page), "themebridge-page", GINT_TO_POINTER(1));
+        g_object_set_data_full(G_OBJECT(page), "themebridge-page", g_memdup2(layout, sizeof(*layout)), g_free);
         tb_class(page, "tb-settings-page", TRUE);
 #if GTK_MAJOR_VERSION < 4
         tb_dialog(page);
@@ -350,6 +417,17 @@ static void tb_form(GtkWidget *group, const TbLayout *layout)
             } else if (tb_box(p->data, GTK_ORIENTATION_HORIZONTAL) && tb_groups(p->data, NULL)) {
                 gtk_box_set_spacing(GTK_BOX(p->data), layout->column_spacing);
             }
+        }
+        if (layout->button_padding_y >= 0) {
+            tb_resize_fields(page, tb_form_extra(page, layout));
+#if GTK_MAJOR_VERSION >= 4
+            GtkSettings *settings = gtk_widget_get_settings(page);
+            g_signal_connect_object(settings, "notify::gtk-font-name", G_CALLBACK(tb_queue_form), page, G_CONNECT_SWAPPED);
+            g_signal_connect_object(settings, "notify::gtk-xft-dpi", G_CALLBACK(tb_queue_form), page, G_CONNECT_SWAPPED);
+#else
+            // GTK 3 在首帧更新后才会把新字号应用到页面。
+            g_signal_connect_after(page, "style-updated", G_CALLBACK(tb_queue_form), NULL);
+#endif
         }
         g_signal_connect(page, "map", G_CALLBACK(tb_page_visible), GINT_TO_POINTER(1));
         g_signal_connect(page, "unmap", G_CALLBACK(tb_page_visible), NULL);
