@@ -152,6 +152,8 @@ int main(int argc, char **argv)
     std::unique_ptr<QListWidget> reading;
     std::unique_ptr<QTreeWidget> records;
     std::unique_ptr<QTextEdit> editor;
+    std::unique_ptr<QTextEdit> customized;
+    const QColor customText("#345281"), customInk("#1b5853"), customFill("#dce3fc");
     QStyle *style = nullptr;
     const QColor customLink("#5871a1");
     if (quickOnly) {
@@ -193,6 +195,13 @@ int main(int argc, char **argv)
         records->show();
         editor = std::make_unique<QTextEdit>(button.get());
         editor->ensurePolished();
+        customized = std::make_unique<QTextEdit>(button.get());
+        customized->ensurePolished();
+        auto custom = customized->palette();
+        custom.setColor(QPalette::Text, customText);
+        custom.setColor(QPalette::HighlightedText, customInk);
+        custom.setColor(QPalette::Highlight, customFill);
+        customized->setPalette(custom);
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -451,6 +460,10 @@ int main(int argc, char **argv)
                           contrast ? QColor(Qt::white) : area.color(group, QPalette::Text));
                 check("正文选区对比度", contrastRatio(selection,
                       area.color(QPalette::Active, QPalette::HighlightedText)) >= 4.5, true);
+                const auto custom = customized->palette();
+                check("编辑区自定正文", custom.text().color(), customText);
+                check("编辑区自定选区字色", custom.highlightedText().color(), customInk);
+                check("编辑区自定选区底色", custom.highlight().color(), customFill);
                 check("widget button height", button->sizeHint().height(), source.controlHeight);
                 check("widget card row height", card->sizeHintForRow(0), source.controlHeight - 8);
                 check("widget hover delivery", card->viewport()->testAttribute(Qt::WA_Hover), true);
@@ -699,6 +712,13 @@ int main(int argc, char **argv)
     }
     set("color-scheme", "prefer-light");
     verify(last, false, false, true);
+    if (customized) {
+        customized->style()->unpolish(customized.get());
+        const auto custom = customized->palette();
+        if (custom.text().color() != customText || custom.highlight().color() != customFill
+            || custom.highlightedText().color() != customInk)
+            fail("移除样式时丢失了应用后来指定的文字或选区颜色");
+    }
     qInfo() << "PASS Qt" << qVersion() << (quickOnly ? "QGuiApplication" : "QApplication") << std::size(styles) * std::size(presets) * 2
             << "variants, live style, scheme, animations and high contrast";
 }

@@ -210,6 +210,20 @@ void listShadow(QWidget *w, bool enabled, int radius, QColor window = {})
         shadow->setAppearance(radius, window);
 }
 
+// 编辑器可能在样式初始化后才指定一部分画刷。只撤销上次实际接管且仍未改动的项。
+QPalette editorOverrides(const QPalette &current, const QPalette &managed)
+{
+    QPalette result;
+    for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+        for (int i = 0; i < QPalette::NColorRoles; ++i) {
+            const auto role = static_cast<QPalette::ColorRole>(i);
+            if (role != QPalette::NoRole && current.isBrushSet(group, role)
+                && (!managed.isBrushSet(group, role) || current.brush(group, role) != managed.brush(group, role)))
+                result.setBrush(group, role, current.brush(group, role));
+        }
+    return result;
+}
+
 // Set only the roles the control needs. The application retains ownership
 // of the model, signals, custom drawing and the remaining palette.
 void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
@@ -233,11 +247,23 @@ void adaptSurfaces(QWidget *w, const ThemeBridgeColors &c, Surface role)
         palette.setColor(QPalette::Highlight, c.cells.selected);
         palette.setColor(QPalette::HighlightedText, c.selectedText);
     } else if (role == Surface::Selection) {
-        palette.setColor(QPalette::Highlight, c.textSelection);
-        palette.setColor(QPalette::Inactive, QPalette::Highlight, c.retainedSelection);
-        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
-            palette.setBrush(group, QPalette::HighlightedText,
-                             c.highContrast ? QBrush(c.accentText) : palette.brush(group, QPalette::Text));
+        const auto previous = w->property("_themeBridgeSelection");
+        const auto custom = editorOverrides(palette, previous.value<QPalette>());
+        QPalette managed;
+        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+            if (!custom.isBrushSet(group, QPalette::Highlight)) {
+                const auto fill = group == QPalette::Inactive ? c.retainedSelection : c.textSelection;
+                managed.setColor(group, QPalette::Highlight, fill);
+                palette.setColor(group, QPalette::Highlight, fill);
+            }
+            if (!custom.isBrushSet(group, QPalette::HighlightedText)) {
+                const auto ink = c.highContrast ? QBrush(c.accentText) : palette.brush(group, QPalette::Text);
+                managed.setBrush(group, QPalette::HighlightedText, ink);
+                palette.setBrush(group, QPalette::HighlightedText, ink);
+            }
+        }
+        w->setProperty("_themeBridgeSelection", managed);
+        if (previous.isValid() && palette == w->palette()) return;
     } else if (role == Surface::Track) {
         palette.setColor(QPalette::Base, c.track);
         palette.setColor(QPalette::Dark, c.highContrast ? c.text : c.track);
@@ -351,10 +377,8 @@ void ThemeBridgeBase::polishSurface(QWidget *w, bool showing)
         }
         w->setProperty("_themeBridgePalette", w->testAttribute(Qt::WA_SetPalette) ? w->palette() : QPalette());
         adaptSurfaces(w, colors(), role);
-        if (role == Surface::Selection) {
-            w->setProperty("_themeBridgeSelection", true);
+        if (role == Surface::Selection)
             w->installEventFilter(this);
-        }
         connect(&desktop, &ThemeBridgeTheme::changed, w, [this, w, role] { adaptSurfaces(w, colors(), role); });
         if ((role == Surface::Panel || role == Surface::Track)
             && !w->findChild<QWidget *>(QStringLiteral("_themeBridgeEdgeTrim"), Qt::FindDirectChildrenOnly))
@@ -465,6 +489,8 @@ void ThemeBridgeBase::restoreSurface(QWidget *w)
             w->setAutoFillBackground(fill.toBool());
             w->setProperty("_themeBridgeSidebarPane", {});
         }
+        if (auto managed = w->property("_themeBridgeSelection"); managed.isValid())
+            saved = editorOverrides(w->palette(), managed.value<QPalette>());
         for (auto key : {"_themeBridgeNavigation", "_themeBridgePanel", "_themeBridgePalette", "_themeBridgeSelection"})
             w->setProperty(key, {});
         w->setPalette(saved.value<QPalette>());
@@ -579,15 +605,8 @@ bool ThemeBridgeBase::buttonFocusVisible(const QStyleOption *option, const QWidg
 bool ThemeBridgeBase::eventFilter(QObject *obj, QEvent *event)
 {
     // Qt 6 混合应用可能在样式初始化后才把父级色板传给编辑区。
-    if (event->type() == QEvent::PaletteChange && obj->property("_themeBridgeSelection").toBool()
-        && !colors().highContrast) {
-        auto w = static_cast<QWidget *>(obj);
-        auto palette = w->palette();
-        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
-            palette.setBrush(group, QPalette::HighlightedText, palette.brush(group, QPalette::Text));
-        if (palette != w->palette())
-            w->setPalette(palette);
-    }
+    if (event->type() == QEvent::PaletteChange && obj->property("_themeBridgeSelection").isValid())
+        adaptSurfaces(static_cast<QWidget *>(obj), colors(), Surface::Selection);
     if (event->type() == QEvent::Paint && colors().layered && obj->property("_themeBridgePageBar").toBool()) {
         auto host = static_cast<QWidget *>(obj);
         if (auto strip = ThemeBridgeExtension::pageBar(host)) {
