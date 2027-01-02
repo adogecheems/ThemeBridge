@@ -509,8 +509,13 @@ static void checkDetails(QApplication &app, bool dark)
     host.resize(350, 300);
     host.show();
     app.processEvents();
-    check(legacy.itemDelegate() == &delegate && legacy.palette().highlight() == field.palette().highlight()
-          && legacy.palette().highlight() != palette.highlight(), "Delegate or selection colors lost");
+    check(legacy.itemDelegate() == &delegate, "表格的应用委托被替换");
+    // test-widgets.sh 固定标准变体和粉色 #d56199。表格按 mix.selected 混入 25%，
+    // 正文按 30% 预乘叠色。分别在浅色 #ffffff 和深色 #1d1d20 上核对实际颜色。
+    const auto cell = legacy.palette().color(QPalette::Active, QPalette::Highlight);
+    const auto text = field.palette().color(QPalette::Active, QPalette::Highlight);
+    check(cell == QColor(dark ? "#4b2e3e" : "#f5d8e6"), "表格选中色异常 " + cell.name());
+    check(text == QColor(dark ? "#543144" : "#f3d0e1"), "正文选区色异常 " + text.name());
     check(custom.palette().highlight() == customColors.highlight(), "Explicit selection changed");
     for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
         view.setLayoutDirection(direction);
