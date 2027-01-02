@@ -11,6 +11,7 @@
 #define LAST_KEY "themebridge-last-key"
 #define FOCUS_TIMEOUT "themebridge-focus-timeout"
 #define FOCUS_DURATION_MS 3000
+#define TREE_REMEASURE "themebridge-tree-remeasure"
 
 static gboolean uses_themebridge(GtkWidget *widget)
 {
@@ -223,14 +224,66 @@ static void tree_grid(GtkTreeView *tree, GParamSpec *property G_GNUC_UNUSED, gpo
         gtk_tree_view_column_queue_resize(GTK_TREE_VIEW_COLUMN(it->data));
 }
 
+// 首次显示时，GTK 可能在表头和单元格完成测量前分掉剩余宽度。
+// GROW_ONLY 会把这部分多余宽度保留到再次显示，单独请求整表布局也不会清掉它。
+static gboolean tree_remeasure(GtkWidget *widget, GdkFrameClock *clock G_GNUC_UNUSED,
+                               gpointer data G_GNUC_UNUSED)
+{
+    GtkTreeView *tree = GTK_TREE_VIEW(widget);
+    GtkAdjustment *scroll = gtk_scrollable_get_hadjustment(GTK_SCROLLABLE(tree));
+    int width = gtk_widget_get_allocated_width(widget);
+    if (!gtk_widget_get_mapped(widget) || !scroll || gtk_adjustment_get_page_size(scroll) != width
+            || gtk_adjustment_get_upper(scroll) <= width || !uses_themebridge(widget))
+        return G_SOURCE_REMOVE;
+
+    // 真实内容或应用约束需要滚动时，保留 GTK 的分配和滚动位置。
+    int natural;
+    gtk_widget_get_preferred_width(widget, NULL, &natural);
+    if (natural > width)
+        return G_SOURCE_REMOVE;
+    g_autoptr(GList) columns = gtk_tree_view_get_columns(tree);
+    for (GList *it = columns; it; it = it->next) {
+        GtkTreeViewColumn *column = it->data;
+        if (gtk_tree_view_column_get_visible(column) && gtk_tree_view_column_get_expand(column)
+                && gtk_tree_view_column_get_sizing(column) == GTK_TREE_VIEW_COLUMN_GROW_ONLY
+                && gtk_tree_view_column_get_fixed_width(column) < 0)
+            gtk_tree_view_column_queue_resize(column);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void tree_check(GtkWidget *widget, GtkAllocation *allocation G_GNUC_UNUSED, gpointer data G_GNUC_UNUSED)
+{
+    GtkAdjustment *scroll = gtk_scrollable_get_hadjustment(GTK_SCROLLABLE(widget));
+    if (!scroll || !gtk_widget_get_mapped(widget))
+        return;
+    if (gtk_adjustment_get_upper(scroll) <= gtk_adjustment_get_page_size(scroll)) {
+        g_object_set_data(G_OBJECT(widget), TREE_REMEASURE, NULL);
+        return;
+    }
+    // 同一次溢出最多触发一次列测量，避开 size-allocate 内部的递归布局。
+    if (!g_object_get_data(G_OBJECT(widget), TREE_REMEASURE)) {
+        g_object_set_data(G_OBJECT(widget), TREE_REMEASURE, GINT_TO_POINTER(1));
+        gtk_widget_add_tick_callback(widget, tree_remeasure, NULL, NULL);
+    }
+}
+
+static void tree_mapped(GtkWidget *widget, gpointer data)
+{
+    tree_check(widget, NULL, data);
+}
+
 static gboolean on_realize(GSignalInvocationHint *hint G_GNUC_UNUSED, guint count G_GNUC_UNUSED,
                            const GValue *args, gpointer data G_GNUC_UNUSED)
 {
     GtkWidget *widget = g_value_get_object(args);
     tb_settings_realize(widget);
     if (GTK_IS_TREE_VIEW(widget)) {
-        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, tree_grid, NULL))
+        if (!g_signal_handler_find(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, tree_grid, NULL)) {
             g_signal_connect(widget, "notify::enable-grid-lines", G_CALLBACK(tree_grid), NULL);
+            g_signal_connect_after(widget, "map", G_CALLBACK(tree_mapped), NULL);
+            g_signal_connect_after(widget, "size-allocate", G_CALLBACK(tree_check), NULL);
+        }
         tree_grid(GTK_TREE_VIEW(widget), NULL, NULL);
         return TRUE;
     }
