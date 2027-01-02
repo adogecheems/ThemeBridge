@@ -231,6 +231,43 @@ class IntegrationTests(unittest.TestCase):
                 self.app.apply(style=style)
             self.assertEqual(self.snapshot(), before)
 
+    def test_navigation_upgrade_invalidates_live_and_cached_personal_resources(self):
+        from themebridge import theme_cache
+        from themebridge.engines import GTK3_MODULE, GTK4_MODULE, GTK4_LOADER
+
+        style = self.add_personal_theme()
+        before = self.snapshot()
+        # 隔离生成器的源码指纹，不改运行中加载的模块或项目文件。
+        sources = self.bundle / "renderer"
+        sources.mkdir()
+        for path in Path(theme_cache.__file__).parent.glob("*.py"):
+            shutil.copyfile(path, sources / path.name)
+        with patch.object(theme_cache, "__file__", str(sources / "theme_cache.py")):
+            self.app.apply(style=style)
+            current = self.app.state()["resources"]
+            with patch.object(self.integration, "prepare_theme", wraps=self.core.prepare_theme) as render:
+                self.app.apply(style=style)
+                render.assert_not_called()
+                for name, leave in (("gtk_settings_css.py", False), ("navigation_runtime.py", True)):
+                    if leave:
+                        self.app.apply(style="standard")
+                    source = sources / name
+                    source.write_bytes(source.read_bytes() + b"\n# v2\n")
+                    self.app.apply(style=style)
+                    self.assertEqual(render.call_count, 18, name)
+                    render.reset_mock()
+                    self.assertNotEqual(self.app.state()["resources"], current)
+                    current = self.app.state()["resources"]
+                    self.assert_single_entry()
+            profile = self.app.state()["selection"]["profile"]
+            for path in (sources / "gtk_navigation_css.py", sources / "navigation_states.py",
+                         self.bundle / GTK3_MODULE, self.bundle / GTK4_MODULE, self.bundle / GTK4_LOADER):
+                key = theme_cache.source_key(self.bundle, profile)
+                path.write_bytes(path.read_bytes() + b"\n")
+                self.assertNotEqual(theme_cache.source_key(self.bundle, profile), key, path)
+        self.assertTrue(self.app.restore())
+        self.assertEqual(self.snapshot(), before)
+
     def test_damaged_or_linked_cached_resources_are_never_deployed(self):
         style = self.add_personal_theme()
         name = self.app.apply(style=style)
