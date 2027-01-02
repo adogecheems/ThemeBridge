@@ -59,7 +59,7 @@ class GtkLoginTests(GtkHome):
     def generated(self):
         env = dict(HOME=str(self.home), XDG_CONFIG_HOME=str(self.config))
         output = subprocess.check_output([GENERATOR], text=True, timeout=5, env=env)
-        return dict(item.split("=", 1) for item in shlex.split(output) if item.startswith("GTK"))
+        return dict(item.split("=", 1) for item in shlex.split(output) if item.startswith(("GTK", "GIO_EXTRA_MODULES=")))
 
     def prepare(self, previous=None, current=None):
         return gtk_adapter.preflight(self.bundle, self.config, self.generated(),
@@ -221,7 +221,8 @@ class GtkLoginTests(GtkHome):
             self.prepare()
 
     @unittest.skipUnless(shutil.which("xvfb-run") and shutil.which("dbus-run-session")
-                         and (BUNDLE / GTK3_MODULE).is_file(), "需要 Xvfb、独立总线和 GTK 完整构建")
+                         and all((BUNDLE / part).is_file() for part in (GTK3_MODULE, GTK4_MODULE, GTK4_LOADER)),
+                         "需要 Xvfb、独立总线和 GTK 完整构建")
     def test_inherited_module_named_theme_and_overlay_on_real_widgets(self):
         # Xvfb 没有 GNOME XSettings 服务。由两版 GTK 的配置文件提供同一主题名。
         self.bundle = BUNDLE
@@ -230,6 +231,8 @@ class GtkLoginTests(GtkHome):
         link.symlink_to(BUNDLE / "themes" / self.theme)
         for version in ("3", "4"):
             self.put(self.config / f"gtk-{version}.0/settings.ini", f"[Settings]\ngtk-theme-name={self.theme}\n")
+        self.put(self.config / "glib-2.0/settings/keyfile",
+                 f"[org/gnome/desktop/interface]\ngtk-theme='{self.theme}'\n")
         self.put(self.folder / "99-z-other.conf", "GTK_THEME=Adwaita\n")
         original = self.generated()
         plan = self.prepare()
@@ -237,46 +240,71 @@ class GtkLoginTests(GtkHome):
         env = dict(HOME=str(self.home), XDG_CONFIG_HOME=str(self.config), XDG_DATA_HOME=str(self.data),
                    XDG_CACHE_HOME=str(self.home / "cache"), XDG_RUNTIME_DIR=str(self.home), TMPDIR=str(self.home),
                    PATH=os.environ["PATH"], LANG="C.UTF-8", GTK_A11Y="none", NO_AT_BRIDGE="1",
-                   GDK_BACKEND="x11", GSK_RENDERER="cairo", GIO_USE_VFS="local", GSETTINGS_BACKEND="memory")
+                   GDK_BACKEND="x11", GSK_RENDERER="cairo", GIO_USE_VFS="local", GSETTINGS_BACKEND="keyfile")
         script = """
 import gi, json, sys
 from pathlib import Path
 framework, module = sys.argv[1:]
-gi.require_version("Gtk", "3.0" if framework == "gtk3" else "4.0")
-from gi.repository import Gtk
+legacy = framework == "gtk3"
+gi.require_version("Gtk", "3.0" if legacy else "4.0")
+from gi.repository import GLib, Gtk
 if framework == "libadwaita":
     gi.require_version("Adw", "1")
     from gi.repository import Adw
     Adw.init()
-button = Gtk.Button()
-marker = "tb_browse" if framework == "gtk3" else "tb_profile_loaded"
+window = Gtk.Window()
+group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=23)
+group.get_style_context().add_class("navigation-sidebar")
+button = Gtk.ToggleButton()
+content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=29)
+icon = (Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.BUTTON) if legacy
+        else Gtk.Image.new_from_icon_name("folder-symbolic"))
+icon.set_pixel_size(27)
+for parent, child in ((content, icon), (content, Gtk.Label(label="偏好")), (button, content),
+                      (group, button), (window, group)):
+    if legacy:
+        parent.add(child)
+    elif isinstance(parent, Gtk.Box):
+        parent.append(child)
+    else:
+        parent.set_child(child)
+if legacy:
+    window.show_all()
+window.present()
+loop = GLib.MainLoop()
+GLib.timeout_add(125, loop.quit)
+loop.run()
+marker = "tb_browse" if legacy else "tb_profile_loaded"
 loaded = button.get_style_context().lookup_color(marker)[0]
 print(json.dumps([Gtk.Settings.get_default().props.gtk_theme_name, loaded,
-                  module in Path("/proc/self/maps").read_text()]))
+                  module in Path("/proc/self/maps").read_text(), content.get_spacing(),
+                  icon.get_pixel_size(), group.get_spacing()]))
 """
 
         def inspect(framework):
             command = ["xvfb-run", "-a", "-w", "1", "dbus-run-session", "--", sys.executable, "-c", script,
-                       framework, str(self.bundle / GTK3_MODULE)]
+                       framework, str(self.bundle / (GTK3_MODULE if framework == "gtk3" else GTK4_MODULE))]
             result = subprocess.run(command, text=True, env=env | self.generated(), capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
-        self.assertEqual(inspect("gtk3"), [self.theme, False, False])
+        original_values = [False, False, 29, 27, 23]
+        managed = [True, True, 8, 16, 2]
+        self.assertEqual(inspect("gtk3"), [self.theme, *original_values])
         self.commit(plan.changes)
-        self.assertEqual(inspect("gtk3"), [self.theme, True, True])
-        self.assertEqual(inspect("gtk4"), [self.theme, True, False])
+        self.assertEqual(inspect("gtk3"), [self.theme, *managed])
+        self.assertEqual(inspect("gtk4"), [self.theme, *managed])
         # 单独移除具名主题，确认 libadwaita 的标记确实来自用户导入。
         link.unlink()
         sheet = self.bundle / "themes" / self.theme / "gtk-4.0/accent-widgets.css"
         self.commit([(self.css, None, gtk_state.overlay_block(sheet))])
-        self.assertEqual(inspect("libadwaita")[1:], [True, False])
+        self.assertEqual(inspect("libadwaita")[1:], managed)
         self.commit([(self.css, gtk_state.overlay_block(sheet), None), (plan.path, plan.text, None)])
         self.assertEqual(self.generated(), original)
-        self.assertEqual(inspect("libadwaita")[1:], [False, False])
+        self.assertEqual(inspect("libadwaita")[1:], original_values)
         link.symlink_to(BUNDLE / "themes" / self.theme)
-        self.assertEqual(inspect("gtk4"), [self.theme, False, False])
-        self.assertEqual(inspect("gtk3"), [self.theme, False, False])
+        self.assertEqual(inspect("gtk4"), [self.theme, *original_values])
+        self.assertEqual(inspect("gtk3"), [self.theme, *original_values])
 
 
 class GtkImportTests(GtkHome):
