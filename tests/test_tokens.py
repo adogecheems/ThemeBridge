@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,6 +28,13 @@ class TokenTests(unittest.TestCase):
 
     def test_engine_inputs_are_current(self):
         self.assertEqual(tokens.generate(ROOT, check=True), [])
+
+    def test_form_marks_are_compiled_from_the_same_geometry(self):
+        with patch.dict(tokens.visual.FORM_MARK, stroke=2.25, tick=((4, 9), (9, 14), (16, 6))):
+            cpp = tokens.render(self.catalog())[tokens.QT / "tokens.h"]
+        self.assertIn("formMarkStroke = 2.25;", cpp)
+        self.assertIn("formTick[] = {{4, 9}, {9, 14}, {16, 6}};", cpp)
+        self.assertIn("formDash[] = {{5, 10}, {15, 10}};", cpp)
 
     def test_every_accent_has_light_and_dark_ink(self):
         rendered = tokens.render(self.catalog())

@@ -1,5 +1,6 @@
 // Generated from tokens.json and built-in .tbtheme files by tools/tokens.py. Do not edit.
 #pragma once
+#include <QPointF>
 
 namespace ThemeBridgeTokens {
 inline constexpr int apiVersion = 2;
@@ -91,11 +92,19 @@ inline constexpr int focusWidth = 2;
 inline constexpr int actionHeight = 54;
 inline constexpr int actionPadding = 14;
 inline constexpr int actionSpacing = 12;
+inline constexpr int formStrongWeight = 700;
+inline constexpr int formCheckRadius = 6;
+inline constexpr int formRadioDot = 8;
+inline constexpr int formChoiceStroke = 2;
 inline constexpr int hover = 7;
 inline constexpr int selected = 25;
 inline constexpr int selectedHover = 32;
 inline constexpr int textSelection = 30;
 inline constexpr int retainedSelection = 10;
+inline constexpr int formMarkSize = 20;
+inline constexpr double formMarkStroke = 2.5;
+inline constexpr QPointF formTick[] = {{4.5, 10}, {8.5, 14}, {15.5, 6.5}};
+inline constexpr QPointF formDash[] = {{5, 10}, {15, 10}};
 inline constexpr int browseShare[] = {38, 40};
 inline constexpr int cardShare[] = {25, 33};
 inline constexpr int barShare[] = {90, 90};

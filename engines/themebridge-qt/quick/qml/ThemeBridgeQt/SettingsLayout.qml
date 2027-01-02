@@ -67,6 +67,23 @@ Item {
             && item.children.some(child => child instanceof T.Control && !(child instanceof T.Label))
     }
 
+    component FormTitle: FormText {
+        readonly property var label: original
+        // 标题可能隔着容器嵌在卡片中。上一层布局负责测量，文字放到布局的同级。
+        parent: label?.parent?.parent ?? null
+        caption: label?.text ?? ""
+        face: label?.font ?? layout.page.font
+        ink: label?.color ?? "transparent"
+        managed: !!layout.paint && !!label && label instanceof T.Label && label.style === Text.Normal
+                 && label.wrapMode === Text.NoWrap && label.lineCount === 1
+                 && label.textFormat !== Text.RichText && label.textFormat !== Text.MarkdownText
+        startX: label ? label.parent.x + label.x + label.leftPadding : 0
+        startY: label ? label.parent.y + label.y + label.topPadding : 0
+        alignment: label?.effectiveHorizontalAlignment ?? Text.AlignLeft
+        availableWidth: label ? label.width - label.leftPadding - label.rightPadding : 0
+        availableHeight: label ? label.height - label.topPadding - label.bottomPadding : 0
+    }
+
     // 仅调节隐式尺寸和下界。保留控件自有内容、高字号和应用指定的额外高度。
     component ControlSize: Item {
         id: sizing
@@ -138,6 +155,7 @@ Item {
             readonly property Item card: modelData.card
             readonly property Item title: card.contentItem.children[0]
             readonly property bool titled: !!layout.paint && title instanceof T.Label
+            FormTitle { original: group.titled ? group.title : null }
             // 同一张卡片中的标题占用自然高度，只将背景退到标题下方。
             Binding {
                 target: group.card
@@ -171,8 +189,8 @@ Item {
             Binding {
                 target: group.title
                 when: group.titled
-                property: "font.bold"
-                value: true
+                property: "font.weight"
+                value: ThemeBridge.formStrongWeight
             }
             Binding {
                 target: group.modelData.column
@@ -379,7 +397,8 @@ Item {
         property: "y"
         value: layout.hasHeading ? Math.round((layout.toolbar.availableHeight - layout.heading.height) / 2) : 0
     }
-    Binding { target: layout.heading; when: layout.hasHeading; property: "font.bold"; value: true }
+    FormTitle { original: layout.hasHeading ? layout.heading : null }
+    Binding { target: layout.heading; when: layout.hasHeading; property: "font.weight"; value: ThemeBridge.formStrongWeight }
     Binding {
         target: layout.heading
         when: layout.hasHeading && layout.heading.enabled

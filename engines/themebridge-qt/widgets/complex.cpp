@@ -616,14 +616,17 @@ void ComplexStyle::drawComplexControl(ComplexControl cc, const QStyleOptionCompl
         }
         if (show(SC_GroupBoxLabel) && !group->text.isEmpty()) {
             QFont font = p->font();
-            font.setWeight(QFont::DemiBold);
+            font.setWeight(paint ? WidgetNavigation::formWeight() : QFont::DemiBold);
             p->setFont(font);
             const QRect rect = part(SC_GroupBoxLabel);
             int flags = Qt::AlignVCenter | Qt::AlignLeading | Qt::TextShowMnemonic;
             if (!proxy()->styleHint(SH_UnderlineShortcut, o, w))
                 flags |= Qt::TextHideMnemonic;
             p->setPen(enabled ? (paint ? paint->text : c.nativeControls ? c.text : c.ink) : c.disabled);
-            p->drawText(rect, flags, p->fontMetrics().elidedText(group->text, Qt::ElideRight, rect.width(), flags));
+            if (!paint || group->subControls.testFlag(SC_GroupBoxCheckBox)
+                || !WidgetNavigation::drawFormLabel(p, w, group->text, rect, group->direction,
+                                                    Qt::AlignLeading | Qt::AlignVCenter, p->pen().color()))
+                p->drawText(rect, flags, p->fontMetrics().elidedText(group->text, Qt::ElideRight, rect.width(), flags));
         }
         const QRect title = part(SC_GroupBoxLabel).united(part(SC_GroupBoxCheckBox));
         if (keyboard && !title.isEmpty())

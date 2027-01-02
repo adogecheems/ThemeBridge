@@ -12,7 +12,7 @@ Basic.ComboBox {
         target: combo
         when: !!combo._formPaint && !combo.editable
         property: "font.weight"
-        value: Font.DemiBold
+        value: ThemeBridge.formStrongWeight
     }
     padding: 3
     spacing: 4
@@ -23,31 +23,36 @@ Basic.ComboBox {
 
     // Reserve the same trailing space as the Widgets drop-down button.
     indicator: Item {
-        implicitWidth: 26
+        id: arrow
+        // 受管表单在尾部留出两个按钮内距，箭头两段各跨四个逻辑像素。
+        readonly property real half: combo._formPaint
+            ? Math.min(combo.height / 2, combo.width / 4, NavigationInput.layout.buttonPadding) : 16
+        implicitWidth: combo._formPaint ? Math.max(0, 2 * (half - combo.padding)) : 26
         implicitHeight: 16
         x: combo.mirrored ? combo.padding : combo.width - width - combo.padding
         y: combo.topPadding + (combo.availableHeight - height) / 2
         Rectangle {
-            x: 6.5
-            y: 7
-            width: 8.5
-            height: 2
-            radius: 1
+            x: combo._formPaint ? (arrow.width - width) / 2 - 2 : 6.5
+            y: (arrow.height - height) / 2
+            width: combo._formPaint ? Math.sqrt(32) + height : 8.5
+            height: combo._formPaint ? 1.8 : 2
+            radius: height / 2
             rotation: 45
             color: combo.palette.dark
         }
         Rectangle {
-            x: 11
-            y: 7
-            width: 8.5
-            height: 2
-            radius: 1
+            x: combo._formPaint ? (arrow.width - width) / 2 + 2 : 11
+            y: (arrow.height - height) / 2
+            width: combo._formPaint ? Math.sqrt(32) + height : 8.5
+            height: combo._formPaint ? 1.8 : 2
+            radius: height / 2
             rotation: -45
             color: combo.palette.dark
         }
     }
 
     contentItem: Basic.TextField {
+        id: editor
         background: null
         padding: 0
         leftPadding: combo.mirrored ? 0 : 8
@@ -69,6 +74,19 @@ Basic.ComboBox {
         clip: true
     }
 
+    FormText {
+        parent: combo
+        original: editor
+        caption: combo.displayText
+        face: combo.font
+        ink: combo.palette.text
+        managed: !!combo._formPaint && !combo.editable && combo.contentItem === editor
+        startX: editor ? editor.x + editor.leftPadding : 0
+        availableWidth: editor ? editor.width - editor.leftPadding - editor.rightPadding : 0
+        availableHeight: editor ? editor.height - editor.topPadding - editor.bottomPadding : 0
+        startY: editor ? editor.y + editor.topPadding : 0
+        alignment: combo.mirrored ? Text.AlignRight : Text.AlignLeft
+    }
     background: FieldSurface {
         form: combo._formPaint
         implicitWidth: 140

@@ -37,8 +37,16 @@ def visual_rules():
     for primary, secondary in visual.SIDEBARS:
         lines.append(f"    {{0x{primary[1:]}, 0x{secondary[1:]}}},")
     lines += ["};", f"inline constexpr unsigned int darkCard = 0x{visual.DARK_CARD[1:]};"]
-    for name, n in (visual.NATIVE_METRICS | visual.LAYOUT | visual.NATIVE_STATES | visual.EDITOR_STATES).items():
+    constants = (visual.NATIVE_METRICS | visual.LAYOUT | visual.FORM_STYLE
+                 | visual.NATIVE_STATES | visual.EDITOR_STATES)
+    for name, n in constants.items():
         lines.append(f"inline constexpr int {name} = {n};")
+    mark = visual.FORM_MARK
+    lines.append(f"inline constexpr int formMarkSize = {mark['size']};")
+    lines.append(f"inline constexpr double formMarkStroke = {mark['stroke']};")
+    for name in ("tick", "dash"):
+        points = ", ".join(f"{{{x}, {y}}}" for x, y in mark[name])
+        lines.append(f"inline constexpr QPointF form{name.title()}[] = {{{points}}};")
     for role, (light, dark) in visual.SURFACE_SHARES.items():
         lines.append(f"inline constexpr int {role}Share[] = {{{light}, {dark}}};")
     lines += ["inline constexpr int surfaceWeight(int surface, int share) {",
@@ -60,7 +68,7 @@ def visual_rules():
 
 def render_qt(catalog):
     drawings = ", ".join(f'"{name}"' for name in DRAWING_STYLES)
-    cpp = [f"// {NOTICE}", "#pragma once", "", "namespace ThemeBridgeTokens {",
+    cpp = [f"// {NOTICE}", "#pragma once", "#include <QPointF>", "", "namespace ThemeBridgeTokens {",
            f"inline constexpr int apiVersion = {API_VERSION};",
            f'inline constexpr auto defaultDrawing = "{DEFAULT_DRAWING}";',
            f"inline constexpr const char *drawingStyles[] = {{{drawings}}};", "",

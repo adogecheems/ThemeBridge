@@ -71,7 +71,7 @@ Page {
                         RowLayout {
                             Label { text: "名称" }
                             TextField { id: field; text: "新建" }
-                            Button { text: "生成" }
+                            Button { id: generate; text: "生成" }
                         }
                     }
                 }
@@ -234,11 +234,111 @@ Page {
             tryVerify(centered)
         }
         Component { id: secondTitle; Label { text: "其他" } }
+        Component {
+            id: customButton
+            Button {
+                text: "宿主按钮"
+                contentItem: Text { text: "应用内容" }
+            }
+        }
+        NavigationText {
+            id: strongProbe
+            visible: false
+            text: "HTTPS"
+            font: combo.font
+            color: "black"
+        }
+        function test_form_glyphs() {
+            if (!formSize.paint) {
+                compare(combo.contentItem.opacity, 1)
+                compare(done.contentItem.opacity, 1)
+                compare(title.opacity, 1)
+                return
+            }
+            // 插件可在缺少 Pango 时构建。独立字形探针与宽度查询共同核实回退。
+            if (!strongProbe.themeBridgePaintedText) {
+                compare(NavigationInput.suffixWidth("65%", field.font), -1)
+                compare(combo.contentItem.opacity, 1)
+                compare(done.contentItem.opacity, 1)
+                compare(title.opacity, 1)
+                return
+            }
+            const custom = createTemporaryObject(customButton, page, {_formPaint: formSize.paint})
+            verify(custom)
+            compare(custom.contentItem.opacity, 1)
+            compare(custom.contentItem.text, "应用内容")
+            const previousWidth = combo.Layout.maximumWidth
+            const label = combo.displayText
+            const action = done.text
+            const name = title.text
+            try {
+                combo.displayText = "HTTPS"
+                tryCompare(combo.contentItem, "opacity", 0)
+                tryCompare(done.contentItem, "opacity", 0)
+                tryCompare(title, "opacity", 0)
+                combo.editable = true
+                compare(combo.contentItem.opacity, 1)
+                combo.editable = false
+                tryCompare(combo.contentItem, "opacity", 0)
+                combo.Layout.maximumWidth = 100
+                combo.displayText = "HTTPS".repeat(80)
+                tryCompare(combo, "width", 100)
+                tryCompare(combo.contentItem, "opacity", 1)
+                done.text = "\u2066Sync\u2069 保存"
+                tryCompare(done.contentItem, "opacity", 1)
+                done.text = "&保存"
+                tryCompare(done.contentItem, "opacity", 1)
+                done.text = "保存"
+                done.icon.name = "document-save"
+                compare(done.contentItem.opacity, 1)
+                done.icon.name = ""
+                tryCompare(done.contentItem, "opacity", 0)
+                title.text = "<b>视图</b>"
+                tryCompare(title, "opacity", 1)
+                title.text = "名称\n与图标"
+                compare(title.opacity, 1)
+            } finally {
+                combo.Layout.maximumWidth = previousWidth
+                combo.displayText = label
+                combo.editable = false
+                done.icon.name = ""
+                done.text = action
+                title.text = name
+            }
+        }
+        function test_form_text() {
+            waitForPolish(form)
+            if (!formSize.paint)
+                return
+            for (const control of [heading, title, reset, done, generate, combo])
+                compare(control.font.weight, ThemeBridge.formStrongWeight)
+            const arrow = combo.indicator
+            const center = arrow.x + arrow.width / 2
+            compare(combo.mirrored ? center : combo.width - center,
+                    Math.min(formSize.buttonPadding, combo.height / 2, combo.width / 4))
+            const original = combo.editable
+            try {
+                combo.editable = true
+                compare(combo.font.weight, field.font.weight)
+            } finally {
+                combo.editable = original
+            }
+            compare(combo.font.weight, ThemeBridge.formStrongWeight)
+        }
+
         function test_form_selection() {
             waitForPolish(form)
             const paint = formSize.paint ?? null
             for (const control of [choice, first, progress])
                 compare(control._formPaint, paint)
+            if (paint) {
+                compare(choice.indicator.radius, ThemeBridge.formCheckRadius)
+                compare(first.indicator.border.width, ThemeBridge.formChoiceStroke)
+                const dot = first.indicator.children.find(item => item.color === first.indicator.symbol
+                                                         && item.width === item.height && item.width < first.indicator.width)
+                verify(!!dot)
+                compare(dot.width, ThemeBridge.formRadioDot)
+            }
             if (paint?.stroke !== 2) return
             compare(choice.indicator.border.color, paint.border)
             compare(first.indicator.border.color, paint.border)
@@ -252,6 +352,32 @@ Page {
         }
 
         Component { id: standalone; Slider {} }
+        function test_form_mark() {
+            waitForPolish(form)
+            if (!formSize.paint) return
+            const mark = choice.indicator
+            const strokes = mark.children.filter(item => "first" in item)
+            compare(strokes.length, 2)
+            const saved = choice.checkState
+            try {
+                choice.checkState = Qt.Checked
+                for (const line of strokes) {
+                    compare(line.start, ThemeBridge.formTick[line.first ? 0 : 1])
+                    compare(line.end, ThemeBridge.formTick[line.first ? 1 : 2])
+                    compare(line.height, ThemeBridge.formMarkStroke)
+                    compare(line.x + line.width / 2, (line.start.x + line.end.x) / 2)
+                    compare(line.y + line.height / 2, (line.start.y + line.end.y) / 2)
+                }
+                choice.checkState = Qt.PartiallyChecked
+                const dash = strokes.find(line => !line.first)
+                compare(dash.start, ThemeBridge.formDash[0])
+                compare(dash.end, ThemeBridge.formDash[1])
+                compare(dash.rotation, 0)
+            } finally {
+                choice.checkState = saved
+            }
+        }
+
         function test_stepper_edges() {
             waitForPolish(form)
             if (!formSize.paint || !formSize.spinStepWidth)
@@ -389,8 +515,14 @@ Page {
             const icon = other.icon.name
             other.icon.name = ""
             tryCompare(done, "_formPaint", null)
+            compare(done.contentItem.opacity, 1)
+            compare(combo.contentItem.opacity, 1)
+            compare(title.opacity, 1)
             compare(heading.x, 0)
             verify(!heading.font.bold)
+            compare(done.font.weight, Font.DemiBold)
+            compare(combo.font.weight, field.font.weight)
+            compare(title.font.weight, field.font.weight)
             compare(card.topInset, 0)
             compare(amount._formPaint, null)
             compare(field._formPaint, null)

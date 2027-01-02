@@ -47,10 +47,12 @@ if [[ ${CHECK_EXTENSIONS:-0} == 1 ]]; then
     navigation=$(form_profile)
     layout=$(form_profile --settings-layout)
 fi
+glyphs=()
+if pkg-config --exists pangocairo; then glyphs+=(-DCHECK_FORM_GLYPHS); fi
 for major in 5 6; do
     export QT_PLUGIN_PATH="$theme/qt$major"
     test -f "$QT_PLUGIN_PATH/styles/libthemebridgeqt$major.so" || { echo "Missing Qt $major plugin" >&2; exit 1; }
-    "${CXX:-c++}" -std=c++17 -fPIC "$here/Widgets.cpp" -o "$tmp/widgets" \
+    "${CXX:-c++}" -std=c++17 -fPIC "${glyphs[@]}" "$here/Widgets.cpp" -o "$tmp/widgets" \
         $(pkg-config --cflags --libs "Qt${major}Widgets" "Qt${major}Test")
     for mode in light dark; do
         gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode"

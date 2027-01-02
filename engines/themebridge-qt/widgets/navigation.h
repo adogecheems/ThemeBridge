@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "../common/tokens.h"
 #include <QListView>
 #include <QPointer>
 #include <QPersistentModelIndex>
@@ -11,6 +12,20 @@
 struct ThemeBridgeColors;
 
 namespace WidgetNavigation {
+inline constexpr QFont::Weight formWeight()
+{
+    constexpr int weight = ThemeBridgeVisual::formStrongWeight;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return static_cast<QFont::Weight>(weight);
+#else
+    // Qt 5 的字重不是 OpenType 数值，要按 100 到 900 各档映射。
+    constexpr QFont::Weight levels[] = {QFont::Thin, QFont::ExtraLight, QFont::Light, QFont::Normal,
+        QFont::Medium, QFont::DemiBold, QFont::Bold, QFont::ExtraBold, QFont::Black};
+    static_assert(weight >= 100 && weight <= 900 && weight % 100 == 0);
+    return levels[weight / 100 - 1];
+#endif
+}
+
 void publish(const ThemeBridgeColors &colors, bool refresh);
 const QJsonObject &currentLayout();
 class SettingsLayout;
@@ -69,6 +84,8 @@ public:
 
 Settings *lookup(const QWidget *widget);
 const QJsonObject *controlLayout(const QWidget *widget);
-QSize textRequest(const QFont &font, int dpi, const QString &text);
+QSize textRequest(const QFont &font, int dpi, const QString &text, const QWidget *formAction = nullptr);
+bool drawFormLabel(QPainter *painter, const QWidget *widget, const QString &text, const QRect &rect,
+                   Qt::LayoutDirection direction, Qt::Alignment alignment, const QColor &ink);
 void install(QWidget *widget);
 }

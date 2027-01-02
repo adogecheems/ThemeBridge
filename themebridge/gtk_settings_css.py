@@ -1,6 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GTK 的原生入口和隔离回放共用样式生成器，不导入图形库。"""
+from math import atan2, degrees, hypot
 import re
+
+if __package__:
+    from .visual import FORM_MARK, FORM_STYLE
+else:
+    # 预览宿主只提供独立的导航模块目录，按相邻文件取同一份定义。
+    from pathlib import Path
+    from runpy import run_path
+    _visual = run_path(str(Path(__file__).with_name("visual.py")))
+    FORM_MARK, FORM_STYLE = _visual["FORM_MARK"], _visual["FORM_STYLE"]
 
 LENGTHS = ("margin", "inset", "minWidth", "minHeight", "paddingX", "paddingY", "rowGap",
            "gap", "iconSize", "stroke", "radius", "focusInset", "focusWidth")
@@ -111,34 +121,92 @@ def _validate_paint(paint):
         raise ValueError("设置页圆角或描边尺寸无效")
 
 
-def _contrast_controls(paint):
-    # 保留原生符号源，以前景色重染对勾、圆点和半选短线。
-    if paint["stroke"] != 2:
-        return ""
-    indicators = [
-        f"{parent} > {node}"
-        for parent in (".tb-settings-choice", ".tb-settings-row")
-        for node in ("check", "radio")
-    ]
-    outlines = ",\n    ".join(indicators)
-    selected = ",\n    ".join(
-        f"{indicator}:{state}"
-        for indicator in indicators
-        for state in ("checked", "indeterminate")
-    )
+def _mark(path, size, color):
+    # GTK 3 和 4 都能在原生指示器上叠加渐变。线段的渐变垂直于中心线，
+    # 各端点用同半径圆盘封口，半选横线直接取矩形。全程只用主题尺寸和已校验颜色。
+    scale = size / FORM_MARK["size"]
+    radius = FORM_MARK["stroke"] * scale / 2
+    points = [(x * scale, y * scale) for x, y in FORM_MARK[path]]
+    layers, bounds, positions = [], [], []
+    for x, y in points:
+        layers.append(f"radial-gradient(circle at {x:g}px {y:g}px, {color} {radius:g}px, transparent {radius:g}px)")
+        bounds.append("100% 100%")
+        positions.append("0 0")
+    for (x, y), (u, v) in zip(points, points[1:]):
+        dx, dy = u - x, v - y
+        if dy == 0:
+            layers.append(f"linear-gradient({color}, {color})")
+            bounds.append(f"{abs(dx):g}px {2 * radius:g}px")
+            positions.append(f"{min(x, u):g}px {y - radius:g}px")
+        else:
+            angle = degrees(atan2(dy, dx)) % 360
+            middle = abs(dx * dy) / hypot(dx, dy)
+            begin, end = middle - radius, middle + radius
+            layers.append(f"linear-gradient({angle:g}deg, transparent {begin:g}px, {color} {begin:g}px, "
+                          f"{color} {end:g}px, transparent {end:g}px)")
+            bounds.append(f"{abs(dx):g}px {abs(dy):g}px")
+            positions.append(f"{min(x, u):g}px {min(y, v):g}px")
     return f"""
-    {outlines} {{
+        -gtk-icon-source: none;
+        background-image: {", ".join(layers)};
+        background-size: {", ".join(bounds)};
+        background-position: {", ".join(positions)};
+        background-repeat: no-repeat;
+    """
+
+
+def _choices(layout, selection_color):
+    paint, size = layout["paint"], layout.get("indicatorSize")
+    stroke = FORM_STYLE["formChoiceStroke"]
+    radius = FORM_STYLE["formCheckRadius"]
+    dot = FORM_STYLE["formRadioDot"]
+    if size is None or size < max(dot, 2 * stroke + 1):
+        return ""
+    mark = paint["onAccent"]
+    # 普通选中用原强调色。高对比度采用解析后的前景与背景配对。
+    fill = paint["accent"] if paint["stroke"] == 2 else selection_color
+    # 受管行和后缀分开识别。指示器外沿始终是同一个盒子，保留原生焦点与命中区。
+    def nodes(name, state=""):
+        return ",\n    ".join(f"{parent}:not(:disabled) > {name}{state}"
+                              for parent in (".tb-settings-choice", ".tb-settings-row"))
+
+    return f"""
+    {nodes("check")}, {nodes("radio")} {{
         background-image: none;
-        background-color: {paint["card"]};
-        border-color: {paint["border"]};
-        box-shadow: inset 0 0 0 {paint["stroke"]}px {paint["border"]};
-    }}
-    {selected} {{
-        background-image: none;
-        background-color: {paint["accent"]};
-        border-color: {paint["accent"]};
-        color: {paint["onAccent"]};
+        border: none;
+        min-width: {size}px;
+        min-height: {size}px;
+        padding: 0;
         box-shadow: none;
+    }}
+    {nodes("check", ":not(:checked):not(:indeterminate)")},
+    {nodes("radio", ":not(:checked):not(:indeterminate)")} {{
+        background-color: {paint["card"]};
+        box-shadow: inset 0 0 0 {stroke}px {paint["border"]};
+    }}
+    {nodes("check")} {{
+        border-radius: {radius}px;
+    }}
+    {nodes("radio")} {{
+        border-radius: 100%;
+    }}
+    {nodes("check", ":checked")}, {nodes("check", ":indeterminate")},
+    {nodes("radio", ":checked")}, {nodes("radio", ":indeterminate")} {{
+        background-image: none;
+        background-color: {fill};
+        color: {mark};
+        box-shadow: none;
+    }}
+    {nodes("radio", ":checked:not(:indeterminate)")} {{
+        -gtk-icon-source: none;
+        background-color: {mark};
+        box-shadow: inset 0 0 0 {(size - dot) / 2:g}px {fill};
+    }}
+    {nodes("check", ":checked:not(:indeterminate)")} {{
+        {_mark("tick", size, mark)}
+    }}
+    {nodes("check", ":indeterminate")}, {nodes("radio", ":indeterminate")} {{
+        {_mark("dash", size, mark)}
     }}
     """
 
@@ -216,7 +284,7 @@ def _scale_track(paint, indicator_size):
     return css
 
 
-def _surfaces(layout, gtk4):
+def _surfaces(layout, gtk4, selection_color):
     paint = layout["paint"]
     # 用内描边保留内容区及命中位置。宿主标题既可能是框架的标签，也可能是同级控件。
     window, card, text = (paint[key] for key in ("window", "card", "text"))
@@ -238,8 +306,12 @@ def _surfaces(layout, gtk4):
         box-shadow: none;
         color: {text};
     }}
-    .tb-settings-title, headerbar.tb-settings-bar label.tb-settings-heading {{
-        font-weight: bold;
+    .tb-settings-title, headerbar.tb-settings-bar label.tb-settings-heading,
+    .tb-settings-bar.top-bar headerbar label.heading,
+    button.tb-settings-button, button.tb-settings-button > label,
+    dropdown.tb-settings-button > button label, combobox.tb-settings-button button.combo cellview {{
+        font-size: inherit;
+        font-weight: {FORM_STYLE["formStrongWeight"]};
     }}
     .tb-settings-card {{
         background: {card};
@@ -290,10 +362,10 @@ def _surfaces(layout, gtk4):
     button.tb-settings-button.suggested-action:active {{
         background-color: mix({primary}, {on_primary}, 0.20);
     }}
-    """ + _contrast_controls(paint) + _scale_track(paint, layout.get("indicatorSize")) + _spin_steps(layout)
+    """ + _choices(layout, selection_color) + _scale_track(paint, layout.get("indicatorSize")) + _spin_steps(layout)
 
 
-def settings_sheet(layout, gtk4):
+def settings_sheet(layout, gtk4, *, selection_color=None):
     if type(layout["version"]) is not int or layout["version"] not in (1, 2):
         raise ValueError("设置布局版本不匹配")
     fields = ("actionHeight", "actionPadding", "actionSpacing", "controlHeight", "buttonSpacing")
@@ -311,6 +383,11 @@ def settings_sheet(layout, gtk4):
     painted = layout["version"] == 2 and "paint" in layout
     if painted:
         _validate_paint(layout["paint"])
+        # 隔离预览采用宿主主题的已解析角色。原生资源只保存已校验的十六进制颜色。
+        if selection_color is None:
+            selection_color = "@accent_bg_color"
+        elif not isinstance(selection_color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", selection_color):
+            raise ValueError("选中颜色无效")
     if (len(layout) != len(fields) + 1 + int(painted) or layout["actionHeight"] < layout["controlHeight"]
             or any(layout.get(key) == 0 for key in ("comboWidth", "spinWidth"))
             or ("spinStepWidth" in fields and not 0 < 2 * layout["spinStepWidth"] < layout["spinWidth"])):
@@ -347,7 +424,7 @@ def settings_sheet(layout, gtk4):
         if not gtk4:
             indicator = f"min-height: {inner}px; min-width: {inner}px; padding: 1px; border-width: 2px;"
     # 盒装列表的原生下边框会让相邻行的内容高度相差一个像素。
-    return css + (_surfaces(layout, gtk4) if painted else "") + f"""
+    return css + (_surfaces(layout, gtk4, selection_color) if painted else "") + f"""
     .tb-settings-row, .tb-settings-frame > border, .tb-settings-list {{
         border-width: 0;
     }}
@@ -439,7 +516,8 @@ def settings_resource(profile, accent, gtk4):
                        if key not in ("version", "paint") and (key != "spinStepWidth" or "paint" in layout)]
         css = "".join(navigation_sheet(name, navigation[name], navigation["version"], gtk4)
                       for name in ("horizontal", "vertical"))
-        css += settings_sheet(layout, gtk4)
+        fill = profile["palette"][mode].get("accent", accent["fill"])
+        css += settings_sheet(layout, gtk4, selection_color=fill)
         result.append(f"{mode}=" + " ".join(css.split()))
     return "\n".join(result) + "\n"
 

@@ -171,7 +171,10 @@ class ThemeBridgeStyle final : public ComplexStyle
                 copy.rect = visualRect(b.direction, b.rect, b.rect.adjusted(0, 0, -16, 0));
             }
             auto font = p->font();
-            if (!flat && font.weight() < QFont::DemiBold && b.rect.height() >= c.compactHeight)
+            const bool formAction = paint && !flat && !toggle;
+            if (formAction)
+                font.setWeight(WidgetNavigation::formWeight());
+            else if (!flat && font.weight() < QFont::DemiBold && b.rect.height() >= c.compactHeight)
                 font.setWeight(QFont::DemiBold);
             p->setFont(font);
             if (c.nativeControls && !copy.icon.isNull() && !copy.text.isEmpty()) {
@@ -186,7 +189,10 @@ class ThemeBridgeStyle final : public ComplexStyle
                 const auto caption = visualRect(copy.direction, row, row.adjusted(icon.width() + gap, 0, 0, 0));
                 p->setPen(fg);
                 p->drawText(caption, flags | Qt::AlignCenter, copy.text);
-            } else {
+            } else if (!formAction || !copy.icon.isNull() || b.features.testFlag(QStyleOptionButton::HasMenu)
+                       || (button && button->isCheckable())
+                       || !WidgetNavigation::drawFormLabel(p, w, copy.text, subElementRect(SE_PushButtonContents, &copy, w),
+                                                           copy.direction, Qt::AlignCenter, fg)) {
                 ComplexStyle::drawControl(CE_PushButtonLabel, &copy, p, w);
             }
         }
@@ -308,24 +314,26 @@ class ThemeBridgeStyle final : public ComplexStyle
         const auto mark = paint ? paint->onAccent : c.accentText;
         const auto bg = filled ? (c.highContrast ? (paint ? paint->accent : c.primary) : c.accent)
                               : down ? c.choicePressed : QColor(Qt::transparent);
-        surface(p, r, radio ? size / 2.0 : size * 0.30, bg,
+        const qreal radius = paint ? size * qreal(Visual::formCheckRadius) / Visual::indicatorSize : size * 0.30;
+        const int stroke = paint ? Visual::formChoiceStroke : 2;
+        surface(p, r, radio ? size / 2.0 : radius, bg,
                 hover ? c.choiceHover : paint ? paint->border : c.choiceBorder,
-                filled || (down && !c.highContrast) ? 0 : 2);
+                filled || (down && !c.highContrast) ? 0 : stroke);
         if (filled) {
             p->setRenderHint(QPainter::Antialiasing);
             p->translate(r.topLeft());
-            p->scale(size / 20.0, size / 20.0);
-            p->setPen(QPen(mark, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            constexpr double side = Visual::formMarkSize;
+            p->scale(size / side, size / side);
+            p->setPen(QPen(mark, Visual::formMarkStroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             if (radio) {
                 p->setPen(Qt::NoPen);
                 p->setBrush(mark);
-                const auto dot = paint ? 4.0 : 4.5;
-                p->drawEllipse(QPointF(10, 10), dot, dot);
+                const auto dot = paint ? Visual::formRadioDot / 2.0 : 4.5;
+                p->drawEllipse(QPointF(side / 2, side / 2), dot, dot);
             } else if (o->state & State_NoChange) {
-                p->drawLine(QPointF(5, 10), QPointF(15, 10));
+                p->drawLine(Visual::formDash[0], Visual::formDash[1]);
             } else {
-                const QPointF tick[] = {{4.5, 10}, {8.5, 14}, {15.5, 6.5}};
-                p->drawPolyline(tick, 3);
+                p->drawPolyline(Visual::formTick, 3);
             }
         }
         p->restore();
@@ -708,9 +716,15 @@ public:
                 // 独立文字按钮按真实助记标签申请空间，图文、菜单仍使用原生内容请求。
                 if (auto layout = WidgetNavigation::controlLayout(w);
                     layout && !b->text.isEmpty() && b->icon.isNull() && !extra) {
+                    auto font = w->font();
+                    const auto *button = qobject_cast<const QAbstractButton *>(w);
+                    const bool strong = WidgetNavigation::controlPaint(w) && !(b->features & QStyleOptionButton::Flat);
+                    if (strong)
+                        font.setWeight(WidgetNavigation::formWeight());
+                    const bool plain = strong && !(button && button->isCheckable());
                     const auto text = b->text.contains('&')
-                        ? b->fontMetrics.size(Qt::TextShowMnemonic, b->text)
-                        : WidgetNavigation::textRequest(w->font(), b->fontMetrics.fontDpi(), b->text);
+                        ? QFontMetrics(font, w).size(Qt::TextShowMnemonic, b->text)
+                        : WidgetNavigation::textRequest(font, b->fontMetrics.fontDpi(), b->text, plain ? w : nullptr);
                     const int minimum = layout->value("controlHeight").toInt();
                     s.setWidth(qMax(minimum, text.width() + 2 * layout->value("buttonPadding").toInt()));
                     s.setHeight(qMax(minimum, text.height() + 2 * layout->value("buttonPaddingY").toInt()));
@@ -1225,14 +1239,20 @@ public:
         case CE_ComboBoxLabel:
             if (auto paint = WidgetNavigation::controlPaint(w)) {
                 if (auto combo = qstyleoption_cast<const QStyleOptionComboBox *>(o);
-                    combo && !combo->editable && (o->state & State_Enabled)) {
+                    combo && !combo->editable) {
                     auto label = *combo;
-                    label.palette.setColor(QPalette::ButtonText, paint->text);
+                    if (o->state & State_Enabled)
+                        label.palette.setColor(QPalette::ButtonText, paint->text);
                     p->save();
                     auto font = p->font();
-                    font.setWeight(QFont::DemiBold);
+                    font.setWeight(WidgetNavigation::formWeight());
                     p->setFont(font);
-                    ComplexStyle::drawControl(ce, &label, p, w);
+                    label.fontMetrics = p->fontMetrics();
+                    if (!label.currentIcon.isNull() || !(o->state & State_Enabled)
+                        || !WidgetNavigation::drawFormLabel(p, w, label.currentText,
+                            subControlRect(CC_ComboBox, combo, SC_ComboBoxEditField, w),
+                            label.direction, Qt::AlignLeading | Qt::AlignVCenter, paint->text))
+                        ComplexStyle::drawControl(ce, &label, p, w);
                     p->restore();
                     return;
                 }
