@@ -89,6 +89,8 @@ def audit(folder, options, build):
         require(window["scale"] == scale and item["sizePx"] == dimensions ==
                 [surface.get_width(), surface.get_height()], name, "原图尺寸不符")
         objects = state["objects"]
+        if name == "commit-name":
+            require(state["values"]["fileNames"]["notes"] == "draft", "文件页未提交新名称")
         if name in ("select", "match"):
             old = previous["state"]["objects"]["body"]
             body = objects["body"]
@@ -103,6 +105,6 @@ def audit(folder, options, build):
         previous, previous_frame = item, surface
     if options["check"] != "ime":
         verify_zoom(visuals)
-    if options["check"] != "edit":
+    if options["check"] in ("ime", "both"):
         ime_check(report["ime"], history["compose"]["values"], history["commit"]["values"])
     return dict(run=report["run"], steps=len(steps), visuals=visuals, ime=report.get("ime"))

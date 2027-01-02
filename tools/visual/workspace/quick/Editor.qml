@@ -6,9 +6,11 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: root
+    required property var fileNames
     property int zoom: workspaceData.editor.zoom
     readonly property bool dirty: body.text !== workspaceData.editor.text
     readonly property var values: ({mode: ["text", "image", "document"][modes.currentIndex],
+                                   previewCaption: caption.text, promptFile: unsaved.visible ? promptName.text : "",
                                    zoom: zoom, dirty: dirty, selectionStart: body.selectionStart,
                                    selectionEnd: body.selectionEnd, composing: body.inputMethodComposing,
                                    preedit: body.preeditText, text: body.text, paperText: paper.text,
@@ -51,7 +53,12 @@ ColumnLayout {
                 enabled: root.zoom > 25
                 onClicked: root.zoom -= 25
             }
-            Label { visible: modes.currentIndex === 1; text: root.zoom + "%" }
+            Label {
+                id: caption
+                visible: modes.currentIndex === 1
+                textFormat: Text.PlainText
+                text: root.fileNames.lake + "  " + root.zoom + "%"
+            }
             ToolButton {
                 objectName: "tb:zoomIn"
                 visible: modes.currentIndex === 1
@@ -151,7 +158,12 @@ ColumnLayout {
         modal: true
         anchors.centerIn: parent
         popupType: Popup.Item
-        contentItem: Label { objectName: "tb:unsaved"; text: "Notes.txt" }
+        contentItem: Label {
+            id: promptName
+            objectName: "tb:unsaved"
+            textFormat: Text.PlainText
+            text: root.fileNames.notes
+        }
         footer: DialogButtonBox {
             Button {
                 objectName: "tb:keep"
