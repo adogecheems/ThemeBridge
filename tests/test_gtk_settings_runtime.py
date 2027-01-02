@@ -64,7 +64,7 @@ class SettingsResourceTest(unittest.TestCase):
                 self.assertEqual(data.count("dark=.tb-navigation-horizontal"), 1)
                 for orientation in ("horizontal", "vertical"):
                     selector = f".tb-navigation-{orientation} > button.tb-navigation-item"
-                    self.assertEqual(data.count(selector + " { font-weight: bold;"), 2)
+                    self.assertEqual(data.count(selector + " > box > label { font-weight: bold;"), 2)
                 self.assertEqual("border-spacing:" in data, gtk4)
                 self.assertNotIn("url(", data)
                 self.assertNotIn("@import", data)
@@ -119,6 +119,19 @@ class NativeSettingsTest(unittest.TestCase):
                 for content in ("[layout]\nversion=999\n", "[layout]\nversion=1\nhorizontal-gap=-1\n"):
                     (folder / "navigation.ini").write_text(content)
                     self.assertIn("未找到有效的设置资源", self.run_host(host, name, False))
+
+    def test_navigation_weight_survives_host_label_style_changes(self):
+        script = ROOT / "tests/fixtures/gtk_navigation_weight.py"
+        for version in ("3", "4"):
+            for entry in ("native", "preview"):
+                with self.subTest(version=version, entry=entry):
+                    env = self.env | dict(GTK_THEME="ThemeBridge-soft-blue", GDK_SCALE="2")
+                    if entry == "preview":
+                        env.update(GTK3_MODULES="", GIO_EXTRA_MODULES="")
+                    cmd = ["xvfb-run", "-a", sys.executable, "-I", script, version, entry]
+                    result = subprocess.run(cmd, env=env, text=True, capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertNotIn("CRITICAL", result.stderr)
 
     def test_pointer_replaces_keyboard_cue_only_for_managed_controls(self):
         command = ["xvfb-run", "-a", sys.executable, "-I", ROOT / "tests/fixtures/gtk_settings_pointer.py"]
