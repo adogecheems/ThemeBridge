@@ -17,6 +17,7 @@
 #include <QSplitter>
 #include <QStyledItemDelegate>
 #include <QTextLayout>
+#include <QTimer>
 #include <QtMath>
 #include "../common/navigationglyphs.h"
 
@@ -239,19 +240,7 @@ Settings::Settings(QListView *list)
         delegate = new SettingsDelegate(this);
         view->setItemDelegate(delegate);
     }
-    if (horizontal && !current.layout.isEmpty()) {
-        auto parent = view->parentWidget();
-        QWidget *content = nullptr;
-        QLayout *columns = nullptr;
-        if (auto split = qobject_cast<QSplitter *>(parent)) {
-            content = split->widget(1);
-            parent = split->parentWidget();
-        } else if (auto layout = container(parent ? parent->layout() : nullptr, view)) {
-            columns = layout;
-            if (layout->count() > 1) content = layout->itemAt(1)->widget();
-        }
-        if (content && parent && parent->layout()) form = new SettingsLayout(parent, content, columns);
-    }
+    if (horizontal && !current.layout.isEmpty()) installForm();
     connect(view->model(), &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &, const QModelIndex &, const QVector<int> &roles) {
                 painted.clear();
@@ -270,6 +259,23 @@ Settings::Settings(QListView *list)
         view->viewport()->setProperty("_themeBridgeNavigationTracking", true);
     }
     view->viewport()->installEventFilter(this);
+}
+
+void Settings::installForm()
+{
+    auto page = view->parentWidget();
+    QWidget *content = nullptr;
+    QLayout *columns = nullptr;
+    if (auto split = qobject_cast<QSplitter *>(page)) {
+        content = split->widget(1);
+        page = split->parentWidget();
+    } else if (auto layout = container(page ? page->layout() : nullptr, view)) {
+        columns = layout;
+        if (layout->count() > 1) content = layout->itemAt(1)->widget();
+    }
+    if (!content || !page || !page->layout()) return;
+    form = new SettingsLayout(page, content, columns);
+    page->installEventFilter(this);
 }
 
 void Settings::restore()
@@ -471,6 +477,16 @@ double Settings::paintedBaseline(int row) const
 
 bool Settings::eventFilter(QObject *obj, QEvent *event)
 {
+    if (form && obj == form->parent()) {
+        // 整页字体传播结束后，先撤回旧下限，再读取新的控件自然请求。
+        if (event->type() == QEvent::FontChange)
+            QTimer::singleShot(0, this, [this] {
+                if (!form) return;
+                form->restore();
+                installForm();
+            });
+        return false;
+    }
     if (event->type() == QEvent::Resize || event->type() == QEvent::Hide
         || event->type() == QEvent::FontChange || event->type() == QEvent::LayoutDirectionChange)
         painted.clear();

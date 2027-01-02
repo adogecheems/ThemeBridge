@@ -48,6 +48,7 @@ class Settings final : public QObject
     QSize originalMinimum;
     QPointer<QAbstractItemDelegate> originalDelegate, delegate;
     int spacing() const;
+    void installForm();
     bool keyboard = false;
     bool dispatching = false;
     QPersistentModelIndex pointerDown, keyDown, hovered;

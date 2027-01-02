@@ -3,13 +3,36 @@
 
 #include <QByteArray>
 #include <QDebug>
+#include <QFontMetricsF>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <climits>
+#include <cmath>
 #include "theme.h"
 
 // 隔离回放显式提供规则。普通窗口从校验后的选择快照读取，随桌面外观变化更新。
 namespace ThemeBridgeNavigation {
+// 单行正文按逻辑字号的 1.5 倍取整。只补齐布局下限的差额，避免重复叠加变体留白。
+inline QJsonObject formLayout(QJsonObject layout, const QFont &font)
+{
+    const int padding = layout.value("buttonPaddingY").toInt(-1);
+    const int control = layout.value("controlHeight").toInt();
+    const int action = layout.value("actionHeight").toInt();
+    if (layout.value("version").toInt() != 2 || padding < 0 || control <= 0 || action < control)
+        return layout;
+    const qreal pixels = font.pixelSize() > 0 ? font.pixelSize()
+        : font.pointSizeF() * QFontMetricsF(font).fontDpi() / 72;
+    if (!std::isfinite(pixels) || pixels <= 0 || pixels >= INT_MAX / 2)
+        return layout;
+    const int minimum = qRound(1.5 * pixels) + 2 * padding;
+    if (minimum > control) {
+        layout.insert("controlHeight", minimum);
+        layout.insert("actionHeight", action + minimum - control);
+    }
+    return layout;
+}
+
 inline bool validRow(const QJsonObject &row, int version)
 {
     const QJsonObject sizes = row.value("values").toObject();

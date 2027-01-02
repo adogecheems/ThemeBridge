@@ -81,7 +81,7 @@ Page {
     TestCase {
         name: "SettingsLayout"
         when: windowShown
-        readonly property var formSize: NavigationInput.layout
+        readonly property var formSize: NavigationInput.formLayout(NavigationInput.layout, page.font)
         function test_form() {
             waitForPolish(form)
             if (!formSize.version) {
@@ -101,6 +101,27 @@ Page {
             compare(done.height, formSize.controlHeight)
             compare(reset.height, done.height)
             compare(buttons.height, done.height + 2 * formSize.actionPadding)
+        }
+
+        function test_body_height() {
+            if (formSize.version !== 2) skip("只调整第二版表单")
+            const base = NavigationInput.layout
+            const before = base.controlHeight
+            // 27 像素的单行框为 40.5，向上取整。页脚与表单共用增长量。
+            const large = NavigationInput.formLayout(base, Qt.font({pixelSize: 27}))
+            const fieldHeight = Math.max(before, 41 + 2 * base.buttonPaddingY)
+            compare(large.controlHeight, fieldHeight)
+            compare(large.actionHeight, base.actionHeight + fieldHeight - before)
+            compare(NavigationInput.layout.controlHeight, before)
+            try {
+                page.font = Qt.font({pixelSize: 27})
+                tryCompare(choice, "height", large.actionHeight)
+                tryCompare(combo, "height", fieldHeight)
+                tryCompare(done, "height", fieldHeight)
+            } finally {
+                page.font = undefined
+            }
+            tryCompare(done, "height", formSize.controlHeight)
         }
 
         function test_versioned_geometry() {

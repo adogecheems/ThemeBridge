@@ -153,6 +153,10 @@ public:
 
     const QVariantMap &profile() const { return navigation; }
     const QVariantMap &layout() const { return settings; }
+    Q_INVOKABLE QVariantMap formLayout(const QVariantMap &sizes, const QFont &font) const
+    {
+        return ThemeBridgeNavigation::formLayout(QJsonObject::fromVariantMap(sizes), font).toVariantMap();
+    }
     bool keyboard() const { return keyboardMode; }
     Q_INVOKABLE qreal suffixWidth(const QString &text, const QFont &font) const
     {
