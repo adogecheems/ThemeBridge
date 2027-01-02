@@ -176,7 +176,70 @@ def probe(scale):
     print(json.dumps(records, ensure_ascii=False))
 
 
+def row_probe():
+    """同一列中混排短文字和自行规定高度的复合内容。"""
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    Gtk.init()
+    Gtk.Settings.get_default().props.gtk_theme_name = "ThemeBridge-soft-blue"
+    source = ROOT / "engines/themebridge-gtk/src/theme-light/gtk4"
+    display = Gdk.Display.get_default()
+    results = []
+    for sheet in ("tinted.css", "profile.css"):
+        provider = Gtk.CssProvider()
+        provider.load_from_string("".join(f'@import url("{(source / name).as_uri()}");\n'
+                                          for name in ("tokens.css", sheet)))
+        Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        for separators in (False, True):
+            model = Gtk.StringList.new(["16", "52", "64"])
+            table = Gtk.ColumnView(model=Gtk.NoSelection.new(model), show_row_separators=separators)
+            items = {}
+
+            def bind(factory, item):
+                height = int(item.get_item().get_string())
+                child = Gtk.Box(height_request=height)
+                child.append(Gtk.Label(label="内容"))
+                item.set_child(child)
+                items[height] = child
+
+            factory = Gtk.SignalListItemFactory()
+            factory.connect("bind", bind)
+            table.append_column(Gtk.ColumnViewColumn(title="名称", factory=factory, expand=True))
+            window = Gtk.Window(child=table, default_width=360, default_height=300)
+            window.present()
+            loop = GLib.MainLoop()
+            GLib.timeout_add(250, loop.quit)
+            loop.run()
+            heights = []
+            for height in (16, 52, 64):
+                row = items[height].get_parent().get_parent()
+                assert row.get_css_name() == "row"
+                heights.append(row.get_allocated_height())
+            results.append([sheet, separators, heights])
+            window.destroy()
+        Gtk.StyleContext.remove_provider_for_display(display, provider)
+    print(json.dumps(results))
+
+
 class ColumnGripTests(unittest.TestCase):
+    @unittest.skipUnless((BUNDLE / "themes/ThemeBridge-soft-blue").is_dir(), "需要先构建 GTK 主题")
+    @unittest.skipUnless(shutil.which("xvfb-run") and shutil.which("Xvfb"), "需要隔离的 Xvfb")
+    def test_compact_height_is_a_minimum_without_padding_tall_content_twice(self):
+        from tools.visual.workspace.replay.session import private_desktop
+
+        for scale in (1, 2):
+            with self.subTest(scale=scale), private_desktop() as (env, prefix):
+                env.update(GDK_SCALE=str(scale), XDG_DATA_DIRS=f"{BUNDLE}:/usr/share")
+                run = subprocess.run([*prefix, sys.executable, "-I", "-B", __file__, "--rows"],
+                                     cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertNotIn("CRITICAL", run.stderr)
+                self.assertEqual(json.loads(run.stdout), [
+                    [sheet, separators, [34, 52 + int(separators), 64 + int(separators)]]
+                    for sheet in ("tinted.css", "profile.css") for separators in (False, True)])
+
     @unittest.skipUnless((BUNDLE / "gtk4/libthemebridge-gtk4.so").is_file(), "需要先构建 GTK 4 模块")
     @unittest.skipUnless(shutil.which("xvfb-run") and shutil.which("Xvfb"), "需要隔离的 Xvfb")
     def test_resize_and_sort_in_both_directions(self):
@@ -198,3 +261,5 @@ class ColumnGripTests(unittest.TestCase):
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--probe"]:
     probe(int(sys.argv[2]))
+elif __name__ == "__main__" and sys.argv[1:2] == ["--rows"]:
+    row_probe()
