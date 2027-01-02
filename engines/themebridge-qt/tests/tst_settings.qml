@@ -230,6 +230,56 @@ Page {
         }
 
         Component { id: standalone; Slider {} }
+        function test_stepper_edges() {
+            waitForPolish(form)
+            if (!formSize.paint || !formSize.spinStepWidth)
+                return
+            const width = formSize.spinStepWidth
+            const original = amount.value
+            amount.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => amount.mapToItem(pane, 0, amount.height).y <= pane.height)
+            try {
+                for (const rtl of [false, true]) {
+                    amount.LayoutMirroring.enabled = rtl
+                    tryCompare(amount, "mirrored", rtl)
+                    compare(amount.up.indicator.width, width)
+                    compare(amount.down.indicator.width, width)
+                    compare(amount.up.indicator.x, rtl ? 0 : amount.width - width)
+                    compare(amount.down.indicator.x, rtl ? width : amount.width - width * 2)
+                    // 真实点击分隔线两侧，位置随布局方向翻转。
+                    amount.value = 4
+                    const boundary = rtl ? width : amount.width - width
+                    mouseClick(amount, rtl ? boundary - 1 : boundary, amount.height / 2)
+                    compare(amount.value, 5)
+                    mouseClick(amount, rtl ? boundary : boundary - 1, amount.height / 2)
+                    compare(amount.value, 4)
+                    mouseClick(amount, rtl ? width * 2 : amount.width - width * 2 - 1, amount.height / 2)
+                    compare(amount.value, 4)
+                }
+            } finally {
+                amount.LayoutMirroring.enabled = false
+                amount.value = original
+            }
+        }
+        function test_managed_handle() {
+            waitForPolish(form)
+            const paint = formSize.paint
+            if (paint?.stroke !== 2) return
+            compare(progress.handle.width, formSize.indicatorSize)
+            compare(progress.handle.height, formSize.indicatorSize)
+            compare(progress.handle.color, paint.onAccent)
+            compare(progress.handle.rimColor, paint.border)
+            const fallback = createTemporaryObject(standalone, page, { visible: false, enabled: false })
+            progress.enabled = false
+            try {
+                compare(progress.handle.color, fallback.handle.color)
+                compare(progress.handle.rimColor, fallback.handle.rimColor)
+                const disabled = Qt.alpha(paint.accent, progress.background.strength)
+                compare(progress.background.children[0].color, Qt.tint(progress.palette.window, disabled))
+            } finally {
+                progress.enabled = true
+            }
+        }
         function test_scale_track() {
             waitForPolish(form)
             const paint = formSize.paint
@@ -240,6 +290,10 @@ Page {
             compare(progress.background.color, paint.border)
             compare(progress.background.height, 4)
             compare(progress.background.children[0].height, 4)
+            // 单独执行时滑块还在滚动窗口外，先通过键盘焦点确认可操作。
+            progress.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => progress.mapToItem(pane, 0, 0).y >= 0
+                            && progress.mapToItem(pane, 0, progress.height).y <= pane.height)
             const old = progress.value
             progress.value = 0.5
             const center = progress.width / 2

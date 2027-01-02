@@ -35,13 +35,15 @@ Rectangle {
         width: groove.horizontal ? span * groove.width : groove.width
         height: groove.horizontal ? groove.height : span * groove.height
         radius: 2
-        color: {
-            let accent = groove.control.palette.accent
+        // 表单快照中的颜色为字符串，先转为颜色值，禁用态才可保留原有透明度。
+        readonly property color fill: {
+            const accent = groove.control.palette.accent
             if (groove.form?.stroke === 2)
-                accent = groove.form.accent
-            else if (Qt.colorEqual(accent, ThemeBridge.accent))
-                accent = ThemeBridge.highContrast ? ThemeBridge.primary : groove.active ? ThemeBridge.accentHover : ThemeBridge.accent
-            return groove.control.enabled ? accent : Qt.tint(groove.control.palette.window, accent.alpha(accent.a * groove.strength))
+                return groove.form.accent
+            if (Qt.colorEqual(accent, ThemeBridge.accent))
+                return ThemeBridge.highContrast ? ThemeBridge.primary : groove.active ? ThemeBridge.accentHover : ThemeBridge.accent
+            return accent
         }
+        color: groove.control.enabled ? fill : Qt.tint(groove.control.palette.window, fill.alpha(fill.a * groove.strength))
     }
 }

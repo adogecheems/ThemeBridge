@@ -10,6 +10,7 @@ Basic.Slider {
 
     handle: ScaleHandle {
         control: root
+        form: root._formPaint
         horizontal: root.horizontal
         position: root.visualPosition
         pressed: root.pressed
