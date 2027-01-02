@@ -82,6 +82,18 @@ def audit(output, report=None):
     options = validate.read_json(output / "request.json")
     if report["options"] != options or report.get("error"):
         raise ValueError("请求和实际结果不一致")
+    build = report["build"]
+    if "catalogSource" in options:
+        from .catalog import manifest as catalog_manifest
+        expected = catalog_manifest(options)
+        if any(build.get(k) != v for k, v in expected.items()):
+            raise ValueError("个人主题源文件或解析结果与请求不符")
+        from themebridge.gtk_state import name
+        theme = name(options["style"], options["accent"], options["scheme"] == "prefer-dark")
+        if report["environment"]["theme"] != theme:
+            raise ValueError("个人主题的实际环境与请求不符")
+    elif {"catalogSource", "catalogSelection"}.intersection(build):
+        raise ValueError("缺少个人主题请求")
     if "navigation" in options:
         from ...navigation_profile import runtime, runtime_layout, encode
         form = encode(runtime_layout(options))
@@ -89,7 +101,7 @@ def audit(output, report=None):
             raise ValueError("实际表单布局与请求不符")
         if report["build"].get("navigation") != runtime(options)[1]:
             raise ValueError("实际导航参数与请求不符")
-    elif {"navigation", "settingsLayout"}.intersection(report.get("build", {})):
+    elif {"navigation", "settingsLayout", "navigationLoader"}.intersection(build):
         raise ValueError("缺少导航参数请求")
     scenario = scenario_for(manifest, options)
     data = validate.read_json(output / "data.json")

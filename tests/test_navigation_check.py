@@ -18,6 +18,19 @@ class NavigationChecks(unittest.TestCase):
         self.assertEqual(len(folders), 28)
         self.assertIn(Path("wide/cases/gtk4/classic/settings/soft-blue-default-1x/run-1"), folders)
 
+    def test_personal_plans_use_the_catalog_for_every_backend(self):
+        for form in ("sparse", "expanded", "renamed"):
+            cases = check.plan(1, False, False, False, False, personal=form)
+            self.assertEqual(len(cases), 28)
+            for key, options in cases.items():
+                self.assertNotIn("navigation", options)
+                variant = key.split("/")[0]
+                source = options["catalogSource"]
+                self.assertEqual(source["variant"], variant)
+                family = "settings-copy" if form == "renamed" else "settings"
+                self.assertEqual(options["style"], f"user-{family}-{variant}")
+                self.assertEqual("metrics" in source["theme"]["variants"][variant], form == "expanded")
+
     def test_heading_and_list_are_two_observed_widgets(self):
         body = dict(type="GtkListBox", rect=[94, 200, 1026, 360])
         title = [94, 164, 1026, 36]

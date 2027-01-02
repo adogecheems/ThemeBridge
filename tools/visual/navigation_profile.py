@@ -35,10 +35,25 @@ def settings_layout(theme, variant):
     selected, _ = resolve(theme, variant)
     return layout_for(selected)
 
+
+def reference(options):
+    """离线计算预期值，不向被测窗口注入参数。"""
+    if "catalogSource" in options:
+        from .workspace.replay.catalog import imported_selection
+        imported_selection(options)
+        return options["catalogSource"]
+    if "navigation" in options:
+        return options["navigation"]
+    from themebridge.catalog import load_catalog
+    item = load_catalog(ROOT).styles[options["style"]]
+    theme = read_theme(ROOT / "builtins" / (item["theme_id"] + ".tbtheme"))
+    return dict(theme=theme, variant=item["variant_id"])
+
+
 def runtime_layout(options):
     if options["native"]:
         raise ValueError("原生参照不能载入表单规则")
-    selected, tokens = resolve(**options["navigation"])
+    selected, tokens = resolve(**reference(options))
     mode = "dark" if options["scheme"] == "prefer-dark" else "light"
     return compile_settings(selected, tokens["accents"][options["accent"]], mode, options["high_contrast"])
 
@@ -60,7 +75,7 @@ def runtime(options):
     """所有后端消费相同字节，原生参照和日常预览不进入该路径。"""
     if options["native"]:
         raise ValueError("原生参照不能载入导航规则")
-    data = options["navigation"]
+    data = reference(options)
     mode = "dark" if options["scheme"] == "prefer-dark" else "light"
     compiled = profile(data["theme"], data["variant"], mode=mode, accent=options["accent"],
                        high_contrast=options["high_contrast"])

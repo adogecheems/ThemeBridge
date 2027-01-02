@@ -21,7 +21,7 @@ FORM = (*ANCHORS, "notify", "auto", "manual", "volume", "path", "browse", "group
 THEME = ROOT / "tests/fixtures/settings.tbtheme"
 
 
-def plan(scale, dark, high_contrast, rtl, large_text, pixel_probe=False, trace=False):
+def plan(scale, dark, high_contrast, rtl, large_text, pixel_probe=False, trace=False, personal=None):
     common = dict(accent="blue", style="soft", scale=scale, native=False, animations=False,
                   navigationProbe="pixels" if pixel_probe else True,
                   high_contrast=high_contrast, rtl=rtl, large_text=large_text,
@@ -29,10 +29,24 @@ def plan(scale, dark, high_contrast, rtl, large_text, pixel_probe=False, trace=F
     if trace:
         common.update(navigationProbe="pixels", navigationTrace=True)
     theme = read_theme(THEME)
-    return {f"{variant}/{framework}/{layout}":
-            dict(common, framework=framework, layout=layout,
-                 navigation=dict(theme=theme, variant=variant))
-            for variant, framework, layout in itertools.product(VARIANTS, FRONTENDS, LAYOUTS)}
+    if personal == "expanded":
+        from themebridge.catalog import load_catalog
+        from themebridge.definition import resolve_theme
+        theme["variants"] = resolve_theme(theme, load_catalog(ROOT).tokens, explicit_controls=True)
+    elif personal == "renamed":
+        theme.update(id="settings-copy", name="设置页副本")
+    elif personal not in (None, "sparse"):
+        raise ValueError("未知个人主题写法")
+    cases = {}
+    for variant, framework, layout in itertools.product(VARIANTS, FRONTENDS, LAYOUTS):
+        options = dict(common, framework=framework, layout=layout)
+        source = dict(theme=theme, variant=variant)
+        if personal:
+            options.update(style=f'user-{theme["id"]}-{variant}', catalogSource=source)
+        else:
+            options["navigation"] = source
+        cases[f"{variant}/{framework}/{layout}"] = options
+    return cases
 
 
 def case_folder(root, key, options):
@@ -328,7 +342,8 @@ def review(root, cases):
             for field in ("bundle", "spec"):
                 if common.setdefault(field, build[field]) != build[field]:
                     raise ValueError(f"跨窗口 {field} 不同")
-            identity = {k: v for k, v in build.items() if k != "navigation"}
+            # 两个变体共用一份源文件，每个选择快照已在逐案复核时单独校验。
+            identity = {k: v for k, v in build.items() if k not in ("navigation", "catalogSelection")}
             if builds.setdefault(framework, identity) != identity:
                 raise ValueError("同框架样例、加载器或二进制已变化")
             results[key] = measure(folder, report)
@@ -393,6 +408,8 @@ def main():
     parser.add_argument("output", type=Path, help="当前工作树 build/ 下的新目录")
     parser.add_argument("--audit", action="store_true", help="只复核，沿用原计划")
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--personal", choices=("sparse", "expanded", "renamed"),
+                        help="通过个人主题导入验证精简写法、写全继承值或改名副本")
     parser.add_argument("--trace", action="store_true", help="按 24、64、120、240 毫秒记录悬停原图及快照")
     parser.add_argument("--pixel-probe", action="store_true", help="逐点保留原图，对照状态与悬停色")
     for key in ("dark", "high-contrast", "rtl", "large-text"):

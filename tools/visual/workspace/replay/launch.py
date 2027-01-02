@@ -43,6 +43,10 @@ def configure(options):
     contrast, native = options["high_contrast"], options["native"]
     if native and framework != "libadwaita":
         raise ValueError("独立原生参照只适用于 libadwaita")
+    imported = {}
+    if "catalogSource" in options:
+        from .catalog import install
+        imported = install(options, home)
     scale = str(options["scale"])
     font = "Adwaita Sans " + ("16" if options["large_text"] else "11")
     name = "Default" if native else core.theme_name(accent, dark, style)
@@ -63,11 +67,13 @@ enable-animations={str(options["animations"]).lower()}
 high-contrast={str(contrast).lower()}
 """)
     if framework in ("gtk3", "gtk4", "libadwaita"):
+        if imported and not contrast and framework != "libadwaita":
+            core.prepare_theme(core.BUNDLE, home / "data", accent, dark, style)
         if framework != "libadwaita":
             env.update(gtk_adapter.preview_environment(core.BUNDLE, target, name, dark, contrast))
         elif not (native or contrast):
             env.update(gtk_adapter.gtk4_environment(core.BUNDLE, env))
-            sheet = core.prepare_theme(core.BUNDLE, home, accent, dark, style) / "gtk-4.0/accent-widgets.css"
+            sheet = core.prepare_theme(core.BUNDLE, home / "data", accent, dark, style) / "gtk-4.0/accent-widgets.css"
             css = home / "config/gtk-4.0/gtk.css"
             css.parent.mkdir(parents=True)
             css.write_text(gtk_state.overlay_block(sheet))
@@ -85,6 +91,10 @@ high-contrast={str(contrast).lower()}
     folder = FRONTENDS[framework]
     manifest = dict(bundle=fingerprint(core.BUNDLE), spec=fingerprint(WORKSPACE / "spec"),
                     frontend=fingerprint(WORKSPACE / folder))
+    if imported:
+        if {"THEMEBRIDGE_NAVIGATION", "THEMEBRIDGE_SETTINGS_LAYOUT", "PYTHONPATH"}.intersection(env):
+            raise ValueError("个人主题回放不得通过额外导航参数接管控件")
+        manifest.update(imported)
     if "navigation" in options:
         manifest.update(navigation_manifest(options, env))
     binary = ROOT / "build/workspace" / folder / ("host" if folder == "quick" else framework)

@@ -392,6 +392,67 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(driver.tab_to("search"), ["sidebar", "search"])
         self.assertEqual(display.key.call_count, 2)
 
+    def test_import_matches_requested_variant_without_navigation_injection(self):
+        from themebridge.gtk_state import name
+        from themebridge.packages import read_theme
+        from tools.visual.navigation_profile import runtime, runtime_layout
+        from tools.visual.workspace.replay.catalog import manifest
+
+        definition = read_theme(ROOT / "tests/fixtures/settings.tbtheme")
+        source = dict(theme=definition, variant="wide")
+        opts = dict(options(), style="user-settings-wide", catalogSource=source, accent="blue", scheme="default")
+        expected = manifest(opts)
+        explicit = {k: v for k, v in opts.items() if k != "catalogSource"}
+        explicit["navigation"] = source
+        self.assertEqual(runtime(opts), runtime(explicit))
+        self.assertEqual(runtime_layout(opts), runtime_layout(explicit))
+        for change in (dict(style="user-settings-standard"), dict(style="soft"), dict(native=True),
+                       dict(navigation=source), dict(catalogSource=dict(source, variant="wrong"))):
+            with self.subTest(change=list(change)), self.assertRaises(ValueError):
+                manifest(dict(opts, **change))
+        with TemporaryDirectory() as folder:
+            output = Path(folder)
+            write(output / "request.json", opts)
+            shutil.copyfile(validate.ROOT / "data.json", output / "data.json")
+            theme = name(opts["style"], "blue", False)
+            report = dict(options=opts, environment={"theme": theme}, run="r", build=expected, pid=3141, steps=[])
+            state = sample()
+            state["load"].update(styleId=opts["style"], requestedTheme=opts["style"])
+            display = Mock(xid=1, origin=[0, 0], size=[1120, 760])
+            display.capture_frame.return_value = cairo.ImageSurface(cairo.FORMAT_RGB24, 1120, 760)
+            driver = Driver(Mock(), display, output, report, validate.load_manifest(), None)
+            with patch("tools.visual.workspace.replay.worker.mapped_files", return_value=libraries("qt6")):
+                driver.record({"id": "ready"}, {}, state, driver.start, None)
+            audit(output, report)
+            for key in (*expected, "navigationLoader", "settingsLayout", "navigation"):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    audit(output, dict(report, build=dict(expected, **{key: "wrong"})))
+            with self.assertRaisesRegex(ValueError, "实际环境"):
+                audit(output, dict(report, environment=dict(theme="Default")))
+
+    def test_public_profile_matches_full_and_renamed_definitions(self):
+        from themebridge.catalog import load_catalog
+        from themebridge.definition import resolve_theme
+        from themebridge.packages import read_theme
+        from tools.visual.navigation_profile import runtime, runtime_layout
+        from tools.visual.workspace.replay.catalog import manifest
+
+        sparse = read_theme(ROOT / "tests/fixtures/settings.tbtheme")
+        full = dict(sparse, variants=resolve_theme(sparse, load_catalog(ROOT).tokens, explicit_controls=True))
+        renamed = dict(sparse, id="settings-clone", name="改名后的设置页")
+        for variant in ("standard", "wide"):
+            signatures, readings = [], []
+            for data in (sparse, full, renamed):
+                opts = dict(options(), style=f'user-{data["id"]}-{variant}', accent="blue", scheme="default",
+                            catalogSource=dict(theme=data, variant=variant))
+                signatures.append(manifest(opts))
+                readings.append((runtime(opts), runtime_layout(opts)))
+            self.assertEqual(readings[0], readings[1])
+            self.assertEqual(readings[0], readings[2])
+            self.assertEqual(signatures[0]["catalogSelection"], signatures[1]["catalogSelection"])
+            self.assertEqual(len({entry["catalogSource"] for entry in signatures}), 3)
+            self.assertNotEqual(signatures[0]["catalogSelection"], signatures[2]["catalogSelection"])
+
     def test_missing_image_and_wrong_build(self):
         with TemporaryDirectory() as folder:
             output = Path(folder)
