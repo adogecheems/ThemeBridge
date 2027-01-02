@@ -185,6 +185,8 @@ def verify(out, *, providers=PROVIDERS, kirigami="auto"):
             expected = f'@define-color accent_bg_color {colors["fill"]};'.lower()
             for dark in (False, True):
                 theme = out / "themes" / catalog.theme_name(accent, dark, style)
+                if not theme.is_dir():
+                    raise FileNotFoundError(f"缺少 GTK 主题目录 {theme}")
                 for gtk4, version in ((False, "gtk-3.0"), (True, "gtk-4.0")):
                     resource = theme / version / "navigation.ini"
                     if not resource.is_file() or resource.read_text() != settings_resource(profile, colors, gtk4):

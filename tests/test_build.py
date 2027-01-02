@@ -21,7 +21,8 @@ class BundleTests(unittest.TestCase):
         for name in ("tokens.json", build.IMPORT_MARKER, "qt", "samples"):
             (self.root / name).symlink_to(build.TARGET / name)
         shutil.copytree(build.TARGET / "gtk-shared", self.root / "gtk-shared")
-        shutil.copytree(build.TARGET / "gtk3", self.root / "gtk3")
+        for name in ("gtk3", "gtk4"):
+            shutil.copytree(build.TARGET / name, self.root / name)
         self.themes = self.root / "themes"
         self.themes.mkdir()
         self.catalog = build.load_catalog(self.root)
@@ -52,6 +53,23 @@ class BundleTests(unittest.TestCase):
             core.validate(self.root)
         with self.assertRaisesRegex(SystemExit, build.GTK3_MODULE):
             build.verify(self.root)
+
+    def test_missing_gtk4_runtime_rejected_before_application(self):
+        from themebridge import core
+        for name in (build.GTK4_MODULE, build.GTK4_LOADER):
+            with self.subTest(path=name):
+                path = self.root / name
+                path.unlink()
+                try:
+                    report = core.framework_report(self.root)
+                    for backend in ("gtk4", "libadwaita"):
+                        self.assertEqual(report[backend]["missing"], [name])
+                    with self.assertRaisesRegex(RuntimeError, name):
+                        core.validate(self.root)
+                    with self.assertRaisesRegex(SystemExit, name):
+                        build.verify(self.root)
+                finally:
+                    shutil.copy2(build.TARGET / name, path)
 
     def test_optional_kirigami_distinguishes_absent_from_dangling_link(self):
         (self.root / "qt").unlink()
