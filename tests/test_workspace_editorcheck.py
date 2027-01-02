@@ -34,6 +34,30 @@ class EditorTests(unittest.TestCase):
             self.assertEqual(steps["compose"]["action"], "compose")
             self.assertEqual(steps["commit"]["key"], "space")
 
+    def test_preview_and_unsaved_dialog_follow_the_actual_input_file(self):
+        for item in self.data["files"]:
+            if item["id"] == "lake":
+                item["name"] = "春雨.png"
+            if item["id"] == "notes":
+                item["name"] = "新草稿.txt"
+        self.data["files"].reverse()
+        for option in plan():
+            checks = {s["id"]: s["expect"].get("values", {}) for s in scenario(self.data, option)["steps"]}
+            self.assertEqual(checks["image"]["previewCaption"], "春雨.png  100%")
+            self.assertEqual(checks["larger"]["previewCaption"], "春雨.png  125%")
+            self.assertEqual(checks["restore"]["previewCaption"], "春雨.png  100%")
+            self.assertEqual(checks["prompt"]["promptFile"], "新草稿.txt")
+            self.assertEqual(checks["prompt-again"]["promptFile"], "新草稿.txt")
+
+    def test_renamed_file_requires_commit_and_both_dialogs(self):
+        for option in plan(check="rename"):
+            steps = {s["id"]: s for s in scenario(self.data, option)["steps"]}
+            self.assertEqual(steps["edit-name"]["key"], "F2")
+            self.assertEqual(steps["commit-name"]["expect"]["absent"], ["rename"])
+            for name in ("prompt", "prompt-again"):
+                self.assertEqual(steps[name]["expect"]["values"]["promptFile"], steps["write-name"]["text"])
+            self.assertNotIn("compose", steps)
+
     def test_audit_rejects_truncated_or_changed_plan(self):
         filters = dict(framework=None, layout=None, check="both", scale=1)
         check_plan(plan(), filters)

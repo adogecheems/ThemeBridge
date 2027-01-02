@@ -229,7 +229,10 @@ void Workspace::setupFiles()
     connect(files, &QListWidget::itemChanged, this, [=](QListWidgetItem *item) {
         auto node = nodes[item->data(Qt::UserRole).toString()];
         if (item->text().trimmed().isEmpty()) item->setText(node->text(0));
-        else node->setText(0, item->text());
+        else {
+            node->setText(0, item->text());
+            fileNames[node->data(0, Qt::UserRole).toString()] = item->text();
+        }
         if (item->isSelected()) selected->setText(item->text());
     });
     connect(rename, &QPushButton::clicked, this, [=] {

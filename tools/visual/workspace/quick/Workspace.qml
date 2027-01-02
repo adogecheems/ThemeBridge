@@ -240,7 +240,7 @@ Page {
             Transfers { id: transfer; narrow: root.narrow }
             Files { id: files }
             Devices { id: devices }
-            Editor { id: editor; onLeave: root.navigate("transfers") }
+            Editor { id: editor; fileNames: files.values.fileNames; onLeave: root.navigate("transfers") }
             Gallery { id: gallery }
         }
     }
