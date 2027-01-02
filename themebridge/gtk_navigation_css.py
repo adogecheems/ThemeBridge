@@ -27,6 +27,9 @@ def _sizes(groups, item, v, horizontal, gtk3):
     css += _rule(nodes, "", f"border: none; margin: 0; padding: {py}px {px}px; min-height: {height}px; "
                  f"min-width: {width}px; border-radius: {v['radius']}px; transition: none; text-shadow: none; "
                  "outline: none; box-shadow: none; opacity: 1;")
+    if not gtk3:
+        # GTK 4 原生禁用滤镜会再次减淡已解析的禁用前景和背景。
+        css += _rule(nodes, ":disabled", "filter: none;")
     if horizontal:
         css += _rule(nodes, ":not(:last-child)", f"margin-bottom: {v['rowGap']}px;")
     else:

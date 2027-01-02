@@ -96,3 +96,12 @@ python3 -m tools.visual.navigation_ink build/ink-light --audit
 ```
 
 单次试跑可加 `--framework qt6 --layout classic`。输出的 `ink.json` 会单列缺帧、回退或其他错误。此处只核对样例中可着色的单色符号，其他原色图像需独立复核。
+
+
+## 独立导航预览与回退边界
+
+在可导入设置导航的版本中，导入包含 `controls.navigation` 的个人主题后选择预览。阅读清单上方的导航展示当前清单和禁用的归档项。图标与标签属于同一控件。可单独在 `disabled.icon` 或 `disabled.text` 覆盖其前景。系统高对比度优先。libadwaita 沿用独立叠加样式，没有对应的单独预览窗口，需另开实际应用核实。
+
+`capabilities --effect navigation.icon --effect navigation.text --effect navigation.font --json` 逐端列出识别范围、预览入口与字体回退。前两项适用于引擎可识别的导航标签和单色图标。字体族仍由系统或应用提供。Qt 共享排版只处理普通单行，显式多字体顺序、禁用字体合并、特殊字距或装饰、排版后仍缺字、多行和超过 1024 个 UTF-16 单元的文字交回原控件排版。缺少首选字体时，仍可用系统字体补齐。字形和图标资源可能随桌面变化。离线报告的 `navigationSupport` 给出上述范围，`engineSupport` 继续独立说明整套布局能力。
+
+对照禁用颜色时，在独立显示中生成默认、只改图标和只改文字三份截图。以 `<框架>-base.png`、`<框架>-icon.png`、`<框架>-text.png` 放在同一目录。固定 1×、浅色、LTR，图标和文字基准色均为 `#303030`，分别仅将对应字段改成 `#b90038`。默认符号尺寸 16。运行 `python3 -m tools.visual.navigation_preview build/TB-60/preview/one`，逐框架读取整窗变化边界和实色像素。检查完整窗口，避免漏掉其他控件的颜色变化。

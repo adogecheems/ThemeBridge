@@ -82,6 +82,7 @@ def inspect_navigation(data, tokens, name, variant, *, orientation, width, advan
         "values": values, "sources": row["sources"], "layout": layout, "frames": frames,
         "colorInput": dict(palette=variant["palette"][mode], mix=variant["mix"],
                            accent=tokens["accents"][accent]),
+        "navigationSupport": {key: engines[key]["navigation"] for key in FRAMEWORKS},
         "engineSupport": {key: engines[key]["unsupportedEffects"].get(EFFECT, "supported")
                           for key in FRAMEWORKS},
     }

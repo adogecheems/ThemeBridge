@@ -24,7 +24,8 @@ ApplicationWindow {
             Qt.exit(1)
     }
     width: 480
-    height: 384
+    readonly property bool showNavigation: Qt.application.arguments.includes("--navigation-preview")
+    height: showNavigation ? 476 : 384
     minimumWidth: page.implicitWidth + page.anchors.leftMargin + page.anchors.rightMargin
     minimumHeight: page.implicitHeight + page.anchors.topMargin + page.anchors.bottomMargin
     property int selected: 1
@@ -68,6 +69,23 @@ ApplicationWindow {
                 Accessible.name: "显示序号"
                 checked: true
                 padding: 0
+            }
+        }
+        ColumnLayout {
+            visible: window.showNavigation
+            spacing: 0
+            Layout.fillWidth: true
+            ItemDelegate {
+                text: "阅读清单"
+                icon.name: "document-open-symbolic"
+                highlighted: true
+                Layout.fillWidth: true
+            }
+            ItemDelegate {
+                text: "已归档"
+                icon.name: "folder-symbolic"
+                enabled: false
+                Layout.fillWidth: true
             }
         }
         Frame {
