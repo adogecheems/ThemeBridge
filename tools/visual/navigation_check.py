@@ -199,6 +199,22 @@ def selection_probes(image, boxes, layout, scale, rtl, fill):
     return probes
 
 
+def track_probes(image, box, scale, rtl, fill, paint):
+    """在滑块两侧沿垂线读出四个逻辑像素及上下相邻的卡片底色。"""
+    x, y, w, h = box
+    top = round((y + h / 2 - 2) * scale)
+    height = round(4 * scale)
+    probes = {}
+    for segment, ratio, color in (("filled", 0.25, fill), ("trough", 0.75, paint["border"])):
+        px = math.ceil((x + w * (1 - ratio)) * scale) - 1 if rtl else math.floor((x + w * ratio) * scale)
+        for offset in range(-1, height + 1):
+            py = top + offset
+            expected = color if 0 <= offset < height else paint["card"]
+            probes[f"volume.{segment}.{offset}"] = dict(pointPx=[px, py], actual=point(image, px, py),
+                                                         expected=expected)
+    return probes
+
+
 def heading_ink(image, layout, scale):
     """核对现代设置页中央的标题墨迹。两侧窗口按钮由整窗检查另验。"""
     w = image.get_width() / scale
@@ -319,8 +335,10 @@ def measure(folder, report):
         for name in ("notify", "auto"):
             check("selected" in fields[name]["states"], f"{name} 未选中，不能核实选中颜色")
         check(items["network"]["state"]["values"].get("draftVolume") == 60, "滑块初值错误")
-        readings["surfaces"].update(selection_probes(image, all_boxes, form, scale, options["rtl"],
-                                                       selection_color(options, form)))
+        fill = selection_color(options, form)
+        readings["surfaces"].update(selection_probes(image, all_boxes, form, scale, options["rtl"], fill))
+        readings["surfaces"].update(track_probes(image, all_boxes["volume"], scale, options["rtl"],
+                                                 fill, form["paint"]))
         if options["layout"] == "modern":
             heading = readings["heading"] = heading_ink(image, form, scale)
             check(heading["boundsPx"] is not None, "顶栏中央缺少标题")

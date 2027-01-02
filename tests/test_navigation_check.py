@@ -107,6 +107,43 @@ class NavigationChecks(unittest.TestCase):
                 self.assertEqual({k for k, v in changed.items() if v["actual"] != v["expected"]},
                                  {"auto.selected.0", "auto.selected.1"})
 
+    def test_track_width_position_and_colors(self):
+        paint = dict(card="#ffffff", border="#00ff00")
+        for rtl in (False, True):
+            for scale in (1, 2):
+                image = cairo.ImageSurface(cairo.FORMAT_RGB24, 160 * scale, 40 * scale)
+                ctx = cairo.Context(image)
+                ctx.scale(scale, scale)
+                if rtl:
+                    ctx.translate(160, 0)
+                    ctx.scale(-1, 1)
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.paint()
+                ctx.set_source_rgb(0, 0, 1)
+                ctx.rectangle(12, 18, 78, 4)
+                ctx.fill()
+                ctx.set_source_rgb(0, 1, 0)
+                ctx.rectangle(90, 18, 58, 4)
+                ctx.fill()
+
+                def wrong():
+                    probes = check.track_probes(image, [0, 0, 160, 40], scale, rtl, "#0000ff", paint)
+                    return {k for k, v in probes.items() if not check.matches(v["actual"], v["expected"])}
+
+                self.assertFalse(wrong())
+                # 缺一个物理像素、另一段越界一个物理像素都应检出。
+                ctx.set_source_rgb(1, 1, 1)
+                ctx.rectangle(15, 18, 60, 1 / scale)
+                ctx.fill()
+                ctx.set_source_rgb(0, 1, 0)
+                ctx.rectangle(100, 22, 40, 1 / scale)
+                ctx.fill()
+                self.assertEqual(wrong(), {"volume.filled.0", f"volume.trough.{4 * scale}"})
+                ctx.set_source_rgb(1, 0, 0)
+                ctx.rectangle(100, 18, 40, 4)
+                ctx.fill()
+                self.assertIn(f"volume.trough.{2 * scale}", wrong())
+
     def test_header_is_measured_in_window_coordinates(self):
         layout = dict(barHeight=46, paint=dict(text="#000000", window="#ffffff"))
         for scale in (1, 2):
