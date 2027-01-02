@@ -167,6 +167,37 @@ class NavigationChecks(unittest.TestCase):
                 ctx.fill()
                 self.assertIn("connections.up.top.0", differences())
 
+    def test_contrast_edges_include_the_native_border_and_adjacent_fills(self):
+        for scale in (1, 2):
+            image = cairo.ImageSurface(cairo.FORMAT_RGB24, 80 * scale, 48 * scale)
+            ctx = cairo.Context(image)
+            ctx.scale(scale, scale)
+            paint = dict(stroke=2, border="#000000", card="#ff0000", button="#ffffff")
+            ctx.set_source_rgb(1, 0, 0)
+            ctx.paint()
+            ctx.set_source_rgb(0, 0, 0)
+            ctx.rectangle(4, 4, 72, 40)
+            ctx.fill()
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.rectangle(6, 6, 68, 36)
+            ctx.fill()
+
+            def differences():
+                samples = check.control_edge_probes(image, "path", [4, 4, 72, 40], paint, scale)
+                self.assertEqual(len(samples), 4 * (2 * scale + 2))
+                return {k for k, r in samples.items() if r["actual"] != r["expected"]}
+
+            self.assertFalse(differences())
+            ctx.set_source_rgb(.5, .5, .5)
+            ctx.rectangle(4, 4, 1 / scale, 40)
+            ctx.fill()
+            ctx.set_source_rgb(0, 0, 0)
+            ctx.rectangle(6, 6, 1 / scale, 36)
+            ctx.rectangle(4, 44, 72, 1 / scale)
+            ctx.fill()
+            self.assertEqual(differences(), {"path.edge.left.0", f"path.edge.left.{2 * scale}",
+                                             "path.edge.bottom.-1"})
+
     def test_contrast_handle_is_separate_from_the_track(self):
         for rtl in (False, True):
             for scale in (1, 2):

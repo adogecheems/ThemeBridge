@@ -292,6 +292,18 @@ def _surfaces(layout, gtk4, selection_color):
     button, primary, on_primary = (paint[key] for key in ("button", "accent", "onAccent"))
     radius = paint["radius"]
     outline = f"inset 0 0 0 {stroke}px {border}" if stroke > 1 else "none"
+    # 普通 GTK 的文本框和下拉按钮在内容区外预留了 1px。复用此空间画第一层，
+    # 其余描边画在内部，保持文字、箭头及焦点命中位置。Adw 窗口沿用无边框布局。
+    fields = ""
+    if stroke > 1:
+        host = "window:not(.tb-settings-window) " if gtk4 else ""
+        combo = "dropdown.tb-settings-button > button" if gtk4 else "combobox.tb-settings-button button.combo"
+        fields = f"""
+        {host}entry.tb-settings-button, {host}{combo} {{
+            border: 1px solid {border};
+            box-shadow: inset 0 0 0 {stroke - 1}px {border};
+        }}
+        """
     input_focus = ":focus-within" if gtk4 else ":focus"
     return f"""
     .tb-settings-page, .tb-settings-page > box, .tb-settings-page scrolledwindow > viewport,
@@ -336,6 +348,7 @@ def _surfaces(layout, gtk4, selection_color):
         box-shadow: {outline};
         text-shadow: none;
     }}
+    {fields}
     spinbutton.tb-settings-button > text, spinbutton.tb-settings-button > entry,
     spinbutton.tb-settings-button > button:not(:hover):not(:active) {{
         background: transparent;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../common/theme.h"
 #include "../../common/buttonfocus.h"
+#include "../../common/choicemark.h"
 #include "../../common/navigation.h"
 #include "../../common/knobshadow.h"
 #include "../../common/cardshadow.h"
@@ -14,6 +15,26 @@
 #include <QGuiApplication>
 #include <QQmlExtensionPlugin>
 #include <QQmlEngine>
+
+class ChoiceMarkItem : public QQuickPaintedItem
+{
+    Q_OBJECT
+    Q_PROPERTY(QColor ink MEMBER ink NOTIFY changed)
+    Q_PROPERTY(bool partial MEMBER partial NOTIFY changed)
+    QColor ink;
+    bool partial = false;
+public:
+    ChoiceMarkItem()
+    {
+        connect(this, &ChoiceMarkItem::changed, this, [this] { update(); });
+    }
+    void paint(QPainter *p) override
+    {
+        ThemeBridgeVisual::drawChoiceMark(p, boundingRect(), ink, partial);
+    }
+signals:
+    void changed();
+};
 
 class ControlLightItem : public QQuickPaintedItem
 {
@@ -230,6 +251,7 @@ public:
             return new ButtonFocus;
         });
         qmlRegisterType<NavigationText>(uri, 1, 0, "NavigationText");
+        qmlRegisterType<ChoiceMarkItem>(uri, 1, 0, "ChoiceMarkItem");
         qmlRegisterType<ControlLightItem>(uri, 1, 0, "ControlLightItem");
         qmlRegisterType<CardShadowItem>(uri, 1, 0, "CardShadowItem");
         qmlRegisterSingletonType<ThemeBridgeTheme>(uri, 1, 0, "ThemeBridge", [](QQmlEngine *, QJSEngine *) -> QObject * {

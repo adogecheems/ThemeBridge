@@ -39,36 +39,35 @@ Rectangle {
         border.color: ThemeBridge.focus
     }
 
-    // 坐标取自主题的中心线，圆头各延伸半个笔宽。文字方向不改变勾号朝向。
-    component Stroke: Rectangle {
-        required property bool first
-        readonly property bool tick: mark.checkState === Qt.Checked
-        readonly property point start: tick ? ThemeBridge.formTick[first ? 0 : 1] : ThemeBridge.formDash[0]
-        readonly property point end: tick ? ThemeBridge.formTick[first ? 1 : 2] : ThemeBridge.formDash[1]
-        readonly property real unit: mark.width / ThemeBridge.formMarkSize
-        readonly property real dx: end.x - start.x
-        readonly property real dy: end.y - start.y
+    // 只给选中的受管复选框分配绘制项。镜像布局仍沿用相同的勾号方向。
+    Loader {
+        anchors.fill: parent
+        active: !!mark.form && mark.filled && !mark.radio
+        sourceComponent: ChoiceMarkItem {
+            ink: mark.symbol
+            partial: mark.checkState === Qt.PartiallyChecked
+            Accessible.ignored: true
+        }
+    }
 
-        visible: !mark.radio && (first ? tick : mark.filled)
-        x: mark.form ? (start.x + end.x) * unit / 2 - width / 2
-                     : first ? 2.5 : (mark.width - width) / 2 + (tick ? 2 : 0)
-        y: mark.form ? (start.y + end.y) * unit / 2 - height / 2
-                     : first ? 10.5 : (mark.height - height) / 2
-        width: mark.form ? Math.sqrt(dx * dx + dy * dy) * unit + height : first ? 8 : 13
-        height: mark.form ? ThemeBridge.formMarkStroke * unit : 2.6
-        rotation: mark.form ? Math.atan2(dy, dx) * 180 / Math.PI : first ? 45 : tick ? -48 : 0
+    Rectangle {
+        visible: !mark.form && mark.checkState === Qt.Checked && !mark.radio
+        x: 2.5
+        y: 10.5
+        width: 8
+        height: 2.6
         radius: height / 2
+        rotation: 45
         color: mark.symbol
     }
-    Stroke { first: true }
-    Stroke { first: false }
     Rectangle {
-        visible: mark.filled && mark.radio
-        width: mark.form ? ThemeBridge.formRadioDot : 9
-        height: width
-        x: (mark.width - width) / 2
+        visible: mark.filled && (mark.radio || !mark.form)
+        width: mark.radio ? (mark.form ? ThemeBridge.formRadioDot : 9) : 13
+        height: mark.radio ? width : 2.6
+        radius: height / 2
+        x: (mark.width - width) / 2 + (rotation ? 2 : 0)
         y: (mark.height - height) / 2
-        radius: width / 2
+        rotation: mark.checkState === Qt.Checked && !mark.radio ? -48 : 0
         color: mark.symbol
     }
 }

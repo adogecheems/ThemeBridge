@@ -75,6 +75,26 @@ class SettingsResourceTest(unittest.TestCase):
                     self.assertIn(f'color: {layout["paint"]["onAccent"]}', rule)
                     self.assertIn("background-image: none", rule)
 
+    def test_high_contrast_fields_keep_one_pixel_of_the_native_box(self):
+        catalog = load_catalog(ROOT)
+        profile = catalog.profiles["soft"]
+        accent = catalog.tokens["accents"]["blue"]
+        for gtk4 in (False, True):
+            for mode in ("light", "dark"):
+                with self.subTest(gtk4=gtk4, mode=mode):
+                    layout = compile_settings(profile, accent, mode, True)
+                    css = settings_sheet(layout, gtk4)
+                    normal = settings_sheet(compile_settings(profile, accent, mode, False), gtk4)
+                    border = layout["paint"]["border"]
+                    host = "window:not(.tb-settings-window) " if gtk4 else ""
+                    dropdown = "dropdown.tb-settings-button > button" if gtk4 else "combobox.tb-settings-button button.combo"
+                    fields = f"{host}entry.tb-settings-button, {host}{dropdown} {{"
+                    self.assertNotIn(fields, normal)
+                    rule = css.split(fields, 1)[1].split("}", 1)[0]
+                    self.assertIn(f"border: 1px solid {border}", rule)
+                    self.assertIn(f"inset 0 0 0 1px {border}", rule)
+                    self.assertNotIn("padding", rule)
+
     def test_form_weight_and_native_choices_use_common_style(self):
         catalog = load_catalog(ROOT)
         for contrast in (False, True):
