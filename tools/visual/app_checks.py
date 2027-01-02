@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """按实际显示的客户区测量。取色避开字形，边距、焦点和行高按物理像素换算。"""
+from collections import Counter
 from itertools import groupby
 import json
 
@@ -91,21 +92,64 @@ def settings_selection(at):
     return tuple(at(47, y) != at(47, 354) for y in (46, 134))
 
 
-def transfer_tabs(at):
-    """两个页签和空白处取样。鼠标已移入新页签时，原选区也必须退回。"""
-    return tuple(at(x, 789) != at(730, 789) for x in (212, 619))
+def transfer_side(at):
+    """从导航首行和分类首行同色的连续选区中取靠左留白，避开图标、文字和滚动条。"""
+    for x in range(10, 100):
+        selected = at(x, 140)
+        if selected != at(x, 375) and all(at(i, 140) == at(i, 730) == selected for i in range(x, x + 12)):
+            return x + 9
+    raise ValueError("没有找到导航与分类的共同选区")
 
 
-def transfer_category(at):
-    selected = at(138, 140)
-    return tuple(at(138, y) == selected for y in (730, 800))
+def transfer_targets(at):
+    """详情尚未展开时，从连续的图文组中找普通和内容两个页签，排除最右边的速度按钮。"""
+    background = at(1002, 789)
+    groups = []
+    for x in range(115, 900):
+        if all(at(x, y) == background for y in range(786, 794)):
+            continue
+        if not groups or x - groups[-1][1] > 20:
+            groups.append([x, x])
+        groups[-1][1] = x
+    if len(groups) != 5:
+        raise ValueError(f"任务详情的五个页签边界不完整，实测 {groups}")
+    return tuple((left + right) // 2 for left, right in (groups[0], groups[-1]))
 
 
-def transfer_actions(content, details, category):
+def transfer_tabs(at, targets):
+    """核对两个页签下沿及空白处。移入新页签时，原选区也必须退回。"""
+    # 详情展开后应在任务列表下方看到分栏分隔线或正文。
+    if all(at(400, y) == at(400, 440) for y in range(276, 640)):
+        return False, False
+    return tuple(at(x, 800) != at(1002, 800) for x in targets)
+
+
+def transfer_category(at, side):
+    selected = at(side, 140)
+    return tuple(at(side, y) == selected for y in (730, 800))
+
+
+def transfer_actions(content, details, category, targets, side):
     """用选区互换验证详情页和分类，排除鼠标经过或只改了焦点的情况。"""
-    return dict(details=transfer_tabs(content.at) == (False, True) and transfer_tabs(details.at) == (True, False),
-                category=transfer_category(details.at) == (True, False)
-                and transfer_category(category.at) == (False, True))
+    return dict(details=transfer_tabs(content.at, targets) == (False, True)
+                and transfer_tabs(details.at, targets) == (True, False),
+                category=transfer_category(details.at, side) == (True, False)
+                and transfer_category(category.at, side) == (False, True))
+
+
+TRANSFER_XS = range(500, 800)
+TRANSFER_YS = (170, 199, 225, 251)
+
+
+def transfer_samples(at):
+    """取四行相同区间的底色。单个字形或进度文字会随悬停变色，不能代表整行。"""
+    return [Counter(at(x, y) for x in TRANSFER_XS).most_common(1)[0] for y in TRANSFER_YS]
+
+
+def transfer_fills(samples):
+    if any(count * 2 <= len(TRANSFER_XS) for _, count in samples):
+        return None
+    return [color for color, _ in samples]
 
 
 def qbittorrent(shot):
@@ -114,16 +158,20 @@ def qbittorrent(shot):
     narrow = shot("narrow", (825, 590))
     second, keyboard, pointer, settled, tab = [shot(name, (890, 685))
                                                for name in ("download", "keyboard", "pointer", "settled", "tab")]
+    side = transfer_side(main.at)
+    fills = transfer_fills(transfer_samples(rows.at))
+    if fills is None:
+        raise ValueError("任务行缺少过半一致的底色")
     selected = tab.at(47, 46)
     bounds = [*tab.extent(10, 170, lambda x: tab.at(x, 54) == selected), *tab.row(47, 46)]
     left, _ = tab.extent(0, 95, lambda x: tab.at(x, 350) == tab.at(47, 350))
     colors = dict(menu=main.at(535, 17), bar=main.at(568, 57), status=main.at(53, 828),
                   narrowStatus=narrow.at(53, 578), tabs=content.at(1002, 788),
-                  sidebar=main.at(138, 375), narrowSide=narrow.at(138, 367), settingsSide=tab.at(47, 354),
+                  sidebar=main.at(side, 375), narrowSide=narrow.at(side, 367), settingsSide=tab.at(47, 354),
                   browse=main.at(540, 461), content=content.at(708, 541), card=details.at(800, 434),
-                  selected=rows.at(623, 170), next=rows.at(623, 199), hover=rows.at(623, 225))
-    first = main.at(138, 140)
-    start, end = main.row(138, 140)
+                  selected=fills[0], next=fills[1], hover=fills[2])
+    first = main.at(side, 140)
+    start, end = main.row(side, 140)
     row_left, _ = main.extent(0, 184, lambda x: main.at(x, 140) == first)
     pane, _ = main.extent(0, 150, lambda x: main.at(x, 375) == colors["sidebar"])
     return dict(colors=colors, navigation=dict(height=end - start, inset=row_left - pane),
@@ -133,7 +181,7 @@ def qbittorrent(shot):
                               settled=focus_outline(tab, settled, bounds)),
                 moved=(settings_selection(second.at) == (False, True)
                        and settings_selection(keyboard.at) == (True, False)),
-                **transfer_actions(content, details, category))
+                **transfer_actions(content, details, category, transfer_targets(main.at), side))
 
 
 def paper_colors(drawing):

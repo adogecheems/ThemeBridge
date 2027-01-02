@@ -18,7 +18,8 @@ import wave
 from themebridge import core, qt_login
 from themebridge.engines import GTK3_MODULE, REGISTRY
 from .applications import GENERATOR, HOME
-from .app_checks import settings_selection, transfer_category, transfer_tabs
+from .app_checks import (TRANSFER_XS, TRANSFER_YS, settings_selection, transfer_category,
+                         transfer_fills, transfer_samples, transfer_side, transfer_tabs, transfer_targets)
 from .cases import Case
 from .check import deployment, settings, FONT
 from .files import key, sample_folder, take
@@ -205,11 +206,25 @@ def transfer_pointer(win):
 
 def transfer_rows(win, initial):
     # 第三行隔行底色可能和悬停相同。先在第四行观察真实悬停，再核对它随指针移到第三行。
-    ys = (170, 199, 225, 251)
     data = initial.get_data()
-    offsets = [(y * initial.get_stride() + 623 * 4) * win.scale for y in ys]
-    base = [bytes(data[i:i+3]) for i in offsets]
-    trace = dict(x=623, ys=ys, scale=win.scale, initial=[v[::-1].hex() for v in base])
+
+    def at_start(x, y):
+        offset = (y * initial.get_stride() + x * 4) * win.scale
+        return bytes(data[offset:offset + 3])
+
+    def measure(at, record):
+        samples = transfer_samples(at)
+        record.update(colors=[v[::-1].hex() for v, _ in samples], counts=[count for _, count in samples])
+        return transfer_fills(samples)
+
+    initial_record = {}
+    base = measure(at_start, initial_record)
+    trace = dict(xs=[TRANSFER_XS.start, TRANSFER_XS.stop], ys=TRANSFER_YS, scale=win.scale,
+                 initial=initial_record["colors"], initialCounts=initial_record["counts"])
+    if base is None or base[:2] != base[2:]:
+        (win.dest / "hover.json").write_text(json.dumps(trace, indent=2))
+        raise RuntimeError("初始任务行底色不稳定或隔行不匹配")
+    selected_text = None
 
     def sample(name, y, previous=None):
         target = [win.xid, 470 * win.scale, y * win.scale]
@@ -217,17 +232,21 @@ def transfer_rows(win, initial):
         win.move(470, y)
 
         def ready(at):
-            nonlocal current
-            current = [at(623, row) for row in ys]
+            nonlocal current, selected_text
+            current = measure(at, record)
             record["frames"] += 1
-            record.update(actual=transfer_pointer(win), colors=[v[::-1].hex() for v in current])
-            if record["actual"] != target:
+            record["actual"] = transfer_pointer(win)
+            if current is None or record["actual"] != target:
                 return False
+            # 两次悬停之间选中行的任务名称必须保持原位，防止滚到另一组同底色的任务。
+            text = tuple(at(x, row) for row in TRANSFER_YS[:2] for x in range(160, 225))
             if previous is None:
                 first, second, third, fourth = current
+                selected_text = text
                 return (first == second and first not in base[:2] and third == base[2]
                         and fourth not in (first, base[3]))
-            return current == [*previous[:2], previous[3], base[3]]
+            record["sameSelection"] = text == selected_text
+            return record["sameSelection"] and current == [*previous[:2], previous[3], base[3]]
 
         current = None
         try:
@@ -266,14 +285,21 @@ def qbittorrent(conn, dest, scale):
             win.click(x, win.size[1] - 48)
             if scale == 2:
                 win.show(1240, 840)
-        select_tab(632)
-        win.shot("content", ready=lambda at: transfer_tabs(at) == (False, True))
-        select_tab(240)
-        win.shot("details", ready=lambda at: transfer_tabs(at) == (True, False))
+        pixels = initial.get_data().cast("I")
+        stride = initial.get_stride() // 4
+        def pixel(x, y):
+            return pixels[(y * stride + x) * scale] & 0xffffff
+
+        targets = transfer_targets(pixel)
+        side = transfer_side(pixel)
+        select_tab(targets[1])
+        win.shot("content", ready=lambda at: transfer_tabs(at, targets) == (False, True))
+        select_tab(targets[0])
+        win.shot("details", ready=lambda at: transfer_tabs(at, targets) == (True, False))
         # 分类的“全部”是第二组首项，位置随行高变化。键盘导航允许末项滚入视口。
-        win.click(85, categories(initial, scale))
+        win.click(side, categories(initial, scale, side))
         key(win, "End")
-        win.shot("category", ready=lambda at: transfer_category(at) == (False, True))
+        win.shot("category", ready=lambda at: transfer_category(at, side) == (False, True))
         win.show(825, 590)
         win.shot("narrow")
         win.show(1240, 840)
@@ -293,11 +319,11 @@ def qbittorrent(conn, dest, scale):
         win.shot("tab")
 
 
-def categories(image, scale):
+def categories(image, scale, side):
     pixels = image.get_data().cast("I")
     width = image.get_stride() // 4
     # 状态、分类、标签三个分组初始均选中首行。
-    stripe = [pixels[(y * width + 138) * scale] for y in range(810)]
+    stripe = [pixels[(y * width + side) * scale] for y in range(810)]
     spans, y = {}, 0
     for color, lines in groupby(stripe):
         length = sum(1 for _ in lines)
