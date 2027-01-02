@@ -40,7 +40,7 @@ struct ThemeBridgeColors
     static constexpr int indicatorSize = ThemeBridgeVisual::indicatorSize, switchWidth = 46, switchHeight = 26;
     QColor windowBase, search, card, header, tabBar, controlText, controlSelectedText;
     ThemeBridgeStates rows, navigation, tabs, toggles, cells;
-    QColor browse, browseAlternate, choiceBorder, choiceHover, choicePressed;
+    QColor browse, browseAlternate, listHover, choiceBorder, choiceHover, choicePressed;
     QColor window, workspace, base, view, text, muted, disabled, button, field, border, bar, sidebar;
     QColor secondarySidebar, sidebarBorder, secondarySidebarBorder;
     QColor hover, pressed, selectionOverlay, selected, selectedHover, sidebarSelected, selectedText;

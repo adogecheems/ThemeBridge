@@ -10,7 +10,7 @@ Basic.TextArea {
     palette.text: enabled ? ThemeBridge.controlText : ThemeBridge.disabled
     palette.placeholderText: ThemeBridge.muted
     palette.highlight: area.activeFocus ? ThemeBridge.textSelection : ThemeBridge.retainedSelection
-    palette.highlightedText: ThemeBridge.highContrast ? ThemeBridge.accentText : area.color
+    selectedTextColor: ThemeBridge.highContrast ? ThemeBridge.accentText : area.color
 
     background: FieldSurface {
         focused: area.activeFocus

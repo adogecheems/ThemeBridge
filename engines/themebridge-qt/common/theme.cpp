@@ -258,6 +258,16 @@ ThemeBridgeColors ThemeBridgeColors::from(const QString &name, bool dark, bool h
         c.cells = {cell(c.rows.hover), cell(c.rows.pressed), cell(c.rows.selected),
                    cell(c.rows.selectedHover), cell(c.rows.selectedPressed)};
     }
+    // 原生普通列表悬停为 4%，分组卡片保留 3%。表格的普通行和隔行共用悬停底色。
+    c.listHover = c.rows.hover;
+    if (c.nativeControls && !c.layered && !highContrast) {
+        if (style.hover == Visual::hover)
+            c.listHover = overlay(foreground, 4);
+        c.cells.hover = mix(c.browse, c.listHover, qRound(100 * c.listHover.alphaF()));
+        // 仅减淡与反馈同色的派生条纹，保留应用指定的隔行配色。
+        if (c.browseAlternate == c.cells.hover)
+            c.browseAlternate = mix(c.browse, c.browseAlternate, 50);
+    }
     c.sidebarSelected = mix(c.sidebar, c.navigation.selected, qRound(100 * c.navigation.selected.alphaF()));
     // 原生浅色文字在控件的实际底色上叠加近黑，深色为白色。
     // 调色板保留不透明的文字角色，个人主题显式修改的前景色优先。

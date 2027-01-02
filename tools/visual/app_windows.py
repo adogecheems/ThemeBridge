@@ -204,8 +204,20 @@ def transfer_pointer(win):
     return [child.value, rx.value, ry.value]
 
 
+def transfer_loaded(at):
+    # 本地样例共有九个停止的任务。启动时会短暂显示较长的校验状态，期间名称也会换色。
+    # 逐行检查名称、状态文字与状态右侧留白，等列表加载完再操作和记录选区。
+    for y in range(144, 369, 28):
+        background = at(540, y)
+        if (all(at(x, y) == background for x in range(165, 225))
+                or all(at(x, y) == background for x in range(445, 490))
+                or any(at(x, y) != background for x in range(500, 540))):
+            return False
+    return True
+
+
 def transfer_rows(win, initial):
-    # 第三行隔行底色可能和悬停相同。先在第四行观察真实悬停，再核对它随指针移到第三行。
+    # 第四行和第三行都必须出现悬停，指针移走后第四行还需恢复原有底色。
     data = initial.get_data()
 
     def at_start(x, y):
@@ -244,7 +256,7 @@ def transfer_rows(win, initial):
                 first, second, third, fourth = current
                 selected_text = text
                 return (first == second and first not in base[:2] and third == base[2]
-                        and fourth not in (first, base[3]))
+                        and fourth != first and fourth not in base[2:])
             record["sameSelection"] = text == selected_text
             return record["sameSelection"] and current == [*previous[:2], previous[3], base[3]]
 
@@ -274,7 +286,7 @@ def qbittorrent(conn, dest, scale):
     with launch(conn, dest, scale, cmd, "qt6") as win:
         win.show(1240, 840)
         win.click(262, 111)
-        initial = win.shot("list")
+        initial = win.shot("list", ready=transfer_loaded)
         win.click(278, 162)
         key(win, "Shift_L", "Down")
         transfer_rows(win, initial)

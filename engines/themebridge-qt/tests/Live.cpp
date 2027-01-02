@@ -94,6 +94,21 @@ static QColor rowPixel(QListWidget &list, QStyle::State state)
     return filledPixel(image);
 }
 
+static QColor tablePixel(QTreeWidget &view, bool alternate, QStyle::State state, QColor custom = {})
+{
+    QStyleOptionViewItem item;
+    item.initFrom(&view);
+    item.rect = QRect(0, 0, 120, 32);
+    item.state = state;
+    if (alternate) item.features |= QStyleOptionViewItem::Alternate;
+    if (custom.isValid()) item.palette.setColor(QPalette::AlternateBase, custom);
+    QImage frame(item.rect.size(), QImage::Format_ARGB32_Premultiplied);
+    frame.fill(item.palette.base().color());
+    QPainter painter(&frame);
+    view.style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &item, &painter, &view);
+    return filledPixel(frame);
+}
+
 // 查找对话框的未选框叠在卡片上，取上边中点避开圆角和抗锯齿。
 static QColor choicePixel(QStyle &style, const QColor &background, bool hover)
 {
@@ -133,6 +148,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QPushButton> button;
     std::unique_ptr<QLineEdit> field;
     std::unique_ptr<QListWidget> card;
+    std::unique_ptr<QListWidget> plain;
     std::unique_ptr<QListWidget> reading;
     std::unique_ptr<QTreeWidget> records;
     std::unique_ptr<QTextEdit> editor;
@@ -164,6 +180,8 @@ int main(int argc, char **argv)
         card->setProperty("themeBridgeCard", true);
         card->addItem("Test");
         card->ensurePolished();
+        plain = std::make_unique<QListWidget>(button.get());
+        plain->ensurePolished();
         reading = std::make_unique<QListWidget>(button.get());
         reading->setProperty("themeBridgeCard", true);
         reading->viewport()->setAutoFillBackground(false);
@@ -190,6 +208,7 @@ int main(int argc, char **argv)
             TextField { id: field; visible: false }
             SearchField { id: search; visible: false }
             TextArea { id: editor; visible: false }
+            TextArea { id: tinted; visible: false; color: "#395472" }
             ScrollView {
                 id: browser
                 visible: false
@@ -199,6 +218,8 @@ int main(int argc, char **argv)
             readonly property color choiceOutline: choice.indicator.border.color
             readonly property color browserFill: browser.background.color
             readonly property color cellFill: ThemeBridge.cells.fill(true, false, false)
+            readonly property color cellHover: Qt.tint(ThemeBridge.browse, ThemeBridge.cells.fill(false, true, false))
+            readonly property color cellAlternate: ThemeBridge.browseAlternate
             Frame {
                 id: card
                 visible: false
@@ -275,6 +296,13 @@ int main(int argc, char **argv)
             readonly property color searchFill: search.background.color
             readonly property color document: editor.background.color
             readonly property color retained: editor.selectionColor
+            readonly property color bodyInk: editor.selectedTextColor
+            readonly property color fieldInk: field.selectedTextColor
+            readonly property color searchInk: search.contentItem.selectedTextColor
+            readonly property color plainInk: editor.color
+            readonly property color plainField: field.color
+            readonly property color plainSearch: search.contentItem.color
+            readonly property color tintedInk: tinted.selectedTextColor
             readonly property color cardFill: card.background.color
             readonly property color primary: ThemeBridge.primary
             readonly property color primaryHover: ThemeBridge.primaryHover
@@ -394,6 +422,20 @@ int main(int argc, char **argv)
                 check("按钮默认色", button->palette().button().color(), normal);
                 check("表头默认字色", records->header()->palette().buttonText().color(), text);
                 check("表格浏览区", records->viewport()->palette().base().color(), browse);
+                const auto enabled = QStyle::State_Enabled | QStyle::State_Active;
+                const auto hover = enabled | QStyle::State_MouseOver;
+                const auto selected = enabled | QStyle::State_Selected;
+                const auto stripe = tablePixel(*records, true, enabled);
+                const auto feedbackFill = tablePixel(*records, false, hover);
+                if (QLatin1String(source.drawingStyle) == "native" && !contrast && source.hover == 7)
+                    check("表格原生悬停", closeColor(feedbackFill, tint(browse, feedback, 4)), true);
+                check("表格普通行悬停", feedbackFill != browse, true);
+                check("表格隔行悬停", feedbackFill != stripe, true);
+                check("表格隔行悬停色", tablePixel(*records, true, hover), feedbackFill);
+                check("表格隔行选中", tablePixel(*records, true, selected), tablePixel(*records, false, selected));
+                check("表格失活选中", tablePixel(*records, true, QStyle::State_Selected),
+                      tablePixel(*records, false, QStyle::State_Selected));
+                check("表格自定隔行", tablePixel(*records, true, enabled, QColor("#c85916")), QColor("#c85916"));
                 check("编辑区", editor->viewport()->palette().base().color(), view);
                 const auto area = editor->palette();
                 const auto selection = area.color(QPalette::Active, QPalette::Highlight);
@@ -402,6 +444,9 @@ int main(int argc, char **argv)
                       contrast ? selection : tint(view, text, 10)), true);
                 check("正文保留字色", area.color(QPalette::Active, QPalette::HighlightedText),
                       contrast ? QColor(Qt::white) : area.color(QPalette::Active, QPalette::Text));
+                for (auto group : {QPalette::Inactive, QPalette::Disabled})
+                    check("退焦和禁用选区字色", area.color(group, QPalette::HighlightedText),
+                          contrast ? QColor(Qt::white) : area.color(group, QPalette::Text));
                 check("正文选区对比度", contrastRatio(selection,
                       area.color(QPalette::Active, QPalette::HighlightedText)) >= 4.5, true);
                 check("widget button height", button->sizeHint().height(), source.controlHeight);
@@ -444,6 +489,10 @@ int main(int argc, char **argv)
                                       : tinted ? tint(cardColor, accent, hover ? 12 : 0)
                                       : tint(cardColor, feedback, down ? 8 : hover ? (soft ? 7 : 3) : 0);
                     check("widget row", closeColor(rowPixel(*card, state), flat), true);
+                    if (hover && QLatin1String(source.drawingStyle) == "native" && source.hover == 7) {
+                        const auto base = plain->viewport()->palette().base().color();
+                        check("普通列表悬停", closeColor(rowPixel(*plain, state), tint(base, feedback, 4)), true);
+                    }
                     QStyleOptionTab tab;
                     tab.state = QStyle::State_Enabled | QStyle::State_Selected | state;
                     const auto selectedTab = layered ? tint(tabBar, accent, down || hover ? percent : tabWeight)
@@ -501,6 +550,13 @@ int main(int argc, char **argv)
             else
                 check("Quick 未选框", qRound(quick->property("choiceOutline").value<QColor>().alphaF() * 100), dark ? 15 : 12);
             check("Quick editor", quick->property("document").value<QColor>(), view);
+            for (auto key : {"bodyInk", "fieldInk", "searchInk"})
+                check(key, quick->property(key).value<QColor>(),
+                      contrast ? QColor(Qt::white) : quick->property("plainInk").value<QColor>());
+            for (auto key : {"plainField", "plainSearch"})
+                check(key, quick->property(key).value<QColor>(), quick->property("plainInk").value<QColor>());
+            check("Quick 自定正文字色", quick->property("tintedInk").value<QColor>(),
+                  contrast ? QColor(Qt::white) : QColor("#395472"));
             const auto marked = quick->property("retained").value<QColor>();
             check("Quick 退焦选区", closeColor(marked, contrast ? p.highlight().color() : tint(view, text, 10)), true);
             check("Quick card", quick->property("cardFill").value<QColor>().rgba(), cardColor.rgba());
@@ -539,6 +595,11 @@ int main(int argc, char **argv)
             check("Quick view selection", selection, selectedOn(view, source.selected));
             check("Quick view hover", quick->property("selectionHover").value<QColor>(),
                   selectedOn(view, source.selectedHover));
+            if (QLatin1String(source.drawingStyle) == "native" && !contrast && source.hover == 7)
+                check("Quick 表格原生悬停", closeColor(quick->property("cellHover").value<QColor>(),
+                      tint(browse, feedback, 4)), true);
+            check("Quick 隔行悬停", quick->property("cellHover").value<QColor>().rgb()
+                  != quick->property("cellAlternate").value<QColor>().rgb(), true);
             check("Quick 表格选中", closeColor(quick->property("cellFill").value<QColor>(),
                   selectedOn(browse, source.selected)), true);
             check("Quick card selection", closeColor(quick->property("cardSelection").value<QColor>(),

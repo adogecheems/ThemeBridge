@@ -159,9 +159,15 @@ def qbittorrent(shot):
     second, keyboard, pointer, settled, tab = [shot(name, (890, 685))
                                                for name in ("download", "keyboard", "pointer", "settled", "tab")]
     side = transfer_side(main.at)
+    base = transfer_fills(transfer_samples(main.at))
+    fourth = transfer_fills(transfer_samples(shot("fourth", (1240, 840)).at))
     fills = transfer_fills(transfer_samples(rows.at))
-    if fills is None:
+    if base is None or fourth is None or fills is None:
         raise ValueError("任务行缺少过半一致的底色")
+    if (base[:2] != base[2:] or fourth[2] != base[2] or fills[3] != base[3]
+            or fills[0] != fills[1] or fills[0] in base or fills[0] == fills[2]
+            or fourth[3] != fills[2] or fills[2] in base or fourth[:2] != fills[:2]):
+        raise ValueError("任务行隔行悬停、选区或移出恢复不匹配")
     selected = tab.at(47, 46)
     bounds = [*tab.extent(10, 170, lambda x: tab.at(x, 54) == selected), *tab.row(47, 46)]
     left, _ = tab.extent(0, 95, lambda x: tab.at(x, 350) == tab.at(47, 350))
