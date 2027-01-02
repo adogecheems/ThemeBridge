@@ -27,13 +27,24 @@ class SettingsResourceTest(unittest.TestCase):
         for gtk4 in (False, True):
             for mode in ("light", "dark"):
                 with self.subTest(gtk4=gtk4, mode=mode):
-                    normal = settings_sheet(compile_settings(profile, accent, mode, False), gtk4)
+                    ordinary = compile_settings(profile, accent, mode, False)
+                    normal = settings_sheet(ordinary, gtk4)
                     layout = compile_settings(profile, accent, mode, True)
                     css = settings_sheet(layout, gtk4)
+                    scale = ".tb-settings-row scale:not(.color):not(:disabled)"
+                    for sheet, settings in ((normal, ordinary), (css, layout)):
+                        trough = sheet.split(scale + " trough {", 1)[1].split("}", 1)[0]
+                        self.assertIn(f'background-color: {settings["paint"]["border"]}', trough)
+                        self.assertIn("border: none", trough)
+                        self.assertIn("box-shadow: none", trough)
+                        for orientation, dimension in (("horizontal", "height"), ("vertical", "width")):
+                            rule = sheet.split(f"{scale}.{orientation} trough highlight {{", 1)[1].split("}", 1)[0]
+                            self.assertIn(f"min-{dimension}: 4px", rule)
+                    self.assertNotIn(scale, settings_sheet({k: v for k, v in layout.items() if k != "paint"}, gtk4))
                     for selector in (".tb-settings-choice > radio:checked",
                                      ".tb-settings-row > check:checked",
                                      ".tb-settings-choice > check:indeterminate",
-                                     ".tb-settings-row scale trough highlight"):
+                                     scale + " trough highlight {"):
                         self.assertNotIn(selector, normal)
                         rule = css.split(selector, 1)[1].split("}", 1)[0]
                         self.assertIn(f'background-color: {layout["paint"]["accent"]}', rule)

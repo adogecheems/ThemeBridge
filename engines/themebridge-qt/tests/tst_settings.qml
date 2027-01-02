@@ -173,6 +173,35 @@ Page {
             choice.checked = first.checked = false
         }
 
+        Component { id: standalone; Slider {} }
+        function test_scale_track() {
+            waitForPolish(form)
+            const paint = formSize.paint
+            if (!paint) {
+                compare(progress.background.form, null)
+                return
+            }
+            compare(progress.background.color, paint.border)
+            compare(progress.background.height, 4)
+            compare(progress.background.children[0].height, 4)
+            const old = progress.value
+            progress.value = 0.5
+            const center = progress.width / 2
+            const y = progress.height / 2
+            mousePress(progress, center, y)
+            mouseMove(progress, center + 15, y)
+            verify(progress.pressed)
+            compare(progress.background.color, paint.border)
+            mouseRelease(progress, center + 15, y)
+            verify(progress.value > 0.5)
+            progress.value = old
+            const fallback = createTemporaryObject(standalone, page, { visible: false, enabled: false })
+            compare(fallback.background.form, null)
+            progress.enabled = false
+            compare(progress.background.color, fallback.background.color)
+            progress.enabled = true
+        }
+
         function test_surfaces() {
             waitForPolish(form)
             const paint = formSize.paint

@@ -139,13 +139,40 @@ def _contrast_controls(paint):
         color: {paint["onAccent"]};
         box-shadow: none;
     }}
-    .tb-settings-row scale trough highlight {{
+    """
+
+
+def _scale_track(paint):
+    # 仅接管受管设置行的活动滑轨。颜色选择器及禁用态沿用宿主行为。
+    scale = ".tb-settings-row scale:not(.color):not(:disabled)"
+    css = f"""
+    {scale} trough {{
         background-image: none;
-        background-color: {paint["accent"]};
-        color: {paint["onAccent"]};
+        background-color: {paint["border"]};
+        border: none;
         box-shadow: none;
+        padding: 0;
+    }}
+    {scale}.horizontal trough, {scale}.horizontal trough highlight {{
+        min-height: 4px;
+    }}
+    {scale}.vertical trough, {scale}.vertical trough highlight {{
+        min-width: 4px;
     }}
     """
+    if paint["stroke"] == 2:
+        css += f"""
+        {scale} trough highlight {{
+            background-image: none;
+            background-color: {paint["accent"]};
+            color: {paint["onAccent"]};
+            border: none;
+            box-shadow: none;
+            padding: 0;
+            margin: 0;
+        }}
+        """
+    return css
 
 
 def _surfaces(paint, gtk4):
@@ -220,7 +247,7 @@ def _surfaces(paint, gtk4):
     button.tb-settings-button.suggested-action:active {{
         background-color: mix({primary}, {on_primary}, 0.20);
     }}
-    """ + _contrast_controls(paint)
+    """ + _contrast_controls(paint) + _scale_track(paint)
 
 
 def settings_sheet(layout, gtk4):
