@@ -13,6 +13,9 @@ NATIVE_METRICS = dict(radius=9, cardRadius=12, controlHeight=34, barHeight=46)
 # 设置页标题和操作文字使用相同的强调字重，正文与可编辑内容保留系统字号。
 # 指示器尺寸以逻辑像素为单位，圆点按直径给出。
 FORM_STYLE = dict(formStrongWeight=700, formCheckRadius=6, formRadioDot=8, formChoiceStroke=2)
+# 复选框中心线坐标。各端等比缩放并绘制圆头和圆角，镜像界面不翻转勾号。
+FORM_MARK = dict(size=20, stroke=2.5,
+                 tick=((4.5, 10), (8.5, 14), (15.5, 6.5)), dash=((5, 10), (15, 10)))
 # 各框架共享的模板尺寸，单位为逻辑像素。独立表单行与紧凑导航行使用不同的高度和内距。
 # 变体放宽内容控件时，按 controlHeight 相对基准的差值增加行高。
 LAYOUT = dict(
